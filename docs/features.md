@@ -234,9 +234,9 @@ Actions available from a script or the [debugger](guides/debugger.md). See [test
 | ✅ | Inspecting threads, locals, objects, memory, locks, and disks |  |
 | ✅ | Simulating external state: input, scripted programs, clocks, and networks |  |
 | ✅ | Snapshotting and restoring a world in memory or on disk |  |
-| ✅ | Stepping back one command | using the debugger's `back` command |
+| ✅ | Stepping back one command | using the debugger's `undo` command |
 | ✅ | Legal but unusual runs: random thread order, late stores and packets, short reads | [chaos](guides/chaos.md), from a seed |
-| ✅ | Per-thread memory views | `views`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views) |
+| ✅ | Per-thread memory views | `visibility`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views) |
 | ✅ | Reverse stepping: by line, by step, or to the last write of a field | [how](guides/debugger.md#step-backwards-in-time) |
 | ⬜ | Runs larger than memory |  |
 
@@ -264,12 +264,12 @@ A single protocol is planned, so that every debugger supports the same features.
 | | | |
 |---|---|---|
 | ✅ | Built-in terminal debugger | [similar to jdb and gdb](guides/debugger.md) |
-| ✅ | Exporting interactive sessions as tests | [in Python or Java](guides/debugger.md#turn-a-session-into-a-test), with `test FILE` |
+| ✅ | Exporting interactive sessions as tests | [in Python or Java](guides/debugger.md#turn-a-session-into-a-test), with `export-test FILE` |
 | 🟡 | Java Debug Wire Protocol (JDWP) | breakpoints, stepping, fields, exceptions, and calls. [More](reference/debugging-protocol.md) |
 | 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
 | ✅ | Full-screen terminal view (TUI) | a page each for source, threads, steps, memory, heap, compiler, OS, disk, network, and the whole state as a tree; keys to step forwards and backwards, run to the cursor, and undo. [How](guides/debugger.md#full-screen-terminal-view) |
-| ✅ | Saying why a run stops: deadlock, end, time, or a wait that nothing ends | `why`, `World.rest()`, and `World.waits()`. [How](guides/debugger.md#see-why-a-run-stops) |
-| ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `who`, `born`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
+| ✅ | Saying why a run stops: deadlock, end, time, or a wait that nothing ends | `stop-reason`, `World.rest()`, and `World.waits()`. [How](guides/debugger.md#see-why-a-run-stops) |
+| ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `last-write`, `allocation-site`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
 | ✅ | Breakpoints on a thread blocking, and on a field's value changing | `break blocks` and `watch changes` |
 | 🟡 | Java expressions in watches, breakpoint conditions, and scripts | no assignments, lambdas, or `new int[3]`. [How](guides/debugger.md#evaluate-a-java-expression) |

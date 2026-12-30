@@ -17,7 +17,7 @@ import sys
 import threading
 from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
 
-from . import Array, Call, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
+from . import Array, Call, NativeMemoryError, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
 from ._export import Made
 from ._points import typed
 from ._expressions import LITERAL, PLACE, Refused, Scope, follow
@@ -161,7 +161,7 @@ class Adapter:
                 action, self.next_action = self.next_action, None
                 try:
                     action()
-                except (NotModelled, NotReached, ValueError) as e:
+                except (NotModelled, NativeMemoryError, NotReached, ValueError) as e:
                     self.event("output", category="important", output=f"{e}\n")
                     self.stopped("exception", self.world.threads[0], description="determino cannot continue", text=str(e))
 
@@ -177,7 +177,7 @@ class Adapter:
             body = handler(message.get("arguments") or {})
         except NotModelled as e:
             self.refuse(about, f"not modelled: {e}")
-        except (Failed, Refused, NotReached, ValueError, TypeError, OverflowError, IndexError, KeyError, OSError) as e:
+        except (Failed, Refused, NativeMemoryError, NotReached, ValueError, TypeError, OverflowError, IndexError, KeyError, OSError) as e:
             self.refuse(about, str(e))
         else:
             self.wire.send("response", success=True, **about, **({"body": body} if body is not None else {}))
@@ -353,7 +353,7 @@ class Adapter:
     # Going on
 
     def remember(self, t: Optional[Thread] = None) -> None:
-        """The debugger's `back` returns to this moment, as it does to the one before each of its own commands."""
+        """The debugger's `undo` returns to this moment, as it does to the one before each of its own commands."""
         d = self.debugger
         if t is not None and not t.is_gone:
             d.who, d.number, d.call = t.who, t.who[0], 0
@@ -832,8 +832,8 @@ class Adapter:
         t, call = self.frame(asked.get("frameId"))
         words = asked["expression"].strip()
         name = full_name(words.split()[0]) if words else ""
-        # A word that is a command and a local, such as `who`, is the local if it is alone.
-        is_local = " " not in words and name in (t.calls[call].raw_locals if t.calls else {})
+        # A word that is a command and a local, such as `gc` or `who`, is the local if it is alone.
+        is_local = " " not in words and words in (t.calls[call].raw_locals if t.calls else {})
         if asked.get("context") == "repl" and name in COMMANDS and not is_local:
             return self.do_command(words, name, t, call)
         try:
@@ -851,7 +851,7 @@ class Adapter:
         """One of determino's own debugger commands."""
         d = self.debugger
         said = d.output_of(words, t, call)
-        # `back` changes nothing in a world: it takes up an earlier one.
+        # `undo` changes nothing in a world: it takes up an earlier one.
         if effect_of(COMMANDS[name], words.split()[1:]) in (Effect.WORLD, Effect.HISTORY) or d.world is not self.world:
             self.world = d.world
             self.forget()
@@ -888,7 +888,7 @@ class Adapter:
         return self.do_command(words, name, t, 0)
 
     def on_world_look(self, asked: dict) -> dict:
-        """Components of a machine as text, each as the debugger's `look` gives it."""
+        """Components of a machine as text, each as the debugger's `info` gives it."""
         m = asked.get("machine", 0)
         world = self.world_asked(asked)
         if world is None:
@@ -1039,7 +1039,7 @@ class Adapter:
         self.chosen = self.thread(asked["threadId"]).who
 
     def on_world_places(self, _: dict) -> dict:
-        """The moments that `keep NAME` named, and how many steps each is from the beginning."""
+        """The moments that `snapshot NAME` named, and how many steps each is from the beginning."""
         kept = self.debugger.kept if self.debugger else {}
         return {"places": [{"name": name, "steps": steps} for name, (_, _, steps) in kept.items()]}
 

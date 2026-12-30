@@ -25,6 +25,7 @@ pub mod loaders;
 pub(crate) mod mains;
 pub mod modules;
 pub mod native;
+pub mod native_memory;
 pub(crate) mod nulls;
 pub(crate) mod resolve;
 pub(crate) mod slots;
@@ -246,6 +247,9 @@ pub struct Jvm {
     /// The classes that a collection has let go of, with their loaders. Nobody can come by them.
     pub unloaded: BTreeSet<u32>,
     pub objects: Shared<Vec<Object>>,
+    /// Of the memory outside the heap.
+    #[serde(default)]
+    pub native: native_memory::NativeMemory,
     /// For each eight bytes of memory, the object they are in, and one more than its number: 0 is none.
     pub owners: Shared<Vec<u32>>,
 }
@@ -549,6 +553,7 @@ impl Jvm {
             hidden_tops: BTreeSet::new(),
             unloaded: BTreeSet::new(),
             objects: Shared::default(),
+            native: Default::default(),
             // Address 0 is null.
             owners: vec![0; 2].into(),
         };
@@ -561,6 +566,7 @@ impl Jvm {
     pub fn on_the_machine_of(&mut self, other: &Jvm) {
         self.is_an(other.flavour, other.is_semeru);
         self.quirks = other.quirks.clone();
+        self.native.checks = other.native.checks;
         self.ways = other.ways.clone();
         self.system = other.system;
         (self.collects, self.processors) = (other.collects, other.processors);

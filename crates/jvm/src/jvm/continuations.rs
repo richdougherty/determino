@@ -7,14 +7,14 @@
 use crate::guest::Stop;
 use crate::jvm::collect::TOLD;
 use crate::jvm::layout::Width;
-use crate::jvm::link::{call, SPECIAL, STATICALLY};
+use crate::jvm::link::{call, INITIALIZATION, SPECIAL, STATICALLY};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
 use crate::jvm::resolve::OVERPASS;
 use crate::jvm::Flavour;
 use crate::jvm::Ins::{self, *};
 use crate::jvm::{
-    frames_shown, Element, First, Frame, If as Is, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
+    frames_shown, Element, First, Frame, If as Is, Init, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
 };
 use crate::memory::Order;
 use serde::{Deserialize, Serialize};
@@ -58,6 +58,8 @@ pub(crate) struct Frozen {
     slots: Vec<i64>,
     /// How many times it has a monitor.
     held: u32,
+    /// `Thread::locked`, with the frames counted from here.
+    locked: Vec<(u32, i64)>,
 }
 
 impl Frozen {
@@ -75,7 +77,8 @@ impl Frozen {
 
     /// Their locals and operands, and the monitors they have.
     pub(crate) fn values(&self) -> impl Iterator<Item = i64> + '_ {
-        self.slots.iter().copied().chain(self.frames.iter().map(|f| f.monitor))
+        let monitors = self.frames.iter().map(|f| f.monitor).chain(self.locked.iter().map(|l| l.1));
+        self.slots.iter().copied().chain(monitors)
     }
 }
 
@@ -105,7 +108,7 @@ impl Walk {
 
 /// HotSpot runs it in C++, or calls Java from there: such a frame can't be put away.
 fn is_native(m: &Method) -> bool {
-    const OWN: [&str; 4] = ["initialization of ", "the loading of ", "the linking of ", "the constant "];
+    const OWN: [&str; 4] = [INITIALIZATION, "the loading of ", "the linking of ", "the constant "];
     // Those of method handles are no calls: the JVM goes on in what they stand for.
     let native = m.flags & 0x100 != 0 && !m.name.starts_with("java/lang/invoke/MethodHandle.");
     native || OWN.iter().any(|n| m.name.starts_with(n))
@@ -144,13 +147,17 @@ impl Thread {
 
     pub(crate) fn freeze(&mut self, jvm: &mut Jvm, chunk: i64) -> Result<(), Trouble> {
         let Some(e) = self.entries.last() else { return Err(Stop("a yield without a continuation".into()).into()) };
-        let mut frames = self.frames.split_off(e.frame as usize + 1);
+        let first = e.frame + 1;
+        let mut frames = self.frames.split_off(first as usize);
         let Frame { base, below, .. } = frames[0];
         let slots = self.slots.split_off(base as usize);
         frames.iter_mut().for_each(|f| (f.base, f.below) = (f.base - base, f.below - below));
         let held = self.held - e.held;
         self.held = e.held;
-        jvm.frozen.insert(chunk, Frozen { frames, slots, held });
+        let (own, rest): (Vec<_>, Vec<_>) = self.locked.iter().partition(|l| l.0 >= first);
+        self.locked = rest;
+        let locked = own.into_iter().map(|(f, a)| (f - first, a)).collect();
+        jvm.frozen.insert(chunk, Frozen { frames, slots, held, locked });
         Ok(())
     }
 
@@ -160,6 +167,8 @@ impl Thread {
         let below = self.below(jvm, base as usize);
         self.slots.extend(of.slots);
         of.frames.iter_mut().for_each(|f| (f.base, f.below) = (f.base + base, f.below + below));
+        let first = self.frames.len() as u32;
+        self.locked.extend(of.locked.into_iter().map(|(f, a)| (f + first, a)));
         self.frames.extend(of.frames);
         self.held += of.held;
         Ok(())
@@ -219,6 +228,18 @@ impl Thread {
         match jvm.object(what) {
             Ok(o) if !matches!(o.kind, Kind::Statics) => what,
             _ => 0,
+        }
+    }
+
+    /// The class that it needs and another thread is initializing, and that thread's number: it is in the JVM's method for
+    /// that and goes on only when the other is through. `t` is its own number.
+    pub fn class_ahead(&self, jvm: &Jvm, t: u32) -> Option<(u32, u32)> {
+        let f = self.frames.last()?;
+        let name = jvm.methods[f.method as usize].name.strip_prefix(INITIALIZATION)?;
+        let c = *jvm.class_names.get(name)?;
+        match jvm.classes[c as usize].init {
+            Init::By(other) if other != t => Some((c, other)),
+            _ => None,
         }
     }
 

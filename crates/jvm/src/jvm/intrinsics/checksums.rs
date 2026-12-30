@@ -96,9 +96,9 @@ impl Sum {
             return Ok(Request::Peek(Bytes::At { from: jvm.bytes_at(array, index, left)?, count: left as u32 }));
         }
         let next = kind.next(left, of(State::Done));
-        let at = jvm.bytes_at(array, index + next.offset, 1)?;
+        let at = jvm.marked_if_native(jvm.bytes_at(array, index + next.offset, 1)?, 1);
         let size = match of(State::Reads) {
-            n if n <= next.room && at % n as u64 == 0 => n as u8,
+            n if n <= next.room && at.is_multiple_of(n as u64) => n as u8,
             _ => 1,
         };
         let known = |s: State| slots.known_at(from + s as usize);

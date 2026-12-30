@@ -41,13 +41,13 @@
       onclick: t.path ? () => host.postMessage({ kind: "open", path: t.path, line: t.line }) : null });
     const buttons = node("div", { className: "quiet" });
     if (t.state === "ready") {
-      buttons.append(does("Step", `do ${t.step}`, "Only this thread, and only this step", t.step));
-      buttons.append(does("Line", "line", "Only this thread, to its next line", t.step));
+      buttons.append(does("Step", `execute ${t.step}`, "Execute one step of this thread", t.step));
+      buttons.append(does("Next", "next", "Run this thread to its next line", t.step));
     }
-    if (t.state === "held") buttons.append(does("Free", `free ${t.step}`, "It runs again with the others", t.step));
-    else buttons.append(does("Hold", `hold ${t.step}`, "It stands still while the others run", t.step));
-    for (const w of t.ways) buttons.append(does(w.label, `do ${w.step}`, w.about, t.step));
-    for (const e of t.errors) buttons.append(does(`Fail: ${e}`, `fail ${e}`, "The system call fails with this error", t.step));
+    if (t.state === "held") buttons.append(does("Resume", `resume ${t.step}`, "Let this thread run again", t.step));
+    else buttons.append(does("Suspend", `suspend ${t.step}`, "Do not run this thread with the others", t.step));
+    for (const w of t.ways) buttons.append(does(w.label, `execute ${w.step}`, w.about, t.step));
+    for (const e of t.errors) buttons.append(does(`Fail: ${e}`, `fail ${e}`, "Make the system call fail with this error", t.step));
     return node("th", { className: t.state === "waits" ? "waits" : "" }, node("div", {}, t.name, node("span", { className: "quiet" }, t.state === "ready" ? "" : ` (${t.state})`)),
       at && node("div", {}, at), node("div", { className: "next" }, t.next.startsWith("own ") ? "" : `next: ${t.next}`), buttons);
   }
@@ -83,7 +83,7 @@
     const parts = Object.entries(PARTS).map(([part, title]) => {
       const steps = w.steps.filter(s => s.part === part);
       return steps.length ? node("section", {}, node("h2", {}, title),
-        ...steps.map(s => node("div", {}, does(s.label, `do ${s.step}`, s.step), node("span", { className: "place" }, s.about)))) : null;
+        ...steps.map(s => node("div", {}, does(s.label, `execute ${s.step}`, s.step), node("span", { className: "place" }, s.about)))) : null;
     });
     all.replaceChildren(bar, table, ...parts.filter(Boolean));
   }

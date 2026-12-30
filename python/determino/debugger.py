@@ -1,6 +1,6 @@
 """A debugger like jdb and gdb, for all of a world: its programs, its memory, its disks, and its network.
 
-It can also go back: each command begins with a copy of the world, and `back` returns to one."""
+It can also go back: each command begins with a copy of the world, and `undo` returns to one."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import Callable, NamedTuple, Optional
 
 import determino
 from determino import jdb
-from determino import Array, NotModelled, NotReached, Object, Thread, World, address, fields
+from determino import Array, NativeMemoryError, NotModelled, NotReached, Object, Thread, World, address, fields
 from determino import _export, _state
 from determino._expressions import Refused, Scope
 from determino._names import Names, near
@@ -33,44 +33,47 @@ inspect
   locals                 print the local variables of the selected frame
   print (p) EXPR         print a local by name (javac -g) or as #1, Class.field, or @ADDRESS; then .field and [index]
   set EXPR = VALUE       assign to a local variable, a field or an array element
-  views EXPR             show a memory location as each thread sees it: the values its next load may return, and pending stores
+  visibility EXPR        show a memory location as each thread sees it: the values its next load may return, and pending stores
   gcroot EXPR            show the path from a GC root (static field, local variable, ...) to an object
-  why                    show why execution stopped: program ended, deadlock, only timed waits left, or threads blocked with
+  stop-reason            show why execution stopped: program ended, deadlock, only timed waits left, or threads blocked with
                          nothing to wake them; for each waiting thread, the monitor or lock and its owner
-  look [NAME] [TEXT]     print a component: {components}; with TEXT, only matching lines
+  info [NAME] [TEXT]     print a component: {components}; with TEXT, only matching lines
   state [PATH] [DEPTH]   print the world's internal state at a path, such as `state machines/0/disk 2`; `/` separates keys
                          and indexes, DEPTH limits nesting
 
 run
-  step (s) [COUNT]       execute the next steps of the current thread, each a single memory access, lock operation or system call
-  line (n, next) [all]   step over to the next source line; with `all`, other threads run too
-  into (i) [all]         step into calls
-  out (o) [all]          run until the current method returns
+  stepi (si) [COUNT]     execute the next steps of the current thread, each a single memory access, lock operation or system call
+  next (n) [COUNT] [all]   step over to the next source line; with `all`, other threads run too
+  step (s) [COUNT] [all]   step to the next source line, into calls
+  finish (o) [all]       run until the current method returns
   until (u) POINT...     run only the current thread until it reaches a point
-  go (g) [POINT...]      run all threads that are not held until a point or breakpoint is reached, or no thread can run
+  continue (c) [POINT...]   run all threads that are not held until a point or breakpoint is reached, or no thread can run
                          (a thread already at the point first moves past it)
-  profile [POINT...]     like `go`, then print the steps spent in each method
-  hold N..., free N...   suspend or resume threads. `hold disk`: unsynced writes stay in the page cache; `hold network`: sent
-                         data stays in flight until `do arrive ...` or `do deliver ...`; `hold time`: the clock does not advance
-  chaos SEED, chaos off  make `go` use a random but legal schedule: random thread switches, delayed stores and network data,
+  profile [POINT...]     like `continue`, then print the steps spent in each method
+  suspend N..., resume N...   suspend or resume threads. `suspend disk`: unsynced writes stay in the page cache;
+                         `suspend network`: sent data stays in flight until `execute arrive ...` or `execute deliver ...`;
+                         `suspend time`: the clock does not advance
+  chaos SEED, chaos off  make `continue` use a random but legal schedule: random thread switches, delayed stores and network data,
                          short reads and writes, early and late timeouts
-  can                    list all possible next steps: threads, pending stores, disk, packets, time
-  do STEP                execute one of these steps
+  steps                  list all possible next steps: threads, pending stores, disk, packets, time
+  execute STEP           execute one of these steps
   drain [N...]           flush the pending stores of these threads to memory
-  settle                 flush all pending stores of the machine, and make all threads see them
+  flush                  flush all pending stores of the machine, and make all threads see them
   fail [ERROR]           make the current thread's next operation fail: a call, an allocation, a thread start, or a system
                          call with this error, such as EIO
   delay SECONDS          delay the system call that the current thread is about to make; 0 cancels the delay
-  type TEXT              write a line to the program's standard input
+  stdin TEXT             write a line to the program's standard input
 
 environment and faults, on the current machine
   tick SECONDS           advance time
-  clock SECONDS          shift the wall clock forward, or back if negative
-  power                  cut the power and restart the machine with the data that reached its disk
+  skew-clock SECONDS     shift the wall clock forward, or back if negative
+  power-cycle            cut the power and restart the machine with the data that reached its disk
   disk-space PAGES       limit free disk space to this many 4096-byte pages; `disk-space all` removes the limit
   disk-latency SECONDS   set the time of each call that waits for the drive, such as `FileChannel.force`; 0 removes it
   open-files COUNT       limit open files and sockets per process; `open-files default` restores 1024
-  cut N, mend N          disconnect or reconnect the network link to machine N, in both directions
+  native-memory MODE     handle wrong uses of off-heap memory: `stop` ends the run, `report` records them (see `info native`);
+                         with `reuse`, freed addresses are allocated again; with `uninitialized`, reading unwritten bytes is an error
+  disconnect N, reconnect N   cut or restore the network link to machine N, in both directions
   latency N SECONDS      set the latency of the link to machine N, in both directions; 0 removes it
   bandwidth N BYTES      limit the link to machine N to this many bytes per second in each direction; `none` removes the limit
   kill [N], term [N]     send SIGKILL or SIGTERM to process N; without N, to the current thread's process
@@ -78,25 +81,25 @@ environment and faults, on the current machine
                          a number or step from the list, inject that fault
   partition 0,1 2        cut every link between machines of different groups; a machine in no group is isolated
   heal                   reconnect all links
-  rot FILE BYTE [BIT]    flip one bit of a file on the drive; BIT is 0 to 7
-  collect [soft]         run the garbage collector; with `soft`, also clear soft references
+  flip-bit FILE BYTE [BIT]   flip one bit of a file on the drive; BIT is 0 to 7
+  gc [soft]              run the garbage collector; with `soft`, also clear soft references
   empty line             repeat the last command
 
 changes and causes
   changes [NAME] [all]   show what the last command changed: memory, new objects, threads, console output; with NAME, changes
                          since that snapshot. Changes by JDK code to JDK classes are only counted, unless `all` is given
-  who EXPR               show the last write to a static field, an object's field or an array element: thread, line and step
-  born EXPR              show where an object was allocated: thread, line and step
-  references (refs) EXPR list the fields and array elements that refer to an object, without local variables
+  last-write EXPR        show the last write to a static field, an object's field or an array element: thread, line and step
+  allocation-site EXPR   show where an object was allocated: thread, line and step
+  references (refs) EXPR   list the fields and array elements that refer to an object, without local variables
   accesses POINT...      list what the current thread would load, store and lock if it ran alone to a point; changes nothing
-  conflicts THREAD POINT... list the conflicts between the current thread and another, each running to a point: values that
+  conflicts THREAD POINT...   list the conflicts between the current thread and another, each running to a point: values that
                          one writes and the other uses, and monitors that both enter
-  traffic [PORT [COUNT]] list the last 20 or COUNT reads and writes on TCP connections, with thread and line; with PORT, only
+  traffic [PORT [COUNT]]   list the last 20 or COUNT reads and writes on TCP connections, with thread and line; with PORT, only
                          connections of that port
   tag EXPR NAME          name an object; the name is printed after its address. `tag` alone lists the names
   untag NAME             remove a name
-  observe on, observe off   record who writes and allocates, for `who`, `born`, `traffic` and `changes`; turning it on again
-                         records from then on
+  trace on, trace off    record who writes and allocates, for `last-write`, `allocation-site`, `traffic` and `changes`;
+                         turning it on again records from then on
 
 breakpoints
   a POINT is one of: Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
@@ -104,35 +107,39 @@ breakpoints
   watch Class.field      break before each write to a field, of any object; `watch changes Class.field`: only before
                          writes that change its value
   catch [CLASS]          break before an exception of this class or a subclass is thrown, or any exception; `catch off` ends this
-  begin [NAME]           run until a thread with this name starts
+  until-thread [NAME]    run until a thread with this name starts
 
 reverse execution
-  rline (rn) [COUNT]     step back over to the previous source line
-  rout (ro) [COUNT]      run back to the call of the current method
-  rstep (rs) [COUNT]     undo the current thread's last steps
-  rgo (rc) [POINT...]    run back to the last time a thread was at a point or breakpoint; `rgo store Class.field` finds the
-                         last write
-  replay-continue [POINT...], replay-next [COUNT], replay-step [COUNT], replay-finish
+  reverse-next (rn) [COUNT]
+                         step back over to the previous source line
+  reverse-finish (rf) [COUNT]
+                         run back to the call of the current method
+  reverse-stepi (rsi) [COUNT]
+                         undo the current thread's last steps
+  reverse-continue (rc) [POINT...]
+                         run back to the last time a thread was at a point or breakpoint;
+                         `reverse-continue store Class.field` finds the last write
+  replay-continue [POINT...], replay-next [COUNT], replay-stepi [COUNT], replay-finish
                          run forward again through recorded history, with the same schedule
-  back [COUNT]           undo the last command that changed something
-  keep NAME, restore NAME   save a snapshot, or return to it; `keep` alone lists the snapshots and their step counts
+  undo [COUNT]           undo the last command that changed something
+  snapshot NAME, restore NAME   save a snapshot, or return to it; `snapshot` alone lists the snapshots and their step counts
 
 session
   save FILE, load FILE   save or load the session: the world and its history
   script                 print the session as a script of steps and runs, which `follow` accepts
-  record FILE            write the commands so far to a file for --commands
-  test FILE              write a test that repeats the session: `test test_till.py` for Python, `test TillTest.java` for JUnit.
+  save-commands FILE     write the commands so far to a file for --commands
+  export-test FILE       write a test that repeats the session, in Python (`test_till.py`) or for JUnit (`TillTest.java`).
                          It asserts what was printed since the last command that changed something
   machine N              select another machine
   quit (q)"""
 
-#: What `hold` takes besides threads.
+#: What `suspend` takes besides threads.
 PARTS = ("disk", "network", "time")
 #: The parts of a world that `faults` lists faults under, in its order.
 FAULT_PARTS = ("network", "call", "thread", "process", "machine")
 #: So many commands can be gone back over.
 MAX_UNDO = 100
-#: Steps of one `go`: a few seconds.
+#: Steps of one `continue`: a few seconds.
 MAX_STEPS = 10_000_000
 #: So many lines of each part of `changes`.
 MAX_CHANGES = 200
@@ -155,8 +162,8 @@ class Debugger:
         world.history = True
         #: Whether the session can say who stored a value and who made an object.
         self.observes = observes
-        #: It finds that out when it is asked, by doing the run again: the world itself isn't observed. Not once `observe off`
-        #: and `observe on` have said from when on.
+        #: It finds that out when it is asked, by doing the run again: the world itself isn't observed. Not once `trace off`
+        #: and `trace on` have said from when on.
         self.replays = can_replay(world)
         world.observe(self.is_observed)
         #: The names given to objects by machine, process and address, each with what tells that it is still that object.
@@ -170,7 +177,7 @@ class Debugger:
         self.chaos: Optional[int] = None
         self.undo: list[tuple] = []
         self.kept: dict[str, tuple] = {}
-        #: The classes of exceptions that `go` stops before; an empty name is any class.
+        #: The classes of exceptions that `continue` stops before; an empty name is any class.
         self.catches: list[str] = []
         self.names = Names()
         self.recorded: list[str] = []
@@ -279,11 +286,11 @@ class Debugger:
         done = True
         try:
             command.run(self, words[1:])
-        except (Refused, NotReached, NotModelled, ValueError, IndexError, KeyError, TypeError, OverflowError, OSError) as e:
+        except (Refused, NotReached, NotModelled, NativeMemoryError, ValueError, IndexError, KeyError, TypeError, OverflowError, OSError) as e:
             kind = "not modelled: " if isinstance(e, NotModelled) else ""
             self.say(f"{kind}{e}")
             # These two went on until then.
-            done = isinstance(e, (NotModelled, NotReached))
+            done = isinstance(e, (NotModelled, NativeMemoryError, NotReached))
         if done and effect in (Effect.WORLD, Effect.SESSION):
             self.recorded.append(line)
         if state is not None:
@@ -343,8 +350,8 @@ class Debugger:
         # Of one command: its line and the lines that go on from it.
         name, found, within = full_name(words[0]), [], False
         for line in text.splitlines():
-            first = re.match(r"  (\w+)", line)
-            within = first[1] == name if first else within and line.startswith("   ")
+            first = re.match(r"  (\S.*?)(?:   |$)", line)
+            within = name in re.findall(r"[\w-]+", first[1]) if first else within and line.startswith("   ")
             if within:
                 found.append(line)
         self.say("\n".join(found) if found else f"no command {words[0]!r}; `help` lists them all")
@@ -462,7 +469,7 @@ class Debugger:
     def said_after(self, what: str) -> None:
         self.say(self.described(self.scope.read(what)))
 
-    def do_views(self, words: list[str]) -> None:
+    def do_visibility(self, words: list[str]) -> None:
         v = self.scope.views(" ".join(words))
         rows = [("in memory", repr(v.in_memory), "")]
         for t in v.threads:
@@ -578,10 +585,10 @@ class Debugger:
         if found:
             return f"{'made' if made else 'stored'} by {found[4]}"
         if not self.observes:
-            return "not recorded: `observe on` records from now on"
-        return "allocated before recording began" if made else "not written since recording began"
+            return "not recorded: `trace on` records from now on"
+        return "allocated before tracing began" if made else "not written since tracing began"
 
-    def do_who(self, words: list[str]) -> None:
+    def do_last_write(self, words: list[str]) -> None:
         text = " ".join(words)
         at = self.scope.address(text)
         value = self.scope.read(text)
@@ -594,7 +601,7 @@ class Debugger:
         found = determino.World._traffic(self.notes, port)
         if not found:
             self.say("no bytes read from or written to a connection" + (f" of port {port}" if port else "")
-                     + ("" if self.observes else "; recording is off: `observe on`"))
+                     + ("" if self.observes else "; tracing is off: `trace on`"))
         for t in found[-count:]:
             self.say(str(t))
 
@@ -629,7 +636,7 @@ class Debugger:
             raise Refused(f"{text} is {value!r}, which has no address: only objects and arrays have one")
         return value
 
-    def do_born(self, words: list[str]) -> None:
+    def do_allocation_site(self, words: list[str]) -> None:
         found = self.object_named(" ".join(words))
         self.say(f"{found!r}: {self.origin_said(found._process._id, address(found), True)}")
 
@@ -641,14 +648,14 @@ class Debugger:
         self.say("\n".join(places[:100] + ["and more"] * (len(places) > 100))
                  or f"no field and no element refers to {found!r}; local variables are not searched")
 
-    def do_observe(self, words: list[str]) -> None:
+    def do_trace(self, words: list[str]) -> None:
         if words in (["on"], ["off"]):
             if self.observes != (words == ["on"]):
                 self.observes, self.replays = not self.observes, False
                 self.world.observe(self.observes)
         elif words:
-            raise Refused("specify `observe on` or `observe off`")
-        self.say(f"recording is {'on' if self.observes else 'off'}")
+            raise Refused("specify `trace on` or `trace off`")
+        self.say(f"tracing is {'on' if self.observes else 'off'}")
 
     def do_tag(self, words: list[str]) -> None:
         if len(words) == 1:
@@ -689,7 +696,7 @@ class Debugger:
         names = {at: name for at, name, identity in asked if self.identity(of, at, notes) == identity}
         return re.sub(r"@(\d+)\b", lambda m: f"{m[0]} ({names[int(m[1])]})" if int(m[1]) in names else m[0], text) if names else text
 
-    def do_look(self, words: list[str]) -> None:
+    def do_info(self, words: list[str]) -> None:
         for what in words[:1] or determino.COMPONENTS:
             text = self.machine.look(what)
             lines = [line for line in text.splitlines() if not words[1:] or words[1] in line]
@@ -702,7 +709,7 @@ class Debugger:
             if len(lines) > 200:
                 self.say(f"... and {len(lines) - 200} more lines; narrow your search")
 
-    def do_why(self, _: list[str]) -> None:
+    def do_stop_reason(self, _: list[str]) -> None:
         self.say(str(self.world.rest()))
 
     def rest_said(self) -> str:
@@ -727,35 +734,45 @@ class Debugger:
         if len(shown) > 400:
             self.say(f"... and {len(shown) - 400} more lines; specify a deeper path")
 
-    def do_step(self, words: list[str]) -> None:
+    def do_stepi(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
         self.thread.step(n)
         self.how = [_export.Steps(self.who, n)]
         self.show_place()
 
-    def do_line(self, words: list[str], how: str = "over") -> None:
-        t = self.thread
-        every, hold = words == ["all"], self.all_held if words else []
+    def do_next(self, words: list[str], how: str = "over") -> None:
+        t, self.how, times = self.thread, [], 1
+        if words and words[0].isdigit():
+            times, words = int(words[0]), words[1:]
+        if words not in ([], ["all"]):
+            raise Refused(f"unexpected {words[0]!r}: a count and `all` can follow")
+        every = words == ["all"]
+        while self.goes_by_a_line(t, how, every) and (times := times - 1) > 0 and not t.is_gone:
+            pass
+        self.show_place()
+
+    def goes_by_a_line(self, t: Thread, how: str, every: bool) -> bool:
+        """One `next`, `step` or `finish`. False: it didn't get there."""
+        hold = self.all_held if every else []
         ended = t.step_out(all=every, hold=hold) if how == "out" else t.next_line(how == "into", all=every, hold=hold)
         if not ended and not t.is_gone:
             why = self.rest_said().split("\n")[0] if ended.reason in ("idle", "blocked") else ""
-            self.say(f"did not {'return' if how == 'out' else 'reach another line'}: {why or ended.reason}; `can` lists available steps, and `line all` permits them")
+            self.say(f"did not {'return' if how == 'out' else 'reach another line'}: {why or ended.reason}; `steps` lists available steps, and `next all` permits them")
         self.call = 0
         c = None if t.is_gone or not t.calls else t.calls[0]
         to = None if c is None or c.bytecode is None or not ended else Point("instruction", f"{c.class_name}.{c.method}", c.bytecode)
-        hold = tuple(self.held_now) if words == ["all"] else None
-        self.how = [_export.NextLine(t.who, how, hold, to)]
-        self.show_place()
+        self.how.append(_export.NextLine(t.who, how, tuple(self.held_now) if every else None, to))
+        return bool(ended)
 
     @property
     def held_now(self) -> list[tuple[int, int, int] | str]:
         return [*sorted(self.held), *sorted(self.held_parts)]
 
-    def do_into(self, words: list[str]) -> None:
-        self.do_line(words, "into")
+    def do_step(self, words: list[str]) -> None:
+        self.do_next(words, "into")
 
-    def do_out(self, words: list[str]) -> None:
-        self.do_line(words, "out")
+    def do_finish(self, words: list[str]) -> None:
+        self.do_next(words, "out")
 
     def do_until(self, words: list[str]) -> None:
         points = self.checked(self.points_in(words))
@@ -809,7 +826,7 @@ class Debugger:
             self.say(note)
         self.names.notes.clear()
 
-    def do_go(self, words: list[str]) -> None:
+    def do_continue(self, words: list[str]) -> None:
         self.run([*self.checked(self.points_in(words)), *self.points])
 
     def do_chaos(self, words: list[str]) -> None:
@@ -819,7 +836,7 @@ class Debugger:
 
     def do_profile(self, words: list[str]) -> None:
         with self.world.profile() as p:
-            self.do_go(words)
+            self.do_continue(words)
         self.say(str(p))
 
     def run(self, points: list) -> None:
@@ -847,7 +864,7 @@ class Debugger:
                 thrown = ended.thread.process.object_at(self.world._native.throws(ended.thread.who)[0])
                 self.say(f"about to throw {determino.class_name(thrown)}")
         elif ended.reason == "limit":
-            self.say(f"still running after {ended.steps} steps; run `go` again to continue, or `threads` to inspect threads")
+            self.say(f"still running after {ended.steps} steps; run `continue` again to continue, or `threads` to inspect threads")
             self.say_diagnostics(ended)
         elif ended.reason == "scripted":
             self.say(f"after {ended.steps} steps, {ended.woken} woke up with no script attached")
@@ -869,7 +886,7 @@ class Debugger:
         """Where the exceptions that `catch` named are thrown."""
         return [Point("throws", c) if c else Point("throws") for c in self.catches]
 
-    def do_rgo(self, words: list[str]) -> None:
+    def do_reverse_continue(self, words: list[str]) -> None:
         points = [as_point(p) for p in self.checked(self.points_in(words))] or self.points
         if not points:
             raise Refused("missing target: specify a point or a breakpoint")
@@ -879,19 +896,19 @@ class Debugger:
         self.who, self.number, self.call = at.who, at.who[0], 0
         self.show_place()
 
-    def do_rline(self, words: list[str]) -> None:
+    def do_reverse_next(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
             self.thread.reverse_next_line()
         self.call = 0
         self.show_place()
 
-    def do_rout(self, words: list[str]) -> None:
+    def do_reverse_finish(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
             self.thread.reverse_step_out()
         self.call = 0
         self.show_place()
 
-    def do_rstep(self, words: list[str]) -> None:
+    def do_reverse_stepi(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
             self.thread.reverse_step()
         self.call = 0
@@ -917,13 +934,13 @@ class Debugger:
     def do_replay_next(self, words: list[str]) -> None:
         self.replay(Thread.replay_next_line, words)
 
-    def do_replay_step(self, words: list[str]) -> None:
+    def do_replay_stepi(self, words: list[str]) -> None:
         self.replay(Thread.replay_step, words)
 
     def do_replay_finish(self, words: list[str]) -> None:
         self.replay(Thread.replay_step_out, words)
 
-    def do_begin(self, words: list[str]) -> None:
+    def do_until_thread(self, words: list[str]) -> None:
         self.run([determino.begins(" ".join(words))])
 
     def do_break(self, words: list[str]) -> None:
@@ -965,7 +982,7 @@ class Debugger:
     def do_delete(self, words: list[str]) -> None:
         del self.points[int(words[0])]
 
-    def do_hold(self, words: list[str]) -> None:
+    def do_suspend(self, words: list[str]) -> None:
         # `pool-*` is every thread with such a name, including those that start later.
         parts = [w for w in words if w in PARTS or is_pattern(w)]
         threads = [w for w in words if w not in parts]
@@ -974,17 +991,17 @@ class Debugger:
         self.held_parts.update(parts)
         self.say(f"held: {', '.join(map(str, self.all_held))}")
 
-    def do_free(self, words: list[str]) -> None:
+    def do_resume(self, words: list[str]) -> None:
         threads = [w for w in words if w not in PARTS and not is_pattern(w)]
         if threads or not words:
             self.held.difference_update(t.who for t in self.threads_named(threads))
         self.held_parts.difference_update(words)
 
-    def do_can(self, _: list[str]) -> None:
+    def do_steps(self, _: list[str]) -> None:
         for step in self.world.possible_steps():
             self.say(f"{step:16} {self.world.describe(step)}")
 
-    def do_do(self, words: list[str]) -> None:
+    def do_execute(self, words: list[str]) -> None:
         self.world.step(" ".join(words))
         self.show_place()
 
@@ -998,7 +1015,7 @@ class Debugger:
                 n += 1
             self.say(f"{t.name or who}: {n} steps")
 
-    def do_settle(self, _: list[str]) -> None:
+    def do_flush(self, _: list[str]) -> None:
         self.machine.settle()
         self.says_on(self.number, "settle")
 
@@ -1007,11 +1024,11 @@ class Debugger:
         self.says_on(self.who, "fail", *words[:1])
         self.show_place()
 
-    def says_on(self, what: tuple | int, method: str, *arguments: object) -> None:
+    def says_on(self, what: tuple | int, method: str, *arguments: object, **named: object) -> None:
         """What was done was this method, of a thread, a process or a machine."""
-        self.how = [_export.On(what, method, arguments)]
+        self.how = [_export.On(what, method, arguments, tuple(named.items()))]
 
-    def do_type(self, words: list[str]) -> None:
+    def do_stdin(self, words: list[str]) -> None:
         text = " ".join(words) + "\n"
         self.machine.type(text)
         self.says_on(self.number, "type", text)
@@ -1022,11 +1039,11 @@ class Debugger:
         self.machine.tick(float(words[0]))
         self.says_on(self.number, "tick", float(words[0]))
 
-    def do_clock(self, words: list[str]) -> None:
+    def do_skew_clock(self, words: list[str]) -> None:
         self.machine.shift_clock(float(words[0]))
         self.says_on(self.number, "shift_clock", float(words[0]))
 
-    def do_power(self, _: list[str]) -> None:
+    def do_power_cycle(self, _: list[str]) -> None:
         self.machine.fail_power()
         self.says_on(self.number, "fail_power")
         self.who, self.call = (self.number, 0, 0), 0
@@ -1050,17 +1067,27 @@ class Debugger:
         self.machine.limit_open_files(count)
         self.says_on(self.number, "limit_open_files", count)
 
+    def do_native_memory(self, words: list[str]) -> None:
+        known = {"stop", "report", "reuse", "uninitialized"}
+        if not words or not known.issuperset(words) or {"stop", "report"}.issubset(words):
+            raise Refused("native-memory stop|report [reuse] [uninitialized]")
+        options = {"on_error": "report" if "report" in words else "stop"}
+        chosen = {"reuse_addresses": "reuse" in words, "uninitialized_reads": "uninitialized" in words}
+        options.update({name: True for name, on in chosen.items() if on})
+        self.machine.check_native_memory(**options)
+        self.says_on(self.number, "check_native_memory", **options)
+
     def other_machine(self, words: list[str]) -> determino.Machine:
         n = int(words[0])
         if not 0 <= n < len(self.world.machines) or n == self.number:
             raise Refused(f"there is no other machine {n}")
         return self.world.machines[n]
 
-    def do_cut(self, words: list[str]) -> None:
+    def do_disconnect(self, words: list[str]) -> None:
         self.world.cut(self.machine, self.other_machine(words))
         self.says_on(self.number, "cut", _export.OtherMachine(int(words[0])))
 
-    def do_mend(self, words: list[str]) -> None:
+    def do_reconnect(self, words: list[str]) -> None:
         self.world.mend(self.machine, self.other_machine(words))
         self.says_on(self.number, "mend", _export.OtherMachine(int(words[0])))
 
@@ -1112,7 +1139,7 @@ class Debugger:
             about = self.world.describe(wanted)
             fault = next((f for f in found if f["step"] == wanted), None)
             if fault is None:
-                raise Refused(f"cannot inject fault now: {about}; `faults` lists available faults, and `do STEP` executes any step")
+                raise Refused(f"cannot inject fault now: {about}; `faults` lists available faults, and `execute STEP` executes any step")
         self.world.step(fault["step"])
         self.say(f"did: {fault['step']} {fault['about']}".rstrip())
         self.look_at_one_left()
@@ -1168,20 +1195,20 @@ class Debugger:
             self.world.step(step)
         self.say(f"mended {len(steps)} links: {', '.join(s.removeprefix('mend ') for s in steps)}")
 
-    def do_rot(self, words: list[str]) -> None:
+    def do_flip_bit(self, words: list[str]) -> None:
         if len(words) not in (2, 3) or not all(w.isdigit() for w in words[1:]):
-            raise Refused("specify file, byte offset, and optional bit, e.g. `rot /tmp/state 0 7`")
+            raise Refused("specify file, byte offset, and optional bit, e.g. `flip-bit /tmp/state 0 7`")
         at, bit = int(words[1]), int(words[2]) if words[2:] else 0
         self.machine.flip_bit(words[0], at, bit)
         self.says_on(self.number, "flip_bit", words[0], at, bit)
         self.say(f"flipped bit {bit} of byte {at} of {words[0]}")
 
-    def do_collect(self, words: list[str]) -> None:
+    def do_gc(self, words: list[str]) -> None:
         p = self.process_named([])
         p.collect(soft=words == ["soft"])
         self.says_on((self.number, p.number), "collect", *([True] if words == ["soft"] else []))
 
-    def do_back(self, words: list[str]) -> None:
+    def do_undo(self, words: list[str]) -> None:
         n = int(words[0]) if words else 1
         if not self.undo:
             raise Refused("already at the start of the session")
@@ -1191,13 +1218,13 @@ class Debugger:
         del self.undo[-n:]
         self.show_place()
 
-    def do_keep(self, words: list[str]) -> None:
+    def do_snapshot(self, words: list[str]) -> None:
         if words:
             self.kept[words[0]] = (self.state(), list(self.recorded), self.steps())
         for name, (_, _, steps) in self.kept.items() if not words else ():
             self.say(f"{name}: after {steps} steps")
         if not (words or self.kept):
-            self.say("no snapshots: `keep NAME` saves the current state")
+            self.say("no snapshots: `snapshot NAME` saves the current state")
 
     def do_restore(self, words: list[str]) -> None:
         if words[0] not in self.kept:
@@ -1224,11 +1251,11 @@ class Debugger:
         self.made, self.before, self.did = _export.Made(words[0], is_saved=True), self.world.script(), []
         self.show_place()
 
-    def do_record(self, words: list[str]) -> None:
+    def do_save_commands(self, words: list[str]) -> None:
         with open(words[0], "w", encoding="utf-8") as f:
             f.write("".join(f"{line}\n" for line in self.recorded))
 
-    def do_test(self, words: list[str]) -> None:
+    def do_export_test(self, words: list[str]) -> None:
         self.catch_up()
         if self.made is None:
             raise Refused("initial state of session is unknown")
@@ -1246,11 +1273,11 @@ class Effect(enum.Enum):
     """What a command changes."""
     #: Nothing: it shows something, or keeps it.
     NONE = enum.auto()
-    #: What the debugger looks at, holds or stops at. `record` writes the command.
+    #: What the debugger looks at, holds or stops at. `save-commands` writes the command.
     SESSION = enum.auto()
-    #: The world. `record` writes the command, and `back` goes back over it.
+    #: The world. `save-commands` writes the command, and `undo` goes back over it.
     WORLD = enum.auto()
-    #: The world, and what `record` writes. `back` goes back over it.
+    #: The world, and what `save-commands` writes. `undo` goes back over it.
     HISTORY = enum.auto()
 
 
@@ -1280,49 +1307,50 @@ COMMANDS = {
     "locals": Command(Debugger.do_locals),
     "print": Command(Debugger.do_print, short=("p",)),
     "set": Command(Debugger.do_set, Effect.WORLD),
-    "views": Command(Debugger.do_views),
+    "visibility": Command(Debugger.do_visibility, short=("views",)),
     "gcroot": Command(Debugger.do_gcroot),
-    "why": Command(Debugger.do_why),
-    "look": Command(Debugger.do_look),
+    "stop-reason": Command(Debugger.do_stop_reason, short=("why",)),
+    "info": Command(Debugger.do_info, short=("look",)),
     "state": Command(Debugger.do_state),
     # what changed
     "changes": Command(Debugger.do_changes),
-    "who": Command(Debugger.do_who),
-    "born": Command(Debugger.do_born),
+    "last-write": Command(Debugger.do_last_write, short=("who",)),
+    "allocation-site": Command(Debugger.do_allocation_site, short=("born",)),
     "references": Command(Debugger.do_references, short=("refs",)),
     "traffic": Command(Debugger.do_traffic),
     "accesses": Command(Debugger.do_accesses),
     "conflicts": Command(Debugger.do_conflicts),
     "tag": Command(Debugger.do_tag, Effect.SESSION),
     "untag": Command(Debugger.do_untag, Effect.SESSION),
-    "observe": Command(Debugger.do_observe, Effect.SESSION),
+    "trace": Command(Debugger.do_trace, Effect.SESSION, short=("observe",)),
     # run
-    "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),
-    "line": Command(Debugger.do_line, Effect.WORLD, short=("n", "next")),
-    "into": Command(Debugger.do_into, Effect.WORLD, short=("i",)),
-    "out": Command(Debugger.do_out, Effect.WORLD, short=("o", "finish")),
+    "stepi": Command(Debugger.do_stepi, Effect.WORLD, short=("si",)),
+    "next": Command(Debugger.do_next, Effect.WORLD, short=("n", "line")),
+    "step": Command(Debugger.do_step, Effect.WORLD, short=("s", "into", "i")),
+    "finish": Command(Debugger.do_finish, Effect.WORLD, short=("o", "out")),
     "until": Command(Debugger.do_until, Effect.WORLD, short=("u",)),
-    "go": Command(Debugger.do_go, Effect.WORLD, short=("g", "c")),
+    "continue": Command(Debugger.do_continue, Effect.WORLD, short=("c", "g", "go")),
     "profile": Command(Debugger.do_profile, Effect.WORLD),
-    "hold": Command(Debugger.do_hold, Effect.SESSION),
-    "free": Command(Debugger.do_free, Effect.SESSION),
+    "suspend": Command(Debugger.do_suspend, Effect.SESSION, short=("hold",)),
+    "resume": Command(Debugger.do_resume, Effect.SESSION, short=("free",)),
     "chaos": Command(Debugger.do_chaos, Effect.SESSION),
-    "can": Command(Debugger.do_can),
-    "do": Command(Debugger.do_do, Effect.WORLD),
+    "steps": Command(Debugger.do_steps, short=("can",)),
+    "execute": Command(Debugger.do_execute, Effect.WORLD, short=("do",)),
     "drain": Command(Debugger.do_drain, Effect.WORLD),
-    "settle": Command(Debugger.do_settle, Effect.WORLD),
+    "flush": Command(Debugger.do_flush, Effect.WORLD, short=("settle",)),
     "fail": Command(Debugger.do_fail, Effect.WORLD),
     "delay": Command(Debugger.do_delay, Effect.WORLD),
-    "type": Command(Debugger.do_type, Effect.WORLD),
+    "stdin": Command(Debugger.do_stdin, Effect.WORLD, short=("type",)),
     # what comes from outside
     "tick": Command(Debugger.do_tick, Effect.WORLD),
-    "clock": Command(Debugger.do_clock, Effect.WORLD),
-    "power": Command(Debugger.do_power, Effect.WORLD),
+    "skew-clock": Command(Debugger.do_skew_clock, Effect.WORLD, short=("clock",)),
+    "power-cycle": Command(Debugger.do_power_cycle, Effect.WORLD, short=("power",)),
     "disk-space": Command(Debugger.do_disk_space, Effect.WORLD),
     "disk-latency": Command(Debugger.do_disk_latency, Effect.WORLD),
     "open-files": Command(Debugger.do_open_files, Effect.WORLD),
-    "cut": Command(Debugger.do_cut, Effect.WORLD),
-    "mend": Command(Debugger.do_mend, Effect.WORLD),
+    "native-memory": Command(Debugger.do_native_memory, Effect.WORLD),
+    "disconnect": Command(Debugger.do_disconnect, Effect.WORLD, short=("cut",)),
+    "reconnect": Command(Debugger.do_reconnect, Effect.WORLD, short=("mend",)),
     "latency": Command(Debugger.do_latency, Effect.WORLD),
     "bandwidth": Command(Debugger.do_bandwidth, Effect.WORLD),
     "kill": Command(Debugger.do_kill, Effect.WORLD),
@@ -1330,31 +1358,31 @@ COMMANDS = {
     "faults": Command(Debugger.do_faults, Effect.WORLD, shows_alone=True),
     "partition": Command(Debugger.do_partition, Effect.WORLD),
     "heal": Command(Debugger.do_heal, Effect.WORLD),
-    "rot": Command(Debugger.do_rot, Effect.WORLD),
-    "collect": Command(Debugger.do_collect, Effect.WORLD),
+    "flip-bit": Command(Debugger.do_flip_bit, Effect.WORLD, short=("rot",)),
+    "gc": Command(Debugger.do_gc, Effect.WORLD, short=("collect",)),
     # points
     "break": Command(Debugger.do_break, Effect.SESSION, short=("b",)),
     "watch": Command(Debugger.do_watch, Effect.SESSION),
     "catch": Command(Debugger.do_catch, Effect.SESSION),
     "delete": Command(Debugger.do_delete, Effect.SESSION),
-    "begin": Command(Debugger.do_begin, Effect.WORLD),
+    "until-thread": Command(Debugger.do_until_thread, Effect.WORLD, short=("begin",)),
     # reverse execution
-    "rline": Command(Debugger.do_rline, Effect.WORLD, short=("rn", "reverse-next")),
-    "rout": Command(Debugger.do_rout, Effect.WORLD, short=("ro", "reverse-finish")),
-    "rstep": Command(Debugger.do_rstep, Effect.WORLD, short=("rs", "reverse-step")),
-    "rgo": Command(Debugger.do_rgo, Effect.WORLD, short=("rc", "reverse-continue")),
+    "reverse-next": Command(Debugger.do_reverse_next, Effect.WORLD, short=("rn", "rline")),
+    "reverse-finish": Command(Debugger.do_reverse_finish, Effect.WORLD, short=("rf", "ro", "rout")),
+    "reverse-stepi": Command(Debugger.do_reverse_stepi, Effect.WORLD, short=("rsi", "rs", "rstep")),
+    "reverse-continue": Command(Debugger.do_reverse_continue, Effect.WORLD, short=("rc", "rgo")),
     "replay-continue": Command(Debugger.do_replay_continue, Effect.WORLD),
     "replay-next": Command(Debugger.do_replay_next, Effect.WORLD),
-    "replay-step": Command(Debugger.do_replay_step, Effect.WORLD),
+    "replay-stepi": Command(Debugger.do_replay_stepi, Effect.WORLD),
     "replay-finish": Command(Debugger.do_replay_finish, Effect.WORLD),
-    "back": Command(Debugger.do_back),
-    "keep": Command(Debugger.do_keep),
+    "undo": Command(Debugger.do_undo, short=("back",)),
+    "snapshot": Command(Debugger.do_snapshot, short=("keep",)),
     "restore": Command(Debugger.do_restore, Effect.HISTORY),
     "save": Command(Debugger.do_save),
     "load": Command(Debugger.do_load, Effect.HISTORY),
     "script": Command(Debugger.do_script),
-    "record": Command(Debugger.do_record),
-    "test": Command(Debugger.do_test),
+    "save-commands": Command(Debugger.do_save_commands, short=("record",)),
+    "export-test": Command(Debugger.do_export_test, short=("test",)),
     "machine": Command(Debugger.do_machine, Effect.SESSION),
 }
 FULL_NAMES = {short: name for name, command in COMMANDS.items() for short in command.short}
@@ -1516,7 +1544,7 @@ def main(args: list[str]) -> int:
     p.add_argument("--gc", action="store_true", help="allow garbage collection to run at any point")
     p.add_argument("--source", help="root directories of Java source packages")
     p.add_argument("--no-observe", action="store_true",
-                   help="do not record writes and allocations, which `who` and `born` show")
+                   help="do not record writes and allocations, which `last-write` and `allocation-site` show")
     p.add_argument("--screen", action="store_true", help="full-screen debugger; the default in a terminal")
     p.add_argument("--line", action="store_true", help="line debugger: reads commands from a prompt or standard input")
     p.add_argument("--commands", help="file of initial commands for the line debugger")

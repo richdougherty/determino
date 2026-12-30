@@ -10,8 +10,58 @@ sys.path.insert(0, str(ROOT / "python"))
 import determino  # noqa: E402
 
 PAGE = ROOT / "docs" / "reference" / "python.md"
-CLASSES = ["World", "Machine", "Process", "ScriptedProcess", "File", "Server", "Connection", "DatagramPeer", "Replayed", "DroppedReplies", "DroppedReply", "Reply", "FailedSyscalls", "FailedSyscall", "FileSyscall", "PowerCuts", "PowerCut", "Thread", "Call", "Object", "Array", "Ended", "Rest", "Waits", "MonitorState", "HeapUsage", "ClockState", "SocketState", "Sockets", "Fault", "Traffic", "NetworkSummary", "Flow", "Datagram", "Accesses", "AccessSummary", "Conflict", "Race", "LostUpdate", "Access", "Profile", "Steps", "Compiled", "Clearable", "IdleLocal", "Point"]
-POINTS = ["begins", "says", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "blocks", "line", "instruction", "place", "creates", "text"]
+CLASSES = [
+    "World",
+    "Machine",
+    "Process",
+    "ScriptedProcess",
+    "File",
+    "Server",
+    "Connection",
+    "DatagramPeer",
+    "Replayed",
+    "DroppedReplies",
+    "DroppedReply",
+    "Reply",
+    "FailedSyscalls",
+    "FailedSyscall",
+    "FileSyscall",
+    "PowerCuts",
+    "PowerCut",
+    "Thread",
+    "Call",
+    "Object",
+    "Array",
+    "Ended",
+    "Rest",
+    "Waits",
+    "MonitorState",
+    "NativeBlock",
+    "NativeSite",
+    "NativeAccessError",
+    "HeapUsage",
+    "ClockState",
+    "SocketState",
+    "Sockets",
+    "Fault",
+    "Traffic",
+    "NetworkSummary",
+    "Flow",
+    "Datagram",
+    "Accesses",
+    "AccessSummary",
+    "Conflict",
+    "Race",
+    "LostUpdate",
+    "Access",
+    "Profile",
+    "Steps",
+    "Compiled",
+    "Clearable",
+    "IdleLocal",
+    "Point",
+]
+POINTS = ["begins", "says", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "allocates_memory", "frees_memory", "uses_memory", "blocks", "line", "instruction", "place", "creates", "text"]
 OF_OBJECTS = ["class_name", "address", "fields"]
 
 
@@ -79,6 +129,8 @@ def page():
             "## Errors", "", f"**`DeterminoError`**: {said(determino.DeterminoError)}", "",
             f"**`NotReached`**: {said(determino.NotReached)}", "",
             "**`NotModelled`**: the program wants something that isn't emulated; the message names it.", "",
+            "**`NativeMemoryError`**: the program used [memory outside the heap](../guides/native-memory.md) wrongly; the message says "
+            "which thread, where, and where the block was allocated and freed.", "",
             "## Names", "", "**`CHOICES`**, for `Machine.compile`: " + ", ".join(f"`{c}`" for c in determino.CHOICES) + ".", "",
             "**`COMPONENTS`**, for `Machine.look`: " + ", ".join(f"`{c}`" for c in determino.COMPONENTS) + "."]
     return "\n".join(out) + "\n"

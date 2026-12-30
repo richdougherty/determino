@@ -35,9 +35,10 @@ impl ThreadState {
 pub struct Waits {
     pub who: Who,
     pub state: ThreadState,
-    /// The monitor or the lock, as `java.lang.Object@4711`.
+    /// The monitor or the lock, as `java.lang.Object@4711`, or `initialization of A`, where another thread is initializing
+    /// a class that this one needs. The state is then `Runnable`, as a JVM has it.
     pub on: Option<String>,
-    /// The thread that has it.
+    /// The thread that has it, or that initializes the class.
     pub owner: Option<Who>,
 }
 
@@ -105,6 +106,11 @@ impl World {
                     let on = (what != 0).then(|| process.place(what as u64));
                     all.push(Waits { who: (m, p, t), state, on, owner: owner.map(|o| (m, p, o)) });
                 }
+                for (t, class, other) in process.classes_ahead() {
+                    if let Some(w) = all.iter_mut().find(|w| w.who == (m, p, t)) {
+                        (w.on, w.owner) = (Some(format!("initialization of {class}")), Some((m, p, other)));
+                    }
+                }
                 let ends = (0..process.threads.len() as u32).map(|t| (m, p, t)).filter(|t| self.ends_jvm(*t));
                 let ends: Vec<Who> = ends.filter(|t| all.iter().all(|w| w.who != *t)).collect();
                 all.extend(ends.iter().map(|t| Waits { who: *t, state: ThreadState::Runnable, on: None, owner: None }));
@@ -114,7 +120,8 @@ impl World {
         all
     }
 
-    /// The threads that wait for one another in a circle, for monitors or for the locks of `java.util.concurrent`.
+    /// The threads that wait for one another in a circle, for monitors, for the locks of `java.util.concurrent`,
+    /// or for classes that another initializes.
     pub fn deadlocked(&self) -> Vec<Who> {
         let mut all = vec![];
         for (m, machine) in (0..).zip(&self.machines) {
@@ -184,7 +191,14 @@ impl World {
             }
             Rest::Waits => "blocked: the threads wait for events that nothing in this world can cause\n".to_string(),
         };
-        for w in self.waits().into_iter().filter(|w| w.state != ThreadState::Runnable) {
+        for w in self.waits().into_iter().filter(|w| w.state != ThreadState::Runnable || w.owner.is_some()) {
+            if let (ThreadState::Runnable, Some(owner), Some(on)) = (w.state, w.owner, &w.on) {
+                let process = &self.machines[w.who.0 as usize].processes[w.who.1 as usize];
+                let own = process.initializes(w.who.2);
+                let own = if own.is_empty() { String::new() } else { format!("initializing {}, ", own.join(", ")) };
+                out += &format!("  {} {own}waiting for {on} by {}\n", name(w.who), name(owner));
+                continue;
+            }
             let state = w.state.name();
             let on = w.on.map_or(String::new(), |on| format!(" on {on}"));
             let owner = w.owner.map_or(String::new(), |o| format!(", held by {}", name(o)));

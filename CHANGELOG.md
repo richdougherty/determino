@@ -1,5 +1,21 @@
 # Changes
 
+## 0.91.0, 31 December 2026
+
+- [Off-heap memory is checked](docs/guides/native-memory.md): a use after free, an access outside a block, a double or invalid free, and an access after unmapping stop the run with `NativeMemoryError` (Java `NativeMemoryException`). The message says which thread did it and where, and where the block was allocated and freed. This covers `Unsafe.allocateMemory`, direct buffers, arenas, and mapped files. **Changed:** these cases raised `NotModelled` before.
+- `machine.check_native_memory` lets a run continue and collect the errors, gives freed addresses to later allocations so that a stale address reads another owner's data, and detects reads of uninitialized memory.
+- `process.native_blocks` lists the live blocks with their address, size, and place of allocation. The points `"allocates memory"`, `"frees memory"`, and `"uses memory"` stop a thread at them.
+- `Unsafe.reallocateMemory` works.
+- A run that ends because static initializers wait for each other is reported as a deadlock, with the classes: `"left" initializing A, waiting for initialization of B by "right"`. `world.waits()` gives `initialization of B` and the thread that initializes it. See [a deadlock of static initializers](docs/guides/debugger.md#a-deadlock-of-static-initializers).
+- **Changed:** the debugger's commands have the names that `gdb` and IDEs use. The old names still work, except where noted:
+  - `step` (`s`) steps into calls, as in `gdb`, and `stepi` (`si`) executes a single step. **`step` did a single step before**, so a saved command file that uses it needs `stepi`. `next` and `step` take a count.
+  - `next` was `line`, `finish` was `out`, `continue` was `go`, `suspend` and `resume` were `hold` and `free`, `until-thread` was `begin`.
+  - `reverse-next`, `reverse-finish`, `reverse-stepi` and `reverse-continue` were `rline`, `rout`, `rstep` and `rgo`. `reverse-stepi` and `replay-stepi` replace `reverse-step` and `replay-step`, which are gone.
+  - `info` was `look`, `visibility` was `views`, `stop-reason` was `why`, `steps` and `execute` were `can` and `do`, `flush` was `settle`.
+  - `last-write` was `who`, `allocation-site` was `born`, `trace` was `observe`, `undo` was `back`, `snapshot` was `keep`.
+  - `stdin` was `type`, `skew-clock` was `clock`, `power-cycle` was `power`, `disconnect` and `reconnect` were `cut` and `mend`, `flip-bit` was `rot`, `gc` was `collect`, `save-commands` was `record`, `export-test` was `test`.
+- HotSpot throws `IllegalMonitorStateException` where a method returns without leaving [a monitor that one of its blocks entered](docs/reference/emulated/jvm.md#threads-and-monitors). OpenJ9 keeps the monitor locked, as the real one does.
+
 ## 0.90.0, 31 December 2026
 
 - `world.monitors()`, `process.heap_usage`, `machine.clock` and `machine.disk_latency` in Python, and the same in JavaScript (`heapUsage`, `diskLatency`), return as data what `look` prints as text.

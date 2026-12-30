@@ -264,7 +264,7 @@ impl World {
 
 impl Process {
     /// The name that a Thread object has.
-    pub(super) fn thread_object_name(&self, object: i64) -> Option<String> {
+    pub(crate) fn thread_object_name(&self, object: i64) -> Option<String> {
         let jvm = self.jvm()?;
         match jvm.thing(object, &self.memory)? {
             HeapObject::Object(_, fields) => match fields.iter().find(|f| f.0 == "name")?.1 {

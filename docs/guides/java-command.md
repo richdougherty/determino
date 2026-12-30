@@ -53,7 +53,7 @@ determino-java --save crash -cp target/classes Main
 python3 -m determino --load crash
 ```
 
-In the debugger, `rgo`, `rline`, and the other commands [go back from the end](debugger.md#step-backwards-in-time) to where the program failed. [VS Code opens it](vs-code.md#save-and-share-a-session) as well, and you can share the file with someone else.
+In the debugger, `reverse-continue`, `reverse-next`, and the other commands [go back from the end](debugger.md#step-backwards-in-time) to where the program failed. [VS Code opens it](vs-code.md#save-and-share-a-session) as well, and you can share the file with someone else.
 
 For a real-world run, the file stores everything that came from outside: data read from files, connections, and the terminal, plus the time. You can step through it anywhere with the same JDK, without touching anything on that machine.
 

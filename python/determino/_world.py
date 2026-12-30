@@ -87,8 +87,9 @@ class Waits:
     """A thread of a JVM and what it waits for.
 
     state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as `java.lang.Thread.State` names them.
-    on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any.
-    owner: the thread that has that monitor or lock, if one has."""
+    on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any; or `initialization of A`, if
+        another thread is initializing the class A, which it needs. The state is then RUNNABLE, as a JVM has it.
+    owner: the thread that has that monitor or lock, or that initializes the class, if one does."""
 
     def __init__(self, thread: Thread, state: str, on: Optional[str], owner: Optional[Thread]):
         self.thread, self.state, self.on, self.owner = thread, state, on, owner

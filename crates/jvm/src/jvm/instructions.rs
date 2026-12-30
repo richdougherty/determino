@@ -472,6 +472,9 @@ pub enum Ins {
     /// How many bytes: an address outside the heap.
     Allocate,
     Free,
+    /// An address outside the heap and how many bytes that block is to have: how many it had, and whether it has them now
+    /// where it is.
+    Resize,
     /// Object and offset, how many, a byte: stores it in all of them.
     StoreBytes,
     Sys(Sys),

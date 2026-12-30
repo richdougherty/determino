@@ -254,6 +254,26 @@ abstract class AbstractProcess {
         return world.ask("references", id, object.address(), limit);
     }
 
+    /**
+     * The live blocks of memory outside the heap, by address: those of {@code Unsafe.allocateMemory}, and so of direct buffers
+     * and arenas, then the mapped files. The JDK has some of its own.
+     */
+    public List<NativeBlock> nativeBlocks() {
+        List<String> found = world.ask("native blocks", id);
+        List<NativeBlock> blocks = new ArrayList<>();
+        for (int i = 0; i < found.size(); i += 5) {
+            List<String> calls = found.get(i + 4).isEmpty() ? List.of() : List.of(found.get(i + 4).split("\n"));
+            blocks.add(new NativeBlock(Long.parseLong(found.get(i)), Long.parseLong(found.get(i + 1)),
+                    Boolean.parseBoolean(found.get(i + 2)), found.get(i + 3), calls));
+        }
+        return List.copyOf(blocks);
+    }
+
+    /** What the program did wrong with native memory so far, oldest first. See {@link Machine#checkNativeMemory}. */
+    public List<String> nativeMemoryErrors() {
+        return world.ask("native errors", id);
+    }
+
     /** What is at an address: null for 0, a String, or an EmulatedObject. */
     public Object objectAt(long address) {
         return value("reference", Long.toString(address));

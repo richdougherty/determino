@@ -259,6 +259,8 @@ test("monitors, heap and clock as data", () => {
   assert.equal(lock().entryCount, 1);
   assert.ok(lock().owner.name);
   assert.ok(machine.heapUsage.used > 0 && machine.heapUsage.limit === null);
+  const [objects, bytes] = machine.heapUsage.allocationStats["java.lang.Thread"];
+  assert.ok(objects >= 1 && bytes > objects);
   assert.ok(machine.clock.cycles > 0);
   assert.equal(machine.diskLatency, 0);
 });

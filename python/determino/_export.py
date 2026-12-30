@@ -63,6 +63,7 @@ class On(NamedTuple):
     what: Union[Who, int, tuple[int, int]]
     method: str
     arguments: tuple[Any, ...] = ()
+    named: tuple[tuple[str, Any], ...] = ()
 
 
 How = Union[Until, Steps, NextLine, Go, On]
@@ -273,6 +274,7 @@ class Python(Writer):
                 f"world.machines[{h.what}]" if isinstance(h.what, int) else \
                 f"world.machines[{h.what[0]}].processes[{h.what[1]}]"
             arguments = ", ".join(f"world.machines[{a.number}]" if isinstance(a, OtherMachine) else python_value(a) for a in h.arguments)
+            arguments += "".join(f", {n}={python_value(a)}" for n, a in h.named) if arguments else ", ".join(f"{n}={python_value(a)}" for n, a in h.named)
             self.body.append(f"{what}.{h.method}({arguments})" if h.method not in ("cut", "mend", "set_latency", "set_bandwidth") else
                              f"world.{h.method}({what}, {arguments})")
 

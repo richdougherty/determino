@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 #: The pages in their order. The first ten have the keys 1 to 9 and 0.
 PAGES = ("SOURCE", "THREADS", "STEPS", "MEMORY", "HEAP", "COMPILER", "OS", "DISK", "NETWORK", "STATE", "CLASSES", "CLOCK",
          "CONSOLE")
-#: What a page shows of the current machine: headings, and under each a component as `look` gives it.
+#: What a page shows of the current machine: headings, and under each a component as `info` gives it.
 LOOKS = {
     "THREADS": (("LOCKS", "locks"), ("MACHINES", "machines")),
     "MEMORY": (("PROCESSORS", "processors"), ("PENDING STORES", "stores")),
@@ -79,8 +79,8 @@ VIEW         1-9, 0  pages SOURCE to STATE   tab, shift-tab  next, previous page
 BREAKPOINTS  b  toggle at the cursor's line (SOURCE)    :break Till.pay    :break Till:15
              :watch [changes] Class.field    :catch [CLASS]    :delete N
 FAULTS       F  FAULTS: list the faults that can be injected; enter injects one
-             :partition 0,1 2   :heal   :rot FILE BYTE [BIT]   :tick SECONDS   :power   :kill
-OTHER        :  enter a command, such as :print x   :who Till.balance   :why   :help
+             :partition 0,1 2   :heal   :flip-bit FILE BYTE   :tick SECONDS   :power-cycle   :kill
+OTHER        :  enter a command, such as :print x  :last-write Till.balance  :stop-reason  :help
              ?  close this page           q  quit"""
 #: The pages whose lines the cursor chooses from: there `/` goes to the next line with a text, and all lines stay.
 JUMPS = ("SOURCE", "STATE", "STEPS", "THREADS", "SNAPSHOTS", "CHANGES", "FAULTS", "HELP")
@@ -439,7 +439,7 @@ class Screen:
                 name = f"{s.get('name', ''):<{names}}  " if part == "thread" and names else ""
                 rows.append((f"{s['step']:<{width}}  {name}{self.about_step(s)}", ""))
                 self.row_steps.append(s)
-        return rows or [("no more steps possible: `:why` shows why", "")]
+        return rows or [("no more steps possible: `:stop-reason` shows why", "")]
 
     def about_step(self, s: dict) -> str:
         """What a step does. Of a thread's next step: where the thread is, and the step as the status line names it."""
@@ -453,7 +453,7 @@ class Screen:
         width = max((len(k["name"]) for k in kept), default=0)
         rows: list[Row] = [(f"SNAPSHOTS  now at step {self.steps_done}", "head")]
         rows += [(f"{k['name']:<{width}}  after {k['steps']} steps", "") for k in kept]
-        return rows + ([] if kept else [("  none: K saves one, and `:keep NAME` saves one with a name", "")])
+        return rows + ([] if kept else [("  none: K saves one, and `:snapshot NAME` saves one with a name", "")])
 
     def changes_rows(self) -> list[Row]:
         """What the last move changed: values in memory, new objects, threads and the console, each under its heading."""
@@ -508,7 +508,7 @@ class Screen:
         """This moment is kept under the next number that no kept moment has."""
         names = {k["name"] for k in self.client.request("worldPlaces")["places"]}
         name = next(str(n) for n in range(1, len(names) + 2) if str(n) not in names)
-        self.do_command(f"keep {name}")
+        self.do_command(f"snapshot {name}")
         self.why = f"kept as {name}: k lists the snapshots"
 
     def on_a_row(self, rows: list, wanted: object = None, by: int = 1) -> None:
@@ -742,7 +742,7 @@ class Screen:
     def undo(self) -> None:
         """Back to before the last key or command that moved the program."""
         self.did = ""
-        self.do_command("back")
+        self.do_command("undo")
 
     def to_call(self, n: int) -> None:
         if 0 <= n < len(self.frames):
@@ -772,7 +772,7 @@ class Screen:
         at = self.lines.get("STEPS", 0)
         step = self.row_steps[at] if at < len(self.row_steps) else None
         if step is not None:
-            self.do_command(f"do {step['step']}")
+            self.do_command(f"execute {step['step']}")
             self.did = f"{step['step']} {step['about']}".strip()
             names = [s and s["step"] for s in self.row_steps]
             self.on_a_row(names, step["step"])

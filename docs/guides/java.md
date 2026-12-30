@@ -111,6 +111,7 @@ The table below maps Python calls to their Java equivalents:
 | `thread.until("ArrayList.add from Till.pay")` | `thread.until(Point.method("ArrayList.add", "Till.pay"))` |
 | `world.run(until="throws")`, `"throws IllegalStateException"` | `world.run().until(Point.throwsException()).go()`, `Point.throwsException("IllegalStateException")` |
 | `world.run(until="changes file /data/")` | `world.run().until(Point.changesFile("/data/")).go()` |
+| `world.run(until=determino.frees_memory(at))` | `world.run().until(Point.freesMemory(at)).go()` |
 | `world.run(until="reads socket")`, `"writes socket 7000"` | `world.run().until(Point.readsSocket()).go()`, `Point.writesSocket(7000)` |
 | `world.observe()`, `world.traffic()`, `world.traffic(7000)` | `world.observe(true)`, `world.traffic()`, `world.traffic(7000)`: a list of `Traffic` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |

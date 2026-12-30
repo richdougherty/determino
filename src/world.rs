@@ -396,6 +396,10 @@ impl World {
             Step::Rot(m, n, at, bit) => {
                 return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.rot(n, at as usize, bit)))
             }
+            Step::NativeMemory(m, n) => match self.machines.get_mut(m as usize) {
+                Some(m) => m.set_native_checks(crate::jvm::native_memory::NativeChecks::of_bits(n)),
+                None => return Ok(false),
+            },
             Step::OpenFiles(m, n) => match self.machines.get_mut(m as usize) {
                 Some(m) => m.most_open = usize::try_from(n).unwrap_or(crate::os::MOST_OPEN),
                 None => return Ok(false),

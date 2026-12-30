@@ -338,7 +338,7 @@ pub(crate) enum Left {
 }
 
 impl Sys {
-    fn operands(self) -> usize {
+    pub fn operands(self) -> usize {
         match self {
             Sys::Read { at } | Sys::Write { at } => 4 + at as usize,
             Sys::Open | Sys::OpenFor | Sys::Seek | Sys::Random => 3,

@@ -479,3 +479,18 @@ fn the_preview_features_of_a_jdk_25_give_a_real_jvms_output() {
         assert_eq!(w.console(0), expected);
     }
 }
+
+/// As the real ones of 21 and 25 do, HotSpot and OpenJ9.
+#[test]
+fn hotspot_throws_where_a_method_leaves_a_blocks_monitor_locked_and_openj9_keeps_it() {
+    let refused = |name: &str| format!("{name} java.lang.IllegalMonitorStateException in {name}\nfalse false\n");
+    let hotspot: String = ["returns", "throwsOut", "two"].map(refused).concat();
+    let own = "returns 1\ntrue false\nthrowsOut java.lang.IllegalArgumentException: its own in throwsOut\ntrue false\n";
+    for (jvm, wanted) in [("hotspot", hotspot), ("openj9", format!("{own}two 2\ntrue true\n"))] {
+        let mut w = from_the_start(CLASSES, "OpenMonitors", Memory::plain());
+        w.machines[0].set_jvm(jvm).unwrap();
+        let mut w = start(w);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), wanted, "{jvm}");
+    }
+}

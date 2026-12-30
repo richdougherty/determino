@@ -25,6 +25,9 @@ pub(crate) const NATIVE: u16 = 0x100;
 pub(crate) const IS_INTERFACE: u16 = 0x200;
 pub const ABSTRACT: u16 = 0x400;
 
+/// How the names of the methods begin that initialize classes; the class's name comes after it.
+pub(crate) const INITIALIZATION: &str = "initialization of ";
+
 /// What an instruction's name turned out to be.
 pub(crate) enum Found {
     /// The instruction from now on, for everybody.
@@ -158,6 +161,15 @@ impl Jvm {
         self.made(&name, 0, 0, code)
     }
 
+    /// It leaves the monitor that it is given, and throws an exception for that in the method that calls it.
+    pub(crate) fn leaves_and_throws(&mut self) -> u32 {
+        let class = "java/lang/IllegalMonitorStateException";
+        let new = self.refer(Ref::New(class.into()));
+        let init = self.refer(call(SPECIAL, class, "<init>()V"));
+        let code = vec![Ins::Local(0), Ins::Leave, new, Ins::Dup(1, 0), init, Ins::Throw];
+        self.made("throw after leaving a monitor", 1, 1, code)
+    }
+
     pub(crate) fn needs_init(&self, c: u32, thread: u32) -> bool {
         !matches!(self.classes[c as usize].init, Init::Done) && self.classes[c as usize].init != Init::By(thread)
     }
@@ -167,7 +179,7 @@ impl Jvm {
     pub(crate) fn initializer(&mut self, c: u32) -> u32 {
         let of = &self.classes[c as usize];
         let class = of.name.clone();
-        let name = format!("initialization of {class}");
+        let name = format!("{INITIALIZATION}{class}");
         if let Some(m) = self.method_names.get(name.as_str()) {
             return *m;
         }

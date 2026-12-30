@@ -29,7 +29,7 @@ impl World {
     }
 
     /// Is each thread that a point is for blocked by one that stands still, or by one that is blocked so itself? Only a
-    /// monitor counts: whoever waits for a lock can be interrupted.
+    /// monitor counts, or a class that is being initialized: whoever waits for a lock can be interrupted.
     pub(super) fn is_blocked(&self, run: &Run) -> bool {
         if run.points.is_empty() || run.points.iter().any(|p| p.0.is_empty()) {
             return false;
@@ -42,7 +42,7 @@ impl World {
                 if self.is_held(run, who) {
                     return true;
                 }
-                let of = waits.iter().find(|w| w.who == who && w.state == ThreadState::Blocked);
+                let of = waits.iter().find(|w| w.who == who && (w.state == ThreadState::Blocked || is_for_class(w)));
                 let Some(owner) = of.and_then(|w| w.owner) else { return false };
                 who = owner;
             }
@@ -78,6 +78,11 @@ impl World {
         }
         misses_method(&jvms, wanted, line)
     }
+}
+
+/// A JVM calls a thread that waits for a class runnable.
+fn is_for_class(w: &Waits) -> bool {
+    w.state == ThreadState::Runnable && w.owner.is_some()
 }
 
 /// A class as whoever writes a point names it.

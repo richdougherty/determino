@@ -11,6 +11,7 @@ pub mod inotify;
 pub(crate) mod jvm_process;
 pub mod locks;
 pub mod monitors;
+pub mod native_memory;
 pub(crate) mod net_calls;
 mod open;
 pub mod partial_io;
@@ -694,6 +695,7 @@ impl Machine {
         }
         match r {
             Request::Own
+            | Request::BadFree(_)
             | Request::Fill { .. }
             | Request::ClearInterrupt
             | Request::Clock(_)
@@ -831,8 +833,9 @@ impl Machine {
             if at.is_some_and(|at| self.processes[p as usize].memory.space.is_past_end(at)) {
                 return Ok(Answer::Error("EFAULT".into()));
             }
-            return Err(Stop(format!("memory that is no longer mapped, or is past the end of its file: {r:?}")));
+            return Err(self.processes[p as usize].uses_no_mapping(t, &r));
         }
+        self.processes[p as usize].looks_at_native(t, &r)?;
         let process = &mut self.processes[p as usize];
         // The thread stays where it is.
         let instruction = if process.memory.sends_barriers() { r.instruction() } else { None };
@@ -842,6 +845,7 @@ impl Machine {
         }
         match r {
             Request::Own => Ok(Answer::Own),
+            Request::BadFree(_) => Ok(Answer::Done),
             r if r.is_of_a_monitor() => process.asks_a_monitor(t, r, way, |d| self.clocks.reached(&self.counter, d)),
             Request::Load { at, size, order, base, leads, address } => {
                 let (value, known) = process.memory.read(t, at, size, order, base, leads, address, way);

@@ -29,11 +29,16 @@ static JDKS: Mutex<Option<HashMap<String, Image>>> = Mutex::new(None);
 /// Why there is no answer: not modelled, or asked wrongly.
 enum Failure {
     NotModelled(String),
+    /// The program used memory outside the heap wrongly.
+    NativeMemory(String),
     Wrong(String),
 }
 
 impl From<Stop> for Failure {
     fn from(s: Stop) -> Failure {
+        if s.is_an_error_of_the_program() {
+            return Failure::NativeMemory(s.0);
+        }
         Failure::NotModelled(s.0)
     }
 }
@@ -502,6 +507,19 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let found = w.evaluate(who(t)?, number(call)?, text, &[]).map_err(Failure::Wrong)?;
             value_words(found.value).to_vec()
         }
+        // Five words of each: address, size, whether it is of a file, who allocated it and in which calls.
+        ("native blocks", [p]) => {
+            let words = |b: determino::os::native_memory::BlockShown| {
+                let numbers = [b.at.to_string(), b.size.to_string(), b.mapped.to_string()];
+                numbers.into_iter().chain([b.allocated.thread, b.allocated.calls.join("\n")])
+            };
+            let (m, p) = of_process(w, p)?;
+            w.machines[m as usize].processes[p as usize].native_blocks().into_iter().flat_map(words).collect()
+        }
+        ("native errors", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            w.machines[m as usize].processes[p as usize].native_errors().iter().map(|e| e.to_string()).collect()
+        }
         ("references", [p, object, most]) => w.named_references_to(of_process(w, p)?, number(object)?, number(most)?),
         ("address", [p, name]) => {
             w.address_of_static(of_process(w, p)?, name).map(|a| a.to_string()).into_iter().collect()
@@ -727,6 +745,7 @@ pub extern "system" fn Java_nz_rd_determino_world_Native_ask<'l>(
         let all = match answer(world, &what, &words) {
             Ok(all) => std::iter::once("yes".to_string()).chain(all).collect(),
             Err(Failure::NotModelled(why)) => vec!["not modelled".into(), why],
+            Err(Failure::NativeMemory(why)) => vec!["native memory".into(), why],
             Err(Failure::Wrong(why)) => vec!["wrong".into(), why],
         };
         let answer = JObjectArray::<JString>::new(env, all.len(), JString::null())?;

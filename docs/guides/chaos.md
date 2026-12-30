@@ -86,6 +86,6 @@ With [`determino-java`](java-command.md), also for a program that uses this comp
 determino-java --chaos 1 -cp classes Hasty
 ```
 
-In the [debugger](debugger.md), `chaos 1` applies to each `go` from then on, until `chaos off`.
+In the [debugger](debugger.md), `chaos 1` applies to each `continue` from then on, until `chaos off`.
 
 In a program that uses this computer, the clock and the network are real, so the same seed does not repeat the run. Chaos then affects threads, memory, waits, and the size of reads and writes.

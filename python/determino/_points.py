@@ -62,6 +62,24 @@ def changes_file(path: str = "") -> Point:
     return Point("file", path)
 
 
+def allocates_memory(size: Optional[int] = None) -> Point:
+    """An allocation outside the heap, before it is made: by `Unsafe.allocateMemory`, as for a direct buffer or an arena, or a
+    mapping of a file. With a size in bytes, only one of that size."""
+    return Point("allocates", "memory", "" if size is None else size)
+
+
+def frees_memory(address: Optional[int] = None) -> Point:
+    """A free of native memory, or an unmapping, before it is done. With an address, only of that block:
+    `frees_memory(block.address)`, where `block` is one of `Process.native_blocks`."""
+    return Point("frees", "memory", "" if address is None else address)
+
+
+def uses_memory(address: Optional[int] = None) -> Point:
+    """A load, store, swap, free, or write by a system call that uses native memory, before it is done. With the address of a
+    block, only one that touches this block."""
+    return Point("uses", "memory", "" if address is None else address)
+
+
 def blocks(name: str = "") -> Point:
     """The thread cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time.
     With a name, only for a monitor or a lock of this class: `blocks("Till")`, `blocks("ReentrantLock")`. `World.waits` says
@@ -125,7 +143,7 @@ def as_point(p: Union[Point, str]) -> Point:
     """`Class.method`, `Class.method:12`, `Class:12`, `Class.method@16`, a step: `store Class.field`, `new Class`,
     `begins NAME`, `ends` or `says WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
     Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port; `changes file`,
-    and the beginning of a path after it; `blocks`, and the class of a lock after it."""
+    and the beginning of a path after it; `allocates memory`, `frees memory` or `uses memory`, and a number after it; `blocks`, and the class of a lock after it."""
     if isinstance(p, Point):
         return p
     return Point(*point_words(p))

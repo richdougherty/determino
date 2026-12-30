@@ -4,6 +4,7 @@ use super::*;
 use crate::guest::scripted::{self, Scripted};
 use crate::guest::toy::{self, Toy};
 use crate::guest::{Answer, Bytes, Request, Stop};
+use crate::jvm::native_memory::SUSPECT;
 use crate::jvm::{self, Jvm};
 use crate::memory::Memory;
 use crate::os::monitors::Monitors;
@@ -63,6 +64,18 @@ pub enum Body {
     Jvm(jvm::Thread),
     Toy(toy::Thread),
     Scripted(scripted::Thread),
+}
+
+/// The request with its address as it is, for whoever shows or does it: [`Process::looks_at_native`] knows by itself what
+/// is outside the heap. One that is in no block stays marked.
+#[inline]
+fn untagged(jvm: &Jvm, mut r: Request) -> Request {
+    match &mut r {
+        Request::Load { at, .. } | Request::Store { at, .. } => *at = jvm.unmarked(*at),
+        Request::Swap(s) => s.at = jvm.unmarked(s.at),
+        _ => {}
+    }
+    r
 }
 
 impl Process {
@@ -208,7 +221,7 @@ impl Process {
             return Ok(None);
         }
         match (&self.program, &thread.body) {
-            (Program::Jvm(j), Body::Jvm(t)) => t.next(j),
+            (Program::Jvm(j), Body::Jvm(t)) => t.next(j).map(|r| untagged(j, r)),
             (Program::Toy(y), Body::Toy(t)) => t.next(y),
             (Program::Scripted(_), Body::Scripted(t)) => return Ok(t.next()),
             _ => unreachable!("a thread is of its process's program"),
@@ -249,7 +262,7 @@ impl Process {
     /// An address, by the name the program has for it.
     pub fn place(&self, a: u64) -> String {
         match &self.program {
-            Program::Jvm(j) => j.place(a),
+            Program::Jvm(j) => j.place(a & !SUSPECT),
             Program::Toy(t) => t.place(a),
             Program::Scripted(_) => None,
         }
