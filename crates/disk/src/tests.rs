@@ -342,6 +342,10 @@ fn all_that_a_power_cut_can_leave_now_is_told_at_once() {
         assert_eq!(told[0], shown(&now, &["/a", "/b"]), "after call {i}");
         let set: BTreeSet<String> = told.iter().cloned().collect();
         assert_eq!((set.len(), set), (told.len(), after_power(d.clone(), &[], &["/a", "/b"])), "after call {i}");
+        // Some of them are among them all, each once, and begin with the same.
+        let (some, all) = (d.after_representative_power_cuts("/"), d.after_power_cuts("/", 10_000).unwrap());
+        assert_eq!(some[0], all[0], "after call {i}");
+        assert!(some.iter().enumerate().all(|(i, c)| all.contains(c) && !some[..i].contains(c)), "after call {i}");
     }
     // A file that is idle isn't copied with each state, unless it is asked for or can come back to the directory.
     let start: [(&str, &[u8]); 3] = [("/d/a", &[1; 6]), ("/e/b", &[2; 6]), ("/e/c", &[3; 6])];
@@ -364,6 +368,35 @@ fn all_that_a_power_cut_can_leave_now_is_told_at_once() {
     // It says so if it is too much.
     write("/b", 0, &[4; 6])(&mut d);
     assert_eq!(d.after_power_cuts("/", 1), None);
+}
+
+#[test]
+fn of_a_large_write_some_of_the_states_after_a_power_cut_are_told() {
+    // 40 pages of 4 bytes in the tests, written over: any of them can be old or new.
+    let old: [(&str, &[u8]); 1] = [("/a", &[1; 160])];
+    for (name, mut d) in [("ext4", disk(&old)), ("btrfs", on_btrfs(&old)), ("apfs", on_apfs(&old))] {
+        write("/a", 0, &[2; 160])(&mut d);
+        let some = d.after_representative_power_cuts("/");
+        let new = |c: &Contents| c["/a"].as_ref().unwrap().chunks(4).filter(|page| *page == [2; 4]).count();
+        let mut counts: Vec<usize> = some.iter().map(new).collect();
+        assert_eq!(counts[0], 0, "{name}");
+        assert_eq!(d.after_power_cuts("/", 1000), None, "{name}");
+        counts.sort_unstable();
+        // None and all; up to each page; only each; all but each. The first alone and all but the last are up to a page too.
+        let mut expected: Vec<usize> = (0..=40).chain([1; 39]).chain([39; 39]).collect();
+        expected.sort_unstable();
+        assert_eq!(counts, expected, "{name}");
+    }
+    // A new file that is longer than what arrived: names and sizes without contents.
+    let mut d = disk(&[]);
+    new("/n")(&mut d);
+    write("/n", 0, &[3; 40])(&mut d);
+    let some = d.after_representative_power_cuts("/");
+    let has = |b: Option<&[u8]>| some.iter().any(|c| c.get("/n").map(|f| f.as_deref().unwrap()) == b);
+    assert!(has(None) && has(Some(&[])) && has(Some(&[0; 40])) && has(Some(&[3; 40])));
+    let mut but_one = [3; 40];
+    but_one[8..12].fill(0);
+    assert!(has(Some(&but_one)));
 }
 
 #[test]

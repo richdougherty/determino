@@ -29,6 +29,7 @@ console.log(machine.console);                 // left: -60
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
 | `world.history = true`, `.undo()`, `.redo()`, `.backTo(point)`, `.backBy(steps)` | steps back and forward through execution |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
+| `world.traffic()` | lists what threads read from connections and wrote to them |
 | `world.hits(points)` | lists each time from now to the end of the history that a thread stands at one of the points |
 | `world.server(port, { onData })` | a server that the script plays |
 | `world.copy()`, `.save()`, `World.load(bytes)` | copies, saves, and loads the world state; a copy costs next to nothing |

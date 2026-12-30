@@ -51,6 +51,26 @@ class Points(unittest.TestCase):
         thread = w.run(until="throws IllegalStateException").thread
         self.assertEqual((thread.calls[0].method, thread.calls[0].line), ("main", 40))
 
+    def test_a_run_stops_when_a_thread_blocks_on_a_lock_of_a_class_or_on_anything(self):
+        w, _ = world("Embrace")
+        ended = w.run(until="blocks java.lang.Object")
+        self.assertEqual(ended.reason, "reached")
+        self.assertEqual([t.state for t in w.waits() if t.thread == ended.thread], ["BLOCKED"])
+        # The other is the second to block; the first still does, and is passed.
+        second = w.run(until="blocks Object", next_hit=True)
+        self.assertEqual({ended.thread.name, second.thread.name}, {"left-first", "right-first"})
+        self.assertEqual(w.rest().kind, "deadlock")
+        self.assertFalse(w.run(until="blocks", next_hit=True))
+        # Any wait: in `await`, then for the monitors. `main` has returned, and blocks on nothing that the program says.
+        w, _ = world("Embrace")
+        blocked = [w.run(until="blocks", next_hit=True).thread.name for _ in range(3)]
+        self.assertEqual(blocked, ["left-first", "right-first", "left-first"])
+        # A latch is a lock too, by the class around the one that waits.
+        w, _ = world("Embrace")
+        self.assertEqual(w.run(until="blocks CountDownLatch").thread.name, "left-first")
+        # Nobody blocks on a class that isn't there, and the run says so.
+        self.assertIn("no class Objekt is loaded", str(world("Embrace")[0].run(until="blocks Objekt").diagnostics))
+
     def test_the_debugger_takes_them_as_breakpoints_and_checks_their_names(self):
         from determino.debugger import Debugger
         w, _ = till()

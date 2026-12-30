@@ -573,7 +573,7 @@ Current file paths on this machine's disk, excluding JDK files.
 
 **`file(path)`**
 
-**`after_power_cuts(directory, max_states=10000)`**
+**`after_power_cuts(directory, max_states=10000, *, representative=False)`**
 
 Possible directory states if power fails now: one dict of paths and contents for each way pending disk operations may
 have completed in full or in part. Subdirectories map to None. The first dict represents no further disk writes
@@ -581,6 +581,11 @@ completing.
 
 Checks at most the given number of disk states; an error if that is not enough. `world.step` can complete some pending
 operations beforehand.
+
+- `representative`: returns a subset of the states, whose size grows with the amount of pending data and not with its
+    combinations, so `max_states` does not apply. The subset has the states in which the disk wrote nothing
+    further, wrote everything in order up to each step (with and without changes to names and sizes), wrote every
+    pending page except one, or wrote only that one page.
 
 **`put(path, contents)`**
 
@@ -620,7 +625,7 @@ Changes the number of processors the machine's programs see from now on, like ch
 Simulates a power failure and reboot. Starts with what the disk kept if no further writes completed, or with the files
 from a state returned by `after_power_cuts(directory)`. The clock continues advancing.
 
-**`each_power_cut(directory, outcome, *, only=None, until=None, seconds=None, max_states=10000)`**
+**`each_power_cut(directory, outcome, *, only=None, until=None, seconds=None, max_states=10000, representative=False)`**
 
 Runs a copy of the world to its end, and cuts this machine's power before each system call that changes a file in the
 directory, and at the end. For each state that the disk can have kept (`after_power_cuts`), a copy restarts the
@@ -633,6 +638,7 @@ such as `disk="ext4"`.
 - `only`: cuts the power only before the calls for which this returns true, and at the end.
 until, seconds: where the run ends, as for `World.run`, if the program does not end by itself.
 - `max_states`: how many disk states are tried at each call; an error if that is not enough.
+- `representative`: tries a subset of the states at each call, as `after_power_cuts` describes, for programs that write much at once.
 
 **`limit_disk_space(pages)`**
 
@@ -1409,6 +1415,12 @@ either end.
 A system call of a program that changes a file, before it is made: it writes, resizes, syncs, creates, empties, renames,
 links or removes a file, or makes a directory. With a path, only files whose path begins with it: `changes_file("/data/")`.
 `Thread.file_syscall` says what the call does. Stores to a mapped file are not system calls, but `force` is.
+
+**`blocks(name='')`**
+
+The thread cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time.
+With a name, only for a monitor or a lock of this class: `blocks("Till")`, `blocks("ReentrantLock")`. `World.waits` says
+who has the lock.
 
 **`line(where, number)`**
 

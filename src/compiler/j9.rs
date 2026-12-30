@@ -2,7 +2,8 @@
 //! order and a load only goes down. The processor gets the instructions that OpenJ9's compiled code has for a volatile
 //! access, a fence, a compare-and-swap or a monitor, where those differ from its interpreter's (see `memory/openj9.rs`).
 //!
-//! The JDK's own ways to a field or an element stay calls, and run as a part of the compiled method that calls them.
+//! The JDK's own ways to a field or an element are instructions where OpenJ9's compiler has some: see `access.rs`. The
+//! others stay calls, and run as a part of the compiled method that calls them.
 //!
 //! [`Graph::by_statements`]: crate::compiler::graph::Graph::by_statements
 

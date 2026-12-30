@@ -575,8 +575,8 @@ impl Thread {
             Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide => match self.frames.last() {
                 Some(f) if f.fences => Request::Fence,
                 Some(f) if f.monitor != 0 => Request::Unlock(f.monitor as u64, MonitorActor::Code),
-                // HotSpot's interpreter for AArch64: a barrier of stores, and then it leaves.
-                Some(_) if ins == Ins::Return && self.fences_returns(jvm) => {
+                // The interpreter for ARM or POWER: a barrier of stores, and then it leaves.
+                Some(f) if ins == Ins::Return && self.fences_returns(jvm) && jvm.ends_behind_stores(f.method, f.at) => {
                     Request::StoreFence(crate::memory::hotspot::Stays::Return)
                 }
                 _ => Request::Own,
@@ -853,9 +853,7 @@ impl Thread {
     }
 
     fn fences_returns(&self, jvm: &Jvm) -> bool {
-        jvm.returns_behind_stores
-            && jvm.flavour == crate::jvm::flavour::Flavour::HotSpot
-            && self.runs(jvm) == crate::memory::hotspot::Runs::Interpreter
+        jvm.returns_behind_stores && self.runs(jvm) == crate::memory::hotspot::Runs::Interpreter
     }
 
     fn load(&mut self, name: String) {

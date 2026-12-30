@@ -110,10 +110,13 @@ test("a server that the script plays", () => {
       connection.send("pong\n");
     },
   });
+  world.history = true;
   const machine = world.java(jdk, { main: "Client", files: classes, arguments: [server.address] });
   world.run();
   assert.deepEqual(heard, ["ping\n"]);
   assert.equal(machine.console, "got pong\n");
+  const said = world.traffic().map((t) => [t.name, t.location, t.sent, new TextDecoder().decode(t.data)]);
+  assert.deepEqual(said, [["main", "Client.main:7", true, "ping\n"], ["main", "Client.main:8", false, "pong\n"]]);
   assert.ok(!server.connections[0].isOpen);
 });
 

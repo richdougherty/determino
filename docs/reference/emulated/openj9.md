@@ -56,6 +56,14 @@ Calls, objects and monitors:
 - Two regions of one monitor can be one if only plain loads and stores are between them. A region inside another of the same monitor can go.
 - A static final field of an initialized class is a constant, except those of `System`.
 
+`VarHandle`, `Unsafe` and the atomic classes (a `VarHandle` in a `static final` field):
+
+- `get` and `set` of a plain field or an array element are the field's or element's own access, and the rules above apply to them.
+- `getVolatile` and `setVolatile` of a volatile field are the field's own access too.
+- Every other access mode, and the same methods of `Unsafe`, are an instruction that no plain load or store crosses. Two loads of one place with the same mode, such as two `getOpaque`, can be one if only plain loads and stores are between them, and a load whose value nobody takes is not made. HotSpot's C2 does neither for these.
+- A compare-and-set of an `int`, a `long` or a reference is an instruction, and so are `getAndAdd` and `getAndSet` of an `int` or a `long`. All other atomic updates are loops of the JDK's Java code, which stay calls.
+- A call that ignores the result of an access that has one, such as `X.getAndAdd(this, 1);`, stays a call.
+
 Compiled code is never left for the interpreter at a branch. A null reference or a wrong index throws in the compiled code. On a `-mixed` memory a compiled method has the compiler's instructions for the processor.
 
 ## Its intrinsics
@@ -81,6 +89,15 @@ The model gives OpenJ9's code the same loads and stores as HotSpot's, one step f
 
 The list was read in OpenJ9 0.63.1's sources. Which algorithms OpenSSL runs was seen on Semeru 21.0.13 and 25.0.5.
 
+## Native methods
+
+OpenJ9 calls a native method with no barrier of its own on Linux, from the interpreter and from compiled code. HotSpot has a [full barrier](memory.md) there. Many of the JDK's native methods call back into the JVM, and that is a full barrier in OpenJ9. A machine on OpenJ9 therefore has:
+
+- No barrier at a native method that HotSpot's compilers replace by their own code, such as `Object.getClass`, `System.nanoTime` and `Thread.currentThread`, whether the caller is interpreted or compiled.
+- A full barrier at the JDK's other native methods, such as `Thread.yield`, `Thread.holdsLock` and `LockSupport.park`.
+
+A store followed by `Object.getClass`, `System.nanoTime` or `System.arraycopy` and then by a load was seen to be overtaken by the load on Semeru 21.0.13, interpreted and compiled. Simpler than the real JVM: all native methods of the second kind have the barrier, including those that do not call back.
+
 ## On `arm` and `power` memory
 
 On these memories the code for a volatile access, a fence, a compare-and-swap or a monitor differs from JVM to JVM. A machine on OpenJ9 gets OpenJ9's instructions, never HotSpot's. `arm` and `power` have what OpenJ9's compiler emits. `arm-interpreted` and `power-interpreted` have what its interpreter does. A method runs with the interpreter's instructions until it is compiled, on the `-mixed` memories (`arm-mixed`, `power-mixed`), where each thread has the instructions of what runs its method. The JDK version makes no difference.
@@ -97,11 +114,14 @@ On `arm` (64-bit):
 | `fullFence` | `dmb ish` | Same. |
 | `acquireFence`, `loadLoadFence` | `dmb ishld` | Same. |
 | `releaseFence`, `storeStoreFence` | `dmb ish` | `dmb ishst` |
-| End of a constructor with a final field | `dmb ishst` | Same (assumed). |
+| End of a constructor with a final field | `dmb ishst` | Same, also without a final field. |
+| After `new` | Not modelled. | `dmb ishst` |
+| Opaque access | Plain. | As a volatile one, on `arm-interpreted` only. |
 | Compare-and-swap, every mode | `casal` | `dmb ishst`, `casal`, `dmb ish` |
 | Compare-and-swap on `arm-8.0` | `ldxr`, `stlxr` in a loop, then `dmb ish`. A mismatch leaves the loop before the store and the barrier. | `dmb ishst`, the loop, `dmb ish`, always. |
 | Monitor enter | A full barrier. | Same. |
 | Monitor exit | `stlr` | `dmb ishst`, `str` |
+| Exit of a monitor that a thread waits on | A full barrier. | Same. |
 
 On `power` (POWER8 and later):
 
@@ -113,10 +133,13 @@ On `power` (POWER8 and later):
 | `fullFence` | `sync` | Same. |
 | `acquireFence`, `loadLoadFence` | `isync`, which orders nothing. | Same. |
 | `releaseFence`, `storeStoreFence` | `lwsync` | Same. |
-| End of a constructor with a final field | `lwsync` | Same (assumed). |
+| End of a constructor with a final field | `lwsync` | Same, also without a final field. |
+| After `new` | Not modelled. | `lwsync` |
+| Opaque access | Plain. | As a volatile one, on `power-interpreted` only. |
 | Compare-and-swap, every mode | `lwsync`, `lwarx`, `stwcx.` in a loop, then `sync`. A mismatch leaves the loop before the store and the `sync`. | `lwsync`, the loop, `sync`, always. |
-| Monitor enter | `lwarx`, `stwcx.`, a branch, `isync` | `sync` before it and `isync` after it (assumed). |
+| Monitor enter | `lwarx`, `stwcx.`, a branch, `isync` | `sync` before it and `isync` after it. |
 | Monitor exit | `lwsync`, store | Same. |
+| Exit of a monitor that a thread waits on | A full barrier, then the store. | Same. |
 
 Some of these rows are weaker than HotSpot's, and the model then has results that it does not have with HotSpot. They follow from the rows and from the processors' published models; no real processor was run for them.
 
@@ -124,16 +147,17 @@ Some of these rows are weaker than HotSpot's, and the model then has results tha
 - On `arm-8.0`, a compare-and-swap that fails in compiled code orders nothing.
 - On `power`, a volatile load does not keep later loads behind it, nor does a compare-and-swap that fails in compiled code.
 
+The JDK's Java code for an opaque access calls the method for a volatile one. The `-mixed` memories treat an opaque access as a plain one, because the JDK's code can already be compiled while the program's is interpreted.
+
 Not built:
 
-- The interpreter treats an opaque access as a volatile one. Here an opaque access is a plain one.
-- The barrier after `new`.
-- How a monitor that a thread waits on is left. Leaving it is never put off.
+- The barrier that compiled code has after `new`.
 - s390x.
 
 - The levels of OpenJ9's compiler. There is one compile, and each rule [above](#its-compiler) is a choice in it, whatever the level.
 - One turn of a loop made ahead of the loop.
-- What OpenJ9's compiler makes of a `VarHandle`, of `Unsafe` and of the atomic classes. Their calls stay calls in a compiled method, unless a method of the atomic classes is inlined, and count as that method's code.
+- Loads that move past a plain `VarHandle` access to a static or a volatile field, or past a plain access by `Unsafe`. In OpenJ9's compiler only stores are held by such a load. Here nothing crosses it.
+- Inlining of the JDK's Java loops for the smaller types and the bitwise access modes of a `VarHandle`. They stay calls.
 - Vector instructions in OpenJ9's compiled code.
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.

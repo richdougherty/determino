@@ -62,6 +62,13 @@ def changes_file(path: str = "") -> Point:
     return Point("file", path)
 
 
+def blocks(name: str = "") -> Point:
+    """The thread cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time.
+    With a name, only for a monitor or a lock of this class: `blocks("Till")`, `blocks("ReentrantLock")`. `World.waits` says
+    who has the lock."""
+    return Point("blocks", name) if name else Point("blocks")
+
+
 def throws(name: str = "") -> Point:
     """A `throw` of an exception of this class or of a subclass, before it is thrown; without a name, of any exception.
     The exception is the last of `thread.calls[0].operands`."""
@@ -118,7 +125,7 @@ def as_point(p: Union[Point, str]) -> Point:
     """`Class.method`, `Class.method:12`, `Class:12`, `Class.method@16`, a step: `store Class.field`, `new Class`,
     `begins NAME`, `ends` or `says WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
     Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port; `changes file`,
-    and the beginning of a path after it."""
+    and the beginning of a path after it; `blocks`, and the class of a lock after it."""
     if isinstance(p, Point):
         return p
     return Point(*point_words(p))

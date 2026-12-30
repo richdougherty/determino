@@ -349,13 +349,23 @@ impl Memory {
         }
     }
 
-    /// Whether HotSpot's interpreter may have a barrier of stores where it leaves a method that gives nothing back or
-    /// has made an object: the ones for ARM and POWER do. The thread asks for it only then, so that elsewhere these stay
-    /// steps of their own.
+    /// Whether an interpreter may run here that has a barrier of stores where it leaves a method or has made an object:
+    /// HotSpot's and OpenJ9's for ARM and POWER do. The thread asks for it only then, so that elsewhere these stay steps of
+    /// their own.
     pub fn interpreter_fences_returns(&self) -> bool {
         match self.own() {
             Backend::Arm { code, .. } | Backend::Power { code, .. } => {
-                !code.all.openj9 && (code.by_thread.is_some() || code.all.runs == Runs::Interpreter)
+                code.by_thread.is_some() || code.all.runs == Runs::Interpreter
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether all code here is the interpreter's, the JDK's too.
+    pub fn is_all_interpreted(&self) -> bool {
+        match self.own() {
+            Backend::Arm { code, .. } | Backend::Power { code, .. } => {
+                code.by_thread.is_none() && code.all.runs == Runs::Interpreter
             }
             _ => false,
         }
@@ -1194,13 +1204,14 @@ impl Memory {
         }
     }
 
-    /// `inflated`: a thread waits on it, so it is more than a mark in its object, and HotSpot leaves it in the JVM, or by
-    /// C2's code of JDK 25: with a full barrier behind the store that lets it go.
+    /// `inflated`: a thread waits on it, so it is more than a mark in its object. HotSpot leaves it in the JVM, or by C2's
+    /// code of JDK 25, with a full barrier behind the store that lets it go. OpenJ9 leaves it in the JVM, by a
+    /// compare-and-swap that is a full barrier: on POWER the `sync` stands before it.
     pub fn leave(&mut self, thread: u32, lock: u64, way: usize, inflated: bool) {
         match &mut self.backend {
             Backend::Power { power, code } => {
                 let last = |cell| number(&self.space, 8 * cell, 8) as u64;
-                if code.of(thread).has_barriers_at_monitors() {
+                if code.of(thread).has_barriers_at_monitors() || inflated && code.of(thread).openj9 {
                     if let Some(n) = power.barrier(thread, Barrier::Full, &last) {
                         power.brings_to_all(n, &last);
                     }
@@ -1218,11 +1229,12 @@ impl Memory {
                 if code.of(thread).has_barriers_at_monitors() {
                     arm.barrier(thread, Barrier::Full);
                 }
-                if code.of(thread).leaves_by_a_plain_store() {
+                if code.of(thread).leaves_by_a_plain_store() && !inflated {
                     arm.barrier(thread, Barrier::Stores);
                     return arm.free_lock(thread, lock);
                 }
-                arm.release_lock(thread, lock, code.of(thread).leave());
+                let how = if inflated { code.of(thread).leave_inflated() } else { code.of(thread).leave() };
+                arm.release_lock(thread, lock, how);
                 if code.of(thread).has_barriers_at_monitors() || inflated && code.of(thread).fences_an_inflated_exit() {
                     arm.barrier(thread, Barrier::Full);
                 }

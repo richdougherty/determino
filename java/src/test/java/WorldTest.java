@@ -362,6 +362,9 @@ public class WorldTest {
                 jvm.afterPowerCuts("/data", 1000).forEach(files -> found.add(new String(files.get("/data/state"))));
                 same(main.equals("Careful") ? Set.of("old", "new") : Set.of("old", "new", "\0\0\0"), found);
                 fails(IllegalArgumentException.class, () -> jvm.afterPowerCuts("/data", 1));
+                Set<String> some = new TreeSet<>();
+                jvm.afterRepresentativePowerCuts("/data").forEach(files -> some.add(new String(files.get("/data/state"))));
+                same(found, some); // As little waits here as there are kinds of it.
                 for (Map<String, byte[]> files : jvm.afterPowerCuts("/data", 1000)) {
                     try (World again = w.copy()) {
                         Machine second = again.machines().get(0);

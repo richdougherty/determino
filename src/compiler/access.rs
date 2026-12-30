@@ -2,11 +2,17 @@
 //! those by a `VarHandle` that is a constant. A plain one is the field's or the element's own access. Any other is an
 //! instruction between two barriers that nothing passes in the compiler, whatever its mode; what the processor may do is
 //! in its order.
+//!
+//! OpenJ9's compiler has the same, but for this ([`Graph::by_statements`]): two loads that aren't plain, of one place and
+//! with one mode, can become one, and one that nobody takes the value of goes. A plain access is the field's own only if
+//! the field isn't static and isn't volatile; else it may be of any place, and no store passes it. A volatile one of a
+//! volatile field is the field's own. Compare-and-swaps are instructions for an `int`, a `long` and a reference, adds and
+//! exchanges for an `int` and a `long`; the others are loops in Java, which stay calls.
 
 use crate::compiler::flow::B;
 use crate::compiler::graph::{exchange, gives, Graph, Op, Place, Slice, N};
 use crate::guest::Stop;
-use crate::jvm::link::FINAL;
+use crate::jvm::link::{FINAL, VOLATILE};
 use crate::jvm::native::objects::{access, Access};
 use crate::jvm::{Check, Do, Element, Init, Ins, Jvm, Kind, Swapping, Ty};
 use crate::memory::{Memory, Order, Swaps};
@@ -22,9 +28,14 @@ fn of_unsafe(name: &str) -> Option<Access> {
     (!plain).then_some(access)
 }
 
-/// Whether C2 has instructions for a call of it that nothing passes.
-pub(super) fn is_ordered(name: &str) -> bool {
-    of_unsafe(name).is_some()
+/// Whether the compiler has instructions for a call of it that nothing passes.
+pub(super) fn is_ordered(name: &str, by_statements: bool) -> bool {
+    of_unsafe(name).is_some_and(|a| !by_statements || is_one_for_openj9(a))
+}
+
+/// OpenJ9's compiler has a compare-and-swap of 4 or 8 bytes alone. The JDK makes the smaller ones of those, in Java.
+fn is_one_for_openj9(access: Access) -> bool {
+    !matches!(access, Access::Swap(e, _) if !matches!(e, Element::Int | Element::Wide | Element::Reference))
 }
 
 /// Which part an instruction is in, and where there.
@@ -223,6 +234,9 @@ impl Graph<'_> {
             _ => return Ok(None),
         };
         let Some(access) = of_unsafe(&jvm.methods[m as usize].name) else { return Ok(None) };
+        if self.by_statements && !is_one_for_openj9(access) {
+            return Ok(None);
+        }
         let two = gives(jvm, m)? == 2;
         // Past Unsafe itself; an offset has two slots.
         let (base, offset, values) = (of[1], of[2], of[4..].to_vec());
@@ -246,11 +260,12 @@ impl Graph<'_> {
         let mut b = b;
         self.wide(b, None, vec![], at);
         match access {
-            Access::Get(e, order, _) => {
+            Access::Get(e, order, opaque) => {
                 let n = self.load_of(b, Ins::GetAt(e, order), any, vec![base, offset], vec![b], at);
-                let may_go = order == Order::Volatile && jvm.quirks.contains(&Quirk::C2UnusedVolatileLoad);
+                let may_go =
+                    self.by_statements || order == Order::Volatile && jvm.quirks.contains(&Quirk::C2UnusedVolatileLoad);
                 let barrier = self.wide(b, None, if may_go { vec![] } else { vec![n] }, at);
-                if order == Order::Volatile {
+                if order == Order::Volatile || self.by_statements && (opaque || order != Order::Plain) {
                     self.loads.insert(barrier, n);
                 }
                 self.gives(b, n, two, at, depth);
@@ -272,6 +287,31 @@ impl Graph<'_> {
             }
         }
         b
+    }
+
+    /// A volatile load or store of a field, as its bytecode's in OpenJ9's compiler. A load that nobody takes goes.
+    #[allow(clippy::too_many_arguments)]
+    fn volatile(
+        &mut self,
+        b: B,
+        to: u32,
+        e: Element,
+        s: Slice,
+        of: Vec<N>,
+        guards: Vec<B>,
+        puts: bool,
+        at: At,
+    ) -> Option<N> {
+        self.wide(b, None, vec![], at);
+        if puts {
+            self.store_of(b, Ins::PutField(to, Order::Volatile, e), s, of, at);
+            self.wide(b, None, vec![], at);
+            return None;
+        }
+        let n = self.load_of(b, Ins::GetField(to, Order::Volatile, e), s, of, guards, at);
+        let barrier = self.wide(b, None, vec![], at);
+        self.loads.insert(barrier, n);
+        Some(n)
     }
 
     fn gives(&mut self, b: B, n: N, two: bool, at: At, depth: &mut usize) {
@@ -298,8 +338,23 @@ impl Graph<'_> {
     ) -> Result<Option<B>, Stop> {
         let ByHandle { variable, kind, access, holds, drops } = found;
         let e = Element::of(&kind.to_string());
-        let plain =
-            matches!(access, Handled::One(Access::Get(_, Order::Plain, false) | Access::Put(_, Order::Plain, false)));
+        if self.by_statements {
+            let is_one = match access {
+                Handled::One(access) => is_one_for_openj9(access),
+                Handled::Set | Handled::Add => super::graph::has_exchange(jvm, kind),
+            };
+            // One whose value the site doesn't take is called by a method handle.
+            if drops || !is_one {
+                return Ok(None);
+            }
+        }
+        let order = match access {
+            Handled::One(Access::Get(_, order, false) | Access::Put(_, order, false)) => Some(order),
+            _ => None,
+        };
+        let mut plain = order == Some(Order::Plain);
+        // A volatile access that is the field's own.
+        let mut own_volatile = false;
         let puts = !matches!(access, Handled::One(Access::Get(..)));
         // The field, or the array's kind, that a plain access is of.
         let slice = match variable {
@@ -308,6 +363,11 @@ impl Graph<'_> {
                 let has = |c: &u32| jvm.classes[*c as usize].fields.iter().any(|f| f.at as i64 == at);
                 let Some(k) = std::iter::successors(Some(of), above).take_while(has).last() else { return Ok(None) };
                 let f = jvm.classes[k as usize].fields.iter().find(|f| f.at as i64 == at).expect("just seen");
+                if self.by_statements {
+                    let is_volatile = f.flags & VOLATILE != 0;
+                    own_volatile = is_volatile && order == Some(Order::Volatile);
+                    plain &= !is_volatile;
+                }
                 Slice { place: Place::Field(k, f.at), fixed: f.flags & FINAL != 0, own: 0 }
             }
             Variable::Static { base, at } => {
@@ -318,6 +378,7 @@ impl Graph<'_> {
                 };
                 let mut all = all.filter_map(|c| of(c).map(|f| (c.init, f)));
                 let Some((Init::Done, fixed)) = all.next() else { return Ok(None) };
+                plain &= !self.by_statements;
                 Slice { place: Place::Static(to), fixed, own: 0 }
             }
             Variable::Array { .. } => {
@@ -369,6 +430,14 @@ impl Graph<'_> {
             guards.push(b);
         }
         let two = e.wide() > 0;
+        if let (true, Variable::Field { at: to, .. }) = (own_volatile, variable) {
+            let mut all = place;
+            all.extend(values);
+            if let Some(n) = self.volatile(b, to as u32, e, slice, all, guards, puts, at) {
+                self.gives(b, n, two, at, depth);
+            }
+            return Ok(Some(b));
+        }
         if plain {
             let own = if let Variable::Field { .. } = variable { self.is_own(place[0]) } else { 0 };
             let slice = Slice { own, ..slice };

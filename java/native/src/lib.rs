@@ -606,10 +606,14 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             disk.find(path).ok().and_then(|p| disk.bytes(&p).ok().map(as_text)).into_iter().collect()
         }
         ("after power cuts", [m, under, most]) => {
-            let most = most.parse().map_err(|_| "most is no number".to_string())?;
             let disk = &w.machines[of_machine(w, m)? as usize].disk;
-            let all = disk.after_power_cuts(under, most);
-            let all = all.ok_or(format!("the disk has more than {most} states that it can come to from here"))?;
+            let all = if *most == "representative" {
+                disk.after_representative_power_cuts(under)
+            } else {
+                let most = most.parse().map_err(|_| "most is no number".to_string())?;
+                let all = disk.after_power_cuts(under, most);
+                all.ok_or(format!("the disk has more than {most} states that it can come to from here"))?
+            };
             // Of each: how many files, and each one's path and contents.
             all.into_iter()
                 .flat_map(|c| {

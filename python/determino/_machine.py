@@ -96,16 +96,21 @@ class Machine(_ProcessBase):
     def file(self, path: str) -> Optional[bytes]:
         return self._world._native.file(self.number, path)
 
-    def after_power_cuts(self, directory: str, max_states: int = 10_000) -> list[dict[str, Optional[bytes]]]:
+    def after_power_cuts(self, directory: str, max_states: int = 10_000, *, representative: bool = False) -> list[dict[str, Optional[bytes]]]:
         """Possible directory states if power fails now: one dict of paths and contents for each way pending disk operations may
         have completed in full or in part. Subdirectories map to None. The first dict represents no further disk writes
         completing.
 
         Checks at most the given number of disk states; an error if that is not enough. `world.step` can complete some pending
-        operations beforehand."""
-        found = self._world._native.after_power_cuts(self.number, directory, max_states)
+        operations beforehand.
+
+        representative: returns a subset of the states, whose size grows with the amount of pending data and not with its
+            combinations, so `max_states` does not apply. The subset has the states in which the disk wrote nothing
+            further, wrote everything in order up to each step (with and without changes to names and sizes), wrote every
+            pending page except one, or wrote only that one page."""
+        found = self._world._native.after_power_cuts(self.number, directory, None if representative else max_states)
         if found is None:
-            raise ValueError(f"more than {max_states} disk states are reachable from here")
+            raise ValueError(f"more than {max_states} disk states are reachable from here: `representative=True` returns a subset of them")
         return found
 
     def put(self, path: str, contents: Optional[bytes]) -> None:
@@ -154,7 +159,8 @@ class Machine(_ProcessBase):
             self._world._native.replace(self.number, directory, files or {})
 
     def each_power_cut(self, directory: str, outcome: Callable[[World], object], *, only: Optional[Callable[[FileSyscall], object]] = None,
-                       until: object = None, seconds: Optional[float] = None, max_states: int = 10_000) -> PowerCuts:
+                       until: object = None, seconds: Optional[float] = None, max_states: int = 10_000,
+                       representative: bool = False) -> PowerCuts:
         """Runs a copy of the world to its end, and cuts this machine's power before each system call that changes a file in the
         directory, and at the end. For each state that the disk can have kept (`after_power_cuts`), a copy restarts the
         machine with it, and `outcome` says what the program makes of it. The machine needs a disk with a file system's rules,
@@ -165,8 +171,9 @@ class Machine(_ProcessBase):
             as saved is there.
         only: cuts the power only before the calls for which this returns true, and at the end.
         until, seconds: where the run ends, as for `World.run`, if the program does not end by itself.
-        max_states: how many disk states are tried at each call; an error if that is not enough."""
-        return each_power_cut(self, directory, outcome, only, until, seconds, max_states)
+        max_states: how many disk states are tried at each call; an error if that is not enough.
+        representative: tries a subset of the states at each call, as `after_power_cuts` describes, for programs that write much at once."""
+        return each_power_cut(self, directory, outcome, only, until, seconds, max_states, representative)
 
     def limit_disk_space(self, pages: Optional[int]) -> None:
         """Limits free disk space to the given number of 4096-byte pages. On Linux, a write with room for part of its bytes

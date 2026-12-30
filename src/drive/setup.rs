@@ -123,6 +123,7 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     jvm.build = build;
     jvm.full_barriers = memory.full_barriers();
     jvm.returns_behind_stores = memory.interpreter_fences_returns();
+    jvm.is_all_interpreted = memory.is_all_interpreted();
     memory.for_jdk(version.0 as u32);
     m.start(memory, Program::Jvm(Box::new(jvm)));
     if width == Width::Bits32 {

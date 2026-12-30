@@ -80,9 +80,9 @@ pub enum Stays {
     Final,
     /// Where the interpreter leaves a method that gives nothing back. HotSpot's for AArch64 and for POWER have a barrier of
     /// stores at every such `return`, as they don't look whether the method is such a constructor. The one for ARM of 32
-    /// bits has none there.
+    /// bits has none there. OpenJ9's has it at every constructor's, whatever its fields are.
     Return,
-    /// Where the interpreter has made an object or an array: HotSpot's has a barrier of stores behind it on all three.
+    /// Where the interpreter has made an object or an array: there is a barrier of stores behind it, HotSpot's on all three and OpenJ9's.
     Made,
 }
 
@@ -222,14 +222,24 @@ impl Code {
     /// The same for one that is inflated, as when a thread waits on it: only C2's code of JDK 21 leaves it by a mere store
     /// that releases. All others go into the JVM or have a full barrier behind it.
     pub fn leaves_inflated_by_a_store(self) -> bool {
-        // Of OpenJ9 that wasn't read: there it isn't put off.
         !self.openj9 && self.jdk < 25 && self.runs == Runs::Compiled && !self.is_narrow()
     }
 
     /// Whether a full barrier stands behind the store that lets an inflated one go: in the JVM's own code for it, which
-    /// all come to but C2's code of JDK 21, and in C2's of JDK 25. OpenJ9's wasn't read: none.
+    /// all come to but C2's code of JDK 21, and in C2's of JDK 25. OpenJ9's compare-and-swap orders as much on ARM. On
+    /// POWER it has its barrier before the store.
     pub fn fences_an_inflated_exit(self) -> bool {
         !self.openj9 && !self.leaves_inflated_by_a_store()
+    }
+
+    /// Leaving one that is inflated: OpenJ9's compiled code and its interpreter both do it in the JVM's own code, by a
+    /// compare-and-swap that orders all on both sides.
+    pub fn leave_inflated(self) -> Atomic {
+        if self.openj9 {
+            Atomic { acquires: true, releases: true, single: true, weak: false }
+        } else {
+            self.leave()
+        }
     }
 
     /// Entering one that the thread has already: JDK 21's code finds that out by a compare-and-swap that fails, and

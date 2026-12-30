@@ -462,16 +462,55 @@ fn openj9_makes_a_loops_stores_to_a_field_behind_the_loop() {
     assert_eq!(found.iter().map(|s| s.as_str()).collect::<Vec<_>>(), expected);
 }
 
-/// C2 makes a field's own access of a plain one by a `VarHandle`, which then moves. In OpenJ9's code here it stays a call.
+/// A plain access by a `VarHandle` is the field's own, whose load goes down; one with an order, or an opaque one, stays.
 #[test]
-fn openj9_leaves_an_access_by_a_var_handle_a_call() {
+fn openj9_makes_a_fields_own_access_of_a_plain_one_by_a_var_handle() {
     let in_order = ["0,0 11", "0,1 11", "0,11 11"];
     openj9_gives("Handled$Plain", "a", &in_order);
-    openj9_gives("Handled$Plain", "b", &in_order);
-    let mut w = two_threads_of("openj9", "Handled$Plain", "plain");
-    compile(&mut w, "Handled$Plain.b()I", 0, 0);
-    let code = w.code(0, 0, "Handled$Plain.b()I").unwrap();
-    assert!(code.split_once("compiled from").unwrap().1.contains("LinkedOn"), "{code}");
+    openj9_gives("Handled$Plain", "b", &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
+    for name in ["Opaque", "Releases", "Swaps"] {
+        openj9_gives(&format!("Handled${name}"), "ab", &in_order);
+    }
+    openj9_gives("Handled$ByBoth", "b", &["0,0 11", "0,1 11", "0,10 11", "0,101 11", "0,11 11", "0,111 11"]);
+}
+
+/// A static or a volatile field that is loaded plainly by a `VarHandle` may be any place to OpenJ9's compiler, so its load
+/// stays before every later store. `1,1` is a load behind the store after it: C2 gives that.
+#[test]
+fn openj9_holds_a_plain_load_by_a_var_handle_before_a_store_if_the_field_is_static_or_volatile() {
+    for (name, end) in [("LoadsStatic", "10"), ("LoadsVolatilePlainly", "10")] {
+        let name = format!("Handled${name}");
+        let in_order: Vec<_> = ["0,0", "0,1", "1,0"].iter().map(|o| format!("{o} {end}")).collect();
+        openj9_gives(&name, "a", &in_order.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+        assert!(compiled(&name, "a", &EVERY).contains(&format!("1,1 {end}")), "{name}");
+    }
+}
+
+/// `0,10`: the third load is the first one, as for a volatile field by its name.
+#[test]
+fn openj9_makes_one_of_two_loads_by_a_var_handle_that_are_opaque_or_volatile() {
+    for (name, end) in [("LoadsOpaqueAgain", "11"), ("LoadsVolatileByBoth", "10")] {
+        let name = format!("Handled${name}");
+        let found = compiled_in(two_threads_of("openj9", &name, "plain"), &name, "b", &EVERY);
+        assert!(found.contains(&format!("0,10 {end}")), "{name}: {found:?}");
+        assert!(!compiled(&name, "b", &EVERY).contains(&format!("0,10 {end}")), "{name}");
+    }
+}
+
+/// An add and an exchange of an `int` are instructions of the compiled code; an add of bits is a loop of the JDK's.
+/// What they give is what a real JVM prints.
+#[test]
+fn openj9_has_instructions_for_an_add_and_an_exchange() {
+    let name = "Handled$Atomics";
+    let mut w = two_threads_of("openj9", name, "plain");
+    compile(&mut w, "Handled$Atomics.a()I", 0, 0);
+    let code = w.code(0, 0, "Handled$Atomics.a()I").unwrap();
+    let code = code.split_once("compiled from").unwrap().1;
+    let count = |what: &str| code.matches(what).count();
+    assert_eq!((count("OpenJ9's getAndAddInt"), count("OpenJ9's getAndSetInt")), (2, 1), "{code}");
+    assert_eq!(count("LinkedOn"), 1, "{code}");
+    let in_order = outcomes(w);
+    assert_eq!(in_order, compiled(name, "", &[]));
 }
 
 /// Loads and stores of two fields without anything wide between them come in any order; and nothing else moves.

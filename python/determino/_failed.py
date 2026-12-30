@@ -161,7 +161,7 @@ class PowerCuts(Compared[PowerCut]):
 
 
 def each_power_cut(machine: Machine, directory: str, outcome: Callable[[World], object], only: Optional[Callable[[FileSyscall], object]],
-                   until: object, seconds: Optional[float], max_states: int) -> PowerCuts:
+                   until: object, seconds: Optional[float], max_states: int, representative: bool) -> PowerCuts:
     world = machine._world.copy()
     machine = world.machines[machine.number]
     # With nothing else in the world, the program after the cut can only see the files, and `outcome` the console too.
@@ -171,7 +171,7 @@ def each_power_cut(machine: Machine, directory: str, outcome: Callable[[World], 
     runs: list[PowerCut] = []
 
     def cut(call: Optional[FileSyscall]) -> None:
-        for files in machine.after_power_cuts(directory, max_states):
+        for files in machine.after_power_cuts(directory, max_states, representative=representative):
             if is_alone and (machine.console, files) in seen:
                 continue
             seen.append((machine.console, files))

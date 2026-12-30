@@ -11,7 +11,7 @@ import determino  # noqa: E402
 
 PAGE = ROOT / "docs" / "reference" / "python.md"
 CLASSES = ["World", "Machine", "Process", "ScriptedProcess", "File", "Server", "Connection", "Replayed", "DroppedReplies", "DroppedReply", "Reply", "FailedSyscalls", "FailedSyscall", "FileSyscall", "PowerCuts", "PowerCut", "Thread", "Call", "Object", "Array", "Ended", "Rest", "Waits", "Fault", "Traffic", "Accesses", "AccessSummary", "Conflict", "Race", "LostUpdate", "Access", "Profile", "Steps", "Compiled", "Clearable", "IdleLocal", "Point"]
-POINTS = ["begins", "says", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "line", "instruction", "place", "creates", "text"]
+POINTS = ["begins", "says", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "blocks", "line", "instruction", "place", "creates", "text"]
 OF_OBJECTS = ["class_name", "address", "fields"]
 
 

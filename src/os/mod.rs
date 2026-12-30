@@ -343,6 +343,7 @@ impl Machine {
                 j.architecture = memory.architecture(j.width).into();
                 j.full_barriers = memory.full_barriers();
                 j.returns_behind_stores = memory.interpreter_fences_returns();
+                j.is_all_interpreted = memory.is_all_interpreted();
             }
         }
         Ok(())

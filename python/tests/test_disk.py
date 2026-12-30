@@ -85,6 +85,8 @@ class Disk(unittest.TestCase):
                 self.assertEqual(found[0], {"/data/state": b"old"})
                 with self.assertRaises(ValueError):
                     jvm.after_power_cuts("/data", max_states=2)
+            some = jvm.after_power_cuts("/data", representative=True)
+            self.assertEqual((some[0], {files["/data/state"] for files in some}), (found[0], states))
             self.assertEqual(jvm.file("/data/state"), b"new")
 
     def test_after_a_power_cut_the_machine_goes_on_with_any_of_what_the_disk_may_have_kept(self):
