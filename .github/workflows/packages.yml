@@ -1,11 +1,16 @@
 # What installs without our sources: a wheel for each system, one jar for all of them as a Maven repository has it, and the
-# crates. Kept with the run for some weeks. Nothing is published from here; release.yml publishes a version's.
+# crates. Kept with the run for some weeks. Nothing is published from here; release.yml publishes a version's when it reaches main.
 name: Packages
 on:
   push:
     branches: ['packages-*']
   workflow_dispatch:
   workflow_call:
+    inputs:
+      without_mac:
+        description: Doesn't try the packages on a Mac, for which a run can wait in vain
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -114,10 +119,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
+        os: ${{ fromJSON(inputs.without_mac && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-2025"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]') }}
     runs-on: ${{ matrix.os }}
-    # A failure on a Mac doesn't stop a release: look at it, and mend it in the next one.
-    continue-on-error: ${{ matrix.os == 'macos-15' }}
     timeout-minutes: 15
     defaults:
       run:
