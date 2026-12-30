@@ -270,7 +270,7 @@ class DroppedReplies(unittest.TestCase):
                                      "without reply 2, b'100\\n' to b'pay 100\\n' on connection 1: 2")
         # The world itself did not move, and its server drops nothing.
         self.assertEqual((self.world.where(), self.server.connections), (before, []))
-        self.assertEqual((self.paid(self.world), self.jvm.console), (1, "price: 100\npay: 100\nprice: 100\n"))
+        self.assertEqual((self.paid(self.world), self.jvm.console.splitlines()), (1, ["price: 100", "pay: 100", "price: 100"]))
 
     def test_replies_are_chosen_by_what_was_asked(self):
         found = self.server.each_dropped_reply(self.paid, only=lambda reply: b"price" in reply.request)
