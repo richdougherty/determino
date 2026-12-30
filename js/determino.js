@@ -484,7 +484,8 @@ export class Machine {
 
   /** Bytes used, their peak, the limit (null: none), and `allocationStats`: [objects, bytes] allocated for each class since the start. */
   get heapUsage() {
-    return this.world.native.heapUsage(this.number, this.processNumber);
+    const { allocation_stats: allocationStats, ...usage } = this.world.native.heapUsage(this.number, this.processNumber);
+    return { ...usage, allocationStats };
   }
 
   /** Processor cycles, and both clocks in nanoseconds. */

@@ -250,7 +250,7 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
     24             System.out.println(e.getMessage());            │
     25         }                                                  │
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
- > back
+ > undo
  main at shop.Till.pay:17: own Local(0)
  step  |  main at shop.Till.pay:17
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
@@ -280,7 +280,7 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
     20     static void refuses(int amount) {                      │
     21         try {                                              │
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
- > back
+ > undo
  main at shop.Till.pay:17: own Local(0)
  > break Till.pay
  0 Till.pay
@@ -310,11 +310,11 @@ The program is back before the store, with `balance` at 0 in memory. `I` goes ba
     20     static void refuses(int amount) {                      │  opened = 1
     21         try {                                              │MEMORY
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
- > back
+ > undo
  main at shop.Till.pay:17: own Local(0)
  > break Till.pay
  0 Till.pay
- > keep 1
+ > snapshot 1
 
  step  |  main at shop.Till.pay:15
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
@@ -344,11 +344,11 @@ The debugger decides which thread runs, so you can force a race. `t` makes the n
     20     static void refuses(int amount) {                      │  opened = 1
     21         try {                                              │MEMORY
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
- > back
+ > undo
  main at shop.Till.pay:17: own Local(0)
  > break Till.pay
  0 Till.pay
- > keep 1
+ > snapshot 1
 
  step  |  other at shop.Till.pay:15
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
@@ -372,7 +372,7 @@ Both threads have read 3, and neither has stored yet. `a` lets all threads run a
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  > break Till.pay
  0 Till.pay
- > keep 1
+ > snapshot 1
 
  current thread selected  |  main at shop.Till.pay:15
  enter select  n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  / find  ? keys  q quit
@@ -400,7 +400,7 @@ Pressing `Enter` on a row makes that thread the current one. The STEPS page (`3`
     41     }                                                      │
     42 }                                                          │
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
- > keep 1
+ > snapshot 1
 
  > delete 0
 
@@ -410,9 +410,9 @@ Pressing `Enter` on a row makes that thread the current one. The STEPS page (`3`
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
 ```
 
-The program prints 13. The payments were 0, 1, 2, 100, and 10, so it should print 113: the payment of 100 is lost. `:who` identifies the thread that stored the value currently in the field:
+The program prints 13. The payments were 0, 1, 2, 100, and 10, so it should print 113: the payment of 100 is lost. `:last-write` identifies the thread that stored the value currently in the field:
 
-<!-- screen till: :who till.balance enter -->
+<!-- screen till: :last-write till.balance enter -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
  Till.java                                                        │ after 8309 steps
@@ -434,7 +434,7 @@ The program prints 13. The payments were 0, 1, 2, 100, and 10, so it should prin
 
  negative: -1
  13
- > who till.balance
+ > last-write till.balance
  till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
  exception: java.lang.IllegalStateException@453128  |  main at shop.Till.main:40
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
@@ -468,7 +468,7 @@ The thread `other` stored 3 + 10 after `main` had stored 3 + 100.
 
  negative: -1
  13
- > who till.balance
+ > last-write till.balance
  till.balance = 13: stored by 0/0/1 "other" at shop.Till.pay:15, step 1229
  exception: java.lang.IllegalStateException@453128  |  main at shop.Till.main:40
  enter restore  K save snapshot  k, esc close  ? keys  q quit
@@ -592,7 +592,7 @@ The power fails and the machine restarts. The program starts again, and its firs
  1 swap Till.balance
  > faults power 0
  did: power 0 power failure
- > back
+ > undo
  main at shop.Till.pay:15: store shop.Till@449536.balance = 3
  step  |  main at shop.Till.pay:15  |  next: store shop.Till@449536.balance = 3
  n next  s into  o out  c continue  i step  r to cursor  b break  N,I,C back  ? keys  q quit
@@ -608,9 +608,9 @@ The power fails and the machine restarts. The program starts again, and its firs
 python3 -m determino --source tests/guests/debugged -cp tests/guests/debugged/files Embrace
 ```
 
-`c` runs the program until no thread can proceed. `:why` explains why:
+`c` runs the program until no thread can proceed. `:stop-reason` explains why:
 
-<!-- screen embrace: c :why enter -->
+<!-- screen embrace: c :stop-reason enter -->
 ```console
  1 SOURCE 2 THREADS 3 STEPS 4 MEMORY 5 HEAP 6 COMPILER 7 OS 8 DISK 9 NETWORK 0 STATE tab: more
  Embrace.java                                                     │ after 15579 steps
@@ -630,7 +630,7 @@ python3 -m determino --source tests/guests/debugged -cp tests/guests/debugged/fi
     19     public static void main(String[] args) {               │
 ──────────────────────────────────────────────────────────────────┴─────────────────────────────────
  begins with
- > why
+ > stop-reason
  deadlock: 0/0/1 "one", 0/0/2 "two" are waiting for each other
    0/0/1 "one" BLOCKED on java.lang.Object@449768, held by 0/0/2 "two"
    0/0/2 "two" BLOCKED on java.lang.Object@449752, held by 0/0/1 "one"
@@ -650,7 +650,7 @@ The status line reports the deadlock, and the source shows where thread `one` is
 *   0/0/2  two            BLOCKED   java.lang.Object@449752  0/0/1 one  0       Embrace.takes:13
  STACK of 0/0/1 one  next: lock java.lang.Object@449768
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- > why
+ > stop-reason
  deadlock: 0/0/1 "one", 0/0/2 "two" are waiting for each other
    0/0/1 "one" BLOCKED on java.lang.Object@449768, held by 0/0/2 "two"
    0/0/2 "two" BLOCKED on java.lang.Object@449752, held by 0/0/1 "one"

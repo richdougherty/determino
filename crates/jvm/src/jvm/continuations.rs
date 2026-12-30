@@ -7,14 +7,14 @@
 use crate::guest::Stop;
 use crate::jvm::collect::TOLD;
 use crate::jvm::layout::Width;
-use crate::jvm::link::{call, SPECIAL, STATICALLY};
+use crate::jvm::link::{call, INITIALIZATION, SPECIAL, STATICALLY};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
 use crate::jvm::resolve::OVERPASS;
 use crate::jvm::Flavour;
 use crate::jvm::Ins::{self, *};
 use crate::jvm::{
-    frames_shown, Element, First, Frame, If as Is, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
+    frames_shown, Element, First, Frame, If as Is, Init, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
 };
 use crate::memory::Order;
 use serde::{Deserialize, Serialize};
@@ -105,7 +105,7 @@ impl Walk {
 
 /// HotSpot runs it in C++, or calls Java from there: such a frame can't be put away.
 fn is_native(m: &Method) -> bool {
-    const OWN: [&str; 4] = ["initialization of ", "the loading of ", "the linking of ", "the constant "];
+    const OWN: [&str; 4] = [INITIALIZATION, "the loading of ", "the linking of ", "the constant "];
     // Those of method handles are no calls: the JVM goes on in what they stand for.
     let native = m.flags & 0x100 != 0 && !m.name.starts_with("java/lang/invoke/MethodHandle.");
     native || OWN.iter().any(|n| m.name.starts_with(n))
@@ -219,6 +219,18 @@ impl Thread {
         match jvm.object(what) {
             Ok(o) if !matches!(o.kind, Kind::Statics) => what,
             _ => 0,
+        }
+    }
+
+    /// The class that it needs and another thread is initializing, and that thread's number: it is in the JVM's method for
+    /// that and goes on only when the other is through. `t` is its own number.
+    pub fn class_ahead(&self, jvm: &Jvm, t: u32) -> Option<(u32, u32)> {
+        let f = self.frames.last()?;
+        let name = jvm.methods[f.method as usize].name.strip_prefix(INITIALIZATION)?;
+        let c = *jvm.class_names.get(name)?;
+        match jvm.classes[c as usize].init {
+            Init::By(other) if other != t => Some((c, other)),
+            _ => None,
         }
     }
 

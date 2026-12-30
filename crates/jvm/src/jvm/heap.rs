@@ -5,6 +5,7 @@ use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::link::class_in;
 use crate::jvm::loaders::{shown, told};
+use crate::jvm::native_memory::SUSPECT;
 use crate::jvm::*;
 use crate::memory::{Memory, Order};
 use serde::{Deserialize, Serialize};
@@ -437,28 +438,29 @@ impl Jvm {
                 _ => Err(Trouble::Throw("java/lang/IndexOutOfBoundsException", None)),
             };
         }
-        self.at_offset(0, at, count)
+        match self.at_offset(0, at, count)? {
+            // The machine looks at what a call of the system reads and writes.
+            found if found & SUSPECT == 0 || self.is_native(found) => Ok(found & !SUSPECT),
+            _ => stop(format!("a system call with {count} bytes at {at}, which is no address"))?,
+        }
     }
 
-    /// Where these bytes are that Unsafe names: in one object behind its header, or outside the heap.
+    /// Where these bytes are that Unsafe names: in one object behind its header, or outside the heap. There the address is
+    /// marked with [`SUSPECT`] if the machine has to look at it first.
     pub(super) fn at_offset(&self, object: i64, offset: i64, count: i64) -> Result<u64, Trouble> {
         let at = object.wrapping_add(offset);
-        if object == 0 && at as u64 >= self.width.files() && at > 0 {
-            // A mapped file: whether that is there is asked when the thread does it.
-            return Ok(at as u64);
+        if object == 0 {
+            return Ok(self.marked(at as u64, count as u64));
         }
         let no = || Err(Stop(format!("Unsafe with {count} bytes at {offset} of {object}")).into());
-        let Ok(o) = self.object(if object == 0 { at } else { object }) else { return no() };
+        let Ok(o) = self.object(object) else { return no() };
         let header = self.width.header();
-        let (from, size) = match (&o.kind, object) {
-            (Kind::Raw, 0) => (OUTSIDE as u64, 8),
-            (Kind::Bytes(n), 0) => (OUTSIDE as u64, *n as u64),
-            (_, 0) => return no(),
-            (Kind::Array(n), _) => {
+        let (from, size) = match &o.kind {
+            Kind::Array(n) => {
                 let each = self.classes[o.class as usize].each;
                 (self.first(each), *n as u64 * each.size() as u64)
             }
-            (Kind::Statics, _) => (header as u64, u64::MAX / 2),
+            Kind::Statics => (header as u64, u64::MAX / 2),
             _ => (header as u64, (self.classes[o.class as usize].size.max(header) - header) as u64),
         };
         if at < 0 || (at as u64) < o.at + from || at as u64 + count as u64 > o.at + from + size {

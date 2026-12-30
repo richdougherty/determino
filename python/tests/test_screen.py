@@ -320,13 +320,13 @@ class Keys(unittest.TestCase):
         self.assertRegex(self.after("down", "down"), r"\n>drain 0/0/1 +Buffers.x = 1")
         self.assertRegex(self.after("down", "up", "up", "up", "down", "down"), r"\n>drain 0/0/1 +Buffers.x = 1")
         steps = self.after("enter")
-        self.assertIn("> do drain 0/0/1", steps)
-        self.assertNotIn("drain 0/0/1 ", steps.replace("> do drain 0/0/1 ", "").replace("did: drain 0/0/1 ", ""))
+        self.assertIn("> execute drain 0/0/1", steps)
+        self.assertNotIn("drain 0/0/1 ", steps.replace("> execute drain 0/0/1 ", "").replace("did: drain 0/0/1 ", ""))
         self.assertIn("  |  did: drain 0/0/1 Buffers.x = 1  |  ", steps)
         # The step is gone: the cursor is on the nearest one that is left.
         self.assertRegex(steps, r"\n>0/0/2 +Thread-1 +not begun yet")
         # A thread has a next step after this one, and the cursor stays on it.
-        self.assertRegex(self.after("enter"), r"\n>0/0/2 +Thread-1 +\S.*\n(.*\n)* > do 0/0/2 *\n")
+        self.assertRegex(self.after("enter"), r"\n>0/0/2 +Thread-1 +\S.*\n(.*\n)* > execute 0/0/2 *\n")
         self.assertNotIn(waiting, self.after("4"))
         # And back, as after any other command.
         self.assertIn(waiting, self.after(":back", ":back"))
@@ -511,7 +511,7 @@ class Keys(unittest.TestCase):
 
     def test_without_observing_nobody_is_named(self):
         self.screen(observe=False)
-        self.assertIn("this.balance = 0: not recorded: `observe on` records from now on", self.after("n", "n", "n", "s", ":who this.balance"))
+        self.assertIn("this.balance = 0: not recorded: `trace on` records from now on", self.after("n", "n", "n", "s", ":who this.balance"))
         self.assertRegex(self.after(":until shop.Till:36", "n", "D"), r"balance = 103 \(was 3\) *\n")
         # Switched on, it notes what is done from then on, also when that is done again.
         self.assertRegex(self.after("escape", ":observe on", "N", "n", "D"), r'balance = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step ')
@@ -591,7 +591,7 @@ class Keys(unittest.TestCase):
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         self.assertIn("│* i = 1", p.stdout)
         # Observing is on, unless the command line says otherwise: to the screen, and to the line debugger.
-        for more, said in (([], "recording is on"), (["--no-observe"], "recording is off")):
+        for more, said in (([], "tracing is on"), (["--no-observe"], "tracing is off")):
             p = subprocess.run([sys.executable, "-m", "determino", "--print", "--size", "100x30", "--keys", ":observe", *more, *given],
                                capture_output=True, text=True, encoding="utf-8", env=environment())
             self.assertEqual((p.returncode, p.stderr), (0, ""))

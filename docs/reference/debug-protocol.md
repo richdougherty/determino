@@ -90,7 +90,7 @@ Requests that accept `before` take `before: true` to query the world as it was b
 | `worldSteps` | none | `steps`: every step that can happen next, each with `step`, `about` (what it does), and either `thread` and `name` or `part` (`memory`, `network`, `disk`, `time`, or `other`) |
 | `worldFaults` | none | `faults`: every fault that can be done now, each with `number` (its place in the list), `part` (`network`, `call`, `thread`, `process`, or `machine`), `step`, and `about` |
 | `worldCommand` | `words`: a [command of the debugger](../guides/debugger.md); `thread`: a `who`, optional | `result`: output printed by the command. `changed`: whether it moved the program (if true, a `stopped` event follows) |
-| `worldLook` | `components`: a list of names, as for `look`; `machine`; `before` | `texts`: one text for each component |
+| `worldLook` | `components`: a list of names, as for `info`; `machine`; `before` | `texts`: one text for each component |
 | `worldState` | `path`, `depth`, `before` | `value`: the world's own state at the path, as for `state` |
 | `worldChanges` | `name`: a kept moment (optional); `all`: `true` to include JDK classes | `rows`: changes from the last move, or differences from the kept moment. Each row has `text` and `kind` (`head`, `memory`, `object`, `thread`, `console`, or `more`). Without `all`, values and objects of JDK classes are counted in a row of kind `more`. Rows of kind `memory` or `object` also have `machine`, `process`, and `address`. `back`: whether the last move went back. `steps`: how many steps it took |
 | `worldOrigin` | `machine`, `process`, `address`; `made`: `true` for who made the object | `shown`: the answer in words. `observed`: whether recording is on. `thread` and `step`, if known |
@@ -101,7 +101,7 @@ Requests that accept `before` take `before: true` to query the world as it was b
 | `worldPlaces` | none | `places`: the kept moments, each with `name` and `steps` |
 | `worldPicture` | `pinned`: a list of fields to include | `threads`, the memory they see differently, and what can happen next (the data shown by the World view of the VS Code extension) |
 
-To execute a step or a fault, send `worldCommand` with `words` set to `do STEP` or `faults STEP`. Sending `back` undoes it.
+To execute a step or a fault, send `worldCommand` with `words` set to `execute STEP` or `faults STEP`. Sending `undo` undoes it.
 
 ## Example session
 

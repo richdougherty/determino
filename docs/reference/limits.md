@@ -25,7 +25,7 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 - `HotSpotDiagnosticMXBean.getVMOption` recognises `CompactStrings`, `MaxDirectMemorySize`, `MaxHeapSize`, `ObjectAlignmentInBytes`, `UseCompressedClassPointers` and `UseCompressedOops` (the last three are absent on 32-bit), and the options that choose a collector, such as `UseG1GC`. For any other option it reports that the option does not exist, as HotSpot does for an invalid name.
 - Garbage collection completes all of its work in one step.
 - On [32 bits](emulated/jvm.md#32-bits), `-XX:+AlwaysAtomicAccesses` is not read, and a program's objects can take more than 2 to 4 GB.
-  Mapped files use the addresses from 2 GB to 3.75 GB, and no address is assigned twice.
+  Mapped files use the addresses from 2 GB to 3.75 GB, and no address is assigned twice, unless a script [allows it for off-heap memory](../guides/native-memory.md#show-what-the-program-reads-instead).
 - 32-bit Windows is not available.
 - On Windows, writing through a mapping does not update the file's timestamp.
 

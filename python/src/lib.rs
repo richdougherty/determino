@@ -20,6 +20,7 @@ use determino::jvm::limits::Fails;
 use determino::memory::Memory;
 use determino::net::ip::Ip;
 use determino::net::sockets::Address;
+use determino::os::native_memory::{BlockShown, ErrorShown};
 use determino::os::Process;
 use determino::world::{Step, World};
 use pyo3::exceptions::PyValueError;
@@ -32,8 +33,12 @@ use std::sync::{Arc, Mutex};
 
 // It has two base classes, which only one written in Python can have.
 pyo3::import_exception!(determino._errors, NotModelled);
+pyo3::import_exception!(determino._errors, NativeMemoryError);
 
 fn stopped(s: Stop) -> PyErr {
+    if s.is_an_error_of_the_program() {
+        return NativeMemoryError::new_err(s.0);
+    }
     NotModelled::new_err(s.0)
 }
 
@@ -47,6 +52,17 @@ fn told_call(call: FileSyscall) -> ToldCall {
         errors.push("disk_full");
     }
     (who, change.does, change.path, change.to, change.size, place, errors)
+}
+
+/// A thread's name and its calls.
+type ToldSite = (String, Vec<String>);
+/// Address, size, whether it is of a file, who allocated it and who freed it.
+type ToldBlock = (u64, u64, bool, ToldSite, Option<ToldSite>);
+/// What is wrong, what the thread did, address and size, the thread, and the block.
+type ToldError = (&'static str, String, u64, u64, ToldSite, Option<ToldBlock>);
+
+fn told_block(b: BlockShown) -> ToldBlock {
+    (b.at, b.size, b.mapped, (b.allocated.thread, b.allocated.calls), b.freed.map(|f| (f.thread, f.calls)))
 }
 
 fn wrong(s: impl Into<String>) -> PyErr {
@@ -1074,6 +1090,17 @@ impl PyWorld {
     /// How a process ended; None: it runs.
     fn status(&self, of: (u32, u32)) -> PyResult<Option<i32>> {
         Ok(self.of(of)?.ended)
+    }
+
+    /// The blocks outside the heap that aren't freed.
+    fn native_blocks(&self, of: (u32, u32)) -> PyResult<Vec<ToldBlock>> {
+        Ok(self.of(of)?.native_blocks().into_iter().map(told_block).collect())
+    }
+
+    /// What was wrong of what was done with such memory.
+    fn native_errors(&self, of: (u32, u32)) -> PyResult<Vec<ToldError>> {
+        let told = |e: ErrorShown| (e.fault, e.does, e.at, e.size, (e.by.thread, e.by.calls), e.block.map(told_block));
+        Ok(self.of(of)?.native_errors().into_iter().map(told).collect())
     }
 
     fn output(&self, of: (u32, u32)) -> PyResult<String> {

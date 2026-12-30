@@ -74,6 +74,21 @@ public record Point(List<String> words) {
         return new Point(List.of("file", path));
     }
 
+    /** An allocation of native memory, or a mapping of a file, before it is made. */
+    public static Point allocatesMemory() {
+        return new Point(List.of("allocates", "memory", ""));
+    }
+
+    /** A free of the block at this address, or its unmapping, before it is done: see {@link AbstractProcess#nativeBlocks}. */
+    public static Point freesMemory(long address) {
+        return new Point(List.of("frees", "memory", Long.toString(address)));
+    }
+
+    /** A load, store, swap, free, or write by a system call that touches the block at this address, before it is done. */
+    public static Point usesMemory(long address) {
+        return new Point(List.of("uses", "memory", Long.toString(address)));
+    }
+
     /** A thread cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time. */
     public static Point blocks() {
         return new Point(List.of("blocks"));

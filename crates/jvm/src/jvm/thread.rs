@@ -13,6 +13,7 @@ use crate::jvm::loaders::{kind_of, loader_in, plain, seen_by, shown, told, For, 
 use crate::jvm::mains::MainOf;
 use crate::jvm::modules::Told;
 use crate::jvm::native::sys::Left;
+use crate::jvm::native_memory::Site;
 use crate::jvm::slots::Slots;
 use crate::jvm::*;
 use crate::memory::arm::Known;
@@ -310,6 +311,14 @@ impl Thread {
         if let Some(n) = self.locked.iter().rposition(|l| l.1 == monitor) {
             self.locked.remove(n);
         }
+    }
+
+    /// A monitor that a block of the innermost method has entered and not left. HotSpot looks for one before the method returns
+    /// or an exception leaves it. No compiler of Java makes such code: it has a handler for each block.
+    fn left_locked(&self, jvm: &Jvm) -> Option<i64> {
+        let innermost = self.frames.len() as u32 - 1;
+        let last = self.locked.last().filter(|l| l.0 >= innermost && jvm.flavour == Flavour::HotSpot)?;
+        Some(last.1)
     }
 
     /// The virtual thread as which it takes monitors.
@@ -670,6 +679,15 @@ impl Thread {
             Ins::SameText(s) => return s.request(jvm, &self.slots),
             Ins::Text(t) => return t.request(jvm, &self.slots),
             Ins::StoreBytes => Request::Own,
+            Ins::Free | Ins::Resize => {
+                let at = top((self.instruction(jvm) == Ins::Resize) as usize) as u64;
+                match jvm.fault_of_free(at) {
+                    Some(_) if at != 0 => Request::BadFree(at),
+                    _ if jvm.reuses_native() => Request::Fence,
+                    _ => Request::Own,
+                }
+            }
+            Ins::Allocate if jvm.reuses_native() => Request::Fence,
             Ins::Send => {
                 let Kind::Array(count) = jvm.object(top(0))?.kind else { return stop("a send of no array")? };
                 let bytes = Bytes::At { from: jvm.bytes_of(top(0)), count };
@@ -1354,7 +1372,7 @@ impl Thread {
                 if !bytes.is_empty() {
                     self.first = Some(First::Stores { at: at + size as u64, bytes, size, then });
                 } else if let Some((at, bytes)) = then.pop() {
-                    self.stores(at, bytes, size);
+                    self.stores(jvm, at, bytes, size);
                     if let Some(First::Stores { then: t, .. }) = &mut self.first {
                         *t = then;
                     }
@@ -1423,6 +1441,10 @@ impl Thread {
             if monitor != 0 {
                 self.has_left(monitor);
                 return self.tells(jvm, &answer);
+            }
+            if self.left_locked(jvm).is_some() {
+                self.frame().at += 1;
+                return Err(Trouble::Throw("java/lang/IllegalMonitorStateException", None));
             }
             if self.was_reserved() {
                 self.frame().at += 1;
@@ -2099,27 +2121,24 @@ impl Thread {
                 self.slots.push(at);
             }
             Ins::Allocate => {
-                let c = jvm.class_names["java/lang/Object"];
                 let n = self.pop();
                 jvm.addresses(n as u64)?;
-                let at = jvm.make(c, OUTSIDE as u64 + n as u64, Kind::Bytes(n as u32)) + OUTSIDE as i64;
+                let at = jvm.allocates_native(n as u64, Site::of(self, t, true));
                 self.slots.push(at);
             }
-            // Whoever uses it from here on is stopped.
+            // Whoever uses it from here on is told so.
             Ins::Free => {
-                let at = self.pop();
-                if at != 0 {
-                    jvm.bytes_at(0, at, 0)?;
-                    let owner = jvm.owners.get(at as usize / 8).filter(|n| **n != 0);
-                    let Some(n) = owner.map(|n| *n as usize - 1) else {
-                        return stop("freeing memory that nobody has allocated")?;
-                    };
-                    let o = &mut jvm.objects[n];
-                    if o.kind == Kind::Bytes(0) || at != o.at as i64 + OUTSIDE as i64 {
-                        return stop("freeing memory twice, or from its middle")?;
-                    }
-                    o.kind = Kind::Bytes(0);
+                let at = self.pop() as u64;
+                // After an error that the run was to go on from, nothing is freed.
+                if at != 0 && jvm.fault_of_free(at).is_none() {
+                    jvm.frees_native(at, Site::of(self, t, true));
                 }
+            }
+            Ins::Resize => {
+                let (n, at) = (self.pop() as u64, self.pop() as u64);
+                jvm.addresses(n)?;
+                let (size, stays) = jvm.resizes_native(at, n, Site::of(self, t, true));
+                self.slots.extend([size as i64, stays as i64]);
             }
             Ins::StoreBytes => {
                 let (v, n) = (self.pop(), self.pop());
@@ -2127,15 +2146,15 @@ impl Thread {
                 let at = jvm.at_offset(object, offset, n)?;
                 // HotSpot stores as many at once as the address and the number of them are multiples of.
                 let size = 1 << (at | n as u64 | 8).trailing_zeros();
-                self.stores(at, vec![v as u8; n as usize], size);
+                self.stores(jvm, at, vec![v as u8; n as usize], size);
             }
             Ins::Sys(s) => match s.done(jvm, &mut self.slots, answer)? {
                 Left::Nothing => {}
-                Left::Store(at, bytes) => self.stores(at, bytes, 1),
+                Left::Store(at, bytes) => self.stores(jvm, at, bytes, 1),
                 Left::Scatter(mut all) => {
                     all.reverse();
                     if let Some((at, bytes)) = all.pop() {
-                        self.stores(at, bytes, 1);
+                        self.stores(jvm, at, bytes, 1);
                         if let Some(First::Stores { then, .. }) = &mut self.first {
                             *then = all;
                         }
@@ -2156,7 +2175,7 @@ impl Thread {
                 if let Left::Store(at, bytes) = z.done(jvm, &mut self.slots, input)? {
                     match jvm.way_of(Intrinsic::Zlib) {
                         Way::Whole if !bytes.is_empty() => self.first = Some(First::Put { at, bytes }),
-                        _ => self.stores(at, bytes, 1),
+                        _ => self.stores(jvm, at, bytes, 1),
                     }
                 }
             }
@@ -2727,7 +2746,8 @@ impl Thread {
     }
 
     /// Next it stores these, from there on, so many at once.
-    fn stores(&mut self, at: u64, mut bytes: Vec<u8>, size: u8) {
+    fn stores(&mut self, jvm: &Jvm, at: u64, mut bytes: Vec<u8>, size: u8) {
+        let at = jvm.marked_if_native(at, bytes.len() as u64);
         bytes.reverse();
         if !bytes.is_empty() {
             self.first = Some(First::Stores { at, bytes, size, then: vec![] });
@@ -2791,6 +2811,14 @@ impl Thread {
                 return self.call(jvm, m);
             }
             return Ok(());
+        }
+        // A block's monitor that it still holds: HotSpot lets it go and throws another exception instead.
+        if let Some(monitor) = self.left_locked(jvm) {
+            // Simple: this method's handlers are asked for the other one as well.
+            self.first = None;
+            self.slots.push(monitor);
+            let m = jvm.leaves_and_throws();
+            return self.call(jvm, m);
         }
         // The delayed one takes the place of what was thrown.
         if self.was_reserved() {

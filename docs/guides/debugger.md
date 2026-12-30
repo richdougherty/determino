@@ -13,13 +13,13 @@ python3 -m determino --line -cp classes Till
 Run these commands to reach the same point as in the tutorial:
 
 ```commands
-begin Ann
+until-thread Ann
 until Till.pay:6
 locals
-hold Ann
-go
+suspend Ann
+continue
 print Till.balance
-back
+undo
 print Till.balance
 ```
 
@@ -27,13 +27,13 @@ Each command produces this effect or output:
 
 | Command | Result |
 |---|---|
-| `begin Ann` | Runs all threads until a thread named `Ann` starts, then makes `Ann` the current thread |
+| `until-thread Ann` | Runs all threads until a thread named `Ann` starts, then makes `Ann` the current thread |
 | `until Till.pay:6` | Advances `Ann` alone to line 6 of `Till.pay` |
 | `locals` | Prints `amount = 80` |
-| `hold Ann` | Pauses `Ann` from this point on |
-| `go` | Runs the remaining threads until nothing more can happen |
+| `suspend Ann` | Pauses `Ann` from this point on |
+| `continue` | Runs the remaining threads until nothing more can happen |
 | `print Till.balance` | Prints `20` |
-| `back` | Undoes the last command |
+| `undo` | Undoes the last command |
 | `print Till.balance` | Prints `100` |
 
 ## Common commands
@@ -43,32 +43,33 @@ Each command produces this effect or output:
 | `threads`, `where`, `list` | List all threads; show the current thread's call stack; show source code |
 | `print a.next[3]` | Print a local variable or static field, and follow fields or array elements from it |
 | `print list.size() + 1` | Print the value of a [Java expression](#evaluate-a-java-expression) |
-| `step`, `line` or `next`, `into`, `out` | Advance one step; advance one line over calls; advance one line into calls; run until the current call returns |
-| `break POINT`, `go` | Set a breakpoint and run, as in any debugger |
+| `stepi`, `next`, `step`, `finish` | Execute a single step; step over to the next line; step into calls; run until the current method returns |
+| `break POINT`, `continue` | Set a breakpoint and run, as in any debugger |
 | `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
-| `why` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
-| `changes`, `who Till.balance` | Show [what the last command changed](#see-what-changed-and-who-changed-it), and which thread stored a value |
-| `profile` | Run like `go`, then show which methods took the steps |
-| `views Till.balance` | Show a field or array element as each thread currently sees it |
+| `stop-reason` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
+| `changes`, `last-write Till.balance` | Show [what the last command changed](#see-what-changed-and-who-changed-it), and which thread stored a value |
+| `profile` | Run like `continue`, then show which methods took the steps |
+| `visibility Till.balance` | Show a field or array element as each thread currently sees it |
 | `gcroot Plugins.last.referent` | Show [what keeps an object](failures.md#find-what-keeps-a-class-loader) from being collected |
 | `set Till.balance = 3` | Set a local variable, field, or array element for all threads at once |
-| `can`, `do STEP` | List every action that can happen next (an arriving store, a network packet, or a disk operation), and execute one of them |
-| `look memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links` |
+| `steps`, `execute STEP` | List every action that can happen next (an arriving store, a network packet, or a disk operation), and execute one of them |
+| `info memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `native`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links` |
 | `state machines/0/disk 2` | Show the world's own state at a path, two levels deep: every field by the name it has in determino's code |
-| `back`, `keep NAME`, `restore NAME` | Undo the last command, or save and return to a named point. `keep` alone lists the named points with their step counts |
-| `record FILE` | Write the commands that led to the current point into `FILE` |
-| `test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
+| `undo`, `snapshot NAME`, `restore NAME` | Undo the last command, or save and return to a named point. `snapshot` alone lists the named points with their step counts |
+| `save-commands FILE` | Write the commands that led to the current point into `FILE` |
+| `export-test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
 
-Run `help` to list all commands or `help traffic` for one, and press Enter on an empty line to repeat the last command. Write points [as in a script](../reference/points-and-steps.md#points).
+Most commands have a short form: `s`, `n`, `o`, `c`, `si`, `b`, `p`, `w`, `rn`, and `rc`, as `help` shows them. Run `help` to list all commands or `help traffic` for one, and press Enter on an empty line to repeat the last command. Write points [as in a script](../reference/points-and-steps.md#points).
 
 ## Set breakpoints
 
-`go` stops at each breakpoint. Three commands set them:
+`continue` stops at each breakpoint. Three commands set them:
 
 | Command | Stops |
 |---|---|
 | `break Till.pay`, `break Till.pay:6`, `break Till:6` | Before the first instruction of a method or of a line |
 | `break changes file /data/` | Before a system call that changes a file whose path begins with `/data/`, or any file without a path |
+| `break frees memory 455256` | Before the block of off-heap memory at this address is freed; also `allocates memory` and `uses memory` |
 | `break writes socket`, `break reads socket 7000` | Before a thread writes to a TCP connection or reads from one: any connection, or one with this port at either end |
 | `break returns Till.pay`, `break ArrayList.add from Till.pay` | Before a method returns, and before the first instruction of a method when the second method called it |
 | `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |
@@ -92,28 +93,40 @@ The debugger accepts a JDK class that is not loaded yet, and says that it did no
 
 ## See why a run stops
 
-When `go` ends because nothing more can happen, the debugger says why. Here two threads each hold a monitor and wait for the other's:
+When `continue` ends because nothing more can happen, the debugger says why. Here two threads each hold a monitor and wait for the other's:
 
 ```console
-> go
+> continue
 after 2406 steps, no more steps possible
 deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other
   0/0/1 "left-first" BLOCKED on java.lang.Object@449776, held by 0/0/2 "right-first"
   0/0/2 "right-first" BLOCKED on java.lang.Object@449760, held by 0/0/1 "left-first"
 ```
 
-`why` prints the same at any time. The first line is one of these:
+`stop-reason` prints the same at any time. The first line is one of these:
 
 | Line | Meaning |
 |---|---|
-| `a thread can continue` | The run can continue. After `go` this happens only when a thread is held |
+| `a thread can continue` | The run can continue. After `continue` this happens only when a thread is held |
 | `done: no threads remaining` | The program has ended |
-| `deadlock: ...` | These threads are waiting for each other in a circle, for monitors or `java.util.concurrent` locks |
-| `only timed waits remain: ...` | Every thread waits, and a wait ends when time advances. `tick` or `go` without `hold time` continues |
-| `no runnable threads; pending: ...` | Only steps of the machine remain: buffered stores, packets, disk writes. `do STEP` executes one |
+| `deadlock: ...` | These threads are waiting for each other in a circle, for monitors, `java.util.concurrent` locks, or [classes that another thread initializes](#a-deadlock-of-static-initializers) |
+| `only timed waits remain: ...` | Every thread waits, and a wait ends when time advances. `tick` or `continue` without `suspend time` continues |
+| `no runnable threads; pending: ...` | Only steps of the machine remain: buffered stores, packets, disk writes. `execute STEP` executes one |
 | `blocked: the threads wait for events that nothing in this world can cause` | Threads wait for input, a peer, or a `notify` that no thread can send |
 
 Each following line names a waiting thread, its state as `Thread.State` names it, the monitor or lock it waits on, and the thread that holds it.
+
+### A deadlock of static initializers
+
+Two classes whose static initializers need each other can deadlock when two threads initialize them at the same time. A real JVM reports these threads as `RUNNABLE`, and neither `jstack` nor `ThreadMXBean.findDeadlockedThreads` finds the deadlock. determino names the classes:
+
+```console
+deadlock: 0/0/1 "left", 0/0/2 "right" are waiting for each other
+  0/0/1 "left" initializing Initializers$Left, waiting for initialization of Initializers$Right by 0/0/2 "right"
+  0/0/2 "right" initializing Initializers$Right, waiting for initialization of Initializers$Left by 0/0/1 "left"
+```
+
+The circle can include monitors and locks too. The emulated `ThreadMXBean` answers as a real one does and doesn't report these.
 
 In a script, `world.rest()` and `world.waits()` return the same as data:
 
@@ -193,16 +206,16 @@ bread comes after [tea, milk]
 `changes` lists what the last command changed: values in memory, new objects, threads, and console output. Here `Ann` takes the line that stores the balance:
 
 ```console
-> begin Ann
+> until-thread Ann
 > until Till.pay:6
-> line
+> next
 Ann at Till.pay:8: own Return
 > changes
 MEMORY
   Till.balance = 20 (was 100)  by 0/0/1 "Ann" at Till.pay:6, step 1248
 THREADS
   0/0/1 Ann: Till.pay:6 -> Till.pay:8
-> who Till.balance
+> last-write Till.balance
 Till.balance = 20: stored by 0/0/1 "Ann" at Till.pay:6, step 1248
 ```
 
@@ -211,23 +224,23 @@ Each changed value is followed by the thread that stored it last, the method and
 | Command | Purpose |
 |---|---|
 | `changes` | List what the last command changed. After a command that goes back, the list shows what is as it was before |
-| `changes NAME` | List what differs from the moment kept with `keep NAME` |
+| `changes NAME` | List what differs from the moment kept with `snapshot NAME` |
 | `changes all`, `changes NAME all` | Include the values and objects of the JDK's own classes. Without `all` they are counted in one line |
-| `who till.balance` | Name the thread, method, line, and step that stored the value last. It takes a static field, a field of an object, or an array element, written as for `print` |
-| `born till` | Name the thread, method, line, and step that made the object |
+| `last-write till.balance` | Name the thread, method, line, and step that stored the value last. It takes a static field, a field of an object, or an array element, written as for `print` |
+| `allocation-site till` | Name the thread, method, line, and step that made the object |
 | `references till` | List the fields and array elements that refer to the object |
 | `accesses returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
 | `conflicts Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
 | `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
 | `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
 | `untag first` | Remove the name |
-| `observe off`, `observe on` | Switch observing off and on. `observe` alone says which it is |
+| `trace off`, `trace on` | Stop or start recording who writes and allocates. `trace` alone prints the current setting |
 
 `changes` compares the world with a copy from before the command, so it needs no preparation. A store that still waits in a thread's store buffer is not in memory, and is not listed until it arrives.
 
-`who`, `born`, `traffic`, tags, and the places in `changes` need to know what each step did. The debugger finds this out when you first ask, by repeating the run from its start. The run itself is not slowed down, but after a long run the first answer takes longer than the run did. Later answers only repeat the steps since then. `--no-observe` and `observe off` switch this off. After `observe on`, the debugger notes each step from then on: `who` answers `not written since recording began` for a value that was stored before, and `born` answers `allocated before recording began`.
+`last-write`, `allocation-site`, `traffic`, tags, and the places in `changes` need to know what each step did. The debugger finds this out when you first ask, by repeating the run from its start. The run itself is not slowed down, but after a long run the first answer takes longer than the run did. Later answers only repeat the steps since then. `--no-observe` and `trace off` switch this off. After `trace on`, the debugger notes each step from then on: `last-write` answers `not written since recording began` for a value that was stored before, and `allocation-site` answers `allocated before recording began`.
 
-When a command goes back (`back`, `rgo`, `rline`, `restore`), the notes go back with the world.
+When a command goes back (`undo`, `reverse-continue`, `reverse-next`, `restore`), the notes go back with the world.
 
 In a script, `world.changes_since(copy)` returns the changes as data, and `world.last_writer` and `world.allocation_site` return who stored a value and who made an object, once `world.observe()` is called:
 
@@ -256,10 +269,10 @@ In Java, `world.changesSince(copy)`, `world.observe()`, `world.lastWriter(jvm, a
 
 ## Inspect per-thread memory views
 
-A field can hold several values at once. Run [Dekker](memory-order.md#x86-a-store-waits-in-the-buffer) with `--memory x86`, stop thread `a` after its store and thread `b` before its load (`begin a`, `until load Dekker.y`, `hold`, `begin b`, `until load Dekker.x`), then inspect `Dekker.x`:
+A field can hold several values at once. Run [Dekker](memory-order.md#x86-a-store-waits-in-the-buffer) with `--memory x86`, stop thread `a` after its store and thread `b` before its load (`until-thread a`, `until load Dekker.y`, `suspend`, `until-thread b`, `until load Dekker.x`), then inspect `Dekker.x`:
 
 ```text
-> views Dekker.x
+> visibility Dekker.x
 Dekker.x
   in memory  0
   main       0
@@ -272,8 +285,8 @@ Thread `a` stored `1`, which is still waiting in its processor's buffer: `a` see
 Use these commands and Python APIs to control and inspect buffered stores:
 
 - `drain N` lets thread `N`'s buffered stores reach memory.
-- `settle` lets all threads' buffered stores reach memory.
-- `do STEP` lets a single buffered store reach memory.
+- `flush` lets all threads' buffered stores reach memory.
+- `execute STEP` lets a single buffered store reach memory.
 - In a script, call `jvm.views("Dekker.x")` to inspect `.in_memory`, or per-thread `["b"].may_load` and `.on_its_way`.
 
 ## Step backwards in time
@@ -282,35 +295,35 @@ When something goes wrong, the cause happened earlier. You can step backwards fr
 
 | Command | Purpose |
 |---|---|
-| `rgo store Till.balance` | Go back to the last write to a field; the writing thread stops before that write with its call stack and locals intact |
-| `rgo Till.pay:6` | Go back to the last time a thread reached that line; `rgo` alone goes back to the last breakpoint |
-| `rline`, `rstep` | Step the current thread backwards by one line over calls, or by a single step |
-| `rout` | Go back to where the current call was made |
+| `reverse-continue store Till.balance` | Go back to the last write to a field; the writing thread stops before that write with its call stack and locals intact |
+| `reverse-continue Till.pay:6` | Go back to the last time a thread reached that line; `reverse-continue` alone goes back to the last breakpoint |
+| `reverse-next`, `reverse-stepi` | Step the current thread backwards by one line over calls, or by a single step |
+| `reverse-finish` | Go back to where the current call was made |
 | `replay-continue Till.pay:6` | After going back: replay forward to the next time a thread reached that line; `replay-continue` alone goes on to the next breakpoint |
-| `replay-next`, `replay-step`, `replay-finish` | Replay forward to the current thread's next line, to its next step, or until its call has returned |
+| `replay-next`, `replay-stepi`, `replay-finish` | Replay forward to the current thread's next line, to its next step, or until its call has returned |
 
-The names of gdb work too: `reverse-continue`, `reverse-next`, `reverse-step`, and `reverse-finish`.
+The commands have the names that gdb gives them.
 
 Starting from the end of the tutorial program:
 
 ```text
-> go
+> continue
 after 6033 steps, no more steps possible
 machine 0: the program exited with 0
 console 0| left: 20
-> rgo store Till.balance
+> reverse-continue store Till.balance
 Ann at Till.pay:6: store Till.balance = 20
 >    6             balance -= amount;
 > locals
 #0 amount = 80
 > print Till.balance
 100
-> rstep
+> reverse-stepi
 Ann at Till.pay:6: load Till.balance
 >    6             balance -= amount;
 ```
 
-Nothing executes in reverse. Determino replays the program from the beginning, or from a saved snapshot along the way, in the same schedule. Going backwards therefore takes no longer than reaching that point took. From there, the `replay` commands go forward through the same run, where every thread does what it did. `go`, `line`, and `step` start a different run from here: hold a thread or delay a store and see what happens.
+Nothing executes in reverse. Determino replays the program from the beginning, or from a saved snapshot along the way, in the same schedule. Going backwards therefore takes no longer than reaching that point took. From there, the `replay` commands go forward through the same run, where every thread does what it did. `continue`, `next`, and `stepi` start a different run from here: hold a thread or delay a store and see what happens.
 
 In a script, set `world.history = True` to enable reverse jumps:
 
@@ -335,30 +348,31 @@ You also control external inputs to the current machine:
 
 | Command | Purpose |
 |---|---|
-| `hold pool-*` | Prevents every thread with such a name from running, including threads that start later. `*` stands for any characters, `?` for one, and `[abc]` or `[a-c]` for one of these, `[!abc]` for any other. `free pool-*` lets them run again |
-| `hold disk`, `hold network`, `hold time` | Prevent `go` from advancing disk writes, network packets, or the clock automatically; `free disk` (and similarly for `network` and `time`) lets them advance again. While the network is held, data stays on its way until `do arrive ...`, and a datagram until `do deliver ...` |
-| `can`, `do STEP` | List pending external events, and execute one of them (such as arriving bytes or a page write) |
-| `tick 5`, `clock -3600` | Advance time by 5 seconds; set the wall clock back by an hour |
-| `power`, `kill`, `term` | Cut power and restart the machine; end the current thread's process immediately (`kill`), or ask it to terminate (`term`) |
+| `suspend pool-*` | Prevents every thread with such a name from running, including threads that start later. `*` stands for any characters, `?` for one, and `[abc]` or `[a-c]` for one of these, `[!abc]` for any other. `resume pool-*` lets them run again |
+| `suspend disk`, `suspend network`, `suspend time` | Prevent `continue` from advancing disk writes, network packets, or the clock automatically; `resume disk` (and similarly for `network` and `time`) lets them advance again. While the network is held, data stays on its way until `execute arrive ...`, and a datagram until `execute deliver ...` |
+| `steps`, `execute STEP` | List pending external events, and execute one of them (such as arriving bytes or a page write) |
+| `tick 5`, `skew-clock -3600` | Advance time by 5 seconds; set the wall clock back by an hour |
+| `power-cycle`, `kill`, `term` | Cut power and restart the machine; end the current thread's process immediately (`kill`), or ask it to terminate (`term`) |
 | `disk-space 2` | Restrict free disk space to two pages |
 | `disk-latency 0.05`, `delay 0.05` | Make every call that [waits for the drive](../reference/emulated/files.md#time-on-the-disk) take 50 milliseconds; or only the system call that the current thread stands before |
 | `open-files 64` | Limit each process to [64 open files and sockets](../reference/emulated/files.md#a-limit-on-open-files) |
-| `cut 1`, `mend 1` | Drop all traffic to and from machine 1; restore connectivity |
+| `native-memory report reuse` | Choose how [wrong uses of off-heap memory](native-memory.md) are handled: `stop` or `report`, then `reuse` and `uninitialized` |
+| `disconnect 1`, `reconnect 1` | Drop all traffic to and from machine 1; restore connectivity |
 | `latency 1 0.05` | Make traffic to and from machine 1 take 50 milliseconds each way |
 | `bandwidth 1 125000` | Limit the link to machine 1 to 125,000 bytes per second each way |
 | `partition 0,1 2`, `heal` | Cut every link between groups of machines; mend every cut link |
-| `rot /tmp/state 0 7` | Flip bit 7 of byte 0 of a file [on the drive](../reference/emulated/files.md#a-bit-that-flips-on-the-drive) |
-| `collect`, `fail` | Run the garbage collector now (when `gc=True`); cause what the current thread is about to do to fail |
+| `flip-bit /tmp/state 0 7` | Flip bit 7 of byte 0 of a file [on the drive](../reference/emulated/files.md#a-bit-that-flips-on-the-drive) |
+| `gc`, `fail` | Run the garbage collector now (when `gc=True`); cause what the current thread is about to do to fail |
 | `faults`, `faults 3`, `faults kill 0/0` | List the [faults that can be done now](#inject-faults); do one by its number or its step |
 
-You can undo any of these commands with `back`. They also work in the [VS Code](vs-code.md) debug console and after `:` in the full-screen view below.
+You can undo any of these commands with `undo`. They also work in the [VS Code](vs-code.md) debug console and after `:` in the full-screen view below.
 
 ## Inject faults
 
 `faults` lists every fault that can be done at this moment, grouped by the part of the world it belongs to. Each line has a number, the [step](../reference/points-and-steps.md#steps), and what the step does. Here `Ann` stands in `Till.pay`:
 
 ```console
-> begin Ann
+> until-thread Ann
 > until Till.pay:6
 > faults
 THREAD
@@ -370,9 +384,9 @@ MACHINE
   4  power 0        power failure
 > faults kill 0/0
 did: kill 0/0 the process is killed (SIGKILL)
-> why
+> stop-reason
 done: no threads remaining
-> back
+> undo
 ```
 
 `faults 3` does the same by the number. The list changes as the program runs: a thread that stands before a system call adds the errors that the call can fail with, and a datagram on its way adds `lose` and `twice`.
@@ -386,8 +400,8 @@ done: no threads remaining
 | MACHINE | The power fails, and the machine starts again |
 
 - Every listed fault can be done. `faults` with a step that is not listed is an error that describes the step, and `faults` with an unknown step is an error that says so.
-- Faults that need a place or an amount are not listed: `disk-space`, `open-files`, `rot`, `tick`, `clock`, and the steps `refuse` and `tear`. Use their own commands, or `do STEP`.
-- A fault is a step, so `script` shows it, `save` keeps it, and `back` undoes it.
+- Faults that need a place or an amount are not listed: `disk-space`, `open-files`, `flip-bit`, `tick`, `skew-clock`, and the steps `refuse` and `tear`. Use their own commands, or `execute STEP`.
+- A fault is a step, so `script` shows it, `save` keeps it, and `undo` undoes it.
 
 `partition` takes groups of machine numbers. It cuts every link between machines of different groups, in both directions, and a machine in no group is alone. `heal` mends every cut link:
 
@@ -398,22 +412,22 @@ cut 4 links: 0/2, 1/2, 2/0, 2/1
 mended 4 links: 0/2, 1/2, 2/0, 2/1
 ```
 
-`look links` shows each link as open or cut, and each datagram on its way with whether a cut link holds it. `look writes` shows what is written to the disk and not safe yet.
+`info links` shows each link as open or cut, and each datagram on its way with whether a cut link holds it. `info writes` shows what is written to the disk and not safe yet.
 
 In a script, `world.faults()` returns the same list, and `world.partition([a, b], [c])` and `world.heal()` do the same: see [failures](failures.md#list-the-faults-that-can-happen-now).
 
 ## Save and replay a session
 
-Run `save FILE` to write the whole session to disk: the world state, current position in the run, and all history needed to step backwards. Open it with `python3 -m determino --load FILE` on the same machine, or on another computer with the same version of determino and the same JDK, and continue using `rgo`, `rline`, and `go`. This lets you share a bug at the exact moment it appears.
+Run `save FILE` to write the whole session to disk: the world state, current position in the run, and all history needed to step backwards. Open it with `python3 -m determino --load FILE` on the same machine, or on another computer with the same version of determino and the same JDK, and continue using `reverse-continue`, `reverse-next`, and `continue`. This lets you share a bug at the exact moment it appears.
 
 `script` shows the steps that make up the session:
 
 ```console
-> rgo store Till.balance
+> reverse-continue store Till.balance
 Ann at Till.pay:6: store Till.balance = 20
-> step
-> hold Ann
-> go
+> stepi
+> suspend Ann
+> continue
 > script
 run 1247
 0/0/1
@@ -438,7 +452,7 @@ Installed with `pip`, the same command is `determino`: `determino --source src -
 - `--source` takes the directories of the source files. If a class is compiled with line numbers and without its source file name, the debugger looks for it under the name of its outermost class, `Till.java` for `Till$1`.
 - `--load FILE` opens a saved session instead of a program.
 - `--line` selects the line debugger. It also runs when input or output is not a terminal, and with `--commands FILE`.
-- `--no-observe` starts without [observing](#see-what-changed-and-who-changed-it). `:observe on` switches it on later.
+- `--no-observe` starts without [observing](#see-what-changed-and-who-changed-it). `:trace on` switches it on later.
 - `--serve PORT` and `--attach PORT` run the debugger and the view in [two processes](#run-the-view-apart-from-the-debugger).
 
 Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
@@ -459,7 +473,7 @@ Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
 
 A part of a page that has nothing in it says `none`. Where the names of the pages do not fit the width of the terminal, the pages without a key of their own are left out of the top line, and `tab: more` stands for them.
 
-The last line names the keys of the current page, the most common first, and ends with `? keys  q quit`. `?` shows all keys on one page, in the groups RUN, STEP BACK, LOOK, BREAKPOINTS, FAULTS, and OTHER.
+The last line names the keys of the current page, the most common first, and ends with `? keys  q quit`. `?` shows all keys on one page, in the groups RUN, REVERSE, VIEW, BREAKPOINTS, FAULTS, and OTHER.
 
 The line above the keys is the status line. After each move it shows why the program stopped, the current thread, and its method and line. It shows the thread's next step if other threads can see that step: a load, a store, a lock. A thread that was started and has not run yet reads `not begun yet`. After a single step the line also shows what that step did:
 
@@ -517,11 +531,11 @@ Other keys:
 - `b`: set or remove a breakpoint at the line of the cursor (on SOURCE). `:watch Till.balance`, `:catch`, and `:break POINT` set the [other kinds](#set-breakpoints), and `c` and `C` stop at them too. `●` in the margin marks the line of a breakpoint, including one set with `:break Till.pay` or `:break Till:15`.
 - `t`, `T`: make the next or the previous thread the current one.
 - `u`, `d`: look at the caller of the current call, or back.
-- `K`: keep the current moment under the next free number. `:keep NAME` gives it a name.
+- `K`: save a snapshot under the next free number. `:snapshot NAME` gives it a name.
 - `k`: list the kept moments with their step counts. `Enter` returns to the one under the cursor and closes the list. `k` or `Esc` closes it without going anywhere.
-- `D`: list what the last move changed. `:who`, `:born`, and `:tag` work as in the line debugger.
+- `D`: list what the last move changed. `:last-write`, `:allocation-site`, and `:tag` work as in the line debugger.
 - `J`: show the JDK's own classes too, on MEMORY and CHANGES, or leave them out again.
-- `F`: list the faults that can be done now. `Enter` does the one under the cursor. `:partition 0,1 2`, `:heal`, and `:rot FILE BYTE` work as in the line debugger.
+- `F`: list the faults that can be done now. `Enter` does the one under the cursor. `:partition 0,1 2`, `:heal`, and `:flip-bit FILE BYTE` work as in the line debugger.
 - `M`: go to the next machine. Every page except SOURCE shows the current machine.
 - Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor.
 - `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again. On SOURCE and on a page where the cursor chooses a line (THREADS, STEPS, STATE, and the lists CHANGES, FAULTS, and SNAPSHOTS), all lines stay and the cursor goes to the next line with the text.
@@ -594,7 +608,7 @@ See [what the protocol supports](../reference/debugging-protocol.md) and what it
 
 ## Turn a session into a test
 
-`test FILE` writes a test that repeats the session: `test test_till.py` for pytest, or `test TillTest.java` for JUnit. After `begin Ann`, `until Till.pay:6`, `hold Ann`, `go`, and `print Till.balance`, `test test_till.py` writes:
+`export-test FILE` writes a test that repeats the session: `export-test test_till.py` for pytest, or `export-test TillTest.java` for JUnit. After `until-thread Ann`, `until Till.pay:6`, `suspend Ann`, `continue`, and `print Till.balance`, `export-test test_till.py` writes:
 
 ```text
 import determino
@@ -610,10 +624,10 @@ def test_till():
 ```
 
 - The test asserts what you printed since the last command that changed something. If you printed nothing and the program has ended, it asserts the console output and the exit status.
-- What you undid with `back`, `rgo`, `rline`, or `restore` is not in the test. Where you went back into the middle of a run, the test has a run of that many steps, `world.run(max_steps=1247)`, and a comment that says where it ends. Replace it with a [point](../reference/points-and-steps.md#points) to keep the test valid when the program or the JDK changes.
+- What you undid with `undo`, `reverse-continue`, `reverse-next`, or `restore` is not in the test. Where you went back into the middle of a run, the test has a run of that many steps, `world.run(max_steps=1247)`, and a comment that says where it ends. Replace it with a [point](../reference/points-and-steps.md#points) to keep the test valid when the program or the JDK changes.
 - The test records the order of events, not whether the result is right. If it shows a bug, change the assertion to the correct value: the test then fails until the bug is fixed.
 - The command also works in the [VS Code](vs-code.md) debug console. It does not overwrite a file. A session with `set` on a local variable or an object's field cannot be written as a test, and in Java neither can one on a static field.
 
 Continue with [writing tests in Python](tests.md) or [in Java](java.md).
 
-`record FILE` saves the commands themselves. Return to that point with `python3 -m determino classes Till --commands FILE`.
+`save-commands FILE` saves the commands themselves. Return to that point with `python3 -m determino classes Till --commands FILE`.

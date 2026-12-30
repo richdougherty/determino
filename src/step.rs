@@ -125,6 +125,9 @@ pub enum Step {
     Processors(u32, u32),
     /// From now on each process of the machine may have so many files and sockets open; below 0: as many as at first.
     OpenFiles(u32, i64),
+    /// From now on this is done about the memory outside the heap of the machine's JVMs: the sum of 1, after a wrong access
+    /// or free the run goes on; 2, freed addresses are given out again; 4, reading what was never written is an error.
+    NativeMemory(u32, u32),
     /// The next time that a page of a file is brought to the machine's drive, it can't write it: machine, file, page. On
     /// ext4. The next who syncs the file is told of it, and the kernel doesn't try again.
     Refuse(u32, u32, u32),
@@ -216,6 +219,7 @@ impl std::fmt::Display for Step {
             Step::DiskLatency(m, n) => write!(f, "disk-latency {m}/{n}"),
             Step::Processors(m, n) => write!(f, "processors {m}/{n}"),
             Step::OpenFiles(m, n) => write!(f, "open-files {m}/{n}"),
+            Step::NativeMemory(m, n) => write!(f, "native-memory {m}/{n}"),
             Step::Refuse(m, n, p) => write!(f, "refuse {m}/{n}/{p}"),
             Step::Tear(m, n, p, from, to) => write!(f, "tear {m}/{n}/{p}/{from}/{to}"),
             Step::Rot(m, n, at, bit) => write!(f, "rot {m}/{n}/{at}/{bit}"),
@@ -322,6 +326,7 @@ impl std::str::FromStr for Step {
             ("twice", Some(&[n])) => Ok(Step::Twice(n)),
             ("damage", Some(&[n])) => Ok(Step::Damage(n)),
             ("processors", Some(&[m, n])) => Ok(Step::Processors(m, n)),
+            ("native-memory", Some(&[m, n])) if n < 8 => Ok(Step::NativeMemory(m, n)),
             ("arrive", Some(&[m, s, n])) => Ok(Step::Arrive(m, s, n)),
             ("reset", Some(&[m, s])) => Ok(Step::Reset(m, s)),
             ("give-up", Some(&[m, s])) => Ok(Step::GiveUp(m, s)),
@@ -344,7 +349,7 @@ mod tests {
             collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\
             order 0/0/plain|order 0/0/own|intrinsic 0/0/all/off|power 0|kill 0/1|signal 0/1/15|tick 0/100|set 0/-5|\
-            slew 0/-5|disk-space 0/-1|open-files 0/9|disk-latency 0/5000000000|delay 0/0/1/5000000000|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";
+            slew 0/-5|disk-space 0/-1|open-files 0/9|native-memory 0/5|disk-latency 0/5000000000|delay 0/0/1/5000000000|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";
         for text in texts.split('|') {
             let step: Step = text.parse().unwrap();
             assert_eq!(step.to_string(), text);

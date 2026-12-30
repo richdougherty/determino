@@ -422,6 +422,21 @@ public final class Machine extends AbstractProcess {
     }
 
     /**
+     * Sets what happens from now on with the memory outside the heap of the machine's JVMs. A new world has {@code false} for
+     * all three.
+     *
+     * @param goesOn after a wrong access or a wrong free the run goes on where it can, and {@link #nativeMemoryErrors} has the
+     *     error; otherwise {@link NativeMemoryException} is thrown
+     * @param reuseAddresses an allocation gets the block that was freed last, if it had about the same size, with the bytes it
+     *     still holds; otherwise no address is ever given out twice
+     * @param uninitializedReads reading a byte that nobody has written since it was allocated is an error, too
+     */
+    public void checkNativeMemory(boolean goesOn, boolean reuseAddresses, boolean uninitializedReads) {
+        int number = (goesOn ? 1 : 0) + (reuseAddresses ? 2 : 0) + (uninitializedReads ? 4 : 0);
+        world.step("native-memory " + this.number + "/" + number);
+    }
+
+    /**
      * Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote it:
      * every later read returns the changed byte, and it survives a power failure. Works on a disk where every write is
      * durable at once, and on ext4 for a byte whose page is not waiting to be written.

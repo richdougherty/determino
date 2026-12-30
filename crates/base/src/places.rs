@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// In an address of a process's memory: whether it can be used has to be looked at first. No address is as high itself.
+pub const SUSPECT: u64 = 1 << 62;
+
 /// A file or a directory of a disk, by its number.
 pub type Node = u32;
 

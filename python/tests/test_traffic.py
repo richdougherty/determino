@@ -70,8 +70,8 @@ class Sockets(unittest.TestCase):
         del said[:]
         d.command("help traffic")
         d.command("help next")
-        self.assertRegex(said[0], r"^  traffic \[PORT \[COUNT\]\] list the last 20 .*\n +connections")
-        self.assertRegex(said[1], r"^  line \(n, next\) \[all\] ")
+        self.assertRegex(said[0], r"^  traffic \[PORT \[COUNT\]\] +list the last 20 .*\n +connections")
+        self.assertRegex(said[1], r"^  next \(n\) \[COUNT\] \[all\] ")
         d.command("help nothing")
         self.assertEqual(said[2], "no command 'nothing'; `help` lists them all")
 

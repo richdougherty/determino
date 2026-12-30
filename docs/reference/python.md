@@ -27,6 +27,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Rest](#rest) ·
 [Waits](#waits) ·
 [MonitorState](#monitorstate) ·
+[NativeBlock](#nativeblock) ·
+[NativeSite](#nativesite) ·
+[NativeAccessError](#nativeaccesserror) ·
 [HeapUsage](#heapusage) ·
 [ClockState](#clockstate) ·
 [SocketState](#socketstate) ·
@@ -494,6 +497,15 @@ The places in memory that refer to an object: static fields, fields, and element
 `Node@4096.next`, or `Object[3]@4096[1]`. The oldest object's come first, up to `limit`. References in a thread's local
 variables, or in stores that have not reached memory, are not included.
 
+**`native_blocks`**
+
+The live blocks of memory outside the heap, by address: those of `Unsafe.allocateMemory`, and so of direct buffers and
+arenas, then the mapped files. The JDK has some of its own.
+
+**`native_memory_errors`**
+
+What the program did wrong with native memory so far, oldest first. See `Machine.check_native_memory`.
+
 **`object_at(at)`**
 
 What a reference points to: None, a str for a String, an Array, or an Object.
@@ -732,6 +744,21 @@ opening another fails with "Too many open files"; on Windows, a file fails with 
 A limit below what is already open closes nothing. It stays after a power failure. Passing None restores the usual
 limit of 1024.
 
+**`check_native_memory(*, on_error='stop', reuse_addresses=False, uninitialized_reads=False)`**
+
+Sets what happens from now on with the memory outside the heap of the machine's JVMs. A call replaces the whole setting;
+what a new world has are the defaults.
+
+- `on_error`: `"stop"` raises `NativeMemoryError` when a thread is about to use memory after it was freed or unmapped, to
+access memory beside a block, or to free what is no block. `"report"` adds the error to `Process.native_memory_errors`
+and lets the run go on: the access uses the old bytes, as it often does on a real JVM, and a wrong free does nothing.
+The run still raises where there is nothing to go on with: an unmapped address, or one that is in no block.
+- `reuse_addresses`: an allocation gets the block that was freed last, if it had about the same size (the same multiple of
+16 bytes), with the bytes it still holds, as from a usual `malloc`. A thread that kept the old address then reads and
+changes the new owner's data, which is no error that could be found. Otherwise no address is ever given out twice.
+- `uninitialized_reads`: reading a byte that nobody has written since it was allocated is an error, too. It counts for
+blocks allocated from now on. `Unsafe.copyMemory` from one block to another copies unwritten bytes as unwritten.
+
 **`flip_bit(path, byte, bit=0)`**
 
 Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote
@@ -774,7 +801,7 @@ separate threads alongside the others. Not supported on Windows.
 
 The program command and arguments used to start the process.
 
-And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `in_order(on=True)`, `quick()`, `gc_root_path(of)`, `would_clear(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -1361,8 +1388,9 @@ steps: the steps that are left, in the form `World.step` accepts.
 A thread of a JVM and what it waits for.
 
 state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as `java.lang.Thread.State` names them.
-on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any.
-owner: the thread that has that monitor or lock, if one has.
+on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if any; or `initialization of A`, if
+    another thread is initializing the class A, which it needs. The state is then RUNNABLE, as a JVM has it.
+owner: the thread that has that monitor or lock, or that initializes the class, if one does.
 
 ## MonitorState
 
@@ -1376,6 +1404,18 @@ virtual_owner: the virtual thread that owns it, such as `java.lang.VirtualThread
 entry_count: how many times the owner has entered it.
 blocked: threads that are blocked entering it.
 waiting: threads in `Object.wait`, the longest waiting first.
+
+## NativeBlock
+
+A block of memory outside the heap, or a mapping of a file.
+
+## NativeSite
+
+Where a thread used native memory.
+
+## NativeAccessError
+
+An access to native memory, or a free, that is wrong.
 
 ## HeapUsage
 
@@ -1676,6 +1716,21 @@ A system call of a program that changes a file, before it is made: it writes, re
 links or removes a file, or makes a directory. With a path, only files whose path begins with it: `changes_file("/data/")`.
 `Thread.file_syscall` says what the call does. Stores to a mapped file are not system calls, but `force` is.
 
+**`allocates_memory(size=None)`**
+
+An allocation outside the heap, before it is made: by `Unsafe.allocateMemory`, as for a direct buffer or an arena, or a
+mapping of a file. With a size in bytes, only one of that size.
+
+**`frees_memory(address=None)`**
+
+A free of native memory, or an unmapping, before it is done. With an address, only of that block:
+`frees_memory(block.address)`, where `block` is one of `Process.native_blocks`.
+
+**`uses_memory(address=None)`**
+
+A load, store, swap, free, or write by a system call that uses native memory, before it is done. With the address of a
+block, only one that touches this block.
+
 **`blocks(name='')`**
 
 The thread cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time.
@@ -1729,14 +1784,16 @@ A thread is gone: `world.run(until={thread: determino.ENDS})`.
 
 ## Errors
 
-**`DeterminoError`**: Base class of `NotReached` and `NotModelled`. Wrong arguments raise ValueError.
+**`DeterminoError`**: Base class of `NotReached`, `NotModelled`, and `NativeMemoryError`. Wrong arguments raise ValueError.
 
 **`NotReached`**: A run ended before reaching the requested place.
 
 **`NotModelled`**: the program wants something that isn't emulated; the message names it.
 
+**`NativeMemoryError`**: the program used [memory outside the heap](../guides/native-memory.md) wrongly; the message says which thread, where, and where the block was allocated and freed.
+
 ## Names
 
 **`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`.
 
-**`COMPONENTS`**, for `Machine.look`: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links`.
+**`COMPONENTS`**, for `Machine.look`: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `native`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links`.

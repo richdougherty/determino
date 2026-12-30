@@ -113,6 +113,7 @@ impl Machine {
                 if !space.unmap(at, count) {
                     return Err("EINVAL");
                 }
+                self.processes[p as usize].maps(t, at, None);
                 if let Some(Place::Node(n)) = of {
                     self.unless_used(n);
                 }
@@ -419,6 +420,7 @@ impl Machine {
         }
         let space = &mut self.processes[p as usize].memory.space;
         let at = space.map(place, bytes, self.disk.jdk.as_ref(), private, (from, count)).ok_or("ENOMEM")?;
+        self.processes[p as usize].maps(t, at, Some(count));
         Ok(Answer::Words(vec![at as i64, count as i64]))
     }
 

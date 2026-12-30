@@ -1074,6 +1074,25 @@ impl Jvm {
         Some(match method {
             "allocateMemory0(J)J" => vec![Local(1), Allocate, Const(0), ReturnWide],
             "freeMemory0(J)V" => vec![Local(1), Free, Return],
+            // Local 5 is the new address, 7 how many bytes the old block has.
+            "reallocateMemory0(JJ)J" => {
+                let copy = "jdk/internal/misc/Unsafe.copyMemory0(Ljava/lang/Object;JLjava/lang/Object;JJ)V";
+                let copy = Call(*self.method_names.get(copy)?);
+                let mut code = Code::new(&[Local(1), Local(3), Resize, If(self::If::Ne, label(0)), SetLocal(7)]);
+                code.add(&[
+                    Local(3),
+                    Allocate,
+                    SetLocal(5),
+                    Local(0),
+                    Const(0),
+                    Local(1),
+                    Const(0),
+                    Const(0),
+                    Local(5),
+                ]);
+                code.add(&[Const(0), Local(7), Const(0), copy, Local(1), Free, Local(5), Const(0), ReturnWide]);
+                code.mark(0).add(&[Pop(1), Local(1), Const(0), ReturnWide]).end()
+            }
             "setMemory0(Ljava/lang/Object;JJB)V" => {
                 vec![Local(1), Local(2), Local(4), Local(6), StoreBytes, Return]
             }

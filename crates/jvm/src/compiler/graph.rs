@@ -1136,6 +1136,13 @@ impl<'m> Graph<'m> {
                 }
                 Ins::Goto(to) => return Ok(vec![(b, to, depth)]),
                 Ins::Return | Ins::ReturnValue | Ins::ReturnWide | Ins::ReturnCut(_) | Ins::UnlessFinalized => {
+                    let is_open = |l: &N| {
+                        let (p, i) = self.nodes[*l].at;
+                        p == part && self.parts[p].code[i as usize] == Ins::Enter
+                    };
+                    if self.held.iter().any(is_open) {
+                        return stop(format!("{} isn't compiled: its monitors aren't balanced", named(jvm)));
+                    }
                     if ins == Ins::UnlessFinalized {
                         let this = self.read(b, Var::Local(part, 0));
                         b = self.check(b, Check::NotFinalized, vec![this], at, depth);

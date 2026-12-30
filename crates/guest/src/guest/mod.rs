@@ -19,8 +19,22 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Stop(pub String);
 
+/// How the text of a [`Stop`] begins that a fault of the program led to, in its memory outside the heap.
+pub const NATIVE_MEMORY_ERROR: &str = "native memory error: ";
+
+impl Stop {
+    /// Whether the program did something wrong, and nothing is missing here.
+    pub fn is_an_error_of_the_program(&self) -> bool {
+        self.0.starts_with(NATIVE_MEMORY_ERROR)
+    }
+}
+
 impl std::fmt::Display for Stop {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        // One of the program's own errors has its name in it.
+        if self.is_an_error_of_the_program() {
+            return write!(f, "{}", self.0);
+        }
         write!(f, "not modelled: {}", self.0)
     }
 }
@@ -62,6 +76,8 @@ pub enum Request {
     /// Answers its result.
     Swap(Swap),
     Fence,
+    /// The guest frees memory outside its heap that isn't a block of it: at this address.
+    BadFree(u64),
     /// Earlier stores stay before later ones.
     StoreFence(Stays),
     /// The guest itself reads bytes that never change once they are there. Simple: at once.

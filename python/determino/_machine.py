@@ -209,6 +209,26 @@ class Machine(_ProcessBase):
         limit of 1024."""
         self._world.step(f"open-files {self.number}/{-1 if count is None else count}")
 
+    def check_native_memory(self, *, on_error: str = "stop", reuse_addresses: bool = False, uninitialized_reads: bool = False) -> None:
+        """Sets what happens from now on with the memory outside the heap of the machine's JVMs. A call replaces the whole setting;
+        what a new world has are the defaults.
+
+        on_error: `"stop"` raises `NativeMemoryError` when a thread is about to use memory after it was freed or unmapped, to
+        access memory beside a block, or to free what is no block. `"report"` adds the error to `Process.native_memory_errors`
+        and lets the run go on: the access uses the old bytes, as it often does on a real JVM, and a wrong free does nothing.
+        The run still raises where there is nothing to go on with: an unmapped address, or one that is in no block.
+
+        reuse_addresses: an allocation gets the block that was freed last, if it had about the same size (the same multiple of
+        16 bytes), with the bytes it still holds, as from a usual `malloc`. A thread that kept the old address then reads and
+        changes the new owner's data, which is no error that could be found. Otherwise no address is ever given out twice.
+
+        uninitialized_reads: reading a byte that nobody has written since it was allocated is an error, too. It counts for
+        blocks allocated from now on. `Unsafe.copyMemory` from one block to another copies unwritten bytes as unwritten."""
+        if on_error not in ("stop", "report"):
+            raise ValueError(f"on_error is \"stop\" or \"report\", not {on_error!r}")
+        number = (on_error == "report") + 2 * bool(reuse_addresses) + 4 * bool(uninitialized_reads)
+        self._world.step(f"native-memory {self.number}/{number}")
+
     def flip_bit(self, path: str, byte: int, bit: int = 0) -> None:
         """Flips one bit (0 to 7) of a byte of a file on the machine's drive, as when stored data decays. No program wrote
         it: every later read returns the changed byte, and it survives a power failure. Works on a disk without a

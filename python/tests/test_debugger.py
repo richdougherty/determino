@@ -15,7 +15,7 @@ from support import CLASSES, GUESTS, environment
 
 import determino
 from determino import _export
-from determino.debugger import COMMANDS, HELP, QUIT, Debugger, main, words_of
+from determino.debugger import COMMANDS, HELP, QUIT, Debugger, full_name, main, words_of
 
 
 class Exports(unittest.TestCase):
@@ -52,8 +52,8 @@ class Exports(unittest.TestCase):
     thread_1.until("load Buffers.x")
     thread_1.step()
     assert jvm.static_field("Buffers.x") == 0
-""", self.again("Buffers", "begin Thread-0", "until load Buffers.y", "step", "hold", "begin Thread-1", "until load Buffers.x",
-                "step", "free Thread-0", "print Buffers.x", memory="x86"))
+""", self.again("Buffers", "begin Thread-0", "until load Buffers.y", "stepi", "hold", "begin Thread-1", "until load Buffers.x",
+                "stepi", "free Thread-0", "print Buffers.x", memory="x86"))
 
     def test_a_call_is_run_to_its_end(self):
         self.assertIn(".step_out()\n", self.again("Buffers", "until Buffers.main:15", "into", "out"))
@@ -68,7 +68,7 @@ class Exports(unittest.TestCase):
 
     def test_a_thread_is_held_before_it_begins(self):
         """The session went back over its beginning."""
-        text = self.again("Buffers", "begin Thread-0", "hold", "rgo Buffers.main", "go store Buffers.y", "step", memory="x86")
+        text = self.again("Buffers", "begin Thread-0", "hold", "rgo Buffers.main", "go store Buffers.y", "stepi", memory="x86")
         self.assertIn("    thread_0 = determino.Thread(world, (0, 0, 1))\n"
                       '    thread_1 = world.run(until="store Buffers.y", hold=[thread_0]).thread\n    thread_1.step()\n', text)
 
@@ -89,12 +89,13 @@ class Exports(unittest.TestCase):
         self.assertEqual(jvm.status, 0, said)
 
     def test_what_comes_from_outside(self):
-        text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "disk-space 7", "disk-space all", "open-files 9", "open-files default",
+        text = self.again("Hasty", "break Hasty.main", "go", "tick 1.5", "clock -3", "disk-space 7", "disk-space all", "open-files 9", "open-files default", "native-memory report reuse",
                           "disk-latency 0.25", "type a \"b\" \\ é",
                           "settle", "set Hasty.plain = 3", "chaos 5", "hold disk", "delete 0", "go")
         for line in ('world.run(until="Hasty.main")',
                      "jvm.tick(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.limit_open_files(9)",
                      "jvm.limit_open_files(None)", "jvm.set_disk_latency(0.25)", "jvm.settle()",
+                     'jvm.check_native_memory(on_error="report", reuse_addresses=True)',
                      'jvm.change("Hasty.plain", 3)', 'world.run(hold=["disk"], chaos=5)'):
             self.assertIn(f"    {line}\n", text)
 
@@ -114,7 +115,7 @@ class Exports(unittest.TestCase):
             names["test_it"]()
 
     def test_in_java(self):
-        _, text = self.session("Buffers", "begin Thread-0", "until load Buffers.y", "line", "step 2", "hold", "begin Thread-1", "step",
+        _, text = self.session("Buffers", "begin Thread-0", "until load Buffers.y", "line", "stepi 2", "hold", "begin Thread-1", "stepi",
                                "tick 1", "go", "print Buffers.x", kind=".java", memory="x86", arguments=["a"], seed=3)
         text = re.sub(r"(main.0.), \d+", r"\1, N", text)
         # A second has other numbers of ticks on macOS and Windows.
@@ -156,8 +157,8 @@ class Talks(unittest.TestCase):
     def test_both_read_zero_when_their_stores_wait(self):
         self.say("begin Thread-0", "until load Buffers.y", "hold")
         self.assertIn(">    9             ra = y;", self.say("list"))
-        self.say("step", "begin Thread-1")
-        self.say("until load Buffers.x", "step", "free Thread-0")
+        self.say("stepi", "begin Thread-1")
+        self.say("until load Buffers.x", "stepi", "free Thread-0")
         self.assertIn("console 0| 0,0", self.say("go"))
 
     def test_a_run_under_chaos_until_it_is_off(self):
@@ -220,7 +221,7 @@ class Talks(unittest.TestCase):
         end = self.debugger.world.copy()
         self.assertIn("16", self.say("reverse-continue Buffers.main:16"))
         self.assertIn("17", self.say("replay-next"))
-        self.say("replay-step")
+        self.say("replay-stepi")
         self.assertIn("store Buffers.y", self.say("replay-continue store Buffers.y"))
         self.assertIn("no thread reaches that point before the end of recorded history", self.say("replay-continue Buffers.main:16"))
         self.assertTrue(self.debugger.world.same_as(end))
@@ -372,7 +373,7 @@ class Talks(unittest.TestCase):
         self.assertEqual(self.say("why"), "done: no threads remaining")
 
     def test_a_name_that_is_not_there_is_refused_with_those_near_it(self):
-        self.assertEqual(self.say("brek Buffers.main"), "unknown command 'brek'; near matches: break, free, born; try help")
+        self.assertEqual(self.say("brek Buffers.main"), "unknown command 'brek'; near matches: break; try help")
         for wrong, why in {"break Buffers.mian": "Buffers has no method mian; near matches: main",
                            "break store Buffers.z": "Buffers has no field z; there are: ra, rb, x, y",
                            "break Bufers.main": "class Bufers is not loaded or on the class path; near matches: Buffers",
@@ -523,19 +524,19 @@ class Talks(unittest.TestCase):
 
     def test_observing_is_switched_off_and_on(self):
         self.till()
-        self.assertEqual(self.say("observe"), "recording is on")
+        self.assertEqual(self.say("observe"), "tracing is on")
         self.say("until shop.Till:36")
         self.assertEqual(self.say("observe off", "who till.balance"),
-                         "recording is off\ntill.balance = 3: not recorded: `observe on` records from now on")
+                         "tracing is off\ntill.balance = 3: not recorded: `trace on` records from now on")
         self.assertNotIn("  by ", self.say("line", "changes"))
         # Going back doesn't switch it on again, and what is switched on knows what happens from then on.
         self.assertIn("not recorded", self.say("back", "who till.balance"))
-        self.assertEqual(self.say("observe on", "who till.balance").split("\n")[1], "till.balance = 3: not written since recording began")
-        self.assertRegex(self.say("born till"), r"^<shop\.Till@\d+>: allocated before recording began$")
+        self.assertEqual(self.say("observe on", "who till.balance").split("\n")[1], "till.balance = 3: not written since tracing began")
+        self.assertRegex(self.say("born till"), r"^<shop\.Till@\d+>: allocated before tracing began$")
         self.assertRegex(self.say("line", "who till.balance"), r"balance = 103: stored by 0/0/0")
-        self.assertEqual(self.say("observe sometimes"), "specify `observe on` or `observe off`")
+        self.assertEqual(self.say("observe sometimes"), "specify `trace on` or `trace off`")
         self.till(observes=False)
-        self.assertEqual(self.say("observe"), "recording is off")
+        self.assertEqual(self.say("observe"), "tracing is off")
 
     def test_an_observed_session_takes_the_same_steps(self):
         worlds = []
@@ -604,6 +605,20 @@ class Talks(unittest.TestCase):
             self.assertIn(name, COMMANDS)
         for name in [*COMMANDS, *QUIT]:
             self.assertIn(name, HELP + " help")
+
+    def test_earlier_names_of_commands_still_work(self):
+        self.assertEqual(self.say("look console"), self.say("info console"))
+        self.assertEqual([full_name(w) for w in ("go", "line", "rgo", "hold", "who", "s", "n", "c")],
+                         ["continue", "next", "reverse-continue", "suspend", "last-write", "step", "next", "continue"])
+        self.assertIn("resume N...", self.say("help resume"))
+        self.assertIn("near matches: reverse-stepi", self.say("reverse-step"))
+
+    def test_next_and_step_take_a_count(self):
+        self.say("next 2")
+        there = self.say("where")
+        self.say("undo", "next", "next")
+        self.assertEqual(self.say("where"), there)
+        self.assertIn("unexpected 'x'", self.say("next x"))
 
     def test_a_machine_without_a_program_has_no_end_to_tell_of(self):
         self.debugger.world.machine("nobody")

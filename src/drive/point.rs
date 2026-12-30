@@ -5,6 +5,7 @@ use crate::drive::Who;
 use crate::guest::{Request, Stop};
 use crate::jvm::link::ABSTRACT;
 use crate::jvm::loaders::{shown, told};
+use crate::jvm::native::sys::Sys;
 use crate::jvm::{Ins, Jvm, Method};
 use crate::memory::Swap;
 use crate::net::sockets::Socket;
@@ -64,6 +65,12 @@ pub enum Point {
     /// The thread can't go on by itself: it waits for a lock, a notice, another thread, a system call or a time. With a name,
     /// only for a monitor or a lock of this class, or of one within it, as `ReentrantLock$NonfairSync` is.
     Blocks(String),
+    /// Before it allocates memory outside the heap: so many bytes, or any number. Also before it maps a file.
+    Allocates(Option<u64>),
+    /// Before it frees the block at this address, or any; or takes such a mapping away. The address may be a wrong one.
+    Frees(Option<u64>),
+    /// Before a load, a store, a swap, a system call or a free that has to do with the block at this address, or with any.
+    UsesMemory(Option<u64>),
     /// Wherever it stands.
     Any,
 }
@@ -164,6 +171,15 @@ impl Point {
             ["blocks"] => Point::Blocks(String::new()),
             ["blocks", class] => Point::Blocks(class.into()),
             ["file", path] => Point::ChangesFile(path.into()),
+            [does @ ("allocates" | "frees" | "uses"), "memory", n] => {
+                let n = if n.is_empty() { Ok(None) } else { n.parse().map(Some) };
+                let n = n.map_err(|_| format!("{does} memory: expected a number"))?;
+                match does {
+                    "allocates" => Point::Allocates(n),
+                    "frees" => Point::Frees(n),
+                    _ => Point::UsesMemory(n),
+                }
+            }
             ["method", m, "from", caller] => Point::CalledFrom(m.into(), caller.into()),
             ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
             ["place", p, kind] => Point::Place(p.into(), kind.into()),
@@ -227,6 +243,11 @@ impl Point {
         if let Some(path) = after("changes").and_then(|t| t.strip_prefix("file")).filter(|p| starts_a_word(p)) {
             return words(&["file", path.trim()]);
         }
+        for does in ["allocates", "frees", "uses"] {
+            if let Some(n) = after(does).and_then(|t| t.strip_prefix("memory")).filter(|p| starts_a_word(p)) {
+                return words(&[does, "memory", n.trim()]);
+            }
+        }
         for (said, way) in [("reads", "read"), ("writes", "write")] {
             if let Some(port) = after(said).and_then(|t| t.strip_prefix("socket")).filter(|p| starts_a_word(p)) {
                 return words(&["socket", way, port.trim().trim_start_matches(':')]);
@@ -289,6 +310,14 @@ impl Point {
             Point::Throws | Point::ThrowsOf(_) => {
                 Some(m.code.iter().map(|i| *i == Ins::Throw).collect()).filter(|b: &Vec<bool>| b.contains(&true))
             }
+            Point::Allocates(_) => {
+                let does = |i: &Ins| matches!(i, Ins::Allocate | Ins::Sys(Sys::Map));
+                Some(m.code.iter().map(does).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+            }
+            Point::Frees(_) => {
+                let does = |i: &Ins| matches!(i, Ins::Free | Ins::Sys(Sys::Unmap));
+                Some(m.code.iter().map(does).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+            }
             Point::Line(wanted, line) if is(wanted) || is_class(class, &wanted.replace('/', ".")) => {
                 begins(jvm, m, *line)
             }
@@ -304,6 +333,19 @@ impl Point {
     /// What a point asks of a thread that stands at one of its instructions: who called, or what is thrown.
     fn is_meant(&self, jvm: &Jvm, thread: &crate::jvm::Thread) -> bool {
         match self {
+            Point::Allocates(n) | Point::Frees(n) => {
+                let does = thread.frames.last().map(|f| jvm.methods[f.method as usize].code[f.at as usize]);
+                // How far below the top of its operands the size or the address is.
+                let below = match does {
+                    Some(Ins::Allocate | Ins::Free) => 1,
+                    Some(Ins::Sys(s)) if s == Sys::Map => s.operands() - 3,
+                    Some(Ins::Sys(s)) => s.operands(),
+                    _ => return false,
+                };
+                let has = thread.slots.len().checked_sub(below).map(|i| thread.slots[i]);
+                // To free nothing is allowed, and does nothing.
+                has.is_some_and(|has| has != 0 && n.is_none_or(|n| n == has as u64))
+            }
             Point::CalledFrom(_, caller) => {
                 let from = thread.frames.iter().rev().nth(1);
                 from.is_some_and(|f| is_method(&jvm.methods[f.method as usize].name, caller))
@@ -323,7 +365,7 @@ impl Point {
     pub(super) fn is_at_marks(&self) -> (bool, bool) {
         match self {
             Point::Next { .. } | Point::New(_) | Point::Any => (false, false),
-            Point::Place(..) | Point::Text(_) => (true, false),
+            Point::Place(..) | Point::Text(_) | Point::UsesMemory(_) => (true, false),
             _ => (true, true),
         }
     }
@@ -372,6 +414,8 @@ impl Point {
         | Point::Returns(_)
         | Point::CalledFrom(..)
         | Point::ThrowsOf(_)
+        | Point::Allocates(_)
+        | Point::Frees(_)
         | Point::Throws = self
         {
             let Some((method, at)) = process.stands_in(who.2) else { return Ok(false) };
@@ -416,6 +460,19 @@ impl Point {
             // One whose own stores wait goes on when they have gone to memory.
             let blocks = !world.ends_jvm(who) && !world.can_go(who)? && process.memory.waiting(who.2).is_empty();
             return Ok(blocks && (class.is_empty() || process.waits_on_class(who.2, class)));
+        }
+        if let Point::UsesMemory(at) = self {
+            if let (Some(jvm), Some(Body::Jvm(thread))) =
+                (process.jvm(), process.threads.get(who.2 as usize).map(|t| &t.body))
+            {
+                let stands = process.stands_in(who.2);
+                let ins = stands.and_then(|(m, at)| jvm.methods[m as usize].code.get(at as usize));
+                if matches!(ins, Some(Ins::Free)) {
+                    return Ok(Point::Frees(*at).is_meant(jvm, thread));
+                }
+            }
+            let Some(r) = world.next_request(who)? else { return Ok(false) };
+            return Ok(process.uses_native(who.2, &r, *at));
         }
         if let Point::ChangesFile(path) = self {
             let machine = &world.machines[who.0 as usize];
@@ -634,6 +691,10 @@ mod tests {
             ("blocks", Point::Blocks("".into())),
             ("blocks Till", Point::Blocks("Till".into())),
             ("changes file /data/", Point::ChangesFile("/data/".into())),
+            ("allocates memory", Point::Allocates(None)),
+            ("allocates memory 1024", Point::Allocates(Some(1024))),
+            ("frees memory 455248", Point::Frees(Some(455248))),
+            ("uses memory 455248", Point::UsesMemory(Some(455248))),
             ("store Till.balance", place("Till.balance", "store")),
             ("try lock Till", place("Till", "try lock")),
             ("lock Till", place("Till", "lock")),

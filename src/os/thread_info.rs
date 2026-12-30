@@ -2,7 +2,8 @@
 
 use super::{Body, Process, Program, Thread};
 use crate::guest::calls::Report;
-use crate::jvm::{self, Element, Jvm};
+use crate::jvm::loaders::told;
+use crate::jvm::{self, Element, Init, Jvm};
 
 const THREAD: &str = "java/lang/Thread";
 const OWNABLE: &str = "java/util/concurrent/locks/AbstractOwnableSynchronizer";
@@ -214,11 +215,54 @@ impl Process {
         all.iter().map(waits).collect()
     }
 
-    /// The numbers of the threads that wait for one another in a circle, for monitors or for locks.
+    /// The platform threads that need a class which another is initializing: the thread, the class and the other. A JVM's
+    /// own means say nothing of it: `Thread.getState` has them as RUNNABLE.
+    pub(crate) fn classes_ahead(&self) -> Vec<(u32, String, u32)> {
+        let Program::Jvm(j) = &self.program else { return vec![] };
+        let ahead = |(n, o): (u32, &jvm::Thread)| {
+            let (class, other) = o.class_ahead(j, n)?;
+            Some((n, told(&j.classes[class as usize].name), other))
+        };
+        self.platform_threads(j).into_iter().filter_map(ahead).collect()
+    }
+
+    /// The classes that a thread is initializing, in the order in which they were loaded.
+    pub(crate) fn initializes(&self, thread: u32) -> Vec<String> {
+        let Program::Jvm(j) = &self.program else { return vec![] };
+        let of = j.classes.iter().filter(|c| c.init == Init::By(thread));
+        of.map(|c| told(&c.name)).collect()
+    }
+
+    /// The numbers of the threads that wait for one another in a circle, for monitors, for locks or for classes to be
+    /// initialized. The last a JVM doesn't look for, so what `ThreadMXBean` finds is [`Process::circles`] alone.
     pub(crate) fn circle(&self) -> Vec<u32> {
         let Program::Jvm(j) = &self.program else { return vec![] };
+        let threads = self.platform_threads(j);
         let found = self.circles(j, true);
-        self.platform_threads(j).into_iter().filter(|t| found.contains(&t.1.object)).map(|t| t.0).collect()
+        let mut all: Vec<u32> = threads.iter().filter(|t| found.contains(&t.1.object)).map(|t| t.0).collect();
+        let classes = self.classes_ahead();
+        if !classes.is_empty() {
+            let next = |t: u32| {
+                let class = classes.iter().find(|c| c.0 == t).map(|c| c.2);
+                class.or_else(|| {
+                    let w = self.waits_for(j, threads.iter().find(|x| x.0 == t)?.1);
+                    // Who parks or waits for a limited time goes on by itself.
+                    let has_end = w.status & TIMED != 0;
+                    threads.iter().find(|x| !has_end && w.whose != 0 && x.1.object == w.whose).map(|x| x.0)
+                })
+            };
+            for (first, ..) in &classes {
+                let round: Vec<u32> = std::iter::successors(next(*first), |t| next(*t).filter(|_| t != first))
+                    .take(threads.len())
+                    .collect();
+                if round.last() == Some(first) {
+                    all.extend(round);
+                }
+            }
+            all.sort_unstable();
+            all.dedup();
+        }
+        all
     }
 
     /// The Thread objects of those who wait in a circle, and as HotSpot has it also of who waits for one of them and was

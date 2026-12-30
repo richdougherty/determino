@@ -18,7 +18,7 @@ use determino_base::clock::{Clock, Deadline};
 
 /// The parts of a machine that [`World::look`] shows, the network, and all machines at a glance. `writes` is what was
 /// written to the disk and isn't safe yet, and `links` the ways between the machines and the packets on them.
-pub const COMPONENTS: [&str; 17] = [
+pub const COMPONENTS: [&str; 18] = [
     "machines",
     "os",
     "processors",
@@ -29,6 +29,7 @@ pub const COMPONENTS: [&str; 17] = [
     "locks",
     "jvm",
     "heap",
+    "native",
     "compiler",
     "gone",
     "disk",
@@ -179,6 +180,7 @@ impl World {
             Step::Set(..) => "nanoseconds added to wall clock".into(),
             Step::Processors(..) => "processors available from now on".into(),
             Step::DiskLatency(..) => "nanoseconds of latency for each call that waits for the disk".into(),
+            Step::NativeMemory(..) => "how errors in native memory are handled".into(),
             Step::OpenFiles(_, n) if n < 0 => "its processes have the default limit on open files".into(),
             Step::OpenFiles(..) => "max open file descriptors per process".into(),
             Step::Slew(..) => "ppb faster than cycle counter".into(),
@@ -282,6 +284,11 @@ impl World {
             "processors" => out = self.processors_shown(m, machine),
             "heap" => out = self.heap_shown(m, machine),
             "compiler" => out = self.compiler_shown(m, machine),
+            "native" => {
+                for (p, process) in (0..).zip(&machine.processes).filter(|p| p.1.jvm().is_some()) {
+                    out += &format!("process {m}/{p}: {}", process.native_shown());
+                }
+            }
             _ => {
                 for (p, process) in (0..).zip(&machine.processes) {
                     out += &format!("process {m}/{p}\n");

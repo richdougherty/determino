@@ -13,7 +13,7 @@ import signal
 import sys
 from typing import Iterator, Optional
 
-from . import Machine, NotModelled, World
+from . import Machine, NativeMemoryError, NotModelled, World
 from ._options import add_machine_options, print_any_letter
 
 #: These have what they are about in the next word.
@@ -211,6 +211,9 @@ def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_
                 signal.pause()
         except Interrupted:
             pass
+        except NativeMemoryError as e:
+            print(f"determino: {e}", file=sys.stderr)
+            return 1
         except NotModelled as e:
             if console:
                 console.show()

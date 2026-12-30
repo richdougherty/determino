@@ -4,7 +4,7 @@ A **point** is a place where a thread stops before doing what is there. A **step
 
 ## Points
 
-`thread.until(...)`, `world.run(until=...)`, and the debugger's `until`, `break`, and `go` take these points.
+`thread.until(...)`, `world.run(until=...)`, and the debugger's `until`, `break`, and `continue` take these points.
 
 | Written | The thread is about to do |
 |---|---|
@@ -21,6 +21,7 @@ A **point** is a place where a thread stops before doing what is there. A **step
 | `"ArrayList.add from Till.pay"`, by `determino.method(..., called_from=...)` | the first instruction of a method, only when the second method called it |
 | `"returns Till.pay"` | a return from a method. The value that it returns is the last of `thread.calls[0].operands` |
 | `"changes file"`, `"changes file /data/"` | before a system call that changes a file: a write, sync, resize, creation, rename, link, or removal. With a path, only files whose path begins with it. `thread.file_syscall` says what the call does. In Python, also `changes_file("/data/")` |
+| `"allocates memory"`, `"frees memory"`, `"uses memory"` | before an allocation, a free, or an access of [off-heap memory](../guides/native-memory.md#list-blocks-and-stop-at-them). With a number: an allocation of that size, or the block at that address |
 | `"reads socket"`, `"writes socket 7000"` | before a thread reads from a TCP connection or writes to one: any connection, or one that has this port at either end. In Python also `reads_socket(7000)` and `writes_socket()` |
 | `"throws"`, `"throws IllegalStateException"` | a `throw` of any exception, or of one of that class or of a subclass. The exception is the last of `thread.calls[0].operands` |
 
@@ -75,6 +76,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk performs a waiting operation: see [files](emulated/files.md) |
 | `disk-latency m/n` \* | from now on, each call that [waits for the drive](emulated/files.md#time-on-the-disk) takes `n` nanoseconds; 0 removes the latency |
 | `open-files m/n` \* | each process of the machine can have at most `n` [files and sockets open](emulated/files.md#a-limit-on-open-files); -1 restores the usual 1024 |
+| `native-memory m/n` \* | how [wrong uses of off-heap memory](../guides/native-memory.md) are handled: the sum of 1 (report and continue), 2 (reuse freed addresses), and 4 (detect uninitialized reads) |
 | `disk-space m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
 | `refuse m/n/p` \* | on ext4: the drive refuses to write page `p` of file `n` the next time it receives it |
 | `tear m/n/p/from/to` \* | on ext4: the drive writes page `p` of file `n` from byte `from` to byte `to`, and [not the rest yet](emulated/files.md#a-page-that-is-half-written) |

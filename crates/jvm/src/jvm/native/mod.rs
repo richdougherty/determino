@@ -16,7 +16,7 @@ pub(crate) mod processes;
 pub(crate) mod reflect;
 pub(crate) mod semeru;
 mod semeru_beans;
-pub(crate) mod sys;
+pub mod sys;
 mod system;
 mod threads;
 pub(crate) mod windows;

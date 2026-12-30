@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Iterator, Optional, Union
 from ._compiled import Compiled, Way
 from ._determino import CHOICES
 from ._errors import NotReached
+from ._native_memory import NativeAccessError, NativeBlock, as_block, as_error
 from ._points import begins
 from ._thread import Hold, Thread, several
 from ._usage import HeapUsage
@@ -142,6 +143,17 @@ class _ProcessBase:
         `Node@4096.next`, or `Object[3]@4096[1]`. The oldest object's come first, up to `limit`. References in a thread's local
         variables, or in stores that have not reached memory, are not included."""
         return self._world._native.references_to(self._id, object._address, limit)
+
+    @property
+    def native_blocks(self) -> list[NativeBlock]:
+        """The live blocks of memory outside the heap, by address: those of `Unsafe.allocateMemory`, and so of direct buffers and
+        arenas, then the mapped files. The JDK has some of its own."""
+        return [as_block(b) for b in self._world._native.native_blocks(self._id)]
+
+    @property
+    def native_memory_errors(self) -> list[NativeAccessError]:
+        """What the program did wrong with native memory so far, oldest first. See `Machine.check_native_memory`."""
+        return [as_error(e) for e in self._world._native.native_errors(self._id)]
 
     def object_at(self, at: int) -> Any:
         """What a reference points to: None, a str for a String, an Array, or an Object."""

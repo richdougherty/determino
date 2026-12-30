@@ -27,6 +27,7 @@ final class Native {
         String[] answer = ask(world, what, texts);
         return switch (answer[0]) {
             case "yes" -> List.of(answer).subList(1, answer.length);
+            case "native memory" -> throw new NativeMemoryException(answer[1]);
             case "not modelled" -> throw new NotModelledException(answer[1]);
             default -> throw new IllegalArgumentException(answer[1]);
         };

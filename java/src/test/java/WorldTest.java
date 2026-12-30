@@ -17,6 +17,8 @@ import nz.rd.determino.world.Ended;
 import nz.rd.determino.world.KernelException;
 import nz.rd.determino.world.LostUpdate;
 import nz.rd.determino.world.Machine;
+import nz.rd.determino.world.NativeBlock;
+import nz.rd.determino.world.NativeMemoryException;
 import nz.rd.determino.world.NotModelledException;
 import nz.rd.determino.world.NotReachedException;
 import nz.rd.determino.world.Origin;
@@ -641,6 +643,30 @@ public class WorldTest {
             w.run().go();
             same(true, jvm.console().contains("  FileInputStream: java.io.FileNotFoundException: FILE ("));
             jvm.limitOpenFiles(-1);
+        }
+    }
+
+    static void aWrongUseOfNativeMemoryIsAnErrorOrIsReported() {
+        for (boolean goesOn : new boolean[] {false, true}) {
+            try (World w = new World()) {
+                Machine jvm = w.java(GUESTS, "OffHeap").arguments("store after free").start();
+                jvm.checkNativeMemory(goesOn, false, false);
+                EmulatedThread main = jvm.main().until(Point.line("OffHeap.main", 43));
+                NativeBlock block = jvm.nativeBlocks().stream().filter(b -> b.size() == 24).findFirst().orElseThrow();
+                same("main", block.thread());
+                same(false, block.mapped());
+                same(true, block.calls().get(block.calls().size() - 1).startsWith("OffHeap.main("));
+                main.until(Point.freesMemory(block.address()));
+                same(true, jvm.nativeBlocks().contains(block));
+                if (goesOn) {
+                    w.run().go();
+                    same("1", jvm.console().strip());
+                } else {
+                    fails(NativeMemoryException.class, () -> w.run().go());
+                }
+                same(true, jvm.nativeMemoryErrors().get(0).startsWith("native memory error: use after free: store of 4 bytes at "));
+                same(false, jvm.nativeBlocks().contains(block));
+            }
         }
     }
 

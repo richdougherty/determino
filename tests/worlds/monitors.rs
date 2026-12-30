@@ -389,6 +389,34 @@ fn a_world_at_rest_says_that_it_is_a_deadlock_and_who_waits_for_whom() {
     assert_eq!((Rest::Over.kind(), Rest::Over.parts()), ("over", (vec![], vec![])));
 }
 
+/// Two threads that each initialize a class which the other needs wait for ever. A JVM calls both runnable, and finds no
+/// deadlock; a run that rests there says what it is, also where one of the two waits for a monitor.
+#[test]
+fn a_deadlock_between_two_static_initializers_is_found_and_names_the_classes() {
+    let mut w = java("Initializers", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.rest().unwrap(), Rest::Deadlock(vec![(0, 0, 1), (0, 0, 2)]));
+    let waits: Vec<_> = w.waits().into_iter().filter(|x| x.owner.is_some()).collect();
+    assert_eq!(waits.len(), 2);
+    assert_eq!((waits[0].state, waits[0].owner), (ThreadState::Runnable, Some((0, 0, 2))));
+    assert_eq!(waits[0].on.as_deref(), Some("initialization of Initializers$Right"));
+    let shown = w.rest_shown().unwrap();
+    assert_eq!(
+        shown,
+        "deadlock: 0/0/1 \"left\", 0/0/2 \"right\" are waiting for each other\n  \
+         0/0/1 \"left\" initializing Initializers$Left, waiting for initialization of Initializers$Right by 0/0/2 \"right\"\n  \
+         0/0/2 \"right\" initializing Initializers$Right, waiting for initialization of Initializers$Left by 0/0/1 \"left\"\n"
+    );
+    let mut w = from_the_start(CLASSES, "Initializers", Memory::plain());
+    w.machines[0].set_arguments(&["monitor".into()]);
+    let mut w = start(w);
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.rest().unwrap(), Rest::Deadlock(vec![(0, 0, 1), (0, 0, 2)]));
+    let shown = w.rest_shown().unwrap();
+    assert!(shown.contains("\"left\" BLOCKED on java.lang.Object@") && shown.contains("held by 0/0/2"), "{shown}");
+    assert!(shown.contains("\"right\" waiting for initialization of Initializers$Wants by 0/0/1"), "{shown}");
+}
+
 /// The threads of a process are shown without its file descriptors, which the system's part has.
 #[test]
 fn the_threads_are_shown_without_the_file_descriptors() {

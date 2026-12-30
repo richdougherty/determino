@@ -46,19 +46,19 @@ You can also pass `args`, `vmArgs`, `env`, `jdk`, `jvm`, `seed`, `processors`, a
 
 ### Debug console and changing values
 
-- **Debug console**: Enter an expression such as `till.names[0]` or `list.size() + 1`, or a [command of determino's debugger](debugger.md) such as `threads`, `views com.acme.Till.balance`, `hold 1`, `drain 1`, or `can`. After a command that changes state, VS Code updates to show the new state.
+- **Debug console**: Enter an expression such as `till.names[0]` or `list.size() + 1`, or a [command of determino's debugger](debugger.md) such as `threads`, `visibility com.acme.Till.balance`, `suspend 1`, `drain 1`, or `steps`. After a command that changes state, VS Code updates to show the new state.
 - **Set Value**: Change a local, a field, or an element to a number, quoted text, `true`, `false`, `null`, or another variable. The program continues with that value, even though no step of the program set it.
 
 Calling a method is not supported yet.
 
-The extension does not have the pages of the [full-screen view](debugger.md#full-screen-terminal-view) or its FAULTS list yet. The commands behind them, such as `faults`, `partition`, and `look links`, work in the debug console.
+The extension does not have the pages of the [full-screen view](debugger.md#full-screen-terminal-view) or its FAULTS list yet. The commands behind them, such as `faults`, `partition`, and `info links`, work in the debug console.
 
 ## Step back in time
 
 - **Step Back** goes back one line.
 - **Reverse** goes back to the previous breakpoint, or to the beginning of the program if there is no earlier breakpoint.
 
-To jump to where a field with a wrong value was last written, set a data breakpoint on that field and press **Reverse**. You can also run `rgo store com.acme.Till.balance` in the console without setting a breakpoint.
+To jump to where a field with a wrong value was last written, set a data breakpoint on that field and press **Reverse**. You can also run `reverse-continue store com.acme.Till.balance` in the console without setting a breakpoint.
 
 Set `"stopAtEnd": true` in `.vscode/launch.json` to keep the session open when the program ends so you can go back from there.
 
@@ -82,8 +82,8 @@ Run **determino: Show the World**, or open the **determino** tab beside the Debu
 
 | Button | |
 |---|---|
-| **Step**, **Line** | Only this thread advances, by one step or to its next line |
-| **Hold**, **Free** | The thread stands still while others run |
+| **Step**, **Next** | Only this thread advances, by one step or to its next line |
+| **Suspend**, **Resume** | Stop running this thread with the others, or run it again |
 | **Load an older value**, **Put off** | On ARM and POWER: the load returns an older value, or the thread continues without it |
 | **Fail: EIO** | The system call that the thread stands before fails with this error |
 | **Store reaches memory**, **Data arrives**, **Write page** | A waiting store, network packet, or disk write goes ahead |
