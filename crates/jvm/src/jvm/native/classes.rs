@@ -75,10 +75,23 @@ impl Jvm {
                 // A loader was asked for the class of what the array holds.
                 let part = self.refer(call(VIRTUAL, "java/lang/String", "substring(II)Ljava/lang/String;"));
                 let length = self.refer(call(VIRTUAL, "java/lang/String", "length()I"));
-                code.mark(4).add(&[Local(0), intern, ElementFrom, SetLocal(5), Local(5), If(self::If::Eq, label(5))]);
+                code.mark(4).add(&[Local(0), intern, ElementFrom, SetLocal(5)]);
+                code.add(&[Local(5), If(self::If::Lt, label(7)), Local(5), If(self::If::Eq, label(5))]);
                 code.add(&[Local(0), Local(5), Local(0), length, Const(-1), Ins::Do(Ty::Int, Do::Add), part]);
                 code.add(&[SetLocal(0)]).mark(5);
-                code.add(&[new, Dup(1, 0), Local(0), init, Throw]).mark(0);
+                if self.is_semeru {
+                    // Its loader says that itself, also that of the JVM.
+                    let boot =
+                        self.field_of(0xb2, "java/lang/ClassLoader", "bootstrapClassLoader", "Ljava/lang/ClassLoader;");
+                    let load = self.refer(call(
+                        VIRTUAL,
+                        "java/lang/ClassLoader",
+                        "loadClass(Ljava/lang/String;)Ljava/lang/Class;",
+                    ));
+                    code.add(&[Local(2), If(self::If::Ne, label(6)), boot, SetLocal(2)]).mark(6);
+                    code.add(&[Local(2), Local(0), load, Pop(1)]);
+                }
+                code.mark(7).add(&[new, Dup(1, 0), Local(0), init, Throw]).mark(0);
                 code.add(&[Local(1), If(self::If::Eq, label(1)), Local(4), InitClass]).mark(1);
                 code.add(&[Local(4), ReturnValue]).end()
             }

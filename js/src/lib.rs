@@ -255,7 +255,11 @@ impl World {
             Ended::Scripted(who) => ("scripted", Some(who), None),
             Ended::Native(who) => ("native call", Some(who), None),
         };
-        let diagnostics = if reason == "reached" || reason == "scripted" { vec![] } else { self.0.diagnostics(&run) };
+        let mut diagnostics =
+            if reason == "reached" || reason == "scripted" { vec![] } else { self.0.diagnostics(&run) };
+        if ended == Ended::Long {
+            diagnostics.extend(self.0.spinning(&run, &told));
+        }
         let by_thread = |(t, n): (Who, u64)| object([("thread", id(t)), ("steps", (n as f64).into())]);
         Ok(object([
             ("reason", reason.into()),
@@ -774,8 +778,11 @@ impl World {
 
     /// Notes from now on what `conflicts` tells, for a world without a history.
     #[wasm_bindgen(js_name = detectRaces)]
-    pub fn detect_races(&mut self, on: bool) {
-        self.0.detect_races(on);
+    pub fn detect_races(&mut self, on: bool, packages: Vec<String>) {
+        match on && !packages.is_empty() {
+            true => self.0.detect_races_in(&packages),
+            false => self.0.detect_races(on),
+        }
     }
 
     /// Whether what is done from now on can be gone back over.

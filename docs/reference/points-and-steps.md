@@ -33,7 +33,7 @@ And for a run of all:
 
 | Written | |
 |---|---|
-| `"blocks"`, `"blocks Till"` | a thread blocks and cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time. With a class, only a wait for a monitor or a lock of that class, such as `ReentrantLock` |
+| `"blocked"`, `"blocked on Till"` | a thread blocks and cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time. With a class, only a wait for a monitor or a lock of that class, such as `ReentrantLock` |
 | `"begins worker"`, `"begins"` | the very beginning of a thread with that name, or of any thread |
 | `"ends"` | a thread has ended |
 | `"outputs ready"` | a machine has just written these words to its console; for one machine: `machine.outputs("ready")` |

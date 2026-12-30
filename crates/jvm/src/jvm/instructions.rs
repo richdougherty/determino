@@ -14,7 +14,6 @@ use crate::jvm::native::sys::Sys;
 use crate::jvm::*;
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swaps};
-use crate::quirks::Quirk;
 use determino_base::clock::{Clock, Deadline};
 use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
@@ -199,7 +198,7 @@ impl Until {
             Until::Poll if time < 0 => (None, false),
             Until::Poll => (on(Clock::Monotonic, time.saturating_mul(1_000_000).min(MOST)), true),
             // It takes the permit if there is one, and goes on in any case.
-            Until::Park if jvm.quirks.contains(&Quirk::WindowsParkUntil) && top(2) == 0 && top(1) != 0 && time <= 0 => {
+            Until::Park if jvm.rules().looks_at_the_time_first && top(2) == 0 && top(1) != 0 && time <= 0 => {
                 (on(Clock::Real, i64::MIN), false)
             }
             Until::Park if top(2) != 0 || time < 0 || (top(1) != 0 && time == 0) => {
@@ -537,6 +536,7 @@ pub enum Ins {
     /// Of a name: null if there is none.
     ClassForName,
     /// Of an array's name: where the class of what it holds in the end begins in it; 0 if that isn't one of objects.
+    /// On a Semeru library: -1 of what can't be a class's name.
     ElementFrom,
     Modifiers,
     /// All of an enum's constants; null of another class.

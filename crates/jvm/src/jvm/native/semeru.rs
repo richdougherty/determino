@@ -49,7 +49,7 @@ pub(super) fn is_java_there(class: &str, method: &str) -> bool {
     let name = method.split('(').next().unwrap_or(method);
     match class {
         "java/lang/reflect/Array" => name.starts_with("get") || name.starts_with("set"),
-        "java/lang/Object" => matches!(name, "clone" | "hashCode"),
+        "java/lang/Object" => matches!(name, "clone" | "hashCode" | "wait"),
         "java/lang/System" => name == "identityHashCode",
         CLASS => matches!(
             name,
@@ -64,7 +64,13 @@ pub(super) fn is_java_there(class: &str, method: &str) -> bool {
         ),
         THREAD => matches!(
             name,
-            "start0" | "interrupt0" | "clearInterruptEvent" | "setPriority0" | "setNativeName" | "getStackTrace0"
+            "start0"
+                | "interrupt0"
+                | "clearInterruptEvent"
+                | "setPriority0"
+                | "setNativeName"
+                | "getStackTrace0"
+                | "sleep"
         ),
         _ => false,
     }
@@ -361,14 +367,19 @@ impl Jvm {
         code.extend([self.refer(Ref::Mirror(THREAD.into())), Pop(1)]);
         code.extend([self.refer(Ref::Mirror("jdk/internal/reflect/Reflection".into())), InitClass]);
         code.extend([self.refer(Ref::New(THREAD.into())), Dup(1, 0), SetLocal(0), SetCurrentThread]);
-        code.extend([Local(0), ConstWide(1), self.put(THREAD, "eetop", "J")]);
+        code.extend([Local(0), ConstWide(1), self.put(THREAD, self.handle(), "J")]);
         code.extend([self.refer(Ref::New(GROUP.into())), Dup(1, 0), SetLocal(1)]);
         code.extend([self.refer(call(SPECIAL, GROUP, "<init>()V")), Local(1)]);
         code.push(self.field_of(0xb3, THREAD, "systemThreadGroup", OF_GROUP));
         code.extend([Local(0), main, Const(0), Const(5), Const(0)]);
         code.push(self.refer(call(SPECIAL, THREAD, "<init>(Ljava/lang/String;Ljava/lang/Object;IZ)V")));
-        if let Some((first, _)) = self.flavour.thread_ids() {
-            code.extend([Local(0), ConstWide(first), self.put(THREAD, "tid", "J")]);
+        if let Some((first, next)) = self.flavour.thread_ids() {
+            // 17's library counts itself, from 1.
+            let is_17 = self.has_openj9s_thread();
+            code.extend([Local(0), ConstWide(first - is_17 as i64), self.put(THREAD, "tid", "J")]);
+            if is_17 {
+                code.extend([ConstWide(next - 1), self.field_of(0xb3, THREAD, "tidCount", "J")]);
+            }
         }
         code.extend(self.runnable());
         code.extend([Local(0), Const(1), self.put(THREAD, "started", "Z")]);
@@ -740,24 +751,50 @@ impl Jvm {
                 let mut code = self.threads_native(THREAD, "start0()V")?;
                 let at = code.iter().position(|i| *i == Spawn).expect("it starts one") - 1;
                 code.splice(at..at, [Local(0), Const(1), self.put(THREAD, "started", "Z")]);
-                code
+                // The Java code before it lets one pass that has ended.
+                let again = Some("Thread already started".into());
+                let again = Call(self.thrower("java/lang/IllegalThreadStateException", again));
+                let mut all = Code::new(&[Local(0), self.get(THREAD, "started", "Z")]);
+                all.add(&[If(self::If::Eq, label(0)), again]).mark(0).add(&code).end()
             }
             "start0()V" | "interrupt0()V" => return None,
             "sleepImpl(JI)V" => {
                 let nanos = self.as_elsewhere(THREAD, "sleepNanos0(J)V", 2);
                 let mut code = Code::new(&[LocalWide(0), ConstWide(MOST_MILLIS), Compare(Ty::Long, 0)]);
                 code.add(&[If(self::If::Le, label(0)), ConstWide(MOST_MILLIS), SetLocalWide(0)]).mark(0);
+                // From 21 on the Java code before it looks at them.
+                if self.has_openj9s_thread() {
+                    let [negative, odd] = ["timeout value is negative", "nanosecond timeout value out of range"]
+                        .map(|t| Call(self.thrower("java/lang/IllegalArgumentException", Some(t.into()))));
+                    code.add(&[LocalWide(0), ConstWide(0), Compare(Ty::Long, 0), If(self::If::Ge, label(1)), negative]);
+                    code.mark(1).add(&[Local(2), If(self::If::Lt, label(2)), Local(2), Const(1_000_000)]);
+                    code.add(&[IfTwo(self::If::Lt, label(3))]).mark(2).add(&[odd]).mark(3);
+                }
                 code.add(&[LocalWide(0), ConstWide(1_000_000), Do(Ty::Long, self::Do::Mul)]);
                 code.add(&[Local(2), Convert(Ty::Int, Ty::Long), Do(Ty::Long, self::Do::Add), nanos, Return]).end()
             }
+            "interruptImpl()V" if self.has_openj9s_thread() => {
+                vec![Local(0), Const(1), self.put(THREAD, "interrupted", "Z"), Local(0), Interrupt, Return]
+            }
             "interruptImpl()V" => vec![Local(0), Interrupt, Return],
+            "interruptedImpl()Z" if self.has_openj9s_thread() => {
+                let clear = self.put(THREAD, "interrupted", "Z");
+                let mut code = Code::new(&[CurrentThread, self.get(THREAD, "interrupted", "Z"), Dup(1, 0)]);
+                code.add(&[If(self::If::Eq, label(0)), CurrentThread, Const(0), clear, ClearInterrupt]);
+                code.mark(0).add(&[ReturnValue]).end()
+            }
             "interruptedImpl()Z" => {
                 let mut code = Code::new(&[CurrentCarrier, self.get(THREAD, "interrupted", "Z")]);
                 code.add(&[ClearInterrupt, ReturnValue]).end()
             }
             "isInterruptedImpl()Z" => vec![Local(0), self.get(THREAD, "interrupted", "Z"), ReturnValue],
             // Whoever drives decides who goes on.
+            "onSpinWait()V" => vec![Return],
             "setNameImpl(JLjava/lang/String;)V" | "setPriorityNoVMAccessImpl(JI)V" => vec![Return],
+            "getStackTraceImpl()Ljava/lang/Throwable;" if self.has_openj9s_thread() => {
+                let new = self.refer(Ref::New("java/lang/Throwable".into()));
+                vec![new, SetLocal(1), Local(1), Local(0), Const(0), Const(0), Look, Pop(1), Local(1), ReturnValue]
+            }
             "getStackTraceImpl()Ljava/lang/Throwable;" => {
                 let new = self.refer(Ref::New("java/lang/Throwable".into()));
                 // Of a virtual one: what its carrier is in for it.
@@ -928,7 +965,12 @@ impl Jvm {
             ("java/lang/Object", "waitImpl") => {
                 // Simple: what is less than a millisecond counts as one.
                 let wait = self.as_elsewhere(class, "wait0(J)V", 3);
+                let nanos = Some("nanosecond timeout value out of range".into());
+                let nanos = Call(self.thrower("java/lang/IllegalArgumentException", nanos));
                 let mut code = Code::new(&[Local(3), If(self::If::Eq, label(0))]);
+                code.add(&[LocalWide(1), ConstWide(0), Compare(Ty::Long, 0), If(self::If::Lt, label(0))]);
+                code.add(&[Local(3), If(self::If::Lt, label(1)), Local(3), Const(1_000_000)]);
+                code.add(&[IfTwo(self::If::Lt, label(2))]).mark(1).add(&[nanos]).mark(2);
                 code.add(&[LocalWide(1), ConstWide(1), Do(Ty::Long, self::Do::Add), SetLocalWide(1)]).mark(0);
                 code.add(&[Local(0), LocalWide(1), wait, Return]).end()
             }
@@ -969,11 +1011,11 @@ impl Jvm {
             ("java/lang/reflect/Array", "newArrayImpl") => {
                 self.classes_native(class, "newArray(Ljava/lang/Class;I)Ljava/lang/Object;")?
             }
-            ("java/lang/reflect/Array", "newInstance") if method.contains("Class;I)") => {
-                self.classes_native(class, "newArray(Ljava/lang/Class;I)Ljava/lang/Object;")?
-            }
-            ("java/lang/reflect/Array", "newInstance") => self.nested_arrays(),
+            // Simple: the whole of the one with several lengths, whose native method is `multiNewArrayImpl`.
+            ("java/lang/reflect/Array", "newInstance") if method.contains("[I)") => self.nested_arrays(),
             ("java/security/AccessController", "initializeInternal") => vec![Return],
+            // That is AIX's.
+            ("sun/nio/ch/PollsetSelectorFeature", "isNativePollsetAvailable") => vec![Const(0), ReturnValue],
             // Its first two are the context that the thread was given and the caller's domain, and then those of the frames:
             // null and nothing more says that all is allowed. No policy can say otherwise here.
             ("java/security/AccessController", "getAccSnapshot") => {
@@ -1059,12 +1101,19 @@ impl Jvm {
                 let (state, begins) = (self.get(CONTINUATION, "state", "J"), self.put(CONTINUATION, "state", "J"));
                 let enter = self.refer(call(STATICALLY, CONTINUATION, &format!("enter(L{CONTINUATION};)V")));
                 let is_virtual = self.refer(Ref::InstanceOf("java/lang/VirtualThread$VThreadContinuation".into()));
-                let mut code = Code::new(&[Local(0), Local(0), scope, Local(0), is_virtual, EnterContinuation]);
+                // The thread's cache of scoped values and the one kept here change places at both ends.
+                let cache = |f: fn(&mut Self, &str, &str, &str) -> Ins, on: &mut Self| {
+                    f(on, CONTINUATION, "scopedValueCache", "[Ljava/lang/Object;")
+                };
+                let (kept, keeps) = (cache(Self::get, self), cache(Self::put, self));
+                let swap = [Local(0), ScopedCache, Local(0), kept, SetScopedCache, keeps];
+                let mut code = Code::new(&swap);
+                code.add(&[Local(0), Local(0), scope, Local(0), is_virtual, EnterContinuation]);
                 code.add(&[Local(0), state, ConstWide(0), Compare(Ty::Long, 0), If(self::If::Ne, label(0))]);
                 code.add(&[Local(0), ConstWide(1), begins, Local(0), enter, Goto(label(1))]).mark(0);
                 code.add(&[Local(0), Thaw]).mark(1);
                 let ended = [Local(0), state, ConstWide(1), Compare(Ty::Long, 0), If(self::If::Eq, label(2))];
-                code.add(&[LeaveContinuation]).add(&ended).add(&[Const(1), ReturnValue]);
+                code.add(&[LeaveContinuation]).add(&swap).add(&ended).add(&[Const(1), ReturnValue]);
                 code.mark(2).add(&[Const(0), ReturnValue]).end()
             }
             (CONTINUATION, "yieldImpl") => {

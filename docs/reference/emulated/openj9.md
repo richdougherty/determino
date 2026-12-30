@@ -1,8 +1,8 @@
 # OpenJ9
 
-To run a machine on OpenJ9 (the JVM in IBM Semeru), set `jvm="openj9"` in `world.java(...)` (`.jvm("openj9")` in Java, `--jvm openj9` in the debugger, or `jvm:openj9` in the Rust program). Without this setting, the JVM is HotSpot. One world can hold machines of both kinds; all JVMs in one machine are of the same kind. It requires 64-bit Linux with JDK 21 or 25; anything else is refused.
+To run a machine on OpenJ9 (the JVM in IBM Semeru), set `jvm="openj9"` in `world.java(...)` (`.jvm("openj9")` in Java, `--jvm openj9` in the debugger, or `jvm:openj9` in the Rust program). Without this setting, the JVM is HotSpot. One world can hold machines of both kinds; all JVMs in one machine are of the same kind. It requires 64-bit Linux with JDK 21 or 25, or a Semeru JDK 17; anything else is refused.
 
-This implementation was compared with Semeru 21.0.13 and 25.0.5 (OpenJ9 0.63).
+This implementation was compared with Semeru 17.0.21, 21.0.13 and 25.0.5 (OpenJ9 0.63).
 
 ## Its class library
 
@@ -12,6 +12,8 @@ OpenJ9 comes with its own versions of some JDK classes, such as `Thread`, `Class
 - **Any other JDK:** HotSpot's classes, with OpenJ9's behaviour underneath them. Use this when no Semeru is at hand. The rules for threads, monitors, memory and references are the same.
 
 Of the test programs, about 80 print on each Semeru exactly what they print on the real JVM. A dozen others depend on the computer they run on, or show a difference listed under [Not built](#not-built).
+
+On Semeru 17 the class `Thread` is OpenJ9's own, without virtual threads. The memory models, the compiler and the intrinsics are those of OpenJ9 21. [JDK 17](jvm.md#jdk-17) lists what differs for both JVMs.
 
 ## Differences from HotSpot
 
@@ -23,6 +25,10 @@ Of the test programs, about 80 print on each Semeru exactly what they print on t
 | References and finalizers | One thread ("Finalizer thread") handles all references first, then one finalizer. While a finalizer waits, no reference enters its queue and no `Cleaner` acts. | Two threads that do not block each other. |
 | `ReferenceQueue` | Returns the oldest first. | Returns the newest first. |
 | `ReferenceQueue.remove()` | Can return `null` when two threads wait (the [`openj9-remove-null`](quirks.md) quirk, enabled by default). | Waits until there is one. |
+| Interrupts and `LockSupport.park` | An interrupt wakes a parked thread, but leaves no permit. After `Thread.interrupted()` has cleared it, the next `park` waits. Virtual threads that park without their carrier behave as on HotSpot, by the JDK's own code. | An interrupt also gives the permit, so the next `park` returns at once. |
+| `LockSupport.parkUntil` with a time that has passed | Leaves the permit. | Takes the permit. |
+| What was null, in a `NullPointerException` | Classes have their full names, and a chain such as `a.next.next` is told in full. A local that was assigned is `<local1>`, and a calculated index is `...`. Reading a field of `this` or of a static method's first parameter has no message. An exception of this class that the program throws has a message too. | See [Null-pointer messages](jvm.md#null-pointer-messages). |
+| Null `MethodHandle` or `VarHandle` | The error comes from the JDK's class `Invokers`, which is in the stack trace. | The error comes from the call. |
 | Exception messages | "divide by zero", "Array index out of range: 3", "A incompatible with B", and none for a monitor that is not held. | |
 | A failed initializer | Later errors have the first error as their cause. | Later errors have a new error that refers to it. |
 | Stack traces | All frames. | At most 1,024 frames. |
@@ -32,6 +38,7 @@ Of the test programs, about 80 print on each Semeru exactly what they print on t
 | A stack overflow inside `ReentrantLock` and similar JDK classes | Thrown where it happens. | Some methods get extra stack to finish first. |
 | `NaN` results of calculations | The bits of the operand are kept as OpenJ9 keeps them. | |
 | Memory pools and collectors in the management beans | Those of the garbage collection policy, chosen with `-Xgcpolicy:`: `gencon` (the default), `optthruput`, `optavgpause`, `balanced`, `metronome` or `nogc`. One `System.gc()` counts as two collections. | Those of the chosen [collector](jvm.md), such as `-XX:+UseG1GC`. |
+| `-Xmn` | Half of the nursery is for objects that survive a collection, so with `-Xmn4m` or `-Xmns4m` the heap is collected after 2 MB of new objects. A real nursery then shifts this split and, with `-Xmns`, grows; here, the size stays. `-Xmnx` alone, `-XX:NewSize=`, and `-XX:MaxNewSize=` have no effect. The policy `balanced` heeds only `-Xmns`, and counts all of it. `optthruput` and `optavgpause` have no nursery. | See [Garbage collection](jvm.md#references-finalizers-and-garbage-collection). |
 | Notifications of collections and thresholds | Usage thresholds are compared only as a collection begins and ends. A notification is sent when the usage crosses the threshold, not at every collection above it. The causes are OpenJ9's, such as `Java code has requested a System.gc()`. On a Semeru JDK they come from the thread `MemoryMXBean notification dispatcher`, which starts with the first listener. | Usage thresholds are also compared when they are set. A collection usage threshold notifies at every collection that leaves more than it. |
 | Hash codes | Can be below 0. | Never below 0. |
 | `Class.getField` and `getFields` on a Semeru JDK | The fields of all superclasses come before those of interfaces. | A class's interfaces come before its superclass. |

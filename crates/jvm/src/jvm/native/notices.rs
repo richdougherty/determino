@@ -142,7 +142,7 @@ impl Jvm {
             let init = format!("<init>(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;{TEXT})V");
             code.mark(1).add(&[jvm.refer(Ref::New(THREAD.into())), SetLocal(1), Local(1), Local(0), Const(runs)]);
             code.add(&[jvm.refer(Ref::Text("Notification Thread".into())), jvm.refer(call(SPECIAL, THREAD, &init))]);
-            code.add(&[Local(1), holder, Const(1), jvm.put(jvm.holder_class(), "daemon", "Z")]);
+            code.add(&[Local(1), holder, Const(1), jvm.put(jvm.holder_class(), jvm.daemon(), "Z")]);
             code.add(&[Local(1), holder, Const(9), jvm.put(jvm.holder_class(), "priority", "I")]);
             code.add(&[Local(1), jvm.refer(call(VIRTUAL, THREAD, "start()V"))]).mark(2).add(&[Return]).end()
         })

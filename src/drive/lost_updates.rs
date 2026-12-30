@@ -67,6 +67,11 @@ impl Updates {
         }
         value.stores.insert(by(a), a.clone());
     }
+
+    /// Drops the values of objects that are gone, but for those that have an update to tell of.
+    pub(super) fn forgets(&mut self, is_gone: impl Fn(&(u32, u32), i64) -> bool) {
+        self.0.retain(|((of, _), _), v| !v.updates.is_empty() || !is_gone(of, v.object));
+    }
 }
 
 /// Whether the other store can come between the load and the store, though a lock or a volatile field orders the three.

@@ -522,6 +522,11 @@ impl PyWorld {
         Ok(PyWorld(world.into(), Raised::default()))
     }
 
+    /// The number of the last step, as `races` has it.
+    fn steps_done(&self) -> u64 {
+        self.0.steps_done()
+    }
+
     /// Who stored last to the value at an address of a process, or who made the object there: machine, process,
     /// thread, the step's number, and all of it in words.
     fn origin(&self, m: u32, p: u32, address: u64, made: bool) -> Option<(u32, u32, u32, u64, String)> {
@@ -637,8 +642,11 @@ impl PyWorld {
     }
 
     /// From now on the data races of each run are noted, or no longer.
-    fn detect_races(&mut self, on: bool) {
-        self.0.detect_races(on);
+    fn detect_races(&mut self, on: bool, packages: Vec<String>) {
+        match on && !packages.is_empty() {
+            true => self.0.detect_races_in(&packages),
+            false => self.0.detect_races(on),
+        }
     }
 
     /// Those found: the value, twice who did what where, and how often. Who is the thread, its name, `load`, `store` or
@@ -1134,8 +1142,11 @@ impl PyWorld {
                 None => ("limit", None, None),
             },
         };
-        let diagnostics =
+        let mut diagnostics =
             if matches!(reason, "idle" | "blocked" | "limit") { self.0.diagnostics(&run) } else { vec![] };
+        if ended == Ended::Long {
+            diagnostics.extend(self.0.spinning(&run, &told));
+        }
         let calls = told.calls.into_iter().map(told_call).collect();
         Ok((reason, who, point, n, told.threads, seconds, diagnostics, calls))
     }

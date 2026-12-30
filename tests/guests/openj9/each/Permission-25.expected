@@ -1,0 +1,10 @@
+after an interrupt that was cleared: waits
+interrupted: passes, then waits
+unparked and interrupted: passes, then waits
+unparked twice: passes, then waits
+after a sleep that was interrupted: waits
+after a wait that was interrupted: waits
+after a parkUntil whose time is over: passes
+after a parkUntil whose time is over: passes
+after a parkUntil whose time is over: passes
+woken by an interrupt: true, then waits

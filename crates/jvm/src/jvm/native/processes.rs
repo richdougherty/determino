@@ -242,11 +242,12 @@ impl Jvm {
         ]);
         code.mark(1).add(&[self.refer(Ref::New(THREAD.into())), Dup(1, 0), SetLocal(3), SetCurrentThread]);
         code.add(&self.takes_priority(3));
-        code.add(&[Local(3), ConstWide(1), self.put(THREAD, "eetop", "J"), Local(3), Local(2)]);
+        code.add(&[Local(3), ConstWide(1), self.put(THREAD, self.handle(), "J"), Local(3), Local(2)]);
         let named = "<init>(Ljava/lang/ThreadGroup;Ljava/lang/String;)V";
         code.add(&[self.refer(Ref::Text(name.into())), self.refer(call(SPECIAL, THREAD, named))]);
-        code.add(&[Local(3), holder, Const(1), self.put(self.holder_class(), "daemon", "Z")]);
-        code.add(&[Local(3), holder, Const(9), self.put(self.holder_class(), "priority", "I")]);
+        code.add(&[Local(3), holder, Const(1), self.put(self.holder_class(), self.daemon(), "Z")]);
+        let priority = if self.flavour == crate::jvm::Flavour::OpenJ9 { 10 } else { 9 };
+        code.add(&[Local(3), holder, Const(priority), self.put(self.holder_class(), "priority", "I")]);
         code.add(&self.status(RUNNABLE));
         code
     }

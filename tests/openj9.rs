@@ -1,4 +1,4 @@
-//! Machines whose JVM is OpenJ9. What is expected was printed by a real one, Semeru 21.0.13 (`tests/guests/openj9/build.sh`).
+//! Machines whose JVM is OpenJ9. What is expected was printed by a real one, Semeru 17.0.21, 21.0.13 and 25.0.5 (`tests/guests/openj9/build.sh`).
 
 use determino::drive::{java_machine_on, started, Java, Point, Run};
 use determino::jvm::image::Image;
@@ -344,16 +344,73 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Each field and the first element of each kind of array: OpenJ9 has 4 bytes before an object's fields, with the word of its
-/// monitor among them, and 8 before an array's elements. Where a class of the library has its fields depends on its version. Not run without a Semeru.
+/// Guests in `each`, compiled for 17 and later: the JVM's own errors with their traces, what was null, odd names of classes,
+/// and what is left for a later park. Not run without a Semeru.
 #[test]
-fn fields_and_elements_are_where_a_real_semeru_has_them() {
-    for version in ["21", "25"] {
+fn each_version_of_semeru_words_errors_and_parks_as_a_real_one() {
+    for version in ["17", "21", "25"] {
         let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
             eprintln!("not run: no SEMERU{version}");
             continue;
         };
-        let m = new_on(Image::of(Path::new(&home)).unwrap(), "tests/guests/openj9/classes", "Places", &[]);
+        let jdk = Image::of(Path::new(&home)).unwrap();
+        for main in ["Lookups", "Permission", "Causes", "Refuses"] {
+            let said = printed(new_on(jdk.clone(), "tests/guests/openj9/each/classes", main, &[]));
+            let real = std::fs::read_to_string(format!("tests/guests/openj9/each/{main}-{version}.expected")).unwrap();
+            assert_eq!(said, real, "{main} on {version}");
+        }
+    }
+}
+
+/// With HotSpot's class library too: an interrupt that was cleared lets a later park of OpenJ9 wait, and one of HotSpot pass.
+#[test]
+fn an_interrupt_leaves_a_permit_to_park_on_hotspot_only() {
+    let folder = "tests/guests/openj9/each/classes";
+    let real = std::fs::read_to_string("tests/guests/openj9/each/Permission-21.expected").unwrap();
+    assert_eq!(printed(new(folder, "Permission", &[])), real);
+    let jdk = Image::of_this_computer().unwrap();
+    let said = printed(java_machine_on(jdk, "m0", Memory::plain(), Path::new(folder), None, "Permission").unwrap());
+    assert!(said.starts_with("after an interrupt that was cleared: passes\n"), "{said}");
+    assert!(said.contains("after a wait that was interrupted: passes\n"), "{said}");
+}
+
+#[test]
+fn what_was_null_is_said_in_openj9s_words() {
+    let Ok(home) = std::env::var("SEMERU21") else { return eprintln!("not run: no SEMERU21") };
+    for with in ["names", "plain"] {
+        let jdk = Image::of(Path::new(&home)).unwrap();
+        let said = printed(new_on(jdk, &format!("tests/guests/nulls/classes/{with}"), "Nulls", &[]));
+        assert_eq!(said, std::fs::read_to_string(format!("tests/guests/nulls/{with}.expectedj9")).unwrap());
+    }
+}
+
+/// The guests of `worlds/earlier.rs`. Four print what HotSpot doesn't. Not run without a Semeru 17.
+#[test]
+fn programs_print_on_a_semeru_17_what_they_print_on_a_real_one() {
+    let Ok(home) = std::env::var("SEMERU17") else { return eprintln!("not run: no SEMERU17") };
+    let jdk = Image::of(Path::new(&home)).unwrap();
+    let guests = Path::new("tests/guests/earlier");
+    let same = ["Formats", "Hello", "Kept", "Lambdas", "Locks", "Paths", "States", "StrictSums", "Zips"];
+    let own = ["Naps", "Owners", "Reflects", "Vars"].map(|main| (main, guests.join("on-openj9")));
+    for (main, at) in same.map(|main| (main, guests.to_path_buf())).into_iter().chain(own) {
+        let mut w = World::default();
+        w.add(started(new_on(jdk.clone(), "tests/guests/earlier/classes", main, &[])).unwrap());
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.console(0), std::fs::read_to_string(at.join(format!("{main}.expected"))).unwrap(), "{main}");
+    }
+}
+
+/// Each field and the first element of each kind of array: OpenJ9 has 4 bytes before an object's fields, with the word of its
+/// monitor among them, and 8 before an array's elements. Where a class of the library has its fields depends on its version. Not run without a Semeru.
+#[test]
+fn fields_and_elements_are_where_a_real_semeru_has_them() {
+    for version in ["17", "21", "25"] {
+        let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+            eprintln!("not run: no SEMERU{version}");
+            continue;
+        };
+        let folder = if version == "17" { "tests/guests/openj9/each/classes" } else { "tests/guests/openj9/classes" };
+        let m = new_on(Image::of(Path::new(&home)).unwrap(), folder, "Places", &[]);
         let said = printed(m);
         // 25 warns of the methods that tell it.
         let said: Vec<_> = said.lines().filter(|l| !l.starts_with("WARNING")).collect();

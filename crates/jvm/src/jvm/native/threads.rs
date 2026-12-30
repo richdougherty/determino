@@ -50,10 +50,17 @@ impl Jvm {
             (THREAD, "currentCarrierThread()Ljava/lang/Thread;") => vec![CurrentCarrier, ReturnValue],
             (THREAD, "setCurrentThread(Ljava/lang/Thread;)V") => vec![Local(1), CarriesThread, Return],
             (THREAD, "start0()V") => {
-                let mut code = vec![Fails, Local(0), ConstWide(1), self.put(THREAD, "eetop", "J")];
+                let mut code = vec![Fails, Local(0), ConstWide(1), self.put(THREAD, self.handle(), "J")];
                 code.extend(self.runnable());
                 let holder = self.holder();
-                code.extend([Local(0), holder, self.get(self.holder_class(), "daemon", "Z"), Local(0), Spawn, Return]);
+                code.extend([
+                    Local(0),
+                    holder,
+                    self.get(self.holder_class(), self.daemon(), "Z"),
+                    Local(0),
+                    Spawn,
+                    Return,
+                ]);
                 code
             }
             (THREAD, "interrupt0()V") => vec![Local(0), Interrupt, Return],

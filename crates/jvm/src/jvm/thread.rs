@@ -1615,8 +1615,8 @@ impl Thread {
             }
             Ins::Find(r) => self.find(jvm, t, r)?,
             Ins::Linked(m, with) | Ins::LinkedOn(m, with) => {
-                if matches!(ins, Ins::LinkedOn(..)) {
-                    // The handle is below what it is given.
+                if matches!(ins, Ins::LinkedOn(..)) && jvm.flavour == Flavour::HotSpot {
+                    // The handle is below what it is given. OpenJ9 leaves it to the JDK's code to find that it is null.
                     let given = jvm.methods[m as usize].arguments as usize - 1 - (with != 0) as usize;
                     jvm.object(self.top(given))?;
                 }
@@ -2051,7 +2051,14 @@ impl Thread {
                 let from = name.trim_start_matches('[').len();
                 let is_one =
                     name.starts_with('[') && name.ends_with(';') && jvm.flavour.is_name(name) && !name.contains('/');
-                self.slots.push(if is_one { (name.len() - from + 1) as i64 } else { 0 });
+                // OpenJ9 asks no loader for these.
+                let is_odd = from == 0 || name.contains(['/', ';', '[']) || name.contains("..") || name.ends_with('.');
+                let is_none = jvm.is_semeru && !is_one && (is_odd || from < name.len());
+                self.slots.push(match (is_none, is_one) {
+                    (true, _) => -1,
+                    (_, true) => (name.len() - from + 1) as i64,
+                    _ => 0,
+                });
             }
             Ins::ClassForName => {
                 let asked = jvm.literal(self.top(0))?.to_string();

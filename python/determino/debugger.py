@@ -542,13 +542,13 @@ class Debugger:
             if hidden := len(some) - len(shown):
                 rows.append({"text": f"  and {hidden} in the JDK's own classes: `changes all` lists them, or J on the screen", "kind": "more"})
 
-        notes = self.notes if found["cells"] or found["made"] and not back else None
+        notes = self.notes if found["cells"] or found["created"] and not back else None
         memory = [self.cell_row(c, back, notes) for c in found["cells"]]
         part("MEMORY", memory, found["cells_in_all"] - len(memory), "values")
-        made = [] if back else [self.object_row(o, notes) for o in found["made"]]
-        part("OBJECTS", made, found["made_in_all"] - len(made), "objects")
-        if back and found["made_in_all"]:
-            rows += [{"text": "OBJECTS", "kind": "head"}, {"text": f"  {found['made_in_all']} are not created yet", "kind": "more"}]
+        made = [] if back else [self.object_row(o, notes) for o in found["created"]]
+        part("OBJECTS", made, found["created_in_all"] - len(made), "objects")
+        if back and found["created_in_all"]:
+            rows += [{"text": "OBJECTS", "kind": "head"}, {"text": f"  {found['created_in_all']} are not created yet", "kind": "more"}]
         later = before if back else self.world
         part("THREADS", [self.thread_row(Thread(later, tuple(who)), moved, back) for who, moved in found["threads"]])
         # These read the same in both directions: what is so now, and what it was.
@@ -814,10 +814,14 @@ class Debugger:
                 # `A.b from C.d`: the method, when that one called it.
                 found[-1] += f" from {word}"
                 kind = ""
-            elif kind == "throws " and word in POINT_WORDS:
+            elif kind in ("throws ", "blocks ") and word in POINT_WORDS:
                 # `throws` alone, of any exception, and then another point.
-                found.append("throws")
+                found.append(kind.strip())
                 kind = f"{word} "
+            elif not kind and word == "blocked":
+                found.append(word)
+            elif not kind and word == "on" and found[-1:] == ["blocked"]:
+                kind = f"{found.pop()} on "
             elif not kind and word.startswith(("/", "C:")) and found[-1:] == ["changes file"]:
                 found[-1] += f" {word}"
             elif not kind and word.isdigit() and found[-1:] in (["reads socket"], ["writes socket"]):
@@ -828,8 +832,8 @@ class Debugger:
                 kind = ""
             else:
                 kind += f"{word} "
-        if kind == "throws ":
-            found.append("throws")
+        if kind in ("throws ", "blocks "):
+            found.append(kind.strip())
         elif kind:
             raise Refused(f"{kind.strip()} what?")
         return found

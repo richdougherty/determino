@@ -124,9 +124,12 @@ pub struct Jvm {
     pub heap: u64,
     /// `-XX:MaxDirectMemorySize`. 0: as much as the heap can have.
     pub(crate) direct: u64,
-    /// The bytes of new objects after which the heap is collected, by an option. 0: only when it is full.
+    /// `-Xmn`: the bytes for new objects, see `Jvm::new_space`. 0: nobody said it.
     #[serde(default, skip_serializing_if = "limits::is_unset")]
     pub(crate) new_generation: u64,
+    /// OpenJ9's `-Xmns` and `-Xmnx`: the same to begin with, and at most.
+    #[serde(default, skip_serializing_if = "limits::are_unset")]
+    pub(crate) nursery: [u64; 2],
     /// What `main` is given. Before the first step.
     pub arguments: Vec<String>,
     /// `NAME=value` each. Before the first step, too.
@@ -513,6 +516,7 @@ impl Jvm {
             heap: 0,
             direct: 0,
             new_generation: 0,
+            nursery: [0; 2],
             arguments: Vec::new(),
             environment: Vec::new(),
             directory: "/".into(),
@@ -632,7 +636,7 @@ impl Jvm {
     pub fn has_limits(&mut self, stack: u32, heap: u64) {
         (self.stack, self.heap) = (stack, heap);
         // A full heap has it collected, and what comes of that needs the JDK's threads for it.
-        if (heap > 0 || self.new_generation > 0) && self.collects == Collects::Asked {
+        if (heap > 0 || self.new_space() > 0) && self.collects == Collects::Asked {
             self.collects = Collects::Always;
         }
     }

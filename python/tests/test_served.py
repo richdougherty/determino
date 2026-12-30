@@ -75,6 +75,13 @@ class Served(unittest.TestCase):
         world.run(hold=["time"])
         self.assertEqual(mine.read(), b"")
 
+    def test_a_send_on_a_closed_connection_says_so(self):
+        world = determino.World()
+        mine, theirs = connected(world, determino.Server(world, 6379))
+        theirs.close()
+        with self.assertRaisesRegex(ConnectionError, "^cannot send 4 bytes: connection 0 is closed$"):
+            theirs.send(b"pong")
+
     def test_a_copy_of_the_world_gets_its_own_server_with_the_same_connections(self):
         world = determino.World()
         server = determino.Server(world, 6379)

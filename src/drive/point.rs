@@ -210,7 +210,7 @@ impl Point {
 
     /// As a person writes it: `Till.pay`, `Till.pay(I)V`, `Till.pay:12` or `Till:12`, `Till.pay@16`, `Pool.close from Till.pay`,
     /// `returns Till.pay`, `throws` or `throws IllegalStateException`, `new Node`, `begins NAME`, `ends`, `says WORDS`,
-    /// `reads socket 7000`, `writes socket`, `changes file /data/`, `blocks`, or a kind of step and its place: `store Till.balance`, `try lock Till`.
+    /// `reads socket 7000`, `writes socket`, `changes file /data/`, `blocked`, `blocked on Queue`, or a kind of step and its place: `store Till.balance`, `try lock Till`.
     pub fn read(text: &str) -> Result<Point, String> {
         let words = Point::words_of(text)?;
         Point::parse(&words.iter().map(String::as_str).collect::<Vec<_>>())
@@ -248,6 +248,12 @@ impl Point {
         }
         if text == "begins" {
             return words(&["begins", ""]);
+        }
+        if text == "blocked" {
+            return words(&["blocks"]);
+        }
+        if let Some(class) = after("blocked").and_then(|t| t.strip_prefix("on")).filter(|p| starts_a_word(p)) {
+            return words(&["blocks", class.trim()]);
         }
         for kind in ["begins", "new", "returns", "throws", "blocks"] {
             if let Some(name) = after(kind) {
@@ -738,6 +744,8 @@ mod tests {
             ("writes socket 7000", Point::Socket { writes: true, port: Some(7000) }),
             ("changes Till.balance", place("Till.balance", "changes")),
             ("blocks", Point::Blocks("".into())),
+            ("blocked", Point::Blocks("".into())),
+            ("blocked on Till", Point::Blocks("Till".into())),
             ("blocks Till", Point::Blocks("Till".into())),
             ("changes file /data/", Point::ChangesFile("/data/".into())),
             ("allocates memory", Point::Allocates(None)),

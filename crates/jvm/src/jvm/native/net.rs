@@ -525,9 +525,14 @@ impl Jvm {
                 code.add(&[Local(3), Const(-number_of("EINTR")), IfTwo(self::If::Eq, label(0)), Local(3)]);
                 code.or(io, &[]).add(&[Pop(1)]).add(&fd).add(&option(options::ERROR)).add(&[Sys(Sys::Option)]);
                 code.or(net, &[]).add(&[Pop(1), SetLocal(4), Local(4), If(self::If::Eq, label(1))]);
-                let failed = self.throw_net_with(if is_windows { ": getsockopt" } else { " (connect failed)" });
+                // JDK 17 says no more than the error.
+                let is_plain = !is_windows && self.version.is_earlier();
+                let failed = match is_plain {
+                    true => net,
+                    false => self.throw_net_with(if is_windows { ": getsockopt" } else { " (connect failed)" }),
+                };
                 code.add(&[Const(0), Local(4), Do(Ty::Int, self::Do::Sub), Call(failed)]).mark(1);
-                if is_windows {
+                if is_windows || is_plain {
                     return Some(code.add(&[Const(1), ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end());
                 }
                 code.add(&[

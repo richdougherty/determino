@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import nz.rd.determino.world.Accesses;
 import nz.rd.determino.world.Call;
 import nz.rd.determino.world.Conflict;
@@ -16,6 +18,8 @@ import nz.rd.determino.world.EmulatedProcess;
 import nz.rd.determino.world.EmulatedThread;
 import nz.rd.determino.world.Ended;
 import nz.rd.determino.world.Fault;
+import nz.rd.determino.world.FaultRun;
+import nz.rd.determino.world.FaultSweep;
 import nz.rd.determino.world.FileState;
 import nz.rd.determino.world.InFlight;
 import nz.rd.determino.world.JavaCall;
@@ -36,6 +40,7 @@ import nz.rd.determino.world.Race;
 import nz.rd.determino.world.Rest;
 import nz.rd.determino.world.ScriptedProcess;
 import nz.rd.determino.world.SocketState;
+import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
 import nz.rd.determino.world.Waits;
 import nz.rd.determino.world.World;
@@ -385,6 +390,73 @@ public class WorldTest {
                         same("new", new String(second.readFile("/data/state").get()));
                     }
                 }
+            }
+        }
+    }
+
+    static void eachCallThatChangesAFileFailsOnce() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Reports").start();
+            Function<World, String> says = world -> {
+                world.run().go();
+                return world.machines().get(0).console().strip();
+            };
+            FaultSweep<String> sweep = w.eachFailedSyscall(says, "ENOSPC");
+            same("saved", sweep.baseline());
+            same(List.of("make directory", "create", "write", "sync"), sweep.calls().stream().map(Syscall::call).toList());
+            same(List.of(3, 4), sweep.different().stream().map(r -> r.where().get().number()).filter(n -> n > 2).toList());
+            same(true, sweep.toString().contains(" of 4 calls that change files, one per run, with ENOSPC; "));
+            same(true, sweep.toString().replace("C:", "").replace('\\', '/').contains("call 3, write of 6000 bytes, /data/report at Reports.main:"));
+            // What an assertion says is an outcome too.
+            FaultSweep<Object> asserts = w.eachFailedSyscall(world -> {
+                same("saved", says.apply(world));
+                return null;
+            }, "ENOSPC", call -> call.call().equals("write"));
+            same(1, asserts.runs().size());
+            same(AssertionError.class, asserts.different().get(0).error().getClass());
+            // The world itself did not move.
+            same("", jvm.console());
+        }
+    }
+
+    static void eachStateThatAPowerCutCanLeaveIsTried() {
+        for (String main : List.of("Careful", "Careless")) {
+            try (World w = new World()) {
+                Machine jvm = w.java(GUESTS, main).disk("ext4").start();
+                jvm.writeFile("/data/state", "old".getBytes());
+                FaultSweep<String> sweep = jvm.eachPowerCut("/data", world -> {
+                    Machine again = world.machines().get(0);
+                    int before = again.console().length();
+                    world.run().go();
+                    return again.console().substring(before).lines().findFirst().orElse("");
+                });
+                same("read new", sweep.baseline());
+                Set<String> outcomes = sweep.runs().stream().map(FaultRun::outcome).collect(Collectors.toSet());
+                same(main.equals("Careful") ? Set.of("read old", "read new") : Set.of("read old", "read new", "read 000"), outcomes);
+                same(main.equals("Careful") ? 6 : 9, sweep.runs().size());
+                same(Optional.empty(), sweep.runs().get(sweep.runs().size() - 1).where());
+            }
+        }
+    }
+
+    static void eachReadIsCutShortOnce() {
+        for (boolean careful : List.of(false, true)) {
+            try (World w = new World()) {
+                Machine jvm = w.java(GUESTS, "Frames").arguments(careful ? new String[] {"careful"} : new String[0]).start();
+                ScriptedProcess client = w.machine("client").scriptedProcess("client");
+                w.run().holdTime().go();
+                Act<OpenFile> connect = client.connect(jvm, 7000);
+                w.run().holdTime().go();
+                OpenFile socket = client.answer(connect);
+                client.act(Act.write(socket, new byte[] {4, 'a', 'b', 'c', 'd', 2, 'x', 'y'}));
+                client.act(Act.close(socket));
+                FaultSweep<String> sweep = w.eachShortIo(world -> {
+                    world.run().go();
+                    return said(world.machines().get(0));
+                }, 1, call -> call.call().equals("read"));
+                same("abcd\nxy\n", sweep.baseline());
+                same(2, sweep.runs().size());
+                same(careful ? 0 : 2, sweep.different().size());
             }
         }
     }
@@ -842,6 +914,25 @@ public class WorldTest {
             same(false, update.store().thread().equals(update.other().thread()));
             same(List.of(Race.Op.LOAD, Race.Op.STORE, Race.Op.STORE), List.of(update.load().op(), update.store().op(), update.other().op()));
             same(true, w.lostUpdates().stream().noneMatch(u -> u.name().equals("Updates.together")));
+        }
+    }
+
+    static void eachThreadThatReachesAPointIsHeldThereWhileTheOthersGoOn() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Updates").start();
+            Ended ended = w.run().holdAt(Point.method("Updates.setApart")).go();
+            same(Ended.Reason.IDLE, ended.reason());
+            same(List.of("a", "b"), ended.held().stream().map(t -> t.name().get()).toList());
+            w.run().go();
+            same(1L, jvm.staticField("Updates.apart"));
+        }
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Updates").start();
+            List<EmulatedThread> both = jvm.beginAll("a", "b");
+            Point set = Point.method("Updates.setApart");
+            Ended ended = w.run().until(Point.returns("Updates.both")).holdAt(both.get(0), set).go();
+            same(both.get(1), ended.at());
+            same(List.of(both.get(0)), ended.held());
         }
     }
 

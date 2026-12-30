@@ -1,6 +1,9 @@
 """Data races of a run, and a run that has to reach its point."""
 
+import pathlib
+import tempfile
 import unittest
+import zipfile
 
 from support import CLASSES
 
@@ -31,6 +34,19 @@ class Races(unittest.TestCase):
         w.detect_races(False)
         self.assertEqual(w.races(), [])
 
+    def test_only_the_accesses_of_a_package_or_class_are_noted(self):
+        def names(**options):
+            w = determino.World()
+            w.java(CLASSES, "Races")
+            w.detect_races(**options)
+            w.run()
+            return {race.name.split("@")[0] for race in w.races()}
+        all_of_them = names()
+        self.assertEqual(names(package="Races"), all_of_them)
+        self.assertEqual({n for n in names(package="java.util.ArrayList") if not n.startswith("java.util.")}, set())
+        self.assertIn("Races.plain", all_of_them)
+        self.assertEqual(names(package=["org.example", "Race"]), set())
+
     def test_a_race_is_found_though_the_accesses_are_far_apart_in_the_run(self):
         w = determino.World()
         main = w.java(CLASSES, "Races").threads[0]
@@ -39,6 +55,28 @@ class Races(unittest.TestCase):
         w.run(hold=[main])
         w.run(hold=[other])
         self.assertIn("Races.plain", {race.name for race in w.races()})
+
+    def test_what_the_jvm_links_between_two_stores_orders_nothing(self):
+        # From a jar, the JDK's own loader and linker run, and both threads use their tables.
+        with tempfile.TemporaryDirectory() as files:
+            with zipfile.ZipFile(f"{files}/links.jar", "w") as jar:
+                for file in pathlib.Path(CLASSES).glob("LinksBetween*.class"):
+                    jar.write(file, file.name)
+            w = determino.World()
+            w.java(files, "LinksBetween", class_path="links.jar")
+            w.detect_races()
+            w.run()
+        race, = [race for race in w.races() if race.name.startswith("LinksBetween")]
+        self.assertEqual((race.first.name, race.second.name), ("first", "second"))
+
+    def test_a_package_is_told_of_races_in_the_jdk_s_parser(self):
+        w = determino.World()
+        w.java(CLASSES, "SharedParser")
+        w.detect_races(package="SharedParser")
+        w.run()
+        found = [race for race in w.races() if "xerces" in race.first.location]
+        self.assertTrue(found)
+        self.assertTrue(all("from SharedParser.parse" in race.first.location for race in found), found)
 
     def test_updates_that_can_be_lost_are_listed_and_what_is_kept_is_not(self):
         w = determino.World()

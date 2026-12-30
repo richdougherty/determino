@@ -54,6 +54,8 @@ def without_jdk_lines(text):
     text = re.sub(r"^WARNING: .*\n(?:\n(?!WARNING))?", "", text, flags=re.M)  # Of JDK 25.
     # The number of a step depends on the update of the JDK, such as 21.0.10.
     text = re.sub(r"^\d+(?=  \S+  (?:load|store|swap) )|(?<=, step )\d+", "STEP", text, flags=re.M)
+    # What a program printed, shown with `repr`, on a JVM for Windows.
+    text = text.replace("\\r\\n", "\\n")
     return re.sub(r"\b[4-9]\d{5}\b", "ADDRESS", re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+(?:\(\w+\.java)?):\d+", r"\1", text)).strip()
 
 
@@ -128,6 +130,10 @@ class Samples(unittest.TestCase):
         imports = "".join(re.findall(r"^import .*\n", first, re.M))
         for i, body in enumerate([first, *(imports + b for b in others)]):
             with self.subTest(i), tempfile.TemporaryDirectory() as at:
+                if not re.search(r"^[\w ]*\bclass ", body, re.M):  # Lines of a test, whose `world` can be made before.
+                    lines = body.removeprefix(imports)
+                    body = (f"{imports}import java.util.*;\nimport nz.rd.determino.world.*;\nimport static org.junit.jupiter.api.Assertions.*;\n"
+                            f"class Lines {{\n    World world;\n    void test() throws Exception {{\n{lines}    }}\n}}\n")
                 pathlib.Path(at, "TillTest.java").write_text(body, encoding="utf-8")
                 done = subprocess.run([JAVAC, "-cp", JUNIT, "-sourcepath", str(ROOT / "java" / "src" / "main" / "java"), "-d", at, str(pathlib.Path(at, "TillTest.java"))],
                                       capture_output=True, text=True)
@@ -148,6 +154,16 @@ class Samples(unittest.TestCase):
         # Nothing on the page is of the machine that wrote it.
         for word in ("Linux", "hertz", str(ROOT)):
             self.assertNotIn(word, page)
+
+    def test_the_notes_of_a_release_are_its_changes_with_links_that_work_anywhere(self):
+        spec = importlib.util.spec_from_file_location("release_notes", ROOT / "scripts" / "release_notes.py")
+        release = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(release)
+        said = release.notes("v0.2.0", "# Changes\n\n## 0.3.0\n\n- C\n\n## 0.2.0, 1 May 2026\n\n- [B](docs/b.md#x), [D](https://d.org)\n\n## 0.1.0\n\n- A\n")
+        self.assertTrue(said.startswith(f"- [B]({release.HOME}v0.2.0/docs/b.md#x), [D](https://d.org)\n\n## Install"), said)
+        # This version has changes to tell.
+        version = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8"), re.M)[1]
+        self.assertIn("\n- ", release.notes(f"v{version}", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")))
 
     def test_links_lead_somewhere(self):
         for page in PAGES + [ROOT / "CONTRIBUTING.md"]:

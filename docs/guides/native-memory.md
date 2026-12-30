@@ -92,7 +92,7 @@ These errors stop the run, for memory from every source named above:
 | Error | |
 |---|---|
 | `use after free` | an access to a block that was freed |
-| `out of bounds` | an access that begins or ends outside every block |
+| `out of bounds` | an access that begins or ends outside every block, or an access of `Unsafe` outside the array or object that it names |
 | `double free` | freeing a block that was already freed |
 | `invalid free` | freeing an address that is not the beginning of a block |
 | `use after unmap` | an access to a mapped file after its mapping was removed |

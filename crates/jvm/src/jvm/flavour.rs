@@ -198,20 +198,42 @@ impl Flavour {
     }
 
     /// What a JVM says of itself, where it isn't as HotSpot. The version is the JDK's whole one.
-    pub(crate) fn properties(self, version: &str, architecture: &str) -> Vec<(&'static str, String)> {
+    pub(crate) fn properties(self, version: &str, architecture: &str, is_semeru: bool) -> Vec<(&'static str, String)> {
         if self == HotSpot {
             return vec![];
         }
         let jdk = version.split(['.', '+']).next().unwrap_or("21");
+        let is_17 = jdk == "17";
+        // Simple: a real one has numbers and dates of its own build there.
         let info = format!(
-            "JRE {jdk} Linux {architecture}-64-Bit Compressed References (JIT enabled, AOT enabled)\nOpenJ9   - 0.63.0"
+            "JRE {jdk} Linux {architecture}-64-Bit Compressed References (JIT enabled, AOT enabled)\nOpenJ9   - 0.63.1"
         );
-        vec![
+        // Without what stands after the build's number.
+        let build = version.find('+').and_then(|at| Some(at + version[at..].find('-')?)).unwrap_or(version.len());
+        let is_big = matches!(architecture, "ppc64" | "s390x");
+        let mut all = vec![
             ("java.vm.name", "Eclipse OpenJ9 VM".into()),
             ("java.vm.vendor", "Eclipse OpenJ9".into()),
-            ("java.vm.version", format!("{version}-openj9-0.63.0")),
-            ("java.fullversion", format!("{version}\n{info}")),
-            ("java.vm.info", info),
-        ]
+            ("java.vm.version", format!("{}-openj9-0.63.1", &version[..build])),
+        ];
+        // Its own library puts the version before it.
+        all.push(("java.fullversion", if is_semeru { info.clone() } else { format!("{version}\n{info}") }));
+        all.push(("java.vm.info", info));
+        let others = [
+            (if is_17 { "java.compiler" } else { "openj9.compiler" }, "j9jit29"),
+            ("com.ibm.cpu.endian", if is_big { "big" } else { "little" }),
+            ("com.ibm.oti.shared.enabled", "false"),
+            ("com.ibm.oti.vm.library.version", "29"),
+            ("com.ibm.util.extralibs.properties", ""),
+            ("com.ibm.vm.bitmode", "64"),
+            ("ibm.signalhandling.rs", "false"),
+            ("ibm.signalhandling.sigchain", "true"),
+            ("ibm.signalhandling.sigint", "true"),
+            ("java.lang.invoke.VarHandle.VAR_HANDLE_GUARDS", "false"),
+            ("openjdk.methodhandles", "true"),
+            ("sun.nio.PageAlignDirectMemory", "false"),
+        ];
+        all.extend(others.map(|(name, value)| (name, value.into())));
+        all
     }
 }

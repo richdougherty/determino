@@ -282,7 +282,7 @@ What is known to differ from a real JDK 17:
 - Classes of lambdas are called `Till$$Lambda/0x...`, without the number that JDK 17 puts after `Lambda$`.
 - `%` of two numbers that are not a number can return other bits.
 - `Thread.suspend`, `resume`, and `stop`, the old socket implementation (`jdk.net.usePlainSocketImpl`), and the incubating foreign-memory API stop the run with a message that names the missing method.
-- JDK 17 for macOS and Windows, and OpenJ9 17, were not tried.
+- JDK 17 for macOS and Windows was not tried.
 
 ## References, finalizers and garbage collection
 
@@ -294,7 +294,7 @@ A garbage collection is one step. It finds what is still reachable and clears we
 | no `gc` argument | collects | no | begin with the first `System.gc()` |
 | `gc=True` | collects | at any time | begin before `main`, as in a real JVM |
 
-It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNewSize=`) in `options=`, it runs each time the program has allocated 4 MB since the last one, as a real JVM collects when its young generation is full. This is still a collection of the whole heap.
+It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNewSize=`) in `options=`, it runs each time the program has allocated 4 MB since the last one, as a real JVM collects when its young generation is full. On OpenJ9, [half of that size](openj9.md#differences-from-hotspot) counts. This is still a collection of the whole heap.
 
 - Collection stops the program, like HotSpot's Serial collector: the step is available only when every thread's stores are in memory, and afterward all threads have seen everything stored before it.
 - Soft references remain unless `machine.collect(soft=True)` is used.

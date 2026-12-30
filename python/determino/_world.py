@@ -16,13 +16,15 @@ from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTrans
                       each_short_io)
 from ._machine import Machine, environment_lines, strings
 from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
-from ._points import Point, as_place, points_by_thread
+from ._traced import DelayedHits, Hit, each_delayed_hit, in_package, races_report, trace
+from ._points import Point, as_place, as_point, points_by_thread
 from ._process import Process
 from ._profile import Profile
 from ._native_library import Calls, NativeLibrary
 from ._reasons import reasons
 from ._scripted import ScriptedProcess
 from ._thread import Hold, Thread, is_pattern, several
+from ._tried import TriedRace, try_race
 from ._usage import MonitorState
 
 
@@ -37,6 +39,7 @@ class Ended:
     steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
         thread's (time, the disk, the network) are in `steps` only.
     seconds: how far the world's time advanced during the run, on the machine where it advanced furthest.
+    held: the threads that reached a point of `hold_at`, in the order in which they did.
     diagnostics: possible reasons why a run reached none of its points, in words, which `str` includes: a point names a class,
         method, field or line that nothing loaded so far has, a thread waits for a lock that a held thread has, or was held
         itself or has ended, a played server owes a reply, or the program has ended or has an exception on its console."""
@@ -48,6 +51,7 @@ class Ended:
         self.seconds = seconds
         self.diagnostics = list(diagnostics)
         self.woken: Optional[Process] = None
+        self.held: list[Thread] = []
 
     def __bool__(self) -> bool:
         return self.thread is not None
@@ -259,7 +263,7 @@ class World(Renamed):
         jdk: directory of a JDK (version 17 for Linux, or 21 and later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
             Linux, macOS, or Windows 11.
         jvm: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: monitor and notification order, reference handling,
-            and JVM identity and messages. Requires JDK 21 or 25 for Linux.
+            and JVM identity and messages. Requires JDK 21 or 25, or a Semeru JDK 17, for Linux.
         options: options for the `java` command, such as -Dname=value and module options.
         arguments: arguments passed to `main`.
         processors: number of processors reported to the program (default 4).
@@ -338,7 +342,8 @@ class World(Renamed):
 
     def run(self, until: object = None, *, hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
             max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000,
-            chaos: Optional[int] = None, next_hit: bool = False) -> Ended:
+            chaos: Optional[int] = None, next_hit: bool = False, hold_at: object = None,
+            when: Optional[Callable[[Thread], object]] = None) -> Ended:
         """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
         until: a point, several points, or a dict mapping threads to their points.
@@ -350,6 +355,9 @@ class World(Renamed):
             delivering it at once, and a datagram until `step("deliver ...")`. "time" stops time from advancing when idle
             (otherwise time advances for held threads too).
         only: holds all threads except these.
+        hold_at: points in the same form as `until`. A thread that reaches one of them stands still from then on, and the others go on.
+            `Ended.held` lists these threads. The next run holds them again only if it has the same point in `hold_at`, or
+            the threads in `hold`.
         max_steps: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
         seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run is `idle`:
             `seconds=1` for a program with a thread that checks every minute and does nothing else.
@@ -358,9 +366,16 @@ class World(Renamed):
             network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
             program still completes. The same seed on the same world gives the same run.
         next_hit: a thread that stands at one of the points now passes it and stops the run when it reaches a point the next
-            time. Without it, such a thread ends the run at once, after 0 steps."""
+            time. Without it, such a thread ends the run at once, after 0 steps.
+        when: asked of each thread that comes to a point of `until` or `hold_at`; unless it returns true the thread passes the
+            point as if it were not one. With it a point can depend on values, such as which customer a clerk serves or which
+            message an actor is about to handle:
+
+                world.run(until="Shop.record", when=lambda thread: thread.evaluate("customer").startswith("ann"))
+
+            `Thread.evaluate` raises `ValueError` where an expression can't be worked out; that is yours to catch."""
         return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos,
-                            past=self.threads if next_hit else ())
+                            past=self.threads if next_hit else (), hold_at=points_by_thread(hold_at), when=when)
 
     def run_to(self, until: object, **options: Any) -> Thread:
         """Runs as `run` does, with the same options, and returns the thread that reached one of the points. If none does, it
@@ -373,15 +388,21 @@ class World(Renamed):
 
     def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
                 *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, chaos: Optional[int] = None,
-                past: Iterable[Thread] = ()) -> Ended:
+                past: Iterable[Thread] = (), hold_at: list[tuple[list[tuple[int, int, int]], Point]] = [],
+                when: Optional[Callable[[Thread], object]] = None) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
         count until it has left it."""
+        # A point of `until` comes first where a thread stands at one of each.
+        asked, points = points, [*points, *hold_at]
+        stopped: list[Thread] = []
         hold = self._held(hold)
         named = [h for h in hold if isinstance(h, str) and is_pattern(h)]
         parts = {h for h in hold if isinstance(h, str)} - set(named)
         held, past = [t.who for t in hold if isinstance(t, Thread)], [t.who for t in past]
         alone = [t.who for t in self._only(only)]
         steps, gone, tally = 0, 0.0, {}
+        # Threads that `when` sent past the point where they stand, until they have taken a step.
+        passing: set[tuple[int, int, int]] = set()
         # What single steps woke.
         for act in list(self._attached.values()):
             act()
@@ -396,6 +417,22 @@ class World(Renamed):
             steps, gone = steps + more, gone + went
             for t, n in by_thread:
                 tally[t] = tally.get(t, 0) + n
+            # Those that took steps have left where they stood.
+            past = [who for who in past if who not in tally or who in passing]
+            passing -= {t for t, _ in by_thread}
+            # A point that `when` says no to is none: the thread goes past it.
+            if reason == "reached" and when is not None and not when(Thread(self, who)):
+                past.append(who)
+                passing.add(who)
+                if steps < max_steps:
+                    continue
+                reason, who, reached = "limit", None, None
+            if reason == "reached" and reached >= len(asked):
+                stopped.append(Thread(self, who))
+                held.append(who)
+                if steps < max_steps:
+                    continue
+                reason, who, reached = "limit", None, None
             # A process that the script plays was woken: its part is played now, and the run goes on.
             if reason == "native call":
                 if not self._plays(Thread(self, who)):
@@ -411,10 +448,11 @@ class World(Renamed):
         thread = Thread(self, who) if who is not None and reason in ("reached", "native call") else None
         ended = Ended(reason, thread, points[reached][1] if reached is not None else None, steps,
                       [(Thread(self, t), n) for t, n in tally.items()], gone, diagnostics)
+        ended.held = stopped
         if reason == "scripted":
             ended.woken = Thread(self, who).process
-        elif points and thread is None:
-            ended.diagnostics += reasons(self, points, [t.who for t in self.threads if t.who in held or alone and t.who not in alone
+        elif asked and thread is None:
+            ended.diagnostics += reasons(self, asked, [t.who for t in self.threads if t.who in held or alone and t.who not in alone
                                                         or any(fnmatch.fnmatchcase(t.name or "", n) for n in named)])
         return ended
 
@@ -695,7 +733,7 @@ class World(Renamed):
           `Till.balance`), `before` and `after` as numbers, and `before_shown` and `after_shown` as text by the kind of
           the value: `3`, `true`, `null`, `"closed"` or `shop.Till@179784`. At most 1000 are named; `cells_in_all` counts
           them all.
-        - `made`: objects that are new, each with `of`, `at` and `name` (as `shop.Till@179784`); `made_in_all` counts them.
+        - `created`: objects that are new, each with `of`, `at` and `name` (as `shop.Till@179784`); `created_in_all` counts them.
         - `threads`: a pair for each thread that began, ended or went on: the thread (machine, process, thread), and
           `"Began"`, `"Ended"` or `{"Went": [from, to]}` with the two places as `shop.Till.pay:15`.
         - `console`: a pair for each machine that printed: its number, and the text.
@@ -757,10 +795,15 @@ class World(Renamed):
         delivered. Observe the world from the start. Connections with the same addresses and ports count as one."""
         return summary(self)
 
-    def detect_races(self, on: bool = True) -> None:
+    def detect_races(self, on: bool = True, *, package: Union[str, Iterable[str]] = ()) -> None:
         """Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
-        world. The world takes the same steps as another, several times more slowly."""
-        self._native.detect_races(on)
+        world. The world takes the same steps as another, several times more slowly.
+
+        package: a package or class, or several, such as `"org.example.cache"`. Only accesses by its methods and accesses to its
+            objects are noted, so races between two other places are not found. All locks and volatile accesses still order
+            the threads. Without it, a note of some 300 bytes is kept for each field and array element that the program has
+            touched and can still reach: use it for large programs."""
+        self._native.detect_races(on, [package] if isinstance(package, str) else list(package))
 
     def access_log(self, *places: Union[Point, str]) -> list[LoggedAccess]:
         """Returns every load and store of a value since the history began, in order: which thread, at which line, what it loaded or
@@ -779,7 +822,7 @@ class World(Renamed):
         return [LoggedAccess(name, Access(*access), *rest)
                 for name, access, *rest in self._native.access_log([as_place(p).words for p in places])]
 
-    def races(self) -> list[Race]:
+    def races(self, package: Optional[str] = None) -> list[Race]:
         """Returns the data races of the runs since `detect_races`: pairs of accesses to one field or array element, from two
         threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered.
         Monitors, volatile accesses, `VarHandle` modes, compare-and-swaps, and `Thread.start` order accesses. It does not matter
@@ -788,10 +831,13 @@ class World(Renamed):
 
         Left out: races that lie within `java.lang`, `java.util.concurrent`, and the JDK's internal classes on both sides, which
         are benign by design, such as the hash that `String` caches. A read that is checked afterwards, as an optimistic read of a
-        `StampedLock`, is listed, and virtual threads on one carrier count as one thread."""
-        return [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races()]
+        `StampedLock`, is listed, and virtual threads on one carrier count as one thread.
+        package: only races whose value, or one of whose two places with its caller, lies in this package or below it, such as
+            `"org.example.queue"`, or in this class: what a large program's libraries race about among themselves is left out."""
+        races = [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races()]
+        return races if package is None else [r for r in races if in_package(package, r.name, r.first.location, r.second.location)]
 
-    def lost_updates(self) -> list[LostUpdate]:
+    def lost_updates(self, package: Optional[str] = None) -> list[LostUpdate]:
         """Returns the updates that can be lost, from the runs since `detect_races`: a thread loads a value and later stores to
         it, and another thread can store in between, because no lock is held from the load to the store. `count++` on a volatile
         field is one, and so is a balance read by one `synchronized` method and written by another. None of these accesses is a
@@ -801,8 +847,41 @@ class World(Renamed):
         monitor or `ReentrantLock`. A compare-and-swap checks the value itself and is not listed as the store. Each pair of places in the
         code is listed once. A lost update is possible, not certain: the stored value may have nothing to do with the loaded
         one, or something else may keep the other thread away. To check, hold the thread at `store.location` and let the other
-        one run."""
-        return [LostUpdate(name, *(Access(*a) for a in all)) for name, all in self._native.lost_updates()]
+        one run.
+        package: only updates whose value or one of whose places lies in this package or below it, as for `races`."""
+        updates = [LostUpdate(name, *(Access(*a) for a in all)) for name, all in self._native.lost_updates()]
+        return updates if package is None else [
+            u for u in updates if in_package(package, u.name, u.load.location, u.store.location, u.other.location)]
+
+    def races_report(self, package: Optional[str] = None) -> str:
+        """The races and the updates that can be lost since `detect_races`, as text: one line for each field and pair of places,
+        with how often, the most frequent last; objects of one class count as one field. For a first look at a large program:
+
+            world.detect_races(); world.run(); print(world.races_report("org.example"))
+
+        package: as for `races`."""
+        return races_report(self.races(package), self.lost_updates(package))
+
+    def try_race(self, race: Union[Race, LostUpdate], outcome: Callable[[World], object], *, max_steps: int = 100_000_000) -> TriedRace:
+        """Runs a copy of this world for each other order of the two accesses of a race or a lost update, and lists what the
+        program came to. It tells whether an entry of `races` or `lost_updates` does harm:
+
+            watched = world.copy()
+            watched.detect_races()
+            watched.run()
+            for race in watched.races() + watched.lost_updates():
+                print(world.try_race(race, lambda world: (world.run(), world.machines[0].console)[1]))
+
+        In each run, one thread is held right before its access, and the others go on: until one has done the other access, or
+        until they all wait. Then `outcome` runs the rest. At most three runs, so no search: a race that does harm only
+        together with a second one isn't shown.
+
+        race: an entry from a plain `run()` of a copy of this world. If the watched run held threads, or had points to stop at in
+            between, the order may differ, and `TriedOrder.unreached` says so.
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
+            assert. It must depend only on its world, and is called once without holding a thread first.
+        max_steps: maximum number of steps for which the others go on."""
+        return try_race(self, race, outcome, max_steps)
 
     def allocation_site(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
         """Returns the step that made the object at an address, as `last_writer` does."""
@@ -860,6 +939,43 @@ class World(Renamed):
         Datagrams, and files on Windows, are never short. The JVM's own reads of classes count too; they are few after a program has
         started."""
         return each_short_io(self, outcome, count, only)
+
+    def trace(self, until: object, show: Optional[Callable[[Thread], object]] = None, *, when: Optional[Callable[[Thread], object]] = None,
+              most: int = 10_000, **options: Any) -> list[Hit]:
+        """Runs a copy of this world as `run` does, and returns each time a thread reached one of the points (`Hit`): its number,
+        the thread, the place, the step, and what `show` says of it. This world stays as it is. It makes a list of the
+        program's own events, such as each sale a clerk records or each message an actor handles:
+
+            for hit in world.trace("Shop.record", show=lambda thread: thread.evaluate("customer")):
+                print(hit)
+
+        show: called with the thread at the point; what it returns is `Hit.shown`. An exception is kept in words, so an
+            expression that can't be worked out at some hit doesn't end the trace.
+        when: only the times for which this returns true; the others still count in `Hit.number`, as they do for
+            `each_delayed_hit`.
+        most: the number of hits listed at most. Other options are `run`'s (`hold`, `seconds`, `max_steps`)."""
+        return trace(self, until, show, when, most, options)
+
+    def each_delayed_hit(self, point: Union[Point, str], outcome: Callable[[World], object], *,
+                         when: Optional[Callable[[Thread], object]] = None, seconds: Optional[float] = None, most: int = 100,
+                         max_steps: int = 100_000_000) -> DelayedHits:
+        """Runs a copy of this world once for each time a thread reaches a point, and in that run holds the thread there until
+        the others are idle; then it lets go, and `outcome` finishes the run. It lists the runs whose outcome differs. The
+        point is the program's own notion of a step that may come late: a write to its journal, the delivery of a message,
+        the store of a result:
+
+            print(world.each_delayed_hit("Shop.record", lambda world: (world.run(), world.machines[0].console)[1]))
+
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
+            called once on a copy without a delay first.
+        when: only the times for which this returns true of the thread at the point (see `run`).
+        seconds: how much time may go by for the others while the thread is held, as `run` takes it. Without it, as much as
+            they wait for, so their time-outs fire: give `seconds=0` to see only what the others do at once.
+        most: the number of times tried at most; `DelayedHits.cut` says whether there were more.
+
+        The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
+        world plainly too. This is no search: as many runs as times at the point, each with one thread held once."""
+        return each_delayed_hit(self, as_point(point), outcome, when, seconds, most, max_steps)
 
     def partition(self, *groups: Iterable[Machine]) -> None:
         """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""

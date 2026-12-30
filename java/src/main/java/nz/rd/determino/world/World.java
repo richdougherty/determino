@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -31,6 +33,8 @@ public final class World implements AutoCloseable {
     private final Map<String, List<NativeLibrary>> libraries = new LinkedHashMap<>();
     /** The functions of native libraries that wait for Java: for each thread those it is in, the innermost first. */
     private final Map<String, Deque<JavaCall>> waiting = new HashMap<>();
+    /** While a {@link FaultSweep} is made: the system calls of the runs. */
+    FaultSweeps.Watch watch;
     /** Of a copy: for each thread how many of those the original had. */
     private final Map<String, Integer> left = new HashMap<>();
 
@@ -272,6 +276,15 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * The same for these packages or classes only, such as {@code "org.example.cache"}: accesses by their methods and accesses to
+     * their objects are noted, so races between two other places are not found. All locks and volatile accesses still order the
+     * threads. It takes much less memory in a large program.
+     */
+    public void detectRaces(String... packages) {
+        ask("detect races in", (Object[]) packages);
+    }
+
+    /**
      * Returns the data races of the runs since {@link #detectRaces}: pairs of accesses to one field or array element, from two
      * threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered. Only
      * accesses that the runs made are compared, in whichever order they came. Each pair of places in the code is listed once.
@@ -491,6 +504,47 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Runs a copy of this world once for each system call with which a program changes a file, and lets that one call return the error,
+     * such as {@code "ENOSPC"} or {@code "EIO"}. With {@code "disk_full"} the disk is full from that call on. It lists the runs whose
+     * outcome differs, such as a program that says "saved" although a write failed. Calls that commonly do not return the
+     * error are not failed.
+     *
+     * @param outcome runs the world it is given and returns what matters, compared with {@code equals}. An exception or a
+     *     failed assertion is an outcome too. It must depend only on its world, and is called once without a fault first.
+     */
+    public <O> FaultSweep<O> eachFailedSyscall(Function<? super World, ? extends O> outcome, String error) {
+        return eachFailedSyscall(outcome, error, call -> true);
+    }
+
+    /** The same, only for the calls that pass this test, such as {@code call -> call.path().startsWith("/data/")}. */
+    public <O> FaultSweep<O> eachFailedSyscall(
+            Function<? super World, ? extends O> outcome, String error, Predicate<? super Syscall> only) {
+        String how = error.equals("disk_full") ? "the disk full from the call on" : error;
+        return FaultSweeps.each(this, outcome, error, call -> call.errors().contains(error) && only.test(call),
+                n -> "failed " + n[0] + " of " + n[1] + " calls that change files, one per run, with " + how);
+    }
+
+    /**
+     * Runs a copy of this world once for each {@code read} and {@code write} system call that transfers more than one byte, and
+     * lets that one call transfer only one byte. Systems may do so at any time, mostly on sockets and pipes. It lists the runs whose
+     * outcome differs, such as a program that ignores what {@code InputStream.read} returns.
+     *
+     * @param outcome as for {@link #eachFailedSyscall(Function, String)}
+     */
+    public <O> FaultSweep<O> eachShortIo(Function<? super World, ? extends O> outcome) {
+        return eachShortIo(outcome, 1, call -> true);
+    }
+
+    /** The same with so many bytes, only for the calls that pass this test. */
+    public <O> FaultSweep<O> eachShortIo(Function<? super World, ? extends O> outcome, int count, Predicate<? super Syscall> only) {
+        if (count < 1) {
+            throw new IllegalArgumentException("count " + count + ": at least 1");
+        }
+        return FaultSweeps.each(this, outcome, "short " + count, only, n -> "cut " + n[0] + " of " + n[1]
+                + " reads and writes short, one per run, to " + count + (count == 1 ? " byte" : " bytes"));
+    }
+
+    /**
      * An independent copy of this world in its current state. It uses the same functions of each {@link NativeLibrary}. It cannot
      * go on with one that waits for a call of Java ({@link JavaCall}): copy the world before or after that call.
      */
@@ -498,6 +552,7 @@ public final class World implements AutoCloseable {
         World copy = new World(ask("copy"));
         libraries.forEach((process, all) -> copy.libraries.put(process, new ArrayList<>(all)));
         copy.left.putAll(left);
+        copy.watch = watch == null ? null : watch.copy();
         waiting.forEach((thread, all) -> copy.left.merge(thread, all.size(), Integer::sum));
         return copy;
     }
@@ -563,7 +618,7 @@ public final class World implements AutoCloseable {
      *       {@code before_shown} and {@code after_shown} as text by the kind of the value: {@code 3}, {@code true},
      *       {@code null}, {@code "closed"} or {@code shop.Till@179784}. At most 1000 are named; {@code cells_in_all}
      *       counts them all.
-     *   <li>{@code made}: objects that are new, each with {@code of}, {@code at} and {@code name}; {@code made_in_all}
+     *   <li>{@code created}: objects that are new, each with {@code of}, {@code at} and {@code name}; {@code created_in_all}
      *       counts them.
      *   <li>{@code threads}: a pair for each thread that began, ended or went on: the thread, and {@code "Began"},
      *       {@code "Ended"} or {@code {"Went": [from, to]}} with the two places as {@code shop.Till.pay:15}.
@@ -680,6 +735,7 @@ public final class World implements AutoCloseable {
         private record Stop(String threads, Point point) {}
 
         private final List<Stop> stops = new ArrayList<>();
+        private final List<Stop> holdAt = new ArrayList<>();
         private String hold = "";
         private final List<String> holdNamed = new ArrayList<>();
         private String only = "";
@@ -691,6 +747,8 @@ public final class World implements AutoCloseable {
         private boolean disk = true;
         private String chaos = "";
         private boolean again;
+        /** Only this thread passes the point that it stands at. */
+        private EmulatedThread past;
 
         private Run() {}
 
@@ -804,6 +862,26 @@ public final class World implements AutoCloseable {
         }
 
         /**
+         * A thread that reaches one of these points stands still from then on, and the others go on. {@link Ended#held} lists
+         * these threads.
+         */
+        public Run holdAt(Point... points) {
+            Stream.of(points).forEach(p -> holdAt.add(new Stop("", p)));
+            return this;
+        }
+
+        /** The same for one thread. */
+        public Run holdAt(EmulatedThread thread, Point... points) {
+            Stream.of(points).forEach(p -> holdAt.add(new Stop(thread.id(), p)));
+            return this;
+        }
+
+        Run past(EmulatedThread thread) {
+            past = thread;
+            return this;
+        }
+
+        /**
          * Disks do not automatically flush pending changes, so anything programs do not sync stays unsafe. Without
          * this, they flush pending changes when nothing else can happen.
          */
@@ -813,15 +891,21 @@ public final class World implements AutoCloseable {
         }
 
         public Ended go() {
-            String past = again ? numbers(threads().toArray(EmulatedThread[]::new)) : "";
+            List<EmulatedThread> passes = again ? threads() : this.past == null ? List.of() : List.of(this.past);
+            // A point of `until` comes first where a thread stands at one of each.
+            List<Stop> points = Stream.concat(stops.stream(), holdAt.stream()).toList();
+            List<EmulatedThread> held = new ArrayList<>();
             long steps = 0;
             long gone = 0;
             Map<EmulatedThread, Long> byThread = new LinkedHashMap<>();
             while (true) {
                 long left = time == Long.MAX_VALUE ? time : Math.max(time - gone, 0);
-                List<Object> words = new ArrayList<>(List.of(hold, String.join("\n", holdNamed), only, turn,
+                String past = numbers(passes.toArray(EmulatedThread[]::new));
+                String still = (hold + " " + numbers(held.toArray(EmulatedThread[]::new))).strip();
+                List<Object> words = new ArrayList<>(List.of(still, String.join("\n", holdNamed), only, turn,
                         Math.max(maxSteps - steps, 0), left, arrives, disk, chaos, past));
-                for (Stop s : stops) {
+                words.addAll(watch == null ? List.of("", "") : watch.words());
+                for (Stop s : points) {
                     words.addAll(List.of(s.threads, s.point.words().size()));
                     words.addAll(s.point.words());
                 }
@@ -829,9 +913,15 @@ public final class World implements AutoCloseable {
                 Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(Locale.ROOT));
                 steps += Long.parseLong(ended.get(1));
                 gone += Long.parseLong(ended.get(2));
-                for (int i = 6; i + 1 < ended.size(); i += 2) {
+                int calls = 7 + Integer.parseInt(ended.get(6));
+                if (watch != null) {
+                    watch.add(World.this, ended.subList(7, calls));
+                }
+                for (int i = calls; i + 1 < ended.size(); i += 2) {
                     byThread.merge(new EmulatedThread(World.this, ended.get(i)), Long.parseLong(ended.get(i + 1)), Long::sum);
                 }
+                // Those that took steps have left where they stood.
+                passes = passes.stream().filter(t -> !byThread.containsKey(t)).toList();
                 Optional<EmulatedThread> thread =
                         Optional.of(ended.get(3)).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(World.this, t));
                 if (reason == Ended.Reason.NATIVE_CALL && play(thread.orElseThrow())) {
@@ -841,9 +931,17 @@ public final class World implements AutoCloseable {
                     reason = Ended.Reason.LIMIT;
                     thread = Optional.empty();
                 }
+                if (reason == Ended.Reason.REACHED && Integer.parseInt(ended.get(4)) >= stops.size()) {
+                    held.add(thread.orElseThrow());
+                    if (steps < maxSteps) {
+                        continue;
+                    }
+                    return new Ended(Ended.Reason.LIMIT, Optional.empty(), Optional.empty(), steps, byThread, held,
+                            Duration.ofNanos(gone), List.of());
+                }
                 Optional<Point> point =
                         Optional.of(ended.get(4)).filter(p -> !p.isEmpty()).map(p -> stops.get(Integer.parseInt(p)).point);
-                return new Ended(reason, thread, point, steps, byThread, Duration.ofNanos(gone), ended.get(5).lines().toList());
+                return new Ended(reason, thread, point, steps, byThread, held, Duration.ofNanos(gone), ended.get(5).lines().toList());
             }
         }
 
@@ -859,7 +957,7 @@ public final class World implements AutoCloseable {
                 return ended;
             }
             machines().forEach(m -> m.advanceTime(left));
-            return new Ended(ended.reason(), ended.thread(), ended.point(), ended.steps(), ended.stepsByThread(), time, ended.diagnostics());
+            return new Ended(ended.reason(), ended.thread(), ended.point(), ended.steps(), ended.stepsByThread(), ended.held(), time, ended.diagnostics());
         }
 
         private static String numbers(EmulatedThread... threads) {

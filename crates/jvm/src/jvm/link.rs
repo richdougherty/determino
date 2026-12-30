@@ -455,6 +455,11 @@ impl Jvm {
                 all.push(Field { name: name.into(), descriptor, flags: 0, at });
             }
         }
+        if self.has_openj9s_thread() && file.name == "java/lang/Thread" {
+            // The JVM keeps it outside the object, where nothing in Java can see it.
+            let at = hidden[0].0;
+            all.push(Field { name: "interrupted".into(), descriptor: "Z".into(), flags: 0, at });
+        }
         // What `java.lang.invoke`'s own objects are told by the JVM moves with a copy of them.
         let told = match &*file.name {
             "java/lang/invoke/MemberName" => Some("vmindex"),

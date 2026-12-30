@@ -75,7 +75,7 @@ Most commands have a short form: `s`, `n`, `o`, `c`, `si`, `b`, `p`, `w`, `rn`, 
 | `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |
 | `watch Till.balance` | Before each write of the field, in any object: a store or a compare-and-set |
 | `watch changes Till.balance` | Before each write that gives the field a different value |
-| `break blocks`, `break blocks Till` | When a thread blocks and cannot continue on its own; with a class, only when it waits for a monitor or a lock of that class |
+| `break blocked`, `break blocked on Till` | When a thread blocks and cannot continue on its own; with a class, only when it waits for a monitor or a lock of that class |
 | `catch`, `catch IllegalStateException` | Before any exception is thrown, or one of this class or a subclass. `catch off` removes them |
 
 `break` alone lists the breakpoints, and `delete N` removes one.
@@ -112,7 +112,7 @@ deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other
 | `deadlock: ...` | These threads are waiting for each other in a circle, for monitors, `java.util.concurrent` locks, or [classes that another thread initializes](#a-deadlock-of-static-initializers) |
 | `only timed waits remain: ...` | Every thread waits, and a wait ends when time advances. `tick` or `continue` without `suspend time` continues |
 | `no runnable threads; pending: ...` | Only steps of the machine remain: buffered stores, packets, disk writes. `execute STEP` executes one |
-| `blocked: the threads wait for events that nothing in this world can cause` | Threads wait for input, a peer, or a `notify` that no thread can send |
+| `idle: the threads wait for events that nothing in this world can cause` | Threads wait for input, a peer, or a `notify` that no thread can send |
 
 Each following line names a waiting thread, its state as `Thread.State` names it, the monitor or lock it waits on, and the thread that holds it.
 

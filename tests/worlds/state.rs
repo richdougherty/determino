@@ -112,10 +112,10 @@ fn what_a_run_changed_is_told_by_comparing_with_the_world_before() {
     let shown = changes.shown();
     let balance = changes.cells.iter().find(|c| c.name.ends_with(".balance")).unwrap_or_else(|| panic!("{shown}"));
     assert_eq!((balance.before, balance.after, balance.size), (0, 3, 8), "{shown}");
-    assert!(changes.made.iter().any(|m| m.name.starts_with("java.lang.Thread@")), "{shown}");
-    assert!(changes.made_in_all >= changes.made.len());
+    assert!(changes.created.iter().any(|m| m.name.starts_with("java.lang.Thread@")), "{shown}");
+    assert!(changes.created_in_all >= changes.created.len());
     // No value of an object that is new is among the cells.
-    let new: Vec<_> = changes.made.iter().map(|m| m.name.as_str()).collect();
+    let new: Vec<_> = changes.created.iter().map(|m| m.name.as_str()).collect();
     assert!(changes.cells.iter().all(|c| !new.iter().any(|n| c.name.starts_with(n))), "{shown}");
     let main = changes.threads.iter().find(|t| t.0 == (0, 0, 0)).unwrap();
     assert!(
@@ -168,7 +168,7 @@ fn an_observed_world_knows_who_stored_a_value_and_where_an_object_was_made() {
     let origin = w.origin((0, 0), balance.at).unwrap();
     let shown = w.origin_shown(origin);
     assert!(shown.starts_with("0/0/0 \"main\" at shop.Till.pay:15, step "), "{shown}");
-    let thread = changes.made.iter().find(|m| m.name.starts_with("java.lang.Thread@")).unwrap();
+    let thread = changes.created.iter().find(|m| m.name.starts_with("java.lang.Thread@")).unwrap();
     let born = w.origin_shown(w.birth((0, 0), thread.at).unwrap());
     assert!(born.contains(" at shop.Till.main:34, step "), "{born}");
     assert_eq!(before.origin((0, 0), balance.at), None);
@@ -201,11 +201,11 @@ fn a_run_of_many_steps_at_once_notes_what_the_steps_one_by_one_note() {
     assert_eq!(one, many);
     let changes = one.changes_since(&before);
     let stored = changes.cells.iter().filter(|c| one.origin((0, 0), c.at).is_some()).count();
-    assert!(stored >= 3 && !changes.made.is_empty(), "{stored} {}", changes.made.len());
+    assert!(stored >= 3 && !changes.created.is_empty(), "{stored} {}", changes.created.len());
     for c in &changes.cells {
         assert_eq!(one.origin((0, 0), c.at), many.origin((0, 0), c.at), "{}", c.name);
     }
-    for m in &changes.made {
+    for m in &changes.created {
         assert_eq!(one.birth((0, 0), m.at), many.birth((0, 0), m.at), "{}", m.name);
         assert!(one.birth((0, 0), m.at).is_some(), "{}", m.name);
     }

@@ -24,7 +24,7 @@ console.log(machine.console);                 // left: -60
 | | |
 | --- | --- |
 | `world.java(jdk, options)` | creates a machine with a JVM; `world.machine(name)` creates one without |
-| `world.run({ until, hold, maxSteps, seconds })` | continues in a plain thread order; `ended.reason` says why it ended |
+| `world.run({ until, hold, holdAt, maxSteps, seconds })` | continues in a plain thread order; `ended.reason` says why it ended, and `ended.held` lists the threads that reached a point of `holdAt` |
 | `thread.until(point)`, `.step()`, `.nextLine()`, `.calls` | operates on a single thread |
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
 | `world.monitors()`, `machine.heapUsage`, `machine.clock` | who owns, enters and waits on each monitor; heap usage by class; cycles and clocks |

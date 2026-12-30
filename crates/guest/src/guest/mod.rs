@@ -789,6 +789,8 @@ pub struct MonitorRules {
     pub wakes_too_late: bool,
     /// See `Machine::may_be_overlooked`.
     pub notifies_in_two_steps: bool,
-    /// Windows: see [`Request::Park`].
+    /// HotSpot on Windows, and OpenJ9: see [`Request::Park`].
     pub looks_at_the_time_first: bool,
+    /// OpenJ9: a thread that is interrupted doesn't park, but there is no permit for a later time when it isn't any more.
+    pub interrupts_leave_no_permit: bool,
 }

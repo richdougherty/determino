@@ -64,6 +64,14 @@ class NativeMemory(unittest.TestCase):
         with self.assertRaisesRegex(NativeMemoryError, "uninitialized read: load of 4 bytes"):
             w.run()
 
+    def test_an_access_outside_an_array_names_the_array(self):
+        w, jvm = world("ArrayEnd", arguments=["3"])
+        w.run()
+        self.assertEqual(jvm.console.strip(), "4")
+        w, _ = world("ArrayEnd", arguments=["4"])
+        with self.assertRaisesRegex(NativeMemoryError, r"out of bounds: access of 4 bytes at offset 32 in int\[4\]@\d+, whose elements are at offsets 16 to 31$"):
+            w.run()
+
     def test_a_script_stops_before_a_block_is_allocated_used_and_freed(self):
         w, jvm = world("OffHeap", arguments=["right"])
         w.run(until=determino.allocates_memory(24))
