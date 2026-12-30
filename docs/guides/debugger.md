@@ -42,7 +42,7 @@ Each command produces this effect or output:
 |---|---|
 | `threads`, `where`, `list` | List all threads; show the current thread's call stack; show source code |
 | `print a.next[3]` | Print a local variable or static field, and follow fields or array elements from it |
-| `step`, `line` or `next`, `into` | Advance one step; advance one line over calls; advance one line into calls |
+| `step`, `line` or `next`, `into`, `out` | Advance one step; advance one line over calls; advance one line into calls; run until the current call returns |
 | `break POINT`, `go` | Set a breakpoint and run, as in any debugger |
 | `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
 | `why` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
@@ -72,7 +72,9 @@ Run `help` to list all commands or `help traffic` for one, and press Enter on an
 | `break returns Till.pay`, `break ArrayList.add from Till.pay` | Before a method returns, and before the first instruction of a method when the second method called it |
 | `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |
 | `watch Till.balance` | Before each write of the field, in any object: a store or a compare-and-set |
-| `catch`, `catch IllegalStateException` | Before any exception is thrown, or one of this class. `catch off` removes them |
+| `watch changes Till.balance` | Before each write that gives the field a different value |
+| `break blocks`, `break blocks Till` | When a thread blocks and cannot continue on its own; with a class, only when it waits for a monitor or a lock of that class |
+| `catch`, `catch IllegalStateException` | Before any exception is thrown, or one of this class or a subclass. `catch off` removes them |
 
 `break` alone lists the breakpoints, and `delete N` removes one.
 
@@ -86,12 +88,6 @@ no class Til is loaded or on the class path; near matches: Till
 ```
 
 The debugger accepts a JDK class that is not loaded yet, and says that it did not check its fields and methods.
-
-These are not available:
-
-- A breakpoint on a thread becoming blocked. `break lock Till` stops before each lock of a `Till`, whether or not the thread has to wait.
-- A breakpoint that fires only when a field's value changes. `watch` stops before each write, including one that writes the same value.
-- `catch` with a superclass. It takes the exception's own class.
 
 ## See why a run stops
 
@@ -236,6 +232,7 @@ When something goes wrong, the cause happened earlier. You can step backwards fr
 | `rgo store Till.balance` | Go back to the last write to a field; the writing thread stops before that write with its call stack and locals intact |
 | `rgo Till.pay:6` | Go back to the last time a thread reached that line; `rgo` alone goes back to the last breakpoint |
 | `rline`, `rstep` | Step the current thread backwards by one line over calls, or by a single step |
+| `rout` | Go back to where the current call was made |
 
 Starting from the end of the tutorial program:
 
@@ -286,6 +283,7 @@ You also control external inputs to the current machine:
 | `power`, `kill`, `term` | Cut power and restart the machine; end the current thread's process immediately (`kill`), or ask it to terminate (`term`) |
 | `room 2` | Restrict free disk space to two pages |
 | `cut 1`, `mend 1` | Drop all traffic to and from machine 1; restore connectivity |
+| `latency 1 0.05` | Make traffic to and from machine 1 take 50 milliseconds each way |
 | `partition 0,1 2`, `heal` | Cut every link between groups of machines; mend every cut link |
 | `rot /tmp/state 0 7` | Flip bit 7 of byte 0 of a file [on the drive](../reference/emulated/files.md#a-bit-that-flips-on-the-drive) |
 | `collect`, `fail` | Run the garbage collector now (when `gc=True`); cause what the current thread is about to do to fail |

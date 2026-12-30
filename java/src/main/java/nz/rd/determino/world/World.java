@@ -255,6 +255,16 @@ public final class World implements AutoCloseable {
         ask("step", "mend " + b.number() + "/" + a.number());
     }
 
+    /**
+     * Sets how long traffic between the two machines takes in each direction from now on; zero removes the latency. What
+     * is already in transit keeps the latency it was sent with. For one direction only, use
+     * {@code step("latency 0/1/50000000")}: 50 milliseconds from machine 0 to machine 1.
+     */
+    public void setLatency(Machine a, Machine b, Duration latency) {
+        step("latency " + a.number() + "/" + b.number() + "/" + latency.toNanos());
+        step("latency " + b.number() + "/" + a.number() + "/" + latency.toNanos());
+    }
+
     public String describe(String step) {
         return ask("describe", step).get(0);
     }

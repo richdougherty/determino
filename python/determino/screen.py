@@ -77,7 +77,7 @@ LOOK         1-9, 0  pages SOURCE to STATE   tab, shift-tab  next, previous page
              D  CHANGES: what the last move changed; enter: who stored a value or made an object
              J  the JDK's classes too: on, off (MEMORY, CHANGES)    m  all fields beside the source
 BREAKPOINTS  b  at the cursor's line: set, remove (SOURCE)    :break Till.pay    :break Till:15
-             :watch Class.field  before a write    :catch [CLASS]  before a throw    :delete N
+             :watch [changes] Class.field    :catch [CLASS]  before a throw    :delete N
 FAULTS       F  FAULTS: the faults that can be done now; enter does one, backspace undoes it
              :partition 0,1 2   :heal   :rot FILE BYTE [BIT]   :tick SECONDS   :power   :kill
 OTHER        :  a command, as :print x  :who Till.balance  :tag x NAME  :why  :save FILE  :help

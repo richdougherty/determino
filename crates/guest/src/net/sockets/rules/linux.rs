@@ -1,0 +1,158 @@
+//! Linux, as 6.18 was seen to do it.
+
+use super::super::{options, Address, Kind, Socket, State, LONGEST, LONGEST_SIX};
+use super::{Asks, PipeRules, Rules, Speaks, Urgent};
+use crate::disk::Error;
+
+use std::collections::VecDeque;
+
+/// More room than this no socket is given.
+const MOST: i32 = 4 << 20;
+/// Of datagrams and of sockets with a path, counted with what each costs the kernel beside its bytes.
+const KEEPS: usize = 212_992;
+/// A write to a socket with a path goes in pieces of the most that lies in one block and pages beside it.
+const BLOCK: usize = 3_776;
+const PIECE: usize = BLOCK + 8 * PAGE;
+/// A pipe's.
+const PAGES: usize = 16;
+pub(in crate::net::sockets) const PAGE: usize = 4096;
+
+pub(super) const RULES: Rules = Rules {
+    request_time: 131_000_000_000,
+    rest_time: 60_000_000_000,
+    linger_time: |seconds, _| seconds as i64 * 1_000_000_000,
+    // It sets both as it goes along; together they are what it took from a writer whose reader never read.
+    stream_sends: 3_781_280,
+    stream_holds: 128_000,
+    datagrams: KEEPS,
+    by_path: KEEPS,
+    asked_times: 2,
+
+    has_one_loopback: false,
+    // It lets a stream have such an address too, of IPv4.
+    binds_to_group: |kind, ip| match ip {
+        _ if ip.needs_scope() => Err("EINVAL"),
+        _ => Ok(ip.is_group() && (kind == Kind::Datagram || ip.is_four())),
+    },
+    low_ports_everywhere_only: false,
+    ports_rest: true,
+    keeps_port,
+    refuses_second_listener: true,
+
+    most_ready: 4096,
+    counts_coming: false,
+    refuses_when_full: false,
+    refuses_when_full_by_path: false,
+    refuses_any: false,
+    refuses_port_0: false,
+    no_stream_to_group: "ENETUNREACH",
+    no_way,
+    says_no_way_later: false,
+    forgets_remote,
+
+    closes_listener_in_two: true,
+    loses_what_has_no_room: false,
+    resets_after_linger: false,
+    refuses_to_linger: false,
+    resets_by_path: true,
+    shuts_other_by_path: true,
+    deaf_once_shut: false,
+    deaf_is_told: true,
+    is_reset: |s| {
+        s.ends_with(match s.state {
+            State::Connecting => "ECONNREFUSED",
+            _ if s.end && !s.shut_sending => "EPIPE",
+            _ => "ECONNRESET",
+        })
+    },
+    nobody_there: "ECONNREFUSED",
+
+    takes_whole_writes: false,
+    keeps_error: false,
+    shut_before_error: false,
+    write_when_shut: "EPIPE",
+    write_when_new: "EPIPE",
+    write_when_left: "EPIPE",
+    piece_by_path: |keeps, _| PIECE.min(keeps / 2 - 64),
+    cost_by_path,
+    has_room_by_path: |used, keeps| used * 4 <= keeps,
+    has_room: |used, sends| used * 3 <= sends * 2,
+    new_is_ready: true,
+    urgent: Urgent::Stays,
+
+    longest: |to, _| if to.is_four() { LONGEST } else { LONGEST_SIX },
+    sender_is_told: true,
+    keeps_datagram,
+
+    option: |_, _| None,
+    sets: |_, option, value| {
+        Some(match option {
+            options::RECEIVES => value.clamp(1_152, MOST),
+            options::SENDS => value.clamp(2_304, MOST),
+            _ => value,
+        })
+    },
+    reuse_sets_port: false,
+
+    pipe: PipeRules::Pages(PAGES),
+};
+
+fn keeps_port(s: &Socket, asks: &Asks) -> bool {
+    let shares = (asks.reuse && s.has(options::REUSE) && s.state != State::Listening)
+        || (asks.reuse_port && s.has(options::REUSE_PORT));
+    s.local.ip.meets(asks.ip) && !shares
+}
+
+fn no_way(s: &Speaks) -> Option<Error> {
+    match s {
+        _ if !s.has_way && s.is_stream && s.to.needs_scope() => Some("EINVAL"),
+        _ if !s.has_way => Some("ENETUNREACH"),
+        _ if s.is_other => Some(if s.own.is_four() { "EAFNOSUPPORT" } else { "ENETUNREACH" }),
+        _ => None,
+    }
+}
+
+fn forgets_remote(s: &mut Socket, was: bool) {
+    if !s.bound {
+        s.local = s.everywhere(s.six);
+        return;
+    }
+    // An address that wasn't one goes, and a port that the system chose. The JDK then takes that port again.
+    if was {
+        s.local.ip = s.spoke_as;
+    }
+    if !s.chose_port {
+        s.local.port = 0;
+    }
+}
+
+/// The first always finds room.
+fn keeps_datagram(there: &VecDeque<(Address, Vec<u8>)>, bytes: usize, most: usize) -> bool {
+    there.is_empty() || there.iter().map(|d| cost(d.1.len())).sum::<usize>() + cost(bytes) <= most
+}
+
+/// What a datagram of so many bytes costs who keeps it: it lies in one block, or a long one in pages beside a small one.
+/// As counted for all lengths; no program should rely on it.
+fn cost(bytes: usize) -> usize {
+    match bytes {
+        0..=197 => 832,
+        198..=645 => 1_280,
+        646..=1_669 => 2_304,
+        1_670..=3_717 => 4_352,
+        3_718..=7_813 => 8_448,
+        7_814..=16_004 => 16_640,
+        n => n + 832,
+    }
+}
+
+/// The same of one piece of a write to a socket with a path. As counted for forty lengths.
+fn cost_by_path(bytes: usize) -> usize {
+    let paged = bytes.min(bytes.saturating_sub(BLOCK).next_multiple_of(PAGE));
+    let block = match bytes - paged {
+        0..=192 => 768,
+        193..=704 => 1_280,
+        705..=1_728 => 2_304,
+        _ => 4_352,
+    };
+    block + paged.next_multiple_of(PAGE)
+}

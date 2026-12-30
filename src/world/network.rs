@@ -17,6 +17,8 @@ enum Next {
     Request(u32),
     /// What stands next arrives at the other end, there or gone.
     More(u32, u32),
+    /// One of these, but it is still on its way: until then, on the clock of the machine that sent it.
+    Later(i64),
     Nothing,
 }
 
@@ -48,7 +50,14 @@ impl World {
             let to = socket.remote.and_then(|r| self.machine_at(m, r.ip));
             return match to {
                 Some(_) if socket.remote.is_some_and(|r| self.is_outside(m, r)) => Next::Nothing,
-                Some(to) if !self.is_apart(m, to) && self.takes_request(to, socket.remote) => Next::Request(to),
+                Some(to) if !self.is_apart(m, to) && self.takes_request(to, socket.remote) => {
+                    // There, and the answer back.
+                    let took = self.network.takes(m, to) + self.network.takes(to, m);
+                    match socket.since.saturating_add(took) {
+                        due if took > 0 && self.left(m, Some(due)) != Some(0) => Next::Later(due),
+                        _ => Next::Request(to),
+                    }
+                }
                 _ => Next::Nothing,
             };
         }
@@ -57,7 +66,74 @@ impl World {
         if self.network.is_cut(m, to) || !there.lets_in(other, &socket.way) {
             return Next::Nothing;
         }
-        Next::More(to, other)
+        match socket.way.due.first() {
+            Some(due) if self.left(m, Some(due)) != Some(0) => Next::Later(due),
+            _ => Next::More(to, other),
+        }
+    }
+
+    /// In how many cycles the machine's monotonic clock says that. None: it never does.
+    pub(crate) fn left(&self, m: u32, due: Option<i64>) -> Option<u64> {
+        let Some(at) = due else { return Some(0) };
+        let machine = &self.machines[m as usize];
+        machine.clocks.left(&machine.counter, Deadline { clock: Clock::Monotonic, at })
+    }
+
+    /// How many of the things that the socket has sent can arrive by now.
+    fn ready(&self, m: u32, s: u32) -> usize {
+        let machine = &self.machines[m as usize];
+        let way = &machine.sockets.sockets[&s].way;
+        way.due.ready(way.length(), machine.clocks.read(&machine.counter, Clock::Monotonic))
+    }
+
+    /// From now on what the one machine sends takes so long to the other.
+    pub(crate) fn sets_latency(&mut self, from: u32, to: u32, nanoseconds: u64) -> bool {
+        if from.max(to) as usize >= self.machines.len() || from == to {
+            return false;
+        }
+        // What is on its way has the times of before.
+        self.stamps();
+        let n = i64::try_from(nanoseconds).unwrap_or(i64::MAX);
+        if n == 0 {
+            self.network.latency.remove(&(from, to));
+        } else {
+            self.network.latency.insert((from, to), n);
+        }
+        true
+    }
+
+    /// After each step.
+    pub(super) fn stamps_what_was_sent(&mut self) {
+        if !self.network.latency.is_empty() {
+            self.stamps();
+        }
+    }
+
+    /// Whatever was sent and has no time yet can arrive when its link has taken what it takes.
+    fn stamps(&mut self) {
+        let network = &mut self.network;
+        let time = |m: &Machine| m.clocks.read(&m.counter, Clock::Monotonic);
+        let now: Vec<i64> = self.machines.iter().map(time).collect();
+        let due = |takes: i64, m: u32| if takes == 0 { i64::MIN } else { now[m as usize].saturating_add(takes) };
+        for i in 0..network.travelling.len() {
+            let (from, to) = (network.travelling[i].from, network.travelling[i].to);
+            let takes = network.takes(from, to);
+            network.travelling[i].due.get_or_insert(due(takes, from));
+        }
+        for (m, machine) in (0..).zip(&mut self.machines) {
+            for s in machine.sockets.sockets.values_mut() {
+                let Some((other, _)) = s.peer.filter(|_| s.kind == Kind::Stream) else { continue };
+                let at = due(network.takes(m, other), m);
+                let length = s.way.length();
+                s.way.due.stamp(length, at);
+                if s.way.reset {
+                    s.way.reset_due.get_or_insert(at);
+                }
+                if s.refused {
+                    s.refused_due.get_or_insert(due(network.takes(other, m), m));
+                }
+            }
+        }
     }
 
     /// Asking and answering needs both ways.
@@ -73,11 +149,12 @@ impl World {
     fn reset_comes(&self, m: u32, s: u32) -> bool {
         let Some(socket) = self.machines.get(m as usize).and_then(|m| m.sockets.sockets.get(&s)) else { return false };
         let Some((from, other)) = socket.peer.filter(|_| socket.kind == Kind::Stream) else { return false };
-        let there = &self.machines[from as usize].sockets;
-        // Windows sends the end first, if it sends both.
-        let is_later = |o: &Socket| o.way.end && there.system.is_windows();
-        let sent = there.sockets.get(&other).is_some_and(|o| o.way.reset && !is_later(o));
-        (socket.refused || sent) && !self.network.is_cut(from, m)
+        let there = &self.machines[from as usize];
+        let is_later = |o: &Socket| o.way.end && there.rules().ends_before_it_resets;
+        let came = |of: u32, due: Option<i64>| self.left(of, due) == Some(0);
+        let sends = |o: &Socket| o.way.reset && !is_later(o) && came(from, o.way.reset_due);
+        let sent = there.sockets.sockets.get(&other).is_some_and(sends);
+        ((socket.refused && came(m, socket.refused_due)) || sent) && !self.network.is_cut(from, m)
     }
 
     /// Until when a socket's kernel goes on sending what doesn't get through.
@@ -86,7 +163,11 @@ impl World {
         let socket = machine.sockets.sockets.get(&s).filter(|s| s.kind == Kind::Stream)?;
         let until = |time: i64| Some(Deadline { clock: Clock::Monotonic, at: socket.since.saturating_add(time) });
         if socket.state == State::Connecting {
-            return if self.next_of(m, s) == Next::Nothing { until(machine.sockets.next_id()) } else { None };
+            return if matches!(self.next_of(m, s), Next::Nothing | Next::Later(_)) {
+                until(machine.sockets.next_id())
+            } else {
+                None
+            };
         }
         let (to, _) = socket.peer.filter(|_| !socket.way.is_empty() && !socket.way.reset)?;
         // Who has no room for more answers all the same.
@@ -102,9 +183,20 @@ impl World {
         for (m, machine) in (0..).zip(&self.machines) {
             for (s, socket) in &machine.sockets.sockets {
                 let s = *s;
+                let mut waits = |of: u32, due| {
+                    let left = self.left(of, due).filter(|n| *n > 0 && !self.machines[of as usize].counter.is_set);
+                    ticks.extend(left.map(|n| Step::Tick(of, n)));
+                };
+                if socket.way.reset {
+                    waits(m, socket.way.reset_due);
+                }
+                if socket.refused {
+                    waits(m, socket.refused_due);
+                }
                 match self.next_of(m, s) {
                     Next::Nothing => {}
-                    Next::More(..) if !socket.way.greeting && socket.way.bytes.len() > 1 => {
+                    Next::Later(due) => waits(m, Some(due)),
+                    Next::More(..) if !socket.way.greeting && self.ready(m, s).min(socket.way.bytes.len()) > 1 => {
                         out.extend([Step::Arrive(m, s, 0), Step::Arrive(m, s, 1)]);
                     }
                     _ => out.push(Step::Arrive(m, s, 0)),
@@ -127,7 +219,7 @@ impl World {
     pub(crate) fn arriving(&self) -> Option<Step> {
         for (m, machine) in (0..).zip(&self.machines) {
             for s in machine.sockets.sockets.keys() {
-                if self.next_of(m, *s) != Next::Nothing {
+                if !matches!(self.next_of(m, *s), Next::Nothing | Next::Later(_)) {
                     return Some(Step::Arrive(m, *s, 0));
                 }
                 if self.reset_comes(m, *s) {
@@ -144,7 +236,7 @@ impl World {
         let next = self.next_of(m, s);
         let now = |m: &Machine| m.clocks.read(&m.counter, Clock::Monotonic);
         match next {
-            Next::Nothing => return false,
+            Next::Nothing | Next::Later(_) => return false,
             Next::Request(to) => {
                 let caller = &self.machines[m as usize].sockets.sockets[&s];
                 let (from, there) = (caller.local, caller.remote.expect("it asks for one"));
@@ -164,7 +256,8 @@ impl World {
                 self.notice(&[m, to]);
             }
             Next::More(to, other) => {
-                let most = self.machines[to as usize].taken_in(other, n as usize);
+                let ready = self.ready(m, s);
+                let most = self.machines[to as usize].taken_in(other, n as usize).min(ready);
                 let is_there = self.machines[to as usize].sockets.sockets.contains_key(&other);
                 let way = &mut self.machines[m as usize].sockets.at(s).way;
                 if way.reset && !is_there {
@@ -173,7 +266,9 @@ impl World {
                 }
                 let greeting = std::mem::take(&mut way.greeting);
                 let (bytes, urgent) = if greeting { (vec![], vec![]) } else { way.takes(most) };
-                let end = !greeting && way.bytes.is_empty() && n == 0 && std::mem::take(&mut way.end);
+                let is_ready = way.bytes.is_empty() && ready > bytes.len();
+                let end = !greeting && is_ready && n == 0 && std::mem::take(&mut way.end);
+                way.due.took(greeting as usize + bytes.len() + end as usize);
                 let had = greeting || !bytes.is_empty();
                 let is_there = self.machines[to as usize].sockets.deliver(other, greeting, bytes, &urgent, end);
                 let machine = &mut self.machines[m as usize];
@@ -222,7 +317,8 @@ impl World {
     /// The packet arrives, and stays on its way too if it comes twice.
     pub(crate) fn delivers(&mut self, number: u32, twice: bool) -> bool {
         let Some(p) = self.network.find(number).cloned() else { return false };
-        if self.network.is_cut(p.from, p.to) || (twice && !self.network.lossy) {
+        let is_there = !self.network.is_cut(p.from, p.to) && self.left(p.from, p.due) == Some(0);
+        if !is_there || (twice && !self.network.lossy) {
             return false;
         }
         if !twice {
@@ -266,9 +362,10 @@ impl World {
     pub(crate) fn damages(&mut self, number: u32) -> bool {
         const LOOKS_AT_ONCE: usize = 76;
         let Some(p) = self.network.find(number).cloned() else { return false };
+        let late = self.left(p.from, p.due) != Some(0);
         let to = &mut self.machines[p.to as usize];
         let PacketKind::Datagram(from, there, bytes) = p.what else { return false };
-        if self.network.is_cut(p.from, p.to) || to.system != System::Linux || there.ip.is_group() {
+        if self.network.is_cut(p.from, p.to) || late || to.system != System::Linux || there.ip.is_group() {
             return false;
         }
         self.network.take(number);

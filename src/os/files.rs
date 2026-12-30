@@ -1,7 +1,6 @@
 //! The kernel's calls about files, and what else changes when one is written.
 
 use super::*;
-use crate::disk::system::System;
 use crate::disk::{Device, Error, Place};
 use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request};
 use crate::memory::mapped::PAGE;
@@ -56,10 +55,10 @@ impl Machine {
                             return Err("ENOSPC");
                         }
                         let shorter = self.disk.bytes(&Place::Node(f))?.len() > size as usize;
-                        self.may_cut(&Place::Node(f), self.system.is_windows() && shorter)?;
+                        self.may_cut(&Place::Node(f), self.rules().opens_are_shared && shorter)?;
                         let by = self.open[&n].by.clone();
                         self.resizes(f, size as usize, now);
-                        self.open.get_mut(&n).expect("the same").wrote = self.system.is_windows();
+                        self.open.get_mut(&n).expect("the same").wrote = self.rules().told_of_writes_at_close;
                         self.tells_change(f, by, happens::WRITTEN);
                         Ok(Answer::Done)
                     }
@@ -214,9 +213,9 @@ impl Machine {
         half.as_ref().map_or_else(|| self.number(p, fd), |h| Ok(h.open))
     }
 
-    /// Whether each flush goes through the drive's own memory: on a Mac, unless its quirk is on.
+    /// Whether each flush goes through the drive's own memory, though the system's call doesn't: see the quirk.
     fn always_flushes(&self, p: u32) -> bool {
-        self.system.is_mac() && !self.processes[p as usize].has(Quirk::MacosSync)
+        self.rules().flush_skips_the_drive && !self.processes[p as usize].has(Quirk::MacosSync)
     }
 
     fn open(&mut self, p: u32, t: u32, path: &Bytes, flags: u32, mode: u32, now: i64) -> Result<Answer, Error> {
@@ -224,7 +223,7 @@ impl Machine {
         if !matches!(self.disk.find(&path), Ok(place) if is_of_the_jvm(&place)) {
             self.processes[p as usize].free_number()?;
         }
-        if self.system.is_windows() {
+        if self.rules().opens_are_shared {
             if let Ok(place) = self.disk.find(&path) {
                 if flags & flags::NO_DIRECTORY != 0 && self.disk.bytes(&place).is_err() {
                     return Err("EACCES");
@@ -267,7 +266,7 @@ impl Machine {
             }
             return Ok(Answer::Bytes(bytes));
         }
-        if at.is_some_and(|at| at.saturating_add(max as u64) > i64::MAX as u64) && !self.system.is_windows() {
+        if at.is_some_and(|at| at.saturating_add(max as u64) > i64::MAX as u64) && self.rules().offsets_have_a_sign {
             return Err("EINVAL");
         }
         self.may_use(n, at.unwrap_or(o.at), max as u64, false)?;
@@ -296,11 +295,10 @@ impl Machine {
         let done = half.as_ref().map_or(0, |h| h.done as usize);
         let o = &self.open[&n];
         // They take it for a number below nought.
-        if at.is_some_and(|at| at > i64::MAX as u64) && !self.system.is_windows() {
+        if at.is_some_and(|at| at > i64::MAX as u64) && self.rules().offsets_have_a_sign {
             return Err("EINVAL");
         }
-        // On Windows the last place of all stands for the end, and the file's own place goes along with it.
-        let is_end = at == Some(u64::MAX) && self.disk.system.is_windows();
+        let is_end = at == Some(u64::MAX) && self.rules().last_offset_is_the_end;
         let (ends, at) = (is_end || o.flags & flags::APPEND > 0, at.filter(|_| !is_end));
         if let (Some(place), true) = (o.place(), o.flags & 3 != 0) {
             let end = || self.disk.bytes(place).map_or(0, |b| b.len() as u64);
@@ -351,7 +349,7 @@ impl Machine {
                 let by = o.by.clone();
                 safe?;
                 if !bytes.is_empty() {
-                    match self.system.is_windows() {
+                    match self.rules().told_of_writes_at_close {
                         true => self.open.get_mut(&n).expect("the same").wrote = true,
                         false => self.tells_change(f, by, happens::WRITTEN),
                     }
@@ -379,9 +377,8 @@ impl Machine {
             }
             AttributeCall::Get { name, most } => {
                 self.may(&place, 4)?;
-                let none = if self.system.is_mac() { "ENOATTR" } else { "ENODATA" };
                 let found = file.and_then(|f| self.disk.nodes[&f].attribute(&self.raw(p, t, &name)));
-                return given(found.ok_or(none)?.clone(), most);
+                return given(found.ok_or(self.rules().no_attribute)?.clone(), most);
             }
             AttributeCall::Set { name, value } => {
                 (self.raw(p, t, &name), Some(self.processes[p as usize].bytes(t, &value)))
@@ -436,8 +433,7 @@ impl Machine {
         let (start, file) = of.ok_or("ENOMEM")?;
         if let Some(Place::Node(n)) = file.of {
             let from = at - start;
-            // The JDK for Windows writes the part out, and then has all of the file flushed.
-            if self.disk.system.is_windows() {
+            if self.rules().flushes_mapped_files_whole {
                 self.disk.sync(n, false);
                 return Ok(Answer::Done);
             }
@@ -465,7 +461,7 @@ impl Machine {
         }
         self.processes[p as usize].numbers[fd as usize] = None;
         self.has_closed(p, n);
-        if self.system.is_windows() {
+        if self.rules().close_wakes_all {
             self.closes_at_once(p, n);
         }
         let was = &self.open[&n];
@@ -549,7 +545,7 @@ impl Machine {
             PathCall::Remove { directory } => {
                 let name = self.old_name(&path)?;
                 let mut as_directory = directory;
-                if let (true, Ok(Place::Node(n))) = (self.system.is_windows(), self.disk.find_nofollow(&path)) {
+                if let (true, Ok(Place::Node(n))) = (self.rules().guards_removal, self.disk.find_nofollow(&path)) {
                     self.may_go(n)?;
                     if self.disk.nodes[&n].mode & 0o200 == 0 {
                         return Err("EACCES");
@@ -569,8 +565,8 @@ impl Machine {
             }
             PathCall::Rename(to) => {
                 let to_path = self.path_given(p, t, &to)?;
-                let on_linux = self.system == System::Linux;
-                let busy = |e| if on_linux && e == "EINVAL" { "EBUSY" } else { e };
+                let dots = self.rules().renames_dots;
+                let busy = |e| if e == "EINVAL" { dots } else { e };
                 self.disk.name(&path).and(self.disk.name(&to_path)).map_err(busy)?;
                 let (from, to) = (self.old_name(&path)?, self.in_directory(&to_path)?);
                 let n = self.disk.find_nofollow(&path)?;
@@ -586,8 +582,8 @@ impl Machine {
             }
             PathCall::Link(to) => {
                 let to = self.path_given(p, t, &to)?;
-                // Linux gives a link itself another name, macOS what it leads to.
-                let place = if self.system.is_mac() { self.disk.find(&path) } else { self.disk.find_nofollow(&path) };
+                let leads = self.rules().links_the_target;
+                let place = if leads { self.disk.find(&path) } else { self.disk.find_nofollow(&path) };
                 let Place::Node(n) = place? else { return Err("EXDEV") };
                 let to = self.new_name(&to)?;
                 self.disk.link(n, to, now)?;
@@ -595,7 +591,7 @@ impl Machine {
             }
             PathCall::MakeLink { to, directory } => {
                 let mut to = self.raw(p, t, &to);
-                if self.system.is_windows() {
+                if self.rules().links_know_directories {
                     to = crate::os::windows::link_inside(&to)?;
                 }
                 if to.is_empty() {
@@ -603,7 +599,7 @@ impl Machine {
                 }
                 let (d, name) = self.new_name(&path)?;
                 let n = self.disk.make_link((d, name), &to, now);
-                if self.system.is_windows() {
+                if self.rules().links_know_directories {
                     self.disk.set_mode(n, crate::os::windows::mode_of_link(directory));
                 }
                 self.tells((d, name), happens::MADE, false);
@@ -615,8 +611,8 @@ impl Machine {
                     _ => Err("EINVAL"),
                 };
             }
-            // Windows copies a link.
-            PathCall::Clone(to) if self.system.is_windows() => {
+            // The link is copied.
+            PathCall::Clone(to) if self.rules().links_know_directories => {
                 let to = self.path_given(p, t, &to)?;
                 let place = self.disk.find_nofollow(&path)?;
                 let Place::Node(n) = place else { return Err("EINVAL") };
@@ -698,19 +694,19 @@ impl Machine {
         let writes = flags & 3 != 0 || flags & flags::CUT > 0;
         // A new file isn't made where a link leads, but one that may be there already is.
         let is_new = flags & flags::MAKE > 0 && flags & flags::NEW > 0;
+        let any_name = self.rules().makes_names_with_a_slash;
         let given = path;
         let path = &self.disk.without_links(path, !is_new && flags & (flags::NO_LINK | flags::LINK_ITSELF) == 0)?;
         let place = match self.disk.find_nofollow(path) {
-            // Windows's device takes whoever makes a file of its name.
-            Ok(Place::Device(d)) if is_new && self.system.is_windows() => Place::Device(d),
+            Ok(Place::Device(d)) if is_new && self.rules().devices_can_be_made => Place::Device(d),
             Ok(_) if is_new => return Err("EEXIST"),
             Ok(Place::Node(n)) if self.disk.is_link(n) && flags & flags::LINK_ITSELF > 0 => return Ok(Place::Node(n)),
             Ok(Place::Node(n)) if self.disk.is_link(n) => return Err("ELOOP"),
             // Only a directory could be named so.
-            Err("ENOENT") if flags & flags::MAKE > 0 && !self.system.is_windows() && given.ends_with('/') => {
+            Err("ENOENT") if flags & flags::MAKE > 0 && !any_name && given.ends_with('/') => {
                 return Err("EISDIR");
             }
-            Err("ENOENT") if flags & flags::MAKE > 0 && (self.system.is_windows() || !given.ends_with("/.")) => {
+            Err("ENOENT") if flags & flags::MAKE > 0 && (any_name || !given.ends_with("/.")) => {
                 let name = self.in_directory(path)?;
                 let new = self.disk.make(name, false, mode & !0o022, now);
                 self.tells(name, happens::MADE, false);
@@ -720,8 +716,7 @@ impl Machine {
         };
         self.disk.leads_as_it_says(given, &place)?;
         let is_directory = self.disk.bytes(&place).is_err();
-        // Windows makes no file anew in place of one that is hidden.
-        let anew = self.disk.system.is_windows() && flags & flags::MAKE > 0 && flags & flags::CUT > 0;
+        let anew = self.rules().hidden_files_stay && flags & flags::MAKE > 0 && flags & flags::CUT > 0;
         if anew && matches!(place, Place::Node(n) if crate::os::windows::is_hidden(self.disk.nodes[&n].mode)) {
             return Err("EACCES");
         }
@@ -733,21 +728,18 @@ impl Machine {
         }
         self.may(&place, if flags & 3 != flags::WRITE { 4 } else { 0 } | if writes { 2 } else { 0 })?;
         match place {
-            Place::Node(n) if self.disk.nodes[&n].mode & 0o170000 == 0o140000 => match self.system {
-                System::Linux => Err("ENXIO"),
-                System::Mac => Err("EOPNOTSUPP"),
-                System::Windows => Ok(place),
-            },
+            Place::Node(n) if self.disk.nodes[&n].mode & 0o170000 == 0o140000 => {
+                self.rules().opens_sockets.map_or(Ok(place), Err)
+            }
             _ => Ok(place),
         }
     }
 
     /// A name to be made. That it is taken comes before that the directory may not be written to.
     pub(crate) fn new_name<'a>(&self, path: &'a str) -> Result<(crate::disk::Node, &'a str), Error> {
-        match self.disk.find_nofollow(path) {
-            Ok(Place::Node(crate::disk::ROOT)) if self.system.is_mac() => return Err("EISDIR"),
-            Ok(_) if !self.system.is_windows() => return Err("EEXIST"),
-            _ => {}
+        if let Ok(place) = self.disk.find_nofollow(path) {
+            let is_root = place == Place::Node(crate::disk::ROOT);
+            (self.rules().name_is_taken)(is_root).map_or(Ok(()), Err)?;
         }
         let (d, name) = self.in_directory(path)?;
         if self.disk.has(d, name) {
@@ -759,7 +751,7 @@ impl Machine {
     /// A name to be taken away. That there is none comes before that the directory may not be written to.
     pub(super) fn old_name<'a>(&self, path: &'a str) -> Result<(crate::disk::Node, &'a str), Error> {
         self.disk.name(path)?;
-        if !self.system.is_windows() {
+        if self.rules().looks_at_name_first {
             self.disk.find_nofollow(path)?;
         }
         self.in_directory(path)
@@ -797,7 +789,7 @@ impl Machine {
         };
         // Whoever has one of its streams open has the file.
         let (nodes, whole) = (&self.disk.nodes, |f: &crate::disk::File| f.streams.values().any(|s| *s == n));
-        let mut nodes_of_streams = nodes.iter().filter(|_| self.system.is_windows());
+        let mut nodes_of_streams = nodes.iter().filter(|_| self.rules().has_streams);
         let n = nodes_of_streams.find(|(_, f)| f.names == 0 && whole(f)).map_or(n, |(n, _)| *n);
         let streams = nodes.get(&n).map_or(vec![], |f| f.streams.values().copied().collect());
         if !is_used(n) && !streams.into_iter().any(is_used) {

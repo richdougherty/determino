@@ -198,19 +198,33 @@ class Thread:
         point = next_line_point(self.calls, into)
         return self._world.run(until={self: point}, only=[] if all else [self], hold=hold)
 
-    def back_a_line(self) -> Thread:
+    def step_out(self, *, all: bool = False, hold: Union[Hold, Iterable[Hold]] = ()) -> Ended:
+        """Runs until the current call has returned to its caller. Runs this thread alone, or with `all` threads alongside it."""
+        calls = self.calls
+        # The first is called by a method that the JVM makes up, which is of no class.
+        if len(calls) < 2 or not calls[1].class_name:
+            raise NotReached(f"{self} is in its first call, which returns to nothing: run it to its end")
+        point = Point("next", len(calls) - 1, 0)
+        return self._world.run(until={self: point}, only=[] if all else [self], hold=hold)
+
+    def reverse_next_line(self) -> Thread:
         """Steps back to the beginning of the previous source line, in the same call or its caller. From within a line, steps back
         to its beginning. Only with `world.history`."""
         return self._step_back("line")
 
-    def back_a_step(self) -> Thread:
+    def reverse_step(self) -> Thread:
         """Steps back to before the thread's last step: a memory access, a lock, or a system operation. Only with `world.history`."""
         return self._step_back("step")
+
+    def reverse_step_out(self) -> Thread:
+        """Steps back to where the current call was made: the thread stands before the call, in the method that made it. Only
+        with `world.history`."""
+        return self._step_back("call")
 
     def _step_back(self, by: str) -> Thread:
         self._world._require_history()
         if not self._world._native.goes_back(self.who, by):
-            raise NotReached(f"{self}: no earlier {by} in history")
+            raise NotReached(f"{self}: its caller is not in history" if by == "call" else f"{self}: no earlier {by} in history")
         return self
 
     def alone(self) -> Thread:

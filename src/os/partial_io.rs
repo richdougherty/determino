@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::disk::{BackgroundOp, Node, Place};
 use crate::guest::{AttributeCall, Bytes, PathCall, Request, Stop};
-use crate::os::{flags, Machine, System};
+use crate::os::{flags, Machine};
 use determino_base::clock::Clock;
 
 /// A read or a write that a thread is in the middle of. It uses the open file itself, as a [`crate::os::Call`] does.
@@ -76,7 +76,7 @@ impl Machine {
     pub(crate) fn does_half(&mut self, p: u32, t: u32, n: u32) -> Result<bool, Stop> {
         let n = n as u64;
         let Some(r) = self.next_request(p, t)? else { return Ok(false) };
-        if self.system != System::Linux || !self.ready(p, t, &r) {
+        if !self.rules().splits_file_calls || !self.ready(p, t, &r) {
             return Ok(false);
         }
         let Some(mut h) = self.half(p, t, &r) else { return Ok(false) };

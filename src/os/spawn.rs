@@ -65,11 +65,11 @@ impl Machine {
         let program = text(&l.program);
         let arguments = words(&by.bytes(t, &l.words));
         let Program::Jvm(j) = &by.program else { return Err(Stop("only a JVM starts others here".into())) };
-        let is_windows = self.system.is_windows();
+        let by_line = self.rules().has_command_lines;
         let environment = l.environment.as_ref().map_or_else(|| j.environment.clone(), |e| words(&by.bytes(t, e)));
-        let environment: Vec<_> = environment.into_iter().filter(|e| !(is_windows && e.is_empty())).collect();
+        let environment: Vec<_> = environment.into_iter().filter(|e| !(by_line && e.is_empty())).collect();
         let directory = l.directory.as_ref().map(text);
-        let found = if is_windows {
+        let found = if by_line {
             self.finds_by_line(p, &program, &j.environment, directory)
         } else {
             let found = self.finds_program(p, &program, &j.environment, directory);
@@ -89,7 +89,7 @@ impl Machine {
             self.with_process(memory, Program::Jvm(Box::new(new)))
         } else if self.programs.contains(&path) {
             self.add_scripted(&program, arguments.into_iter().map(|a| a.0).collect()) as usize
-        } else if is_windows && !path.to_lowercase().ends_with(".bat") && !path.to_lowercase().ends_with(".cmd") && {
+        } else if by_line && !path.to_lowercase().ends_with(".bat") && !path.to_lowercase().ends_with(".cmd") && {
             let bytes = self.disk.find(&path).and_then(|p| self.disk.bytes(&p).map(|b| b.starts_with(b"MZ")));
             bytes == Ok(false)
         } {
@@ -235,11 +235,11 @@ impl Machine {
         Err(wrong.unwrap_or("ENOENT"))
     }
 
-    /// Is this one of the process's children that it hasn't waited for? On Windows any process will do, and as often as
-    /// one likes.
+    /// Is this one of the process's children that it hasn't waited for? If they aren't reaped, any
+    /// process will do.
     fn is_child(&self, p: u32, n: i64) -> Option<&Process> {
         let found = self.process_of(n).map(|n| &self.processes[n]);
-        found.filter(|c| c.parent == Some(p) || self.system.is_windows())
+        found.filter(|c| c.parent == Some(p) || !self.rules().children_are_reaped)
     }
 
     /// Can the process go on that waits for the end of this one?
@@ -250,12 +250,12 @@ impl Machine {
     /// How the child ended. If that is all that the parent wants of it, nothing is left of it then.
     pub(crate) fn waited(&mut self, p: u32, n: i64, reaps: bool) -> Result<Answer, Error> {
         let status = self.is_child(p, n).ok_or("ECHILD")?.ended.expect("it is ready");
-        let is_windows = self.system.is_windows();
-        if reaps && !is_windows {
+        let rules = self.rules();
+        if reaps && rules.children_are_reaped {
             let n = self.process_of(n).expect("the same");
             self.processes[n].parent = None;
         }
-        Ok(Answer::Word((if is_windows { status } else { status & 0xff }) as i64))
+        Ok(Answer::Word((rules.exit_status)(status) as i64))
     }
 
     /// A JVM gets a Java agent, and a thread that starts it.
@@ -289,8 +289,8 @@ impl Machine {
 
     /// The process gets a signal. False: there is none of that number.
     pub fn send_signal(&mut self, p: u32, signal: i32) -> bool {
-        let is_windows = self.system.is_windows();
-        if is_windows && signal == KILL {
+        let rules = self.rules();
+        if !rules.signals_can_be_sent && signal == KILL {
             return self.kill(p);
         }
         let Some(process) = self.processes.get_mut(p as usize) else { return false };
@@ -298,15 +298,11 @@ impl Machine {
             // One that nobody has waited for yet is there.
             return process.parent.is_some();
         }
-        // Those that nobody minds, if nothing was said of them: a child's end, that it goes on, and what happens to a
-        // socket or a window.
-        let quiet: &[i32] = if self.system.is_mac() { &[16, 19, 20, 23, 28, 29] } else { &[17, 18, 23, 28] };
         match process.heeds.get(&signal) {
             Some(SignalAction::Ignores) => {}
             Some(SignalAction::Tells) => process.tells_its_code(signal),
-            None if quiet.contains(&signal) => {}
-            // Windows itself has none: C's library ends the program.
-            None => self.ends(p, if is_windows { 3 } else { 128 + signal }),
+            None if rules.quiet_signals.contains(&signal) => {}
+            None => self.ends(p, (rules.ended_by_signal)(signal)),
         }
         true
     }

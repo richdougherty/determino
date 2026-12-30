@@ -181,6 +181,18 @@ fn a_thread_goes_back_by_lines_and_by_steps() {
     assert!(h.step_back(MAIN).unwrap());
     let (_, before) = line(&h).unwrap();
     assert_ne!(line(&h), Some(("main".into(), 16)), "within the call of line 15, {before}");
+
+    // Out of the calls, to where each was made. The JVM's own call of main is left.
+    let calls = |h: &History| h.world().calls(MAIN).iter().map(|c| (c.method.clone(), c.bytecode)).collect::<Vec<_>>();
+    assert!(calls(&h).len() > 2);
+    while calls(&h).len() > 2 {
+        let before = calls(&h);
+        assert!(h.call_back(MAIN).unwrap());
+        assert_eq!(calls(&h), before[1..]);
+    }
+    assert_eq!(line(&h), Some(("main".into(), 15)));
+    let there = h.world().clone();
+    assert!(!h.call_back(MAIN).unwrap() && *h.world() == there, "no method called main");
 }
 
 #[test]

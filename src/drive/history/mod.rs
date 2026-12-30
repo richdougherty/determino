@@ -626,6 +626,17 @@ impl History {
         Ok(self.back_to(&[(vec![who], Point::Text(String::new()))])?.is_some())
     }
 
+    /// Back to where the call that a thread is in was made: it stands before that, in the method that made it. False: the call is
+    /// older than the history, or it is the thread's first.
+    pub fn call_back(&mut self, who: Who) -> Result<bool, Stop> {
+        let Some((_, methods)) = calls(&self.now, who) else { return Ok(false) };
+        let caller = methods.len().checked_sub(2).map(|n| methods[n]);
+        let at = self.now.calls(who).get(1).and_then(|c| c.bytecode);
+        let Some((caller, at)) = caller.zip(at) else { return Ok(false) };
+        let points = [(vec![who], Point::Code((who.0, who.1), caller, at))];
+        Ok(self.back_where(&points, |world, who| depth(world, who) + 1 == methods.len())?.is_some())
+    }
+
     /// How many calls a thread is in, and where the lines of their methods begin.
     fn lines_of(&self, who: Who) -> (usize, Vec<(Vec<Who>, Point)>) {
         let Some((jvm, methods)) = calls(&self.now, who) else { return (0, vec![]) };

@@ -103,6 +103,9 @@ impl World {
                 None => "no such socket".into(),
             },
             Step::Cut(from, to) => format!("nothing gets from machine {from} to machine {to}"),
+            Step::Latency(from, to, n) => {
+                format!("what machine {from} sends takes {} ms to machine {to}", n as f64 / 1e6)
+            }
             Step::Mend(from, to) => format!("what machine {from} sends gets to machine {to} again"),
             Step::Disk(m, BackgroundOp::Send(n) | BackgroundOp::Page(n, _)) => {
                 let all = self.machines.get(m as usize).map(|m| m.disk.path_of(n)).unwrap_or_default();
@@ -306,7 +309,11 @@ impl World {
         let mut out = String::new();
         for (a, b) in all.clone().flat_map(|a| all.clone().map(move |b| (a, b))).filter(|(a, b)| a != b) {
             let how = if self.network.is_cut(a, b) { "cut" } else { "open" };
-            out += &format!("link {a} {} to {b} {}: {how}\n", name(a), name(b));
+            let takes = match self.network.takes(a, b) {
+                0 => String::new(),
+                n => format!(", latency {} ms", n as f64 / 1e6),
+            };
+            out += &format!("link {a} {} to {b} {}: {how}{takes}\n", name(a), name(b));
         }
         for p in &self.network.travelling {
             let held = if self.network.is_cut(p.from, p.to) { ", held by the cut link" } else { "" };

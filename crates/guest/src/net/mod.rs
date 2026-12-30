@@ -4,6 +4,7 @@
 
 pub mod groups;
 pub use determino_base::ip;
+pub mod latency;
 pub mod sockets;
 
 use crate::net::sockets::Address;
@@ -18,6 +19,8 @@ pub struct Packet {
     pub from: u32,
     pub to: u32,
     pub what: PacketKind,
+    /// When it can arrive, on the monotonic clock of the machine that it is from. None: at once.
+    pub due: Option<i64>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -36,6 +39,8 @@ pub struct Network {
     pub travelling: Vec<Packet>,
     /// Links that are cut, from one machine to another: nothing gets through that way.
     pub cut: BTreeSet<(u32, u32)>,
+    /// Links that take time, from one machine to another: how many nanoseconds. See [`latency`].
+    pub latency: BTreeMap<(u32, u32), i64>,
     /// The addresses of names, as a name server would give them: in this order, and none for one that it doesn't know. A
     /// machine always finds itself by its own name. Names that aren't here are those of machines.
     pub names: BTreeMap<String, Vec<Ip>>,
@@ -56,7 +61,7 @@ impl std::fmt::Display for Packet {
 impl Network {
     pub fn send(&mut self, from: u32, to: u32, what: PacketKind) {
         self.sent += 1;
-        self.travelling.push(Packet { number: self.sent, from, to, what });
+        self.travelling.push(Packet { number: self.sent, from, to, what, due: None });
     }
 
     pub fn find(&self, number: u32) -> Option<&Packet> {
@@ -66,6 +71,10 @@ impl Network {
     pub fn take(&mut self, number: u32) -> Option<Packet> {
         let i = self.travelling.iter().position(|p| p.number == number)?;
         Some(self.travelling.remove(i))
+    }
+
+    pub fn takes(&self, from: u32, to: u32) -> i64 {
+        self.latency.get(&(from, to)).copied().unwrap_or(0)
     }
 
     pub fn is_cut(&self, from: u32, to: u32) -> bool {

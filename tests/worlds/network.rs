@@ -376,3 +376,58 @@ fn a_machine_is_reachable_unless_the_network_to_it_or_from_it_is_cut() {
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), "itself: true\nm1: true\nm2: false\n10.9.9.9: false\n");
 }
+
+/// The console of a client that waits so many milliseconds for a connection to a server on another machine, with this
+/// latency of the link there and of the one back.
+fn round_trip(patience: &str, there: u32, back: u32) -> (World, String) {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let mut w = World::default();
+    for (name, args) in [("server", &["server"][..]), ("client", &["client", patience])] {
+        let mut m = java_machine(name, Memory::plain(), &classes, "RoundTrip").unwrap();
+        m.set_arguments(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        w.add(m);
+    }
+    let mut w = start(w);
+    w.must_step(format!("latency 1/0/{there}000000").parse().unwrap()).unwrap();
+    w.must_step(format!("latency 0/1/{back}000000").parse().unwrap()).unwrap();
+    while w.console(0).is_empty() {
+        w.run_thread((0, 0, 0)).unwrap();
+    }
+    w.run_cooperative(u64::MAX).unwrap();
+    let console = w.console(1);
+    (w, console)
+}
+
+#[test]
+fn what_is_sent_over_a_link_with_latency_arrives_after_that_time() {
+    let (w, client) = round_trip("1000", 50, 50);
+    let expected = "a datagram and its answer: 100\nconnected: 100\nno answer yet: 90\nanswered 5: 100\n";
+    assert_eq!((client.as_str(), w.console(0).as_str()), (expected, "ready\nthe client's end: -1\n"));
+    // Each way has its own.
+    let (_, client) = round_trip("1000", 70, 5);
+    assert_eq!(client, "a datagram and its answer: 75\nconnected: 75\nanswered 5: 75\n");
+}
+
+#[test]
+fn a_timeout_shorter_than_a_round_trip_is_over_first() {
+    let (w, client) = round_trip("99", 50, 50);
+    assert_eq!(client, "a datagram and its answer: 100\nConnect timed out: 99\n");
+    assert_eq!(w.console(0), "ready\nnobody came\n");
+}
+
+#[test]
+fn what_is_on_its_way_keeps_the_latency_that_it_was_sent_with() {
+    let mut w = asks_and_answers(false);
+    w.must_step("latency 0/1/3000000000".parse().unwrap()).unwrap();
+    w.run_thread(MAIN).unwrap();
+    w.run_thread((1, 0, 0)).unwrap();
+    // More than 32 bits of nanoseconds, too; and it is none that a machine has to itself.
+    for (step, can) in [("latency 0/1/9000000000", true), ("latency 0/1/0", true), ("latency 0/0/5", false)] {
+        assert_eq!(w.step(step.parse().unwrap()).unwrap(), can, "{step}");
+    }
+    assert!(!w.step(Step::Deliver(1)).unwrap());
+    let [Step::Tick(0, cycles)] = w.can().unwrap()[..] else { panic!("{:?}", w.can()) };
+    assert_eq!(cycles, 3 * w.machines[0].counter.hertz);
+    w.must_step(Step::Tick(0, cycles)).unwrap();
+    assert_eq!(w.can().unwrap(), [Step::Deliver(1)]);
+}

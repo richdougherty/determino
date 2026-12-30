@@ -19,7 +19,7 @@ fn as_many_writes_fit_into_a_socket_with_a_path_as_into_a_real_one() {
         (28_000, 8),
         (36_000, 6),
     ] {
-        assert_eq!(212_992_usize.div_ceil(cost_by_path(bytes)), count, "{bytes}");
+        assert_eq!(212_992_usize.div_ceil((rules(System::Linux).cost_by_path)(bytes)), count, "{bytes}");
     }
 }
 

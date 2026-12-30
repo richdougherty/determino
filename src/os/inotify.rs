@@ -46,7 +46,7 @@ impl Machine {
 
     /// The name that a path ends in, for who opens it or asks about it: where links lead.
     pub(crate) fn name_in(&self, path: &str) -> Option<Name> {
-        if self.system.is_mac() {
+        if !self.rules().watchers_hear_names {
             return None;
         }
         let path = self.disk.without_links(path, true).ok()?;

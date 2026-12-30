@@ -138,8 +138,7 @@ impl Machine {
                 // A datagram goes in one piece or not at all.
                 Thing::Socket(s) => self.sockets.sockets.get(s).is_none_or(|s| s.kind == Kind::Datagram),
                 Thing::Pipe { .. } | Thing::Console => false,
-                // Windows does all that it can of a file.
-                Thing::File(_) | Thing::Real(_) => self.system.is_windows(),
+                Thing::File(_) | Thing::Real(_) => self.rules().files_are_done_whole,
                 _ => true,
             })
         };

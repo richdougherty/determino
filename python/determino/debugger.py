@@ -45,6 +45,7 @@ going on
   step (s) [TIMES]       the current thread's next steps, each a single access to memory, a lock or the system
   line (n, next) [all]   to its next line of source, over calls. With `all`, all threads go on, not only this one
   into (i) [all]         the same, but into calls
+  out (o) [all]          until the current call has returned to its caller
   until (u) POINT...     the current thread alone, until it stands at one of these
   go (g) [POINT...]      all that aren't held, until a point or a breakpoint, or until nothing can happen
                          (the current thread first leaves the point that it stands at)
@@ -67,6 +68,7 @@ what comes from outside, on the current machine
   power                  the power fails, and the machine starts again with what its disk kept
   room PAGES             its disk is full but for so many pages of 4096 bytes; `room all`: no longer
   cut N, mend N          nothing gets from this machine to machine N any more, nor back; or it does again
+  latency N SECONDS      what this machine and machine N send each other takes so long from now on; 0: no time
   kill [N], term [N]     process N ends at once; or is asked to, as by Ctrl-C. Without N: the current thread's
   faults [N | STEP]      the faults that can be done now, under NETWORK, CALL, THREAD, PROCESS and MACHINE, each with its
                          number and its step; with a number of that list or a step of it, that one is done
@@ -96,12 +98,14 @@ what changed
 points
   Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
   break (b) [POINT]      `go` stops there too; without a point: all of them. `delete N` takes one away
-  watch Class.field      a breakpoint before each write of a field, of any object
-  catch [CLASS]          `go` stops before an exception of this class is thrown, or of any; `catch off`: no longer
+  watch Class.field      a breakpoint before each write of a field, of any object; `watch changes Class.field`: before
+                         each write that gives it another value
+  catch [CLASS]          `go` stops before an exception of this class or a subclass is thrown, or any; `catch off`: no longer
   begin [NAME]           all go on until a thread of this name begins
 
 there and back
   rline (rn) [TIMES]     back to where the current thread began the line before, over calls
+  rout (ro) [TIMES]      back to where the current call was made, before it
   rstep (rs) [TIMES]     back to before its last step
   rgo (rc) [POINT...]    back to the last time that a thread stood at one of these or at a breakpoint; `rgo store Class.field`
                          is who wrote it last
@@ -714,17 +718,18 @@ class Debugger:
         self.how = [_export.Steps(self.who, n)]
         self.show_place()
 
-    def do_line(self, words: list[str], into: bool = False) -> None:
+    def do_line(self, words: list[str], how: str = "over") -> None:
         t = self.thread
-        ended = t.next_line(into, all=words == ["all"], hold=self.all_held if words else [])
+        every, hold = words == ["all"], self.all_held if words else []
+        ended = t.step_out(all=every, hold=hold) if how == "out" else t.next_line(how == "into", all=every, hold=hold)
         if not ended and not t.is_gone:
             why = self.rest_said().split("\n")[0] if ended.reason in ("idle", "blocked") else ""
-            self.say(f"did not reach another line: {why or ended.reason}; `can` shows what can happen, and `line all` allows it")
+            self.say(f"did not {'return' if how == 'out' else 'reach another line'}: {why or ended.reason}; `can` shows what can happen, and `line all` allows it")
         self.call = 0
         c = None if t.is_gone or not t.calls else t.calls[0]
         to = None if c is None or c.bytecode is None or not ended else Point("instruction", f"{c.class_name}.{c.method}", c.bytecode)
         hold = tuple(self.held_now) if words == ["all"] else None
-        self.how = [_export.NextLine(t.who, into, hold, to)]
+        self.how = [_export.NextLine(t.who, how, hold, to)]
         self.show_place()
 
     @property
@@ -732,7 +737,10 @@ class Debugger:
         return [*sorted(self.held), *sorted(self.held_parts)]
 
     def do_into(self, words: list[str]) -> None:
-        self.do_line(words, True)
+        self.do_line(words, "into")
+
+    def do_out(self, words: list[str]) -> None:
+        self.do_line(words, "out")
 
     def do_until(self, words: list[str]) -> None:
         points = self.checked(self.points_in(words))
@@ -803,7 +811,7 @@ class Debugger:
         t = self.thread
         waits = []
         how: list[_export.How] = []
-        throws = [Point("throws")] if self.catches else []
+        throws = self.caught()
         if (points or throws) and t.who not in self.held and not t.is_gone and t.is_at(*points, *throws):
             # It was stopped here before.
             can_go = t.can_go
@@ -811,18 +819,9 @@ class Debugger:
                 waits.append(t)
             if can_go:
                 how.append(_export.Steps(t.who, 1))
-        steps, is_plain = 0, not throws
-        while True:
-            ended = self.world._run_to(points_by_thread([*points, *throws]), self.all_held, max_steps=MAX_STEPS - steps,
-                                       chaos=self.chaos, past=waits)
-            steps += ended.steps
-            if not (ended.thread and ended.point in throws) or self.is_caught(ended.thread):
-                break
-            # An exception of another class: on, past it.
-            ended.thread.step()
-            steps, is_plain = steps + 1, False
-        ended.steps = steps
-        if not waits and ended.reason != "limit" and is_plain:
+        ended = self.world._run_to(points_by_thread([*points, *throws]), self.all_held, max_steps=MAX_STEPS,
+                                   chaos=self.chaos, past=waits)
+        if not waits and ended.reason != "limit" and not throws:
             found = ended.thread.who if ended.thread else None
             self.how = [*how, _export.Go(tuple(map(as_point, points)), tuple(self.held_now), self.chaos, found)]
         if ended.thread:
@@ -851,13 +850,9 @@ class Debugger:
         for d in ended.diagnostics:
             self.say(f"why: {d}")
 
-    def is_caught(self, t: Thread) -> bool:
-        """Whether the exception that the thread is about to throw is of a class that `catch` named."""
-        found = self.world._native.throws(t.who)
-        if not found:
-            return False
-        name = determino.class_name(t.process.object_at(found[0]))
-        return any(not c or name == c or name.endswith(("." + c, "$" + c)) for c in self.catches)
+    def caught(self) -> list[Point]:
+        """Where the exceptions that `catch` named are thrown."""
+        return [Point("throws", c) if c else Point("throws") for c in self.catches]
 
     def do_rgo(self, words: list[str]) -> None:
         points = [as_point(p) for p in self.checked(self.points_in(words))] or self.points
@@ -871,13 +866,19 @@ class Debugger:
 
     def do_rline(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
-            self.thread.back_a_line()
+            self.thread.reverse_next_line()
+        self.call = 0
+        self.show_place()
+
+    def do_rout(self, words: list[str]) -> None:
+        for _ in range(int(words[0]) if words else 1):
+            self.thread.reverse_step_out()
         self.call = 0
         self.show_place()
 
     def do_rstep(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
-            self.thread.back_a_step()
+            self.thread.reverse_step()
         self.call = 0
         self.show_place()
 
@@ -898,10 +899,13 @@ class Debugger:
             self.say("no breakpoints")
 
     def do_watch(self, words: list[str]) -> None:
+        kinds = ("store", "swap")
+        if words[:1] == ["changes"] and len(words) == 2:
+            kinds, words = ("changes",), words[1:]
         if len(words) != 1 or "." not in words[0]:
-            raise Refused("watch what? A field, as `watch Till.balance`")
-        self.checked([f"store {words[0]}"])
-        self.points += [p for kind in ("store", "swap") if (p := as_point(f"{kind} {words[0]}")) not in self.points]
+            raise Refused("watch what? A field, as `watch Till.balance`, or `watch changes Till.balance`")
+        self.checked([f"{kind} {words[0]}" for kind in kinds])
+        self.points += [p for kind in kinds if (p := as_point(f"{kind} {words[0]}")) not in self.points]
         self.show_points()
 
     def do_catch(self, words: list[str]) -> None:
@@ -1066,6 +1070,14 @@ class Debugger:
             if left:
                 self.who, self.number, self.call = left[0].who, left[0].who[0], 0
 
+    def do_latency(self, words: list[str]) -> None:
+        if len(words) != 2:
+            raise Refused("latency to which machine, and how long? As `latency 1 0.05`: 50 milliseconds each way")
+        other = self.other_machine(words)
+        seconds = float(words[1])
+        self.world.set_latency(self.machine, other, seconds)
+        self.says_on(self.number, "set_latency", _export.OtherMachine(other.number), seconds)
+
     def do_partition(self, words: list[str]) -> None:
         count = len(self.world.machines)
         if not words:
@@ -1225,6 +1237,7 @@ COMMANDS = {
     "step": Command(Debugger.do_step, Effect.WORLD, short=("s",)),
     "line": Command(Debugger.do_line, Effect.WORLD, short=("n", "next")),
     "into": Command(Debugger.do_into, Effect.WORLD, short=("i",)),
+    "out": Command(Debugger.do_out, Effect.WORLD, short=("o", "finish")),
     "until": Command(Debugger.do_until, Effect.WORLD, short=("u",)),
     "go": Command(Debugger.do_go, Effect.WORLD, short=("g", "c")),
     "profile": Command(Debugger.do_profile, Effect.WORLD),
@@ -1244,6 +1257,7 @@ COMMANDS = {
     "room": Command(Debugger.do_room, Effect.WORLD),
     "cut": Command(Debugger.do_cut, Effect.WORLD),
     "mend": Command(Debugger.do_mend, Effect.WORLD),
+    "latency": Command(Debugger.do_latency, Effect.WORLD),
     "kill": Command(Debugger.do_kill, Effect.WORLD),
     "term": Command(Debugger.do_term, Effect.WORLD),
     "faults": Command(Debugger.do_faults, Effect.WORLD, shows_alone=True),
@@ -1259,6 +1273,7 @@ COMMANDS = {
     "begin": Command(Debugger.do_begin, Effect.WORLD),
     # there and back
     "rline": Command(Debugger.do_rline, Effect.WORLD, short=("rn",)),
+    "rout": Command(Debugger.do_rout, Effect.WORLD, short=("ro",)),
     "rstep": Command(Debugger.do_rstep, Effect.WORLD, short=("rs",)),
     "rgo": Command(Debugger.do_rgo, Effect.WORLD, short=("rc",)),
     "back": Command(Debugger.do_back),

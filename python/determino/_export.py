@@ -42,7 +42,8 @@ class Steps(NamedTuple):
 
 class NextLine(NamedTuple):
     who: Who
-    into: bool
+    #: "over" calls, "into" them, or "out" of the one that it is in.
+    how: str
     #: Alone, or with all but these.
     hold: Optional[tuple[Union[Who, str], ...]]
     #: Where it came to.
@@ -259,10 +260,11 @@ class Python(Writer):
         elif isinstance(h, Steps):
             self.body.append(f"{self.says_who(h.who)}.step({h.times if h.times > 1 else ''})")
         elif isinstance(h, NextLine):
-            words = ["into=True"] if h.into else []
+            words = ["into=True"] if h.how == "into" else []
+            method = "step_out" if h.how == "out" else "next_line"
             if h.hold is not None:
                 words += ["all=True", *([f"hold=[{self.held(h.hold)}]"] if h.hold else [])]
-            self.body.append(f"{self.says_who(h.who)}.next_line({', '.join(words)})")
+            self.body.append(f"{self.says_who(h.who)}.{method}({', '.join(words)})")
         elif isinstance(h, Go):
             self.run(h)
         else:
@@ -271,7 +273,7 @@ class Python(Writer):
                 f"world.machines[{h.what}]" if isinstance(h.what, int) else \
                 f"world.machines[{h.what[0]}].processes[{h.what[1]}]"
             arguments = ", ".join(f"world.machines[{a.number}]" if isinstance(a, OtherMachine) else python_value(a) for a in h.arguments)
-            self.body.append(f"{what}.{h.method}({arguments})" if h.method not in ("cut", "mend") else
+            self.body.append(f"{what}.{h.method}({arguments})" if h.method not in ("cut", "mend", "set_latency") else
                              f"world.{h.method}({what}, {arguments})")
 
     def run(self, go: Go, most: Optional[int] = None, only: Iterable[Who] = ()) -> None:

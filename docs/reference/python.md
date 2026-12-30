@@ -231,6 +231,12 @@ machine 0 to 1).
 
 **`mend(a, b)`**
 
+**`set_latency(a, b, seconds)`**
+
+Sets how long traffic between two machines takes in each direction from now on; 0 removes the latency. What is
+already in transit keeps the latency it was sent with. For one direction only, use `step("latency 0/1/50000000")`: 50 milliseconds
+from machine 0 to 1.
+
 **`set_addresses(name, addresses)`**
 
 Sets what a host name resolves to on every machine from now on: addresses such as `"10.0.0.9"` or `"fd00::9"`, or machines (their
@@ -1052,14 +1058,23 @@ are the places to hold one of them at.
 Runs to the next line of source, stepping over or into calls along the way. Runs this thread alone, or with `all`
 threads alongside it.
 
-**`back_a_line()`**
+**`step_out(*, all=False, hold=())`**
+
+Runs until the current call has returned to its caller. Runs this thread alone, or with `all` threads alongside it.
+
+**`reverse_next_line()`**
 
 Steps back to the beginning of the previous source line, in the same call or its caller. From within a line, steps back
 to its beginning. Only with `world.history`.
 
-**`back_a_step()`**
+**`reverse_step()`**
 
 Steps back to before the thread's last step: a memory access, a lock, or a system operation. Only with `world.history`.
+
+**`reverse_step_out()`**
+
+Steps back to where the current call was made: the thread stands before the call, in the method that made it. Only
+with `world.history`.
 
 **`alone()`**
 

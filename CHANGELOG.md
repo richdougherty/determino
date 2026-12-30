@@ -1,5 +1,20 @@
 # Changes
 
+## 0.83.0, 30 December 2026
+
+- Links between machines can have a latency: `world.set_latency(a, b, seconds)` in Python, `world.setLatency(a, b, duration)` in Java, `latency 1 0.05` in the debugger, and the step `latency 0/1/50000000` for one direction. What is sent arrives once that time has passed, and `machine.look("links")` shows each link's latency.
+- `thread.step_out()` in Python and `out` in the debugger run until the current call has returned. `thread.reverse_step_out()`, `thread.reverseStepOut()` in JavaScript, and `rout` in the debugger go back to where the current call was made.
+- **Renamed:** `thread.back_a_line()` is `thread.reverse_next_line()`, and `thread.back_a_step()` is `thread.reverse_step()`. In JavaScript, `backALine()` is `reverseNextLine()`, and `backAStep()` is `reverseStep()`.
+- In JavaScript, `machine.referencesTo(object)` returns the addresses that hold a reference to an object, and `machine.viewsAt(address)` returns what each thread sees at an address.
+- `js/build.sh` doesn't run `wasm-opt` any more: some versions of it make a module that can't be loaded.
+
+## 0.82.0, 30 December 2026
+
+- In the debugger, `watch changes Till.balance` stops before each write that gives the field a different value.
+- In the debugger, `break blocks` stops when a thread blocks, and `catch RuntimeException` also stops before an exception of a subclass is thrown.
+- On the `power` memories too, a load takes as long after a hundred thousand stores to its location as after ten.
+- In Rust, what Linux, macOS and Windows do differently stands in one table for each system: `crates/guest/src/net/sockets/rules/` for sockets and pipes, `src/os/rules/` for processes, files and names. The code that all three share asks the table and doesn't name a system.
+
 ## 0.81.0, 30 December 2026
 
 - The debugger no longer observes each step of a run, so that long runs take less time and memory. It repeats the run when `who`, `born`, `traffic`, `changes`, or a tag first needs to know what a step did. What the commands print is the same.

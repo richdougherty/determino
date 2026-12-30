@@ -58,7 +58,7 @@ Use the last line to test on a Mac. The emulated machine uses the system of the 
 | `crates/jvm/src/jvm/`, `crates/jvm/src/compiler/` | The JVM that interprets class files, and what a JIT compiler may reorder. It knows the requests it can make, not the machine that serves them. |
 | `crates/guest/src/guest/` | The boundary between a machine and what runs on it: every request a program can make, and the answers. |
 | `crates/guest/src/net/`, `crates/guest/src/quirks.rs` | The network, and known faults of real JVMs and systems that can be switched on and off. |
-| `src/os/` | The machine: the kernel's part, which serves the requests. |
+| `src/os/` | The machine: the kernel's part, which serves the requests. `src/os/rules/` has a table for each operating system of what it does differently. `crates/guest/src/net/sockets/rules/` has the same for sockets. |
 | `crates/memory/`, `crates/disk/` | Crates of their own below the machine: a process's memory by the rules of each processor, and the disk with the file systems of each operating system. Neither knows anything of a JVM. |
 | `crates/base/` | What the others share: ZIP compression, clocks, IP addresses, the files of a JDK, `StrictMath`'s functions. It depends on none of them. |
 | `src/outside/` | Connects a machine to the real files, network and clock, and records them. |

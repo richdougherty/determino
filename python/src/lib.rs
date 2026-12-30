@@ -401,7 +401,12 @@ impl PyWorld {
     /// Back by one: "line" or "step" of a thread.
     fn goes_back(&mut self, py: Python, who: Who, by: &str) -> PyResult<bool> {
         let h = &mut self.0;
-        py.detach(|| if by == "line" { h.line_back(who) } else { h.step_back(who) }).map_err(stopped)
+        py.detach(|| match by {
+            "line" => h.line_back(who),
+            "call" => h.call_back(who),
+            _ => h.step_back(who),
+        })
+        .map_err(stopped)
     }
 
     /// What was done since the history began, a line for each.

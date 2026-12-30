@@ -171,7 +171,7 @@ impl Machine {
         }
         let done = asleep.map_or(0, |c| c.done);
         // There a signal means that the socket was closed.
-        let is_gone = self.sockets.system.is_windows() && asleep.is_some_and(|c| c.signalled);
+        let is_gone = self.rules().close_wakes_all && asleep.is_some_and(|c| c.signalled);
         let outcome = match is_gone {
             true => Err("EINTR"),
             false => self.attempt(p, t, r, open, asleep.is_some(), done as usize),
@@ -311,7 +311,7 @@ impl Machine {
             (Request::LockPart { fd, from, count, shared, waits }, _) => {
                 let has = self.locks_file((p, t), open, (*from, *count), (*shared, *waits))?;
                 // Another thread closed it meanwhile.
-                if has && !self.system.is_windows() && self.processes[p as usize].number(*fd) != Some(open) {
+                if has && !self.rules().locks_are_of_handles && self.processes[p as usize].number(*fd) != Some(open) {
                     self.unlocks_file(p, open, (*from, *count))?;
                     return Err("EBADF");
                 }
@@ -357,7 +357,7 @@ impl Machine {
                 let socket = &self.sockets.sockets[s];
                 // What stopped it is told to the next call.
                 let is_over = socket.shut_sending || socket.error.is_some();
-                if done > 0 && is_over && !self.sockets.system.is_windows() {
+                if done > 0 && is_over && self.rules().tells_partial_sends {
                     return Ok(Ok(Answer::Word(done as i64)));
                 }
                 let had = self.sockets.sockets[s].way.bytes.len();
@@ -378,8 +378,7 @@ impl Machine {
             (Request::Left { .. }, Thing::Pipe { of, .. }) => {
                 Ok(Ok(Answer::Word(self.sockets.pipes[of].pages.iter().map(|p| p.1.len() as i64).sum())))
             }
-            // Windows says where a pipe is, though it leads nowhere.
-            (Request::Seek { to: 0, from: 1, .. }, Thing::Pipe { .. }) if self.system.is_windows() => {
+            (Request::Seek { to: 0, from: 1, .. }, Thing::Pipe { .. }) if self.rules().pipes_have_a_place => {
                 Ok(Ok(Answer::Word(0)))
             }
             (Request::Seek { .. }, _) => Err("ESPIPE"),
@@ -482,14 +481,14 @@ impl Machine {
             NetCall::ConnectPath(path) => {
                 let path = self.disk.here(&whole(&text(path)))?;
                 let found = self.disk.find(&path);
-                if found.is_err() && system.is_windows() {
+                if found.is_err() && self.rules().no_name_is_refused {
                     return Err("ECONNREFUSED");
                 }
                 let Place::Node(file) = found? else {
                     return Err("ECONNREFUSED");
                 };
                 self.may(&Place::Node(file), 2)?;
-                if system.is_mac() && self.disk.nodes[&file].mode & 0o170000 != 0o140000 {
+                if self.rules().only_sockets_are_connected && self.disk.nodes[&file].mode & 0o170000 != 0o140000 {
                     return Err("ENOTSOCK");
                 }
                 Ok(self.sockets.connect_by_path(s, file)?.map(|()| Answer::Done))
