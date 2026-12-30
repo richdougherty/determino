@@ -1,5 +1,10 @@
 # Changes
 
+## 0.68.0, 30 December 2026
+
+- About 80 more of [HotSpot's intrinsics](docs/reference/emulated/compiler.md#hotspots-intrinsics) are modelled: methods of `Math`, `Integer`, `Long`, `Float`, `Double`, and `Character` that only calculate, and the check of an index. Each takes one step, besides loading its parameters and returning. If a call would throw, the JDK's Java code runs and throws.
+- `String.equals` takes one step for each load it makes, 8 bytes at a time, and no others: 12 loads for two strings of 26 characters. Comparisons of strings (`compareTo`, `equals` of strings with two bytes per character) load 8 bytes at a time as well, and `StringUTF16.getChar` and `putChar` make one access of two bytes, as HotSpot's code does.
+
 ## 0.67.0, 30 December 2026
 
 - `determino.debug(world)` opens the full-screen view on a world that a script built, or the line debugger when `line=True` or no terminal is present. The debugger starts on a thread of the program and lists a played server as `server (played by the script)`. A run that ends with the program over and only the played server waiting says so, instead of "threads wait".

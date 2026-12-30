@@ -1,0 +1,78 @@
+abs c02b9fbf4bcb4d54
+abs long 4ecf972a2511c5f2
+abs double 8a0902e6ccf7d341
+abs float afec00b6a000004d
+max 1e3efe1941ddde74
+min a4f9df85d7a9ef4
+max long 8aacdd06adb11e44
+min long 459835fa54e3d494
+max double e0a016fc631ced01
+min double a40d98196686f231
+max float 28eed6696ee94bb5
+min float 2b2d49b9eee94bb5
+add 5ae8a6134dfb9bf2 and threw 50
+subtract a1fac4c862f48a13 and threw 83
+multiply 9121fa3ef5b86872 and threw 226
+increment 2ab995ae043e7051 and threw 1
+decrement 734a570e134b840a and threw 1
+negate c6f65037ffc71111 and threw 1
+add long 9b0f74f07e0fc8fa and threw 31
+subtract long c01f41ccc145d6c5 and threw 41
+multiply long baf389165dca6e86 and threw 96
+increment long 20be354602716b6f and threw 1
+decrement long fdbf2672e41b96ac and threw 1
+negate long abd62f6da4ad8d27 and threw 1
+high a54fbf62e705cfc4
+unsigned high c8dbe6e98a687a3c
+sqrt 29baa7bfb9c3a767
+strict sqrt 29baa7bfb9c3a767
+floor 6e7fb1eaea6d8194
+ceil 60efb1eaea6d8194
+rint e34fb1eaea6d8194
+round 908c172b64ba9246
+round float 44a3f3f420000000
+fma 0.0 aa775a9d8d8525f3
+fma float 0.0 77a7b0015910915
+fma -0.0 aa775a9d8d8525f3
+fma float -0.0 77a7b0015910915
+fma 1.0 7d1a6cb5021065d1
+fma float 1.0 93dfef4495910915
+fma -1.0E300 3710513bde46efed
+fma float -Infinity f3a1aee4b66bc201
+fma 1.0E-310 81003650efb1cc9b
+fma float 0.0 77a7b0015910915
+fma NaN c48f61f0b08e79c8
+fma float NaN 12ca11989c334448
+fma Infinity 6ca56d5b2767bd1f
+fma float Infinity 3bd6432cd7e6e7b3
+signum 491000000000004d
+signum float fb9000000000004d
+copy sign c79a09171f6c3af3
+copy sign float cd660241303a690f
+bits of doubles and floats d74c17f6e9f10bd7
+bit count a80945cc31a885c1
+leading 900956c5edabd377
+trailing 496722a2a1f2529b
+reverse f920aef87536d6cc
+reverse bytes 3d18786f7c3bd297
+reverse chars ad8ada0b7821860a
+reverse shorts 47eea7b55089860a
+compress 39b773a1860ed7e2
+expand 9cfa6b0d3f1c7874
+compare 52d7840318983740
+divide 1304f2110474d17d and threw 25
+remainder 16f8244c8b65322a and threw 25
+bit count long cedf375d63e1be42
+leading long ee6f21c7a58d2ba1
+trailing long 10e9b51d9adecf4
+reverse long c6072e5be2b0150d
+reverse bytes long aaffab430d862348
+compress long 3a6a2001ef4a241d
+expand long 975636cf7e14e30e
+compare long 60d635e52844e6b0
+divide long 3608e0697ac8e850 and threw 15
+remainder long c45226bb6bbdd64b and threw 15
+characters 20f01f4e4d915ab8
+index 4c35444e440a0db7 and threw 415
+index long 68cd21fb484080e6 and threw 180
+strings 676fa706840a786b and threw 32

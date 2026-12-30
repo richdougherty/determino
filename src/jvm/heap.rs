@@ -312,6 +312,12 @@ impl Jvm {
 
     pub(super) fn element(&self, array: i64, i: i64, e: Element) -> Result<u64, Trouble> {
         match self.object(array)?.kind {
+            // A string's bytes, two for a character: there are half as many.
+            Kind::Array(n)
+                if e == Element::Char && 2 * i + 1 >= n as i64 && self.class_of(array)?.each == Element::Byte =>
+            {
+                Err(self.flavour.no_index(2 * i, n))
+            }
             Kind::Array(n) if i >= 0 && i < n as i64 => Ok(array as u64 + self.first(e) + i as u64 * e.size() as u64),
             Kind::Array(n) => Err(self.flavour.no_index(i, n)),
             _ => Err(Stop("something else as an array".into()).into()),

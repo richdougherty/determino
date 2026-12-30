@@ -266,9 +266,7 @@ fn on_arm_a_search_waits_for_the_byte_it_looks_at() {
     };
     w.run(&started).unwrap();
     let mut later = 0;
-    for method in
-        ["java.lang.StringLatin1.indexOf", "java.lang.StringLatin1.equals", "java.lang.StringCoding.countPositives"]
-    {
+    for method in ["java.lang.StringLatin1.indexOf", "java.lang.StringCoding.countPositives"] {
         for _ in 0..3 {
             let point = Point::Method(method.into());
             w.run(&Run { only: vec![MAIN], points: vec![(vec![], point)], ..Run::default() }).unwrap();
@@ -280,7 +278,7 @@ fn on_arm_a_search_waits_for_the_byte_it_looks_at() {
             }
         }
     }
-    assert_eq!(later, 45);
+    assert_eq!(later, 30);
     w.finish().unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Scans.expected"));
 }
@@ -444,4 +442,48 @@ fn on_arm_a_copys_elements_can_be_put_off_and_none_is_lost() {
     assert!(later > 5 && chosen > 2, "{later} and {chosen}");
     w.finish().unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Copying.expected"));
+}
+
+/// Numbers that are special and others, through each method that only calculates, and comparisons of strings: by the
+/// machine's own code and by the JDK's, on both JDKs.
+#[test]
+fn what_only_calculates_and_compared_strings_are_a_real_jvms_by_the_machines_code_and_by_the_jdks() {
+    let run = |mut m: determino::os::Machine, way: &str, arguments: &[String]| {
+        m.set_arguments(arguments);
+        let mut w = World::default();
+        w.add(m);
+        w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
+        let steps = w.finish().unwrap();
+        (steps, w.console(0).to_string())
+    };
+    let on_21 = || from_the_start(CLASSES, "Calculates", Memory::plain()).machines.remove(0);
+    let (own, java) = (run(on_21(), "element", &[]), run(on_21(), "off", &[]));
+    let real = include_str!("../guests/Calculates.expected");
+    assert_eq!(own.1, real);
+    assert_eq!(java.1, real);
+    assert!(own.0 * 2 < java.0, "{} and {} steps", own.0, java.0);
+    if let Some(m) = machine_25("Calculates") {
+        assert_eq!(run(m, "element", &[]).1, real);
+    }
+    // Of these a real JVM may give another last digit than StrictMath; the machine's own code and the JDK's give the same.
+    let functions = ["functions".to_string()];
+    assert_eq!(run(on_21(), "element", &functions).1, run(on_21(), "off", &functions).1);
+}
+
+/// Two strings of 26 characters: both coders, both arrays, and the bytes, 8, 8, 8 and 2 of each. Only these are steps, and
+/// what brings the two strings and takes the answer.
+#[test]
+fn two_strings_are_compared_in_a_step_for_each_load() {
+    let steps = |way: &str| {
+        let mut w = from_the_start(CLASSES, "Calculates", Memory::plain());
+        w.machines[0].set_arguments(&["same".into()]);
+        w = start(w);
+        w.must_step(format!("intrinsic 0/0/java.lang.String.equals/{way}").parse().unwrap()).unwrap();
+        let until = |point: Point| Run { only: vec![MAIN], points: vec![(vec![], point)], ..Run::default() };
+        w.run(&until(Point::Method("Calculates.same".into()))).unwrap();
+        w.run(&until(Point::Method("java.io.PrintStream.println".into()))).unwrap().1
+    };
+    let (own, java) = (steps("element"), steps("off"));
+    assert!(own <= 4 + 8 + 20, "{own} steps");
+    assert!(java > 40, "{java} steps");
 }

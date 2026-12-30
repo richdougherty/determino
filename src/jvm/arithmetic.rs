@@ -13,19 +13,19 @@ pub(crate) fn holds(c: If, a: i64, b: i64) -> bool {
     }
 }
 
-fn fl(v: i64) -> f32 {
+pub(super) fn fl(v: i64) -> f32 {
     f32::from_bits(v as u32)
 }
 
-fn db(v: i64) -> f64 {
+pub(super) fn db(v: i64) -> f64 {
     f64::from_bits(v as u64)
 }
 
-fn of_f(v: f32) -> i64 {
+pub(super) fn of_f(v: f32) -> i64 {
     v.to_bits() as i32 as i64
 }
 
-fn of_d(v: f64) -> i64 {
+pub(super) fn of_d(v: f64) -> i64 {
     v.to_bits() as i64
 }
 
@@ -66,6 +66,7 @@ pub(crate) fn calculate(ins: Ins, of: &[i64]) -> i64 {
         Ins::Convert(from, to) => converted(from, to, of[0]),
         Ins::Narrow(n) => narrowed(n, of[0]),
         Ins::Exact(f) => of_d(f.of(db(of[0]), of.get(2).map_or(0.0, |y| db(*y)))),
+        Ins::Calculate(c, asks) => c.of(asks, of),
         Ins::High => of[0] >> 32,
         Ins::Join => of[1] << 32 | of[0] as u32 as i64,
         Ins::Compare(ty, otherwise) => compared(ty, otherwise, of[0], of[1 + ty.wide() as usize]),

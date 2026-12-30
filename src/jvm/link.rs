@@ -991,9 +991,7 @@ impl Jvm {
         let to = &mut self.methods[id as usize];
         (to.code, to.bytecode, to.handlers) = (ins, bytecode, handlers);
         // Not in every JDK that has the method.
-        if file.methods[m.member.expect("the same") as usize].in_place {
-            self.own_code_for(id);
-        }
+        self.own_code_for(id, file.methods[m.member.expect("the same") as usize].in_place);
         Ok(())
     }
 

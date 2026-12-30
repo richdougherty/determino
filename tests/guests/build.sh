@@ -32,6 +32,8 @@ java -Xint -cp classes Nans > Nans.expected
 java -Xint -Dstdout.encoding=UTF-8 -cp classes Odd > Odd.expected
 java -cp classes Sums > Sums.expected
 java -cp classes Scans > Scans.expected
+# The trace of an exception that compiled code throws again and again can be left out.
+java -Xint -cp classes Calculates > Calculates.expected
 java -cp classes Coders > Coders.expected
 java -cp classes Coders ciphers > Coders-ciphers.expected
 java -cp classes Coders curve > Coders-curve.expected

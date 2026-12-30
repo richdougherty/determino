@@ -12,13 +12,17 @@ pub(crate) mod big_numbers;
 pub(crate) mod checksums;
 pub(crate) mod ciphers;
 pub(crate) mod digests;
+pub(crate) mod numbers;
 pub(crate) mod rows;
+pub(crate) mod strings;
 pub(crate) mod text_copies;
 
+use crate::jvm::flavour::Flavour;
 use crate::jvm::intrinsics::big_numbers::Number;
 use crate::jvm::intrinsics::checksums::Kind;
 use crate::jvm::intrinsics::ciphers::Cipher;
 use crate::jvm::intrinsics::digests::Digest;
+use crate::jvm::intrinsics::numbers::{Calculation, CALCULATIONS};
 use crate::jvm::link::NATIVE;
 use crate::jvm::{Element, Ins, Jvm};
 use serde::{Deserialize, Serialize};
@@ -64,6 +68,14 @@ pub enum Intrinsic {
     ArrayCopy,
     /// What it writes: element by element or all of a call at once.
     Zlib,
+    StringEqualsUtf16,
+    CompareLatin1,
+    CompareUtf16,
+    GetChar,
+    PutChar,
+    /// `String.equals` as a whole. HotSpot has none for it: it is the JDK's code with its loads alone as steps.
+    WholeStringEquals,
+    Calculation(Calculation),
 }
 
 /// How an intrinsic's method is done.
@@ -119,7 +131,10 @@ pub struct About {
     code: Option<fn(&mut Jvm, &str) -> Vec<Ins>>,
 }
 
-pub const INTRINSICS: [About; 36] = [
+/// The name of the one that is ours: its method's.
+const EQUALS: &str = "java.lang.String.equals";
+
+pub const INTRINSICS: [About; 41] = [
     About {
         intrinsic: Intrinsic::Md5,
         name: "UseMD5Intrinsics",
@@ -371,6 +386,41 @@ pub const INTRINSICS: [About; 36] = [
         more: &[],
         code: Some(|jvm, _| jvm.chars_as_text()),
     },
+    About {
+        intrinsic: Intrinsic::StringEqualsUtf16,
+        name: "_equalsU",
+        methods: &["java/lang/StringUTF16.equals([B[B)Z"],
+        more: &[],
+        code: Some(|jvm, _| jvm.same_bytes()),
+    },
+    About {
+        intrinsic: Intrinsic::CompareLatin1,
+        name: "_compareToL",
+        methods: &["java/lang/StringLatin1.compareTo([B[B)I"],
+        more: &[],
+        code: Some(|jvm, _| jvm.compared_text(Element::Byte)),
+    },
+    About {
+        intrinsic: Intrinsic::CompareUtf16,
+        name: "_compareToU",
+        methods: &["java/lang/StringUTF16.compareTo([B[B)I"],
+        more: &[],
+        code: Some(|jvm, _| jvm.compared_text(Element::Char)),
+    },
+    About {
+        intrinsic: Intrinsic::GetChar,
+        name: "_getCharStringU",
+        methods: &["java/lang/StringUTF16.getChar([BI)C"],
+        more: &[],
+        code: Some(|jvm, method| jvm.one_char(method)),
+    },
+    About {
+        intrinsic: Intrinsic::PutChar,
+        name: "_putCharStringU",
+        methods: &["java/lang/StringUTF16.putChar([BII)V"],
+        more: &[],
+        code: Some(|jvm, method| jvm.one_char(method)),
+    },
     // The two that follow are C's or an assembler's everywhere, and have no Java code.
     About {
         intrinsic: Intrinsic::ArrayCopy,
@@ -388,6 +438,14 @@ pub const INTRINSICS: [About; 36] = [
     },
 ];
 
+/// All there are: each with its name and its methods.
+fn all() -> impl Iterator<Item = (Intrinsic, &'static str, &'static [&'static str])> {
+    let calculations =
+        CALCULATIONS.iter().map(|(c, name, method)| (Intrinsic::Calculation(*c), *name, std::slice::from_ref(method)));
+    let ours = (Intrinsic::WholeStringEquals, EQUALS, &["java/lang/String.equals(Ljava/lang/Object;)Z"][..]);
+    INTRINSICS.iter().map(|a| (a.intrinsic, a.name, a.methods)).chain(calculations).chain([ours])
+}
+
 impl Intrinsic {
     /// Whether it can be done in this way.
     pub fn has(self, way: Way) -> bool {
@@ -395,15 +453,15 @@ impl Intrinsic {
     }
 
     pub fn name(self) -> &'static str {
-        INTRINSICS.iter().find(|a| a.intrinsic == self).expect("each has a row").name
+        all().find(|a| a.0 == self).expect("each has a row").1
     }
 
-    /// By HotSpot's option for it, or by one of its methods, as in `sun.security.provider.SHA2.implCompress0`.
+    /// By HotSpot's option for it, or by one of its methods, as in `sun.security.provider.SHA2.implCompress0`. Of several
+    /// methods with one name, as `Math.abs` has, the first: the others go by HotSpot's names.
     pub fn named(name: &str) -> Result<Intrinsic, String> {
         let is_method = |m: &&str| m.split('(').next().is_some_and(|m| m.replace('/', ".") == name);
-        let is = |a: &&About| a.name == name || a.methods.iter().any(is_method);
-        INTRINSICS.iter().find(is).map(|a| a.intrinsic).ok_or_else(|| {
-            let all: Vec<_> = INTRINSICS.iter().map(|a| a.name).collect();
+        all().find(|a| a.1 == name || a.2.iter().any(is_method)).map(|a| a.0).ok_or_else(|| {
+            let all: Vec<_> = all().map(|a| a.1).collect();
             format!("there is no intrinsic {name}: {}", all.join(", "))
         })
     }
@@ -418,22 +476,29 @@ impl Intrinsic {
             _ => return None,
         };
         let has_option = !text.starts_with("DisableIntrinsic=");
-        let a = INTRINSICS.iter().find(|a| a.name == name && a.name.starts_with('_') != has_option)?;
-        a.code?;
-        Some((a.intrinsic, way))
+        let found = all().find(|a| a.1 == name && a.1 != EQUALS && a.1.starts_with('_') != has_option)?.0;
+        (!matches!(found, Intrinsic::ArrayCopy | Intrinsic::Zlib)).then_some((found, way))
+    }
+
+    /// Whether compiled code has it in place, or what comes to the same: the compiler looks at the JDK's Java code then.
+    pub(crate) fn is_seen_through(self) -> bool {
+        matches!(
+            self,
+            Intrinsic::Calculation(_) | Intrinsic::WholeStringEquals | Intrinsic::GetChar | Intrinsic::PutChar
+        )
     }
 }
 
 impl Jvm {
     /// Says how one is done, or all of them that can be done so. It counts from the next call on: who is in such a method goes on as it began.
     pub(crate) fn has_intrinsic(&mut self, which: Option<Intrinsic>, way: Way) {
-        let these = INTRINSICS.iter().map(|a| a.intrinsic).filter(|i| which.is_none_or(|w| w == *i) && i.has(way));
+        let these = all().map(|a| a.0).filter(|i| which.is_none_or(|w| w == *i) && i.has(way));
         self.ways.extend(these.map(|i| (i, way)));
     }
 
     /// Each by its name, and how it is done.
     pub fn intrinsics(&self) -> Vec<(&'static str, &'static str)> {
-        INTRINSICS.iter().map(|a| (a.name, self.way_of(a.intrinsic).name())).collect()
+        all().map(|a| (a.1, self.way_of(a.0).name())).collect()
     }
 
     pub(crate) fn way_of(&self, i: Intrinsic) -> Way {
@@ -445,17 +510,25 @@ impl Jvm {
         self.methods[method as usize].is_own
     }
 
-    /// For a method of the JDK's that gets its code now: HotSpot's in its place, if that is here.
-    pub(crate) fn own_code_for(&mut self, id: u32) {
+    /// For a method of the JDK's that gets its code now: HotSpot's in its place, if that is here. `marked`: whether the JDK
+    /// says of it that a JVM may have one.
+    pub(crate) fn own_code_for(&mut self, id: u32, marked: bool) {
         let m = &self.methods[id as usize];
-        let Some(about) = INTRINSICS.iter().find(|a| a.methods.contains(&&*m.name)) else { return };
-        let Some(code) = about.code else { return };
-        if !self.is_jdks(m.class) {
+        let Some(which) = all().find(|a| a.2.contains(&&*m.name)).map(|a| a.0) else { return };
+        if !self.is_jdks(m.class) || marked == (which == Intrinsic::WholeStringEquals) {
             return;
         }
-        let mut own = m.clone();
+        let name = m.name.clone();
+        let code = match which {
+            Intrinsic::Calculation(c) => Some(c.code(self, id)),
+            // Another JVM's class library compares in another way.
+            Intrinsic::WholeStringEquals if self.flavour == Flavour::HotSpot => self.same_text(id),
+            i => INTRINSICS.iter().find(|a| a.intrinsic == i).and_then(|a| a.code).map(|code| code(self, &name)),
+        };
+        let Some(code) = code else { return };
+        let mut own = self.methods[id as usize].clone();
         (own.member, own.is_own) = (None, true);
-        own.code = code(self, &own.name);
+        own.code = code;
         let set = own.code.iter().filter_map(|i| match i {
             SetLocal(l) => Some(*l as u32 + 1),
             SetLocalWide(l) => Some(*l as u32 + 2),
@@ -464,7 +537,7 @@ impl Jvm {
         own.locals = set.fold(own.arguments, u32::max);
         let n = self.methods.len() as u32;
         self.methods.push(own);
-        self.methods[id as usize].instead = Some((about.intrinsic, n));
+        self.methods[id as usize].instead = Some((which, n));
     }
 
     /// The code of a native method that HotSpot has some of its own for, if this is one: there is no other here.
