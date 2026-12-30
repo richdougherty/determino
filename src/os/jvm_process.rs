@@ -66,7 +66,10 @@ impl Process {
     /// Of a JVM: how one of its intrinsics is done from the next call on; none: all of them.
     pub fn intrinsic(&mut self, which: Option<Intrinsic>, way: Way) -> bool {
         let Program::Jvm(j) = &mut self.program else { return false };
-        let can = which.is_none_or(|i| i.has(way));
+        let can = match which {
+            Some(i) => j.can_have(i, way),
+            None => way != Way::Compiled || j.flavour == super::Flavour::OpenJ9,
+        };
         if can {
             j.has_intrinsic(which, way);
         }

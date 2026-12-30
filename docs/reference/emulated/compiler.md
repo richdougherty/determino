@@ -100,6 +100,8 @@ In the code: `src/compiler/mod.rs`, `src/compiler/quick.rs`, `src/compiler/graph
 
 ## HotSpot's intrinsics
 
+This section is about HotSpot. OpenJ9 has [its own list](openj9.md#its-intrinsics).
+
 The JDK marks some of its Java methods `@IntrinsicCandidate`: HotSpot may run code of its own in their place, an intrinsic. The machine has intrinsics for several of these:
 
 | HotSpot's option | Method | What it does |
@@ -183,11 +185,11 @@ For the three sums, a script can also choose how much of the array one step load
 
 Two more operations support `"whole"`, even though they are native code everywhere and cannot be switched off: `"java.lang.System.arraycopy"` for primitive arrays (where all loads happen in one step and all stores in another), and `"zlib"` (what `Inflater` writes). Startup in a program with many libraries consists mostly of these: call `machine.intrinsic("all", steps="whole")` before startup, and `steps="element"` where the test begins.
 
-To switch an intrinsic off in Python, call `machine.intrinsic("UseSHA256Intrinsics", on=False)`. The name can also be a method (`"sun.security.provider.SHA2.implCompress0"`) or `"all"`. `machine.intrinsics` is a dict mapping each name to its mode: `"element"`, `"word"`, `"whole"`, `"vector"`, or `"off"`. In Java, use `machine.intrinsic(name, false)` and `machine.intrinsics()`. A process has the same calls as a machine.
+To switch an intrinsic off in Python, call `machine.intrinsic("UseSHA256Intrinsics", on=False)`. The name can also be a method (`"sun.security.provider.SHA2.implCompress0"`) or `"all"`. `machine.intrinsics` is a dict mapping each name to its mode: `"element"`, `"word"`, `"whole"`, `"vector"`, or `"off"`, and on OpenJ9 also `"compiled"`. In Java, use `machine.intrinsic(name, false)` and `machine.intrinsics()`. A process has the same calls as a machine.
 
 A change takes effect from the next call to the method; any call under way continues as it began. You can toggle intrinsics at any time in a run, such as turning them off when the program reaches `main` or the part under test. To turn one off from the start, pass HotSpot's own option, `options=["-XX:-UseSHA256Intrinsics"]` (Java: `.options("-XX:-UseSHA256Intrinsics")`), or `-XX:DisableIntrinsic=_countPositives` for intrinsics without an option. A Java process started by a program inherits what its parent has, or the option.
 
-The step is `intrinsic m/p/NAME/element`, or ending with `/word`, `/whole`, `/vector`, or `/off`, with `NAME` as above or `all`.
+The step is `intrinsic m/p/NAME/element`, or ending with `/word`, `/whole`, `/vector`, `/compiled`, or `/off`, with `NAME` as above or `all`.
 
 ## Vector instructions
 

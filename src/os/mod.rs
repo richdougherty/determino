@@ -21,6 +21,7 @@ pub mod thread_info;
 pub mod windows;
 
 pub use crate::guest::calls::flags;
+pub use faults::FileChange;
 pub(crate) use open::MOST_OPEN;
 pub use open::{Call, Open, Thing};
 pub use process::{Body, Process, Program, Thread};

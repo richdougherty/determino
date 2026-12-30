@@ -200,7 +200,7 @@ A `NullPointerException` thrown by the JVM prints what HotSpot prints, for examp
 
 - The JDK's native methods are implemented by class, name, and signature in a single table shared across all JDK versions. A few methods with Java bodies are implemented the same way.
 - Returning from a native method executes a full fence, matching HotSpot's native call wrapper. Methods marked `@IntrinsicCandidate` have no fence, since HotSpot may compile them in place. `park` and `unpark` carry that annotation too, but keep the fence: HotSpot 21 was seen to call them.
-- For some Java methods marked `@IntrinsicCandidate`, the machine uses its own code, matching HotSpot: see [HotSpot's intrinsics](compiler.md#hotspots-intrinsics).
+- For some Java methods marked `@IntrinsicCandidate`, the machine uses its own code, matching HotSpot: see [HotSpot's intrinsics](compiler.md#hotspots-intrinsics). OpenJ9 has [fewer](openj9.md#its-intrinsics).
 - The JDK's native libraries count as linked into the JVM. A native method that is not implemented stops the run with `NotModelled`.
 
 ## Object layout

@@ -1,5 +1,28 @@
 # Changes
 
+## 0.79.0, 30 December 2026
+
+- **OpenJ9:** a machine with `jvm="openj9"` has [OpenJ9's intrinsics](docs/reference/emulated/openj9.md#its-intrinsics) instead of HotSpot's. Its interpreter runs the JDK's Java code, and its compiled code has OpenJ9's own code for the methods that OpenJ9 has code for on that processor. `machine.intrinsics` reports these as `"compiled"`. Startup takes more steps: `machine.intrinsic("all")` turns HotSpot's code on for parts of a run not under test.
+- In Rust and JavaScript, `History::for_each_hit` lists every time from now to the end of a history that a thread stands at one of the given points, in one pass. Runs with many points on fields are faster.
+- In Rust, `History::replay_with` returns the world with the notes of `observe` or `detect_races`, by repeating the run from where the history begins. A debugger can leave both off until they are needed.
+- **JavaScript:** `world.races()` and `world.lostUpdates()`. With a history, they cover the whole run without `detectRaces()` beforehand.
+- The history of a long observed run takes less time and memory. Its saved worlds share most of the record of who stored each value.
+
+## 0.78.0, 30 December 2026
+
+- File names on an emulated Windows [match a real Windows Server 2025](docs/reference/emulated/windows.md#files) in more cases: 8.3 short names such as `LONGER~1.HTM`, paths normalized as text before lookup (`missing\..\a.txt`), NTFS's own table for upper and lower case, `::$INDEX_ALLOCATION`, `\\localhost\C$\`, `NUL`, and the paths that `File.getCanonicalPath` rejects. On an emulated macOS, `Path.toRealPath` accepts `a.txt/..`.
+- Libraries with their own DNS resolver, such as Netty's, start on an emulated Windows.
+- The [point](docs/reference/points-and-steps.md#points) `"changes Till.balance"` stops a run before a store that gives a field a different value. In Java, use `Point.place("Till.balance", "changes")`.
+- Python, JavaScript, and Rust read points written as text by the same rules.
+
+## 0.77.0, 30 December 2026
+
+- `world.each_failed_syscall(outcome)` runs the world once for each system call that changes a file, with only [that call failing](docs/guides/failures.md#fail-each-file-call-in-turn), and lists the runs whose outcome differs. With `error="disk_full"`, the disk fills up during the call. This finds programs that ignore how much a write wrote.
+- `machine.each_power_cut(directory, outcome)` [cuts the power](docs/guides/power-cuts.md#cut-the-power-before-each-file-call) before each system call that changes a file in a directory, and tries every state that the disk can have kept.
+- The point `"changes file /data/"` stops a run before a system call that changes a file. `thread.file_syscall` says what the call does. In Java, use `Point.changesFile("/data/")`.
+- **JavaScript:** the [js](js) binding provides determino as WebAssembly for browsers and Node. It supports worlds, runs to points, threads and their calls, fields as each thread sees them, history, saved worlds, and servers that the script plays. It needs no file system: the JDK and the class files are given as bytes. `make js` builds and tests it. It is not published yet.
+- In Rust: `java_machine_of` creates a machine from files in memory, and `Image::of_files` creates a JDK. `World::write`, `History::write`, and `History::read` use a stream instead of a path. `Point::read` reads a point as people write it.
+
 ## 0.76.0, 30 December 2026
 
 - [`world.lost_updates()`](docs/guides/tests.md#list-the-updates-that-can-be-lost) lists updates that another thread's write can undo, although every access is volatile or under a lock: `count++` on a volatile field, or a value read by one `synchronized` method and written by another. In Java, use `world.lostUpdates()`.

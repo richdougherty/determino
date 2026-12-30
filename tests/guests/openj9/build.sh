@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 javac -nowarn -g:lines -d classes ./*.java
 [ -n "$OPENJ9" ] || exit 0
-for g in Tells OneThread Removes; do
+for g in Tells OneThread Removes Uses; do
   "$OPENJ9/bin/java" -Xdump:none -cp classes $g > $g.expected
 done
 # With OPENJ9_25, one of 25.

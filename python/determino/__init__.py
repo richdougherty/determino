@@ -23,11 +23,12 @@ from ._determino import CHOICES, COMPONENTS
 from ._errors import DeterminoError, NotModelled, NotReached
 from ._kept import kept
 from ._machine import Machine
-from ._points import (ENDS, Point, begins, creates, instruction, line, method, place, reads_socket, returns, says, text, throws,
+from ._points import (ENDS, Point, begins, changes_file, creates, instruction, line, method, place, reads_socket, returns, says, text, throws,
                       writes_socket)
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
 from ._dropped import DroppedReplies, DroppedReply, Reply
+from ._failed import FailedSyscall, FailedSyscalls, FileSyscall, PowerCut, PowerCuts
 from ._served import Connection, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._scripted import File, ScriptedProcess
@@ -56,11 +57,12 @@ def debug(world: World, source: Optional[str] = None, *, line: bool = False) -> 
 
 __all__ = [
     "Access", "AccessSummary", "Accesses", "Array", "CHOICES", "COMPONENTS", "Call", "Clearable", "Compiled", "Conflict",
-    "Connection", "DeterminoError", "DroppedReplies", "DroppedReply", "ENDS", "Ended", "Fault", "File", "Hold", "IdleLocal",
-    "LostUpdate", "Machine", "NotModelled", "NotReached", "Object", "Point", "Process", "Profile", "Race", "Replayed", "Reply",
-    "Rest", "ScriptedProcess", "Server", "Steps", "Thread", "Traffic", "View", "Views", "Waits", "Way", "World", "address",
-    "begins", "class_name", "creates", "debug", "fields", "instruction", "kept", "line", "lines", "method", "mysql_packets",
-    "place", "reads_socket", "returns", "says", "text", "throws", "writes_socket",
+    "Connection", "DeterminoError", "DroppedReplies", "DroppedReply", "ENDS", "Ended", "FailedSyscall", "FailedSyscalls", "Fault",
+    "File", "FileSyscall", "Hold", "IdleLocal", "LostUpdate", "Machine", "NotModelled", "NotReached", "Object", "Point", "PowerCut",
+    "PowerCuts", "Process", "Profile", "Race", "Replayed", "Reply", "Rest", "ScriptedProcess", "Server", "Steps", "Thread",
+    "Traffic", "View", "Views", "Waits", "Way", "World", "address", "begins", "changes_file", "class_name", "creates", "debug",
+    "fields", "instruction", "kept", "line", "lines", "method", "mysql_packets", "place", "reads_socket", "returns", "says",
+    "text", "throws", "writes_socket",
 ]
 
 # The private modules only divide the source: users see one module.

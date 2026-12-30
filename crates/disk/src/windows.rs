@@ -5,46 +5,179 @@
 
 use crate::Error;
 
-/// The path as the disk has it. Simple: one drive, C, and its root is where every process is.
-pub fn inside(path: &str) -> Result<String, Error> {
-    let plain = path.strip_prefix(r"\\?\").or(path.strip_prefix(r"\\.\"));
-    let as_it_is = plain.is_some();
-    let path = plain.unwrap_or(path);
-    if plain.is_none() && path.starts_with(r"\\") {
-        return Err("ENOSHARE");
-    }
-    let below = match path.as_bytes() {
-        [b'c' | b'C', b':', ..] => &path[2..],
-        [d, b':', ..] if d.is_ascii_alphabetic() && path.len() == 2 => return Err("ENOTDIR"),
-        [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic() => return Err("ENOTDIR"),
-        _ => path,
+/// A path that Windows has tidied: the names in it, and whether it says that it is a directory's.
+struct Tidy<'a> {
+    names: Vec<&'a str>,
+    is_directory: bool,
+}
+
+/// What `GetFullPathName` makes of a path, before any file is looked at: `.` goes, and `..` with the name before it, whether
+/// or not that is there. A name in the middle loses one point at its end, the last loses all points and blanks. After
+/// `\\?\` everything is meant as it is. Simple: one drive, C, which this computer also shares as `C$`.
+fn tidy(path: &str) -> Result<Tidy<'_>, Error> {
+    let exact = path.strip_prefix(r"\\?\");
+    let below = match exact.or(path.strip_prefix(r"\\.\")) {
+        Some(path) => path,
+        None if path.starts_with(r"\\") || path.starts_with("//") => {
+            let mut parts = path[2..].splitn(3, ['\\', '/']);
+            let (host, share) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            if !(host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1") || !share.eq_ignore_ascii_case("c$") {
+                return Err("ENOSHARE");
+            }
+            parts.next().unwrap_or("")
+        }
+        None => path,
     };
-    let is_end = |c: char| c == '\\' || (c == '/' && !as_it_is);
-    let mut out = String::new();
-    let mut names = below.split(is_end).peekable();
-    while let Some(name) = names.next() {
-        // Only the last can have a second part.
-        let (file, more) = match crate::streams::split(name).filter(|_| names.peek().is_none()) {
-            Some((file, stream)) => (file, stream),
-            None => (name, ""),
+    let below = match below.as_bytes() {
+        [b'c' | b'C', b':', ..] => &below[2..],
+        [d, b':', ..] if d.is_ascii_alphabetic() && below.len() == 2 => return Err("ENOTDIR"),
+        [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic() => return Err("ENOTDIR"),
+        _ => below,
+    };
+    if exact.is_some() {
+        let names = below.split('\\').filter(|n| !n.is_empty()).collect();
+        return Ok(Tidy { names, is_directory: below.ends_with('\\') });
+    }
+    let is_end = |c: char| c == '\\' || c == '/';
+    let all: Vec<&str> = below.split(is_end).filter(|n| !n.is_empty()).collect();
+    let (mut names, mut is_directory) = (Vec::new(), below.ends_with(is_end));
+    for (i, name) in all.iter().enumerate() {
+        let one_less = name.strip_suffix('.').filter(|n| !n.ends_with('.'));
+        let name = match *name {
+            "." => continue,
+            ".." => {
+                names.pop();
+                continue;
+            }
+            name if i + 1 == all.len() && !is_directory => name.trim_end_matches(['.', ' ']),
+            name => one_less.unwrap_or(name),
         };
+        if name.is_empty() {
+            is_directory = true;
+        } else {
+            names.push(name);
+        }
+    }
+    Ok(Tidy { names, is_directory })
+}
+
+/// Is that a name for the device that forgets everything? It has it in every directory.
+pub fn is_nul(name: &str) -> bool {
+    name.strip_suffix(':').unwrap_or(name).eq_ignore_ascii_case("nul")
+}
+
+/// The path as the disk has it.
+pub fn inside(path: &str) -> Result<String, Error> {
+    let Tidy { names, mut is_directory } = tidy(path)?;
+    let mut out = String::new();
+    for (i, name) in names.iter().enumerate() {
+        let is_last = i + 1 == names.len();
+        if is_last && is_nul(name) {
+            return Ok(out + "/" + name.trim_end_matches(':'));
+        }
+        // A directory's own list of names can be meant by its name, too.
+        let cut = [":$i30:$index_allocation", "::$index_allocation"].iter().find_map(|end| {
+            let at = name.len().checked_sub(end.len()).filter(|at| *at > 0)?;
+            name.get(at..).filter(|e| e.eq_ignore_ascii_case(end)).map(|_| &name[..at])
+        });
+        is_directory |= cut.is_some() && is_last;
+        let name = cut.unwrap_or(name);
+        // Only the last can have a second part.
+        let (file, more) = crate::streams::split(name).filter(|_| is_last).unwrap_or((name, ""));
         let is_wrong = |c: char| c < ' ' || "<>\"|?*:/".contains(c);
         if file.chars().chain(more.chars()).any(is_wrong) || name.ends_with(':') {
             return Err("ENONAME");
         }
-        let name = if more.is_empty() { file.to_string() } else { format!("{file}:{more}") };
-        let name = &name[..];
-        // Its last points and blanks aren't part of a name, but for these two.
-        let name = if as_it_is || name == "." || name == ".." { name } else { name.trim_end_matches(['.', ' ']) };
-        if !name.is_empty() {
-            out += "/";
-            out += name;
+        out = out + "/" + file;
+        if !more.is_empty() {
+            out = out + ":" + more;
         }
     }
-    if out.is_empty() || (below.ends_with(is_end) && !out.ends_with('/')) {
+    if out.is_empty() || is_directory {
         out += "/";
     }
     Ok(out)
+}
+
+/// What a path of which `File.getCanonicalPath` is asked leads to.
+pub enum Canonical {
+    Nul(String),
+    /// On the disk, and whether it is said that it is a directory's by a last name that is nothing but points and blanks.
+    Path(String, bool),
+}
+
+/// The path that `File.getCanonicalPath` looks for: that takes almost any letters in a name, but neither a second part
+/// nor points at its end.
+pub fn canonical(path: &str) -> Result<Canonical, Error> {
+    let Tidy { names, is_directory } = tidy(path)?;
+    if let Some(name) = names.last().filter(|n| is_nul(n)) {
+        return Ok(Canonical::Nul(format!(r"\\.\{}", name.trim_end_matches(':'))));
+    }
+    if names.iter().any(|n| n.ends_with('.') || n.contains([':', '*', '?']) || n.contains(|c| c < ' ')) {
+        return Err("ENONAME");
+    }
+    let ends = path.ends_with(['.', ' ']) && is_directory && !names.is_empty();
+    Ok(Canonical::Path(names.iter().map(|n| format!("/{n}")).collect(), ends))
+}
+
+/// Does a name fit one that is looked for, in which `<` stands for any letters, `>` for any one, and `"` for a point?
+/// `FindFirstFile` takes them so, as it does `*` and `?`.
+pub fn fits(name: &str, asked: &str) -> bool {
+    let Some(first) = asked.chars().next() else { return name.is_empty() };
+    let (rest, mut left) = (&asked[first.len_utf8()..], name.chars());
+    let next = left.next();
+    match first {
+        '<' => name.char_indices().map(|c| c.0).chain([name.len()]).any(|at| fits(&name[at..], rest)),
+        '>' => fits(left.as_str(), rest),
+        '"' if next.is_none() => fits("", rest),
+        '"' => next == Some('.') && fits(left.as_str(), rest),
+        c => next == Some(c) && fits(left.as_str(), rest),
+    }
+}
+
+/// The names of eight letters and three that a directory's files have besides their own, for programs of old. In the order
+/// in which the files got there. None for who has such a name already.
+///
+/// Known from what a Windows Server 2025 gave. Simple: a letter that isn't ASCII is left out.
+pub fn short_names<'a>(names: &[&'a str]) -> Vec<(String, &'a str)> {
+    let is_plain = |c: char| c.is_ascii_graphic() && !"+,;=[].".contains(c);
+    let fits = |n: &str, most: usize| n.len() <= most && n.chars().all(is_plain);
+    let is_short = |n: &str| match n.split_once('.') {
+        None => fits(n, 8),
+        Some((file, kind)) => !file.is_empty() && !kind.is_empty() && fits(file, 8) && fits(kind, 3),
+    };
+    let mut out: Vec<(String, &str)> = Vec::new();
+    for name in names.iter().filter(|n| !is_short(n)) {
+        let whole = name.trim_start_matches(['.', ' ']);
+        let (file, kind) = whole.rsplit_once('.').unwrap_or((whole, ""));
+        let tidy = |n: &str, most: usize| -> String {
+            let kept = n.chars().filter(|c| c.is_ascii_graphic() && *c != '.');
+            kept.map(|c| if is_plain(c) { c.to_ascii_uppercase() } else { '_' }).take(most).collect()
+        };
+        let (file, kind) = (tidy(file, 6), tidy(kind, 3));
+        let end = if kind.is_empty() { kind } else { format!(".{kind}") };
+        let sum = format!("{:04X}", sum(name));
+        let hashed = format!("{}{sum}", &file[..file.len().min(2)]);
+        // Four by number; then the sum over the whole name comes in.
+        let first = if file.len() < 3 { &hashed } else { &file };
+        let all = (1..5).map(|n| (first, n)).chain((1..10).map(|n| (&hashed, n)));
+        let free = all
+            .map(|(file, n)| format!("{file}~{n}{end}"))
+            .find(|short| !names.iter().any(|n| n.eq_ignore_ascii_case(short)) && !out.iter().any(|o| o.0 == *short));
+        out.extend(free.map(|short| (short, *name)));
+    }
+    out
+}
+
+/// The sum over a name that NTFS puts into its short one: four digits.
+fn sum(name: &str) -> u16 {
+    let sum = name.encode_utf16().fold(0u16, |sum, c| sum.wrapping_mul(0x25).wrapping_add(c));
+    let times = (sum as u32).wrapping_mul(314_159_269);
+    let size = if times >> 31 == 1 { times.wrapping_neg() } else { times };
+    let whole = ((size as u64 * 1_152_921_497) >> 60) as u32;
+    let left = size.wrapping_sub(whole.wrapping_mul(1_000_000_007)) as u16;
+    // Its digits come from the last to the first.
+    (left & 0xf000) >> 12 | (left & 0xf00) >> 4 | (left & 0xf0) << 4 | (left & 0xf) << 12
 }
 
 /// A path that doesn't say from where is meant from this directory.
@@ -263,7 +396,19 @@ mod tests {
             (r"C:\", Ok("/")),
             ("a", Ok("/a")),
             (r"C:\tmp\", Ok("/tmp/")),
-            (r"\tmp\..\a", Ok("/tmp/../a")),
+            (r"\tmp\..\a", Ok("/a")),
+            // What a real Windows Server 2025 did, by File and Files of a JDK 21.
+            (r"C:\none\..\a", Ok("/a")),
+            (r"\a.txt\.", Ok("/a.txt")),
+            (r"\..\..\a", Ok("/a")),
+            (r"\sub.\a", Ok("/sub/a")),
+            (r"\sub...\a", Ok("/sub.../a")),
+            (r"\sub \a", Ok("/sub /a")),
+            (r"\sub\...", Ok("/sub/")),
+            (r"\sub::$Index_Allocation\a", Ok("/sub/a")),
+            (r"\sub:$I30:$INDEX_ALLOCATION", Ok("/sub/")),
+            (r"\sub\nul:", Ok("/sub/nul")),
+            (r"\\localhost\C$\a", Ok("/a")),
             (r"D:\a", Err("ENOTDIR")),
             (r"C:\a*b", Err("ENONAME")),
             (r"\\server\share", Err("ENOSHARE")),
@@ -271,6 +416,49 @@ mod tests {
             assert_eq!(inside(path), there.map(String::from), "{path}");
         }
         assert_eq!((outside("/tmp/a"), outside("/")), (r"C:\tmp\a".into(), r"C:\".into()));
+    }
+
+    #[test]
+    fn short_names_are_as_a_windows_server_2025_gave_them() {
+        let names = [
+            "longer-name.html",
+            "longer-name2.html",
+            "longer-name3.html",
+            "longer-name4.html",
+            "longer-name5.html",
+            "longer-name6.html",
+            "a.b.c",
+            "x.properties",
+            "中文.txt",
+            "café.txt",
+            ".git",
+            "..leading",
+            "a+b,c;d=e[f].txt",
+            "a~b.html",
+            "noextension-at-all",
+            "short.html",
+            "trailing~1",
+            "two.dots.txt",
+            "with space.txt",
+            "web.config",
+            "id_rsa",
+            "Mixed.Txt",
+            "WEB-INF",
+            "~a",
+            "12345678.123",
+            "123456789.123",
+        ];
+        let short: Vec<_> = short_names(&names).into_iter().map(|n| n.0).collect();
+        let real = "LONGER~1.HTM LONGER~2.HTM LONGER~3.HTM LONGER~4.HTM LO5964~1.HTM LO22EF~1.HTM AB6162~1.C X58BF~1.PRO \
+                    695F~1.TXT CAF~1.TXT GIT~1 LEADIN~1 A_B_C_~1.TXT A~B~1.HTM NOEXTE~1 SHORT~1.HTM TRAILI~1 TWODOT~1.TXT \
+                    WITHSP~1.TXT WEB~1.CON 123456~1.123";
+        assert_eq!(short.join(" "), real);
+    }
+
+    #[test]
+    fn some_letters_stand_for_others_where_a_name_is_looked_for() {
+        assert!(fits("sample.txt", "sample.<") && fits("sample.txt", "s>mple\"txt") && fits("sample", "sample\""));
+        assert!(!fits("sample.txt", "sample\".txt") && !fits("sample.txt", "sample.>"));
     }
 
     #[test]

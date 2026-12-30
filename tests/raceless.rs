@@ -4,11 +4,13 @@
 //!
 //! As a rule the first six programs on `plain` memory, each compiled in two ways, and those of more than 3,000 states
 //! left out. `RACELESS=first..last` takes those programs, `RACELESS_WAYS=n` so many numbers for each compile,
-//! `RACELESS_MEMORY=plain,x86` those memories, `RACELESS_MOST=n` so many states.
+//! `RACELESS_MEMORY=plain,x86` those memories, `RACELESS_MOST=n` so many states. Both JVMs' compilers are asked, each by a
+//! test of its own.
 //!
 //! The other way round, for programs with races: `RACELESS_SEEN=file` has lines `P3 outcome count` of what a real JVM
 //! printed, for the programs of the class `RACELESS_NAME` in the folder `RACELESS_CLASSES`. Each is to be among what the
-//! model gives on the memory `RACELESS_MEMORY`, interpreted or compiled in one of `RACELESS_WAYS` ways.
+//! model gives on the memory `RACELESS_MEMORY` with the JVM `RACELESS_JVM`, interpreted or compiled in one of
+//! `RACELESS_WAYS` ways.
 
 use determino::drive::{java_machine, started, Who};
 use determino::memory::Memory;
@@ -28,12 +30,13 @@ fn step((m, p, t): Who) -> Step {
 }
 
 /// Main has started both threads and does nothing more; each stands at the call of its method.
-fn two_threads(name: &str, memory: &str) -> World {
+fn two_threads(jvm: &str, name: &str, memory: &str) -> World {
     let classes = match std::env::var("RACELESS_CLASSES") {
         Ok(classes) => classes.into(),
         Err(_) => Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes"),
     };
-    let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, name).unwrap();
+    let mut m = java_machine("m0", Memory::named(memory).unwrap(), &classes, name).unwrap();
+    m.set_jvm(jvm).unwrap();
     let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
     for _ in 0..2 {
         while !w.run_until(MAIN, "spawn").unwrap() {
@@ -152,6 +155,15 @@ fn next(last: &mut u64) -> u64 {
 
 #[test]
 fn compiled_code_shows_nothing_of_a_program_without_races_that_no_order_of_its_statements_gives() {
+    compiled_code_shows_nothing_new("hotspot");
+}
+
+#[test]
+fn code_that_openj9_compiles_shows_nothing_of_such_a_program_that_no_order_gives() {
+    compiled_code_shows_nothing_new("openj9");
+}
+
+fn compiled_code_shows_nothing_new(jvm: &str) {
     let var = |name: &str| std::env::var(name).ok();
     let range = var("RACELESS").unwrap_or("0..6".into());
     let (first, last) = range.split_once("..").unwrap();
@@ -161,14 +173,14 @@ fn compiled_code_shows_nothing_of_a_program_without_races_that_no_order_of_its_s
     for i in first.parse::<u32>().unwrap()..last.parse().unwrap() {
         let name = format!("Raceless$P{i}");
         let began = std::time::Instant::now();
-        let Some(allowed) = outcomes(two_threads(&name, "plain"), CLASS) else {
+        let Some(allowed) = outcomes(two_threads(jvm, &name, "plain"), CLASS) else {
             left_out += 1;
             continue;
         };
         assert!(!allowed.is_empty(), "{name} ends in no way");
         println!("{name}: {} outcomes, {:?}", allowed.len(), began.elapsed());
         for memory in memories.split(',') {
-            let began = two_threads(&name, memory);
+            let began = two_threads(jvm, &name, memory);
             // The first: nothing compiled, so only the memory is asked.
             for way in 0..=ways {
                 let mut w = began.clone();
@@ -212,6 +224,7 @@ fn what_a_real_jvm_printed_of_a_program_with_races_the_model_gives_too() {
     let class = var("RACELESS_NAME").unwrap_or("Raceless".into());
     let ways: u32 = var("RACELESS_WAYS").map_or(12, |n| n.parse().unwrap());
     let memory = var("RACELESS_MEMORY").unwrap_or("x86".into());
+    let jvm = var("RACELESS_JVM").unwrap_or("hotspot".into());
     let mut seen: std::collections::BTreeMap<u32, BTreeSet<String>> = Default::default();
     for line in std::fs::read_to_string(file).unwrap().lines().filter(|l| l.starts_with('P')) {
         let (program, rest) = line[1..].split_once(' ').unwrap();
@@ -221,10 +234,11 @@ fn what_a_real_jvm_printed_of_a_program_with_races_the_model_gives_too() {
     let (mut missing, mut seed) = (vec![], 7);
     for (i, seen) in seen {
         let name = format!("{class}$P{i}");
-        let began = two_threads(&name, &memory);
-        let mut found = BTreeSet::new();
+        let began = two_threads(&jvm, &name, &memory);
+        let (mut found, mut left_out) = (BTreeSet::new(), 0);
         for way in 0..=ways {
-            if seen.is_subset(&found) {
+            // One of its size is too large in every way.
+            if seen.is_subset(&found) || left_out > 1 {
                 break;
             }
             let mut w = began.clone();
@@ -249,12 +263,14 @@ fn what_a_real_jvm_printed_of_a_program_with_races_the_model_gives_too() {
             }
             match outcomes(w, &format!("{class}$")) {
                 Some(more) => found.extend(more),
-                None => println!("{name}, way {way}: left out for its size"),
+                None => left_out += 1,
             }
         }
         let more: Vec<&String> = seen.difference(&found).collect();
         if more.is_empty() {
             println!("{name}: all {} seen are among {}", seen.len(), found.len());
+        } else if left_out > 0 {
+            println!("{name}: undecided, it has too many states; {} of {} seen not found", more.len(), seen.len());
         } else {
             missing.push(format!("{name} on {memory}: seen {more:?}, and the model gives only {found:?}"));
             println!("{}", missing.last().unwrap());

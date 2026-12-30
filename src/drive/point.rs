@@ -25,7 +25,8 @@ pub enum Point {
     Instruction(String, u16),
     /// Before a step that has to do with this place: `Class.field`, of whatever object, by the name of its own class or
     /// of one above that; or `Class[]`, an element of such an array. And only if the step is one of
-    /// that kind, if that isn't empty: load, store, swap, lock, try lock, unlock, wait, notify and so on.
+    /// that kind, if that isn't empty: load, store, swap, lock, try lock, unlock, wait, notify and so on; or `changes`, a store
+    /// or swap that puts another value there than the last that the thread can see.
     Place(String, String),
     /// Before a step whose description has this text.
     Text(String),
@@ -57,6 +58,8 @@ pub enum Point {
     ThrowsOf(String),
     /// Before a thread reads from a connection, or writes to one: one with this port at either end, or any.
     Socket { writes: bool, port: Option<u16> },
+    /// Before a call that changes a file whose path begins so, or makes, renames or removes it.
+    ChangesFile(String),
     /// Wherever it stands.
     Any,
 }
@@ -121,6 +124,11 @@ pub(super) fn begins(jvm: &Jvm, m: &Method, line: u16) -> Option<Vec<bool>> {
     Some((0..on.len()).map(begins).collect()).filter(|b: &Vec<bool>| b.contains(&true))
 }
 
+/// What comes after a word is apart from it.
+fn starts_a_word(rest: &str) -> bool {
+    rest.is_empty() || rest.starts_with(' ')
+}
+
 impl Point {
     /// What it is, then its words: `["line", "Main.run", "12"]`, `["place", "Main.x", "store"]`.
     pub fn parse(words: &[&str]) -> Result<Point, String> {
@@ -136,6 +144,7 @@ impl Point {
                 let port = if port.is_empty() { None } else { Some(number(port)?) };
                 Point::Socket { writes: way == "write", port }
             }
+            ["file", path] => Point::ChangesFile(path.into()),
             ["method", m, "from", caller] => Point::CalledFrom(m.into(), caller.into()),
             ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
             ["place", p, kind] => Point::Place(p.into(), kind.into()),
@@ -151,6 +160,91 @@ impl Point {
             }
             _ => return Err(format!("no point is written {words:?}")),
         })
+    }
+
+    /// As a person writes it: `Till.pay`, `Till.pay(I)V`, `Till.pay:12` or `Till:12`, `Till.pay@16`, `Pool.close from Till.pay`,
+    /// `returns Till.pay`, `throws` or `throws IllegalStateException`, `new Node`, `begins NAME`, `ends`, `says WORDS`,
+    /// `reads socket 7000`, `writes socket`, `changes file /data/`, or a kind of step and its place: `store Till.balance`, `try lock Till`.
+    pub fn read(text: &str) -> Result<Point, String> {
+        let words = Point::words_of(text)?;
+        Point::parse(&words.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+
+    /// The same, in the words that [`Point::parse`] takes.
+    pub fn words_of(text: &str) -> Result<Vec<String>, String> {
+        // The longer first, where one begins another.
+        const KINDS: [&str; 12] = [
+            "try again",
+            "try lock",
+            "changes",
+            "unlock",
+            "notify",
+            "again",
+            "store",
+            "woken",
+            "load",
+            "lock",
+            "swap",
+            "wait",
+        ];
+        let words = |all: &[&str]| Ok(all.iter().map(|w| w.to_string()).collect());
+        let text = text.trim();
+        let after = |word: &str| text.strip_prefix(word)?.strip_prefix(' ').map(str::trim);
+        let is_number = |n: &&str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        if matches!(text, "ends" | "throws") {
+            return words(&[text]);
+        }
+        if text == "begins" {
+            return words(&["begins", ""]);
+        }
+        for kind in ["begins", "new", "returns", "throws"] {
+            if let Some(name) = after(kind) {
+                return words(&[kind, name]);
+            }
+        }
+        if let Some(said) = after("says") {
+            return words(&["says", "", said]);
+        }
+        if let Some(path) = after("changes").and_then(|t| t.strip_prefix("file")).filter(|p| starts_a_word(p)) {
+            return words(&["file", path.trim()]);
+        }
+        for (said, way) in [("reads", "read"), ("writes", "write")] {
+            if let Some(port) = after(said).and_then(|t| t.strip_prefix("socket")).filter(|p| starts_a_word(p)) {
+                return words(&["socket", way, port.trim().trim_start_matches(':')]);
+            }
+            if after(way).is_some_and(|t| t.starts_with("socket")) {
+                return Err(format!("{text:?}: expected `{said} socket`, with a port after it or none"));
+            }
+        }
+        let is_name = |n: &str| n.contains('.') && !n.contains(' ');
+        if let Some((called, caller)) = text.split_once(" from ").map(|(a, b)| (a.trim(), b.trim())) {
+            if is_name(called) && is_name(caller) {
+                return words(&["method", called, "from", caller]);
+            }
+        }
+        for kind in KINDS {
+            if let Some(place) = after(kind) {
+                return words(&["place", place, kind]);
+            }
+        }
+        for kind in ["enter", "call", "invoke", "method"] {
+            if let Some(name) = after(kind) {
+                return Err(format!(
+                    "{text:?}: a method's name alone, {name:?}, is the point where a thread enters it"
+                ));
+            }
+        }
+        for (mark, kind) in [(':', "line"), ('@', "instruction")] {
+            if let Some((place, n)) = text.rsplit_once(mark).filter(|(p, n)| is_number(n) && !p.contains(' ')) {
+                return words(&[kind, place, n]);
+            }
+        }
+        if !is_name(text) {
+            return Err(format!(
+                "{text:?} is not a method, a line or a step, such as Till.pay, Till:12 or store Till.balance"
+            ));
+        }
+        words(&["method", text])
     }
 
     /// The numbers of the instructions of this method at which it is.
@@ -213,6 +307,27 @@ impl Point {
             Point::Place(..) | Point::Text(_) => (true, false),
             _ => (true, true),
         }
+    }
+
+    /// Whether a step that has to do with this place is one that a [`Point::Place`] means.
+    pub(super) fn is_touched(&self, process: &Process, touch: &Touch) -> bool {
+        let Point::Place(wanted, kind) = self else { return false };
+        if !kind.is_empty() && touch.word != kind && !(touch.changes && kind == "changes") {
+            return false;
+        }
+        let name = &touch.name;
+        // Most aren't, and most of them don't even have its last word.
+        if wanted.rsplit(['.', '/']).next().is_some_and(|last| !last.contains('@') && !name.contains(last)) {
+            return false;
+        }
+        // A field is that of the class that declares it, too, or of any between.
+        let field = name
+            .split_once('@')
+            .filter(|f| f.1.split_once('.').is_some_and(|f| wanted.rsplit_once('.').is_some_and(|w| f.1 == w.1)));
+        is_place(name, wanted)
+            || field
+                .zip(process.jvm())
+                .is_some_and(|(f, jvm)| jvm.above(touch.at).any(|class| is_place(&format!("{class}@{}", f.1), wanted)))
     }
 
     /// Whether the thread stands there now.
@@ -278,22 +393,20 @@ impl Point {
             let class = shown(parted(&method.name).0);
             return Ok(!without.iter().any(|w| is_like(&class, w)));
         }
+        if let Point::ChangesFile(path) = self {
+            let machine = &world.machines[who.0 as usize];
+            // On Windows as `/data` or as `C:\\data`.
+            let plain = |p: &str| match machine.disk.system.is_windows() {
+                true => p.strip_prefix("C:").unwrap_or(p).replace('\\', "/"),
+                false => p.into(),
+            };
+            let begins = |p: &str| plain(p).starts_with(&plain(path));
+            let change = machine.file_change(who.1, who.2)?;
+            return Ok(change.is_some_and(|c| begins(&c.path) || c.to.is_some_and(|to| begins(&to))));
+        }
         let Some(r) = world.next_request(who)?.filter(|r| *r != Request::Own) else { return Ok(false) };
         Ok(match self {
-            Point::Place(wanted, kind) => match touched(&r) {
-                Some((word, at)) if kind.is_empty() || word == kind => {
-                    let name = process.place(at);
-                    // A field is that of the class that declares it, too, or of any between.
-                    let field = name.split_once('@').filter(|f| {
-                        f.1.split_once('.').is_some_and(|f| wanted.rsplit_once('.').is_some_and(|w| f.1 == w.1))
-                    });
-                    is_place(&name, wanted)
-                        || field.zip(process.jvm()).is_some_and(|(f, jvm)| {
-                            jvm.above(at).any(|class| is_place(&format!("{class}@{}", f.1), wanted))
-                        })
-                }
-                _ => false,
-            },
+            Point::Place(..) => Touch::of(process, who.2, &r).is_some_and(|touch| self.is_touched(process, &touch)),
             Point::Text(text) => world.describe(Step::Thread(who.0, who.1, who.2)).contains(text),
             Point::Socket { writes, port } => {
                 let fd = match (&r, writes) {
@@ -335,6 +448,41 @@ pub(super) fn is_place(name: &str, wanted: &str) -> bool {
         return is_class(name.split('@').next().unwrap_or(name), &wanted);
     }
     is_class(name, &wanted) || !wanted.contains('@') && is_class(&cut(name), &wanted)
+}
+
+/// What a step has to do with a place.
+pub(super) struct Touch {
+    word: &'static str,
+    at: u64,
+    name: String,
+    changes: bool,
+}
+
+impl Touch {
+    pub(super) fn of(process: &Process, t: u32, r: &Request) -> Option<Touch> {
+        let (word, at) = touched(r)?;
+        Some(Touch { word, at, name: process.place(at), changes: changes(process, t, r) })
+    }
+}
+
+/// Whether the step puts another value into memory than the last that the thread can see there.
+fn changes(process: &Process, t: u32, r: &Request) -> bool {
+    let (at, size, new) = match r {
+        Request::Store { at, size, value, .. } => (*at, *size, *value),
+        Request::Swap(s) => (s.at, s.size, s.new),
+        _ => return false,
+    };
+    let was = process.memory.latest_value(t, at, size);
+    let is_same = |v: i64| (v ^ was) & mask(size) == 0;
+    !is_same(new) && !matches!(r, Request::Swap(s) if !is_same(s.old))
+}
+
+fn mask(size: u8) -> i64 {
+    if size == 8 {
+        -1
+    } else {
+        (1 << (8 * size)) - 1
+    }
 }
 
 /// What a step does to which address, in the words of [`World::describe`].
@@ -428,6 +576,39 @@ impl Jvm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_is_read_as_a_person_writes_it() {
+        let place = |p: &str, kind: &str| Point::Place(p.into(), kind.into());
+        for (text, point) in [
+            ("Till.pay", Point::Method("Till.pay".into())),
+            ("Till.pay(I)V", Point::Method("Till.pay(I)V".into())),
+            ("Till.pay:12", Point::Line("Till.pay".into(), 12)),
+            ("Till:12", Point::Line("Till".into(), 12)),
+            ("Till.pay@16", Point::Instruction("Till.pay".into(), 16)),
+            ("Pool.close from Till.pay", Point::CalledFrom("Pool.close".into(), "Till.pay".into())),
+            ("returns Till.pay", Point::Returns("Till.pay".into())),
+            ("throws", Point::Throws),
+            ("throws IllegalStateException", Point::ThrowsOf("IllegalStateException".into())),
+            ("new Node[]", Point::New("Node[]".into())),
+            ("begins", Point::Begins("".into())),
+            ("begins pool-1 worker", Point::Begins("pool-1 worker".into())),
+            ("ends", Point::Ends),
+            ("says all paid", Point::Says(None, "all paid".into())),
+            ("reads socket", Point::Socket { writes: false, port: None }),
+            ("writes socket 7000", Point::Socket { writes: true, port: Some(7000) }),
+            ("changes Till.balance", place("Till.balance", "changes")),
+            ("changes file /data/", Point::ChangesFile("/data/".into())),
+            ("store Till.balance", place("Till.balance", "store")),
+            ("try lock Till", place("Till", "try lock")),
+            ("lock Till", place("Till", "lock")),
+        ] {
+            assert_eq!(Point::read(text), Ok(point), "{text}");
+        }
+        for text in ["", "Till", "call Till.pay", "writes socket 70000", "write socket", "Till.pay:99999"] {
+            assert!(Point::read(text).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn a_class_is_known_with_its_package_or_without() {

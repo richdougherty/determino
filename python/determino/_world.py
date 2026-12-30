@@ -11,6 +11,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple, Optio
 from . import _kept
 from ._determino import World as _NativeWorld
 from ._errors import NotReached
+from ._failed import FailedSyscalls, FileSyscall, FileWatch, each_failed_syscall
 from ._machine import Machine, environment_lines, strings
 from ._points import Point, points_by_thread
 from ._process import Process
@@ -189,6 +190,8 @@ class World:
     def __init__(self) -> None:
         self._native = _NativeWorld()
         self._profile: Optional[Profile] = None
+        #: Notes the calls that change files, and lets one fail, during `each_failed_syscall`.
+        self._file_watch: Optional[FileWatch] = None
         self._attached: dict[tuple[int, int], Callable[[], object]] = {}
         self._follows: dict[tuple[int, int], Callable[[World], object]] = {}
 
@@ -352,9 +355,12 @@ class World:
             act()
         while True:
             left = 0.0 if "time" in parts else None if seconds is None else max(seconds - gone, 0.0)
-            reason, who, reached, more, by_thread, went, diagnostics = self._native.run(
+            reason, who, reached, more, by_thread, went, diagnostics, calls = self._native.run(
                 held, named, alone, [(threads, p.words) for threads, p in points], turn, max(max_steps - steps, 0), left,
-                "network" not in parts, "disk" not in parts, chaos, past, self._profile._native if self._profile else None)
+                "network" not in parts, "disk" not in parts, chaos, past, self._profile._native if self._profile else None,
+                self._file_watch.fails if self._file_watch else None)
+            if self._file_watch:
+                self._file_watch.notes(calls)
             steps, gone = steps + more, gone + went
             for t, n in by_thread:
                 tally[t] = tally.get(t, 0) + n
@@ -580,6 +586,7 @@ class World:
     def copy(self) -> World:
         world = World()
         world._native = self._native.copy()
+        world._file_watch = self._file_watch.copy(world) if self._file_watch else None
         # A script that plays a process of this world plays the copy's as well, if it said how (`attach`).
         for follow in list(self._follows.values()):
             follow(world)
@@ -680,6 +687,24 @@ class World:
         Each was tried on a copy of the world, so `step(fault.step)` succeeds. Faults that need a place or an amount are
         not listed: `room`, `refuse`, `tear`, `rot`, and the clock's steps."""
         return [Fault(*f) for f in self._native.faults()]
+
+    def each_failed_syscall(self, outcome: Callable[[World], object], error: str = "ENOSPC", *,
+                         only: Optional[Callable[[FileSyscall], object]] = None) -> FailedSyscalls:
+        """Runs a copy of this world once for each system call with which a program changes a file (`FileSyscall`), and lets that one
+        call fail. It lists the runs whose outcome differs, such as a program that says "saved" although a write failed:
+
+            print(world.each_failed_syscall(lambda world: (world.run(), world.machines[0].file("/data/state"))[1]))
+
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
+            assert. It must depend only on its world, and is called once without a fault first. Calls count while it runs
+            the world with `run`, `run_to`, or `Thread.until`, not in single steps.
+        error: the call returns this error and does nothing, and later calls succeed: `ENOSPC`, `EIO`, or another. With
+            `"disk_full"`, the disk is full from this call on: a write of several pages writes all but the last on Linux, returns how
+            much it wrote, and every later call that needs room fails.
+        only: fails only the calls for which this returns true, such as `lambda call: call.path.startswith("/data/")`.
+
+        Calls that commonly do not return the error are not failed."""
+        return each_failed_syscall(self, outcome, error, only)
 
     def partition(self, *groups: Iterable[Machine]) -> None:
         """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""

@@ -92,6 +92,27 @@ fn what_is_done_to_links_and_what_to_where_they_lead_is_as_on_windows() {
     gives("LinkFacts", &[], &[("Windows Server 2025", "Windows 11")]);
 }
 
+/// Each line is one that a real JVM, a JDK 21 as well as a 25, printed on a Windows Server 2025.
+#[test]
+fn files_are_found_by_the_names_by_which_windows_finds_them() {
+    gives("FileNames", &[], &[]);
+}
+
+/// Libraries with a resolver of their own ask the JDK that when they start.
+#[test]
+fn a_program_can_ask_who_is_to_be_asked_for_names() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    for jdk in ["JDK21_WINDOWS", "JDK25_WINDOWS"].into_iter().filter_map(image) {
+        let mut m = java_machine_on(jdk, "win", Memory::plain(), &classes, None, "Domain").unwrap();
+        m.set_arguments(&["servers".to_string()]);
+        m.add_option("--add-exports=java.base/sun.net.dns=ALL-UNNAMED").unwrap();
+        let mut w = World::default();
+        w.add(started(m).unwrap());
+        w.finish().unwrap();
+        assert_eq!(w.console(0).lines().collect::<Vec<_>>(), ["[]", "[127.0.0.53]"]);
+    }
+}
+
 #[test]
 fn what_doesnt_depend_on_the_system_is_the_same_on_windows() {
     gives("Library", &[], &[]);

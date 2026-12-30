@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import ipaddress
-from typing import TYPE_CHECKING, Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Optional
 
 from . import _kept
+from ._failed import FileSyscall, PowerCuts, each_power_cut
 from ._points import Point
 from ._process import Process, _ProcessBase
 from ._scripted import ScriptedProcess
@@ -151,6 +152,21 @@ class Machine(_ProcessBase):
         self._world.step(f"power {self.number}")
         if directory is not None:
             self._world._native.replace(self.number, directory, files or {})
+
+    def each_power_cut(self, directory: str, outcome: Callable[[World], object], *, only: Optional[Callable[[FileSyscall], object]] = None,
+                       until: object = None, seconds: Optional[float] = None, max_states: int = 10_000) -> PowerCuts:
+        """Runs a copy of the world to its end, and cuts this machine's power before each system call that changes a file in the
+        directory, and at the end. For each state that the disk can have kept (`after_power_cuts`), a copy restarts the
+        machine with it, and `outcome` says what the program makes of it. The machine needs a disk with a file system's rules,
+        such as `disk="ext4"`.
+
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
+            assert. The console still has what the program printed before the cut, so it can check that what was reported
+            as saved is there.
+        only: cuts the power only before the calls for which this returns true, and at the end.
+        until, seconds: where the run ends, as for `World.run`, if the program does not end by itself.
+        max_states: how many disk states are tried at each call; an error if that is not enough."""
+        return each_power_cut(self, directory, outcome, only, until, seconds, max_states)
 
     def limit_disk_space(self, pages: Optional[int]) -> None:
         """Limits free disk space to the given number of 4096-byte pages. On Linux, a write with room for part of its bytes

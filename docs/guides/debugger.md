@@ -67,6 +67,7 @@ Run `help` to list all commands or `help traffic` for one, and press Enter on an
 | Command | Stops |
 |---|---|
 | `break Till.pay`, `break Till.pay:6`, `break Till:6` | Before the first instruction of a method or of a line |
+| `break changes file /data/` | Before a system call that changes a file whose path begins with `/data/`, or any file without a path |
 | `break writes socket`, `break reads socket 7000` | Before a thread writes to a TCP connection or reads from one: any connection, or one with this port at either end |
 | `break returns Till.pay`, `break ArrayList.add from Till.pay` | Before a method returns, and before the first instruction of a method when the second method called it |
 | `break store Till.balance`, `break lock Till`, `break new Till` | Before a step of that kind: a load or store of a field, a lock, a new object. See [points](../reference/points-and-steps.md#points) |

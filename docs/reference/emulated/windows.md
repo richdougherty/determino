@@ -4,10 +4,14 @@ With `jdk="DIRECTORY"` set to a Windows JDK, the machine is a Windows 11 machine
 
 ## Files
 
-- There is one drive, `C:`. Paths may use `\` or `/`, a drive letter, or `\\?\`.
-- Names keep their case, and lookups match any case. Trailing dots and spaces are dropped from names. The characters `<>"|?*:` are rejected.
-- `NUL` is the null device in every directory. Other old device names (`CON`, `COM1`) are ordinary names, as on Windows 11.
-- Files and directories keep the attributes read-only, hidden, system, and archive. A hidden or system file is not recreated over itself: `FileOutputStream` is rejected on it.
+- There is one drive, `C:`. Paths can use `\` or `/`, a drive letter, `\\?\`, `\\.\`, or the drive's share, `\\localhost\C$\`.
+- Paths are normalized as text before any file lookup, as Win32 does: `missing\..\a.txt` and `a.txt\.` both open `a.txt`. All trailing dots and spaces are dropped from the last name in a path, and one trailing dot from each name before it. Paths that start with `\\?\` are not normalized.
+- Names keep their case, and lookups match any case using NTFS's own table of letters: `É` matches `é`, but `ſ` does not match `s`, `ı` does not match `i`, and `ß` does not match `ss`. The characters `<>"|?*:` are rejected.
+- `name::$DATA` is a file's contents, `name:other` is an alternate stream, and `name::$INDEX_ALLOCATION` is a directory.
+- Files whose names do not fit 8.3 also have a short name, such as `LONGER~1.HTM` for `longer-name.html`. Short names are numbered by the age of the files in the directory, as if no file had been deleted or renamed. Directory listings do not contain them.
+- `File.getCanonicalPath` rejects names that contain `:` or end in more than one dot, and returns `\\.\NUL` for the null device.
+- `NUL` is the null device in every existing directory. Other old device names (`CON`, `COM1`) are ordinary names, as on Windows 11.
+- Files and directories keep the read-only, hidden, system, and archive attributes. A hidden or system file is not recreated over itself: `FileOutputStream` is rejected on it.
 - An open file cannot be deleted, moved, or replaced unless whoever opened it allowed that (`java.io` does not, `java.nio.file` does). A mapped file cannot be truncated or replaced. A directory containing open files cannot be moved.
 - Error numbers and messages are Windows's own.
 
@@ -18,6 +22,8 @@ With `jdk="DIRECTORY"` set to a Windows JDK, the machine is a Windows 11 machine
 - `File.getCanonicalPath` resolves links in JDK 25 but not in JDK 21.
 - Any program may create links, as an administrator may on a real system. On most desktops the call fails instead; `thread.fail("ENOPRIVILEGE")` [causes that](../../guides/failures.md#fail-reads-writes-and-other-system-calls).
 - Copying a link itself (`NOFOLLOW_LINKS`) is one step.
+
+The test program `FileNames` opens and resolves files by 32 names, and prints what JDK 21 and 25 printed on Windows Server 2025. These details still differ: the size of a directory is 0 (NTFS reports 4096 for some), a junction cannot be created, and `Path.toRealPath` of a path that starts with `\\localhost\C$\` gives the path on `C:`.
 
 The 176 lines that the test program `LinkFacts` prints match what JDK 21 and 25 printed on Windows Server 2025.
 

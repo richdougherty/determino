@@ -171,6 +171,7 @@ about = "On a real JVM, when and how a method is compiled varies across runs. He
 "C2: loops" = "part: loops counting an `int` up or down"
 "C2: `VarHandle`, atomic classes, and compare-and-set" = "done: all but a few [rare access modes](reference/emulated/compiler.md#not-modelled-or-simpler)"
 "C2: vector instructions" = "part: loads and stores of one array in counted loops; the elements of an instruction can go in any order"
+"OpenJ9's intrinsics" = "part: which methods its compiled code has its own code for, by processor; not its vector instructions. See [OpenJ9](reference/emulated/openj9.md#its-intrinsics)"
 "OpenJ9's compiler" = "part: where it makes loads and stores, loops, monitors and calls taken in; its instructions for ARM and POWER; not its levels. See [OpenJ9](reference/emulated/openj9.md#its-compiler)"
 "GraalVM's compiler" = "todo"
 

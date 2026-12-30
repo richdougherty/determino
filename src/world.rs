@@ -383,12 +383,23 @@ impl World {
 
     /// The written form into a file, bit by bit: that of a large world takes several times the memory of the world.
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        self.may_be_written()?;
+        let mut file = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
+        self.write(&mut file)?;
+        file.flush().map_err(|e| e.to_string())
+    }
+
+    /// The same into whatever takes bytes.
+    pub fn write(&self, to: impl Write) -> Result<(), String> {
+        self.may_be_written()?;
+        serde_json::to_writer(to, self).map_err(|e| e.to_string())
+    }
+
+    fn may_be_written(&self) -> Result<(), String> {
         if self.real.is_some() {
             return Err("a world in touch with the real one can be saved with its history only".into());
         }
-        let mut file = BufWriter::new(File::create(path).map_err(|e| e.to_string())?);
-        serde_json::to_writer(&mut file, self).map_err(|e| e.to_string())?;
-        file.flush().map_err(|e| e.to_string())
+        Ok(())
     }
 
     pub fn load(path: &Path) -> Result<World, String> {

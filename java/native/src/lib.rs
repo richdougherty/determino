@@ -224,6 +224,7 @@ fn run(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
         chaos: if chaos.is_empty() { None } else { Some(number(chaos)?) },
         past: threads(past)?,
         ends_blocked: true,
+        ..Run::default()
     };
     let mut told = Told::default();
     let (ended, n) = w.run_told(&run, None, &mut told)?;

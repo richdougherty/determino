@@ -2,12 +2,87 @@
 //! [`crate::step::Step::Short`]. Only the answer is another. The file, the socket and the disk stay as they are, so what is
 //! done once more can go well.
 
-use crate::disk::Error;
+use crate::disk::{Error, Place};
 use crate::guest::{Answer, Bytes, IoTarget, NetCall, PathCall, Request, Stop};
 use crate::net::sockets::Kind;
 use crate::os::{flags, Machine, Program, System, Thing};
 
+/// What a system call changes on the disk.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FileChange {
+    /// `write`, `sync`, `rename` and so on.
+    pub does: &'static str,
+    /// The file, as a program names it. One that has no name any more is `(deleted)`.
+    pub path: String,
+    /// The other path of a call with two.
+    pub to: Option<String>,
+    /// How many bytes it writes, or how long it makes the file.
+    pub size: u64,
+    /// How many more pages the disk needs for it.
+    pub pages: u64,
+}
+
 impl Machine {
+    /// What the system call that a thread of the program stands before changes on the disk: a file's bytes or size, whether
+    /// they are safe, or a name. Not the modes and the times of files, nor what is stored to mapped ones.
+    pub fn file_change(&self, p: u32, t: u32) -> Result<Option<FileChange>, Stop> {
+        Ok(self.system_call(p, t)?.and_then(|r| self.change_of(p, t, &r)))
+    }
+
+    fn change_of(&self, p: u32, t: u32, r: &Request) -> Option<FileChange> {
+        let process = &self.processes[p as usize];
+        let shown = |n| self.disk.path_of(n).map_or("(deleted)".into(), |path| self.disk.absolute(&path));
+        let node = |fd: &u32| match self.open.get(&process.number(*fd)?)?.place() {
+            Some(Place::Node(n)) => Some(*n),
+            _ => None,
+        };
+        let change = |does, path, size, pages| Some(FileChange { does, path, to: None, size, pages });
+        let given = |path: &Bytes| Some(self.disk.absolute(&self.path_given(p, t, path).ok()?));
+        match r {
+            Request::Write { .. } => {
+                let h = self.half(p, t, r)?;
+                let pages = self.disk.pages_needed(h.node, h.from as usize, h.count as usize);
+                change("write", shown(h.node), h.count, pages)
+            }
+            Request::Resize { fd, size } => change("resize", shown(node(fd)?), *size, 0),
+            Request::Sync { fd, .. } => change("sync", shown(node(fd)?), 0, 0),
+            Request::SyncMapped { at, .. } => {
+                let mut files = process.memory.space.files();
+                let is_in = |start: u64, parts: &[(u64, u64)]| {
+                    parts.iter().any(|(from, count)| start + from <= *at && *at < start + from + count)
+                };
+                let (_, file) = files.find(|(start, file)| is_in(*start, &file.parts))?;
+                let Some(Place::Node(n)) = &file.of else { return None };
+                change("sync", shown(*n), 0, 0)
+            }
+            Request::Open { path, flags, .. } => {
+                let inside = self.path_given(p, t, path).ok()?;
+                let there = self.disk.find(&inside).ok();
+                let is_empty = there.as_ref().is_none_or(|place| self.disk.bytes(place).map_or(true, |b| b.is_empty()));
+                let does = match there {
+                    None if flags & flags::MAKE != 0 => "create",
+                    Some(Place::Node(_)) if flags & flags::CUT != 0 && !is_empty => "empty",
+                    _ => return None,
+                };
+                change(does, self.disk.absolute(&inside), 0, 0)
+            }
+            Request::Path { path, call } => {
+                let (does, to, pages) = match call {
+                    PathCall::MakeDirectory(_) => ("make directory", None, 1),
+                    PathCall::Remove { .. } => ("remove", None, 0),
+                    PathCall::Rename(to) | PathCall::Move { to, .. } => ("rename", Some(to), 0),
+                    PathCall::Link(to) => ("link", Some(to), 0),
+                    PathCall::MakeLink { to, .. } => ("make link", Some(to), 0),
+                    PathCall::Clone(to) => ("clone", Some(to), 0),
+                    _ => return None,
+                };
+                let to = to.and_then(given);
+                Some(FileChange { to, ..change(does, given(path)?, 0, pages)? })
+            }
+            _ => None,
+        }
+    }
+
     /// The system call that a thread of the program stands before, if a script can let it fail. Not one that the JVM does
     /// for itself, as it loads a class, nor one that is half done.
     pub fn system_call(&self, p: u32, t: u32) -> Result<Option<Request>, Stop> {

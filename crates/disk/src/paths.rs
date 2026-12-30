@@ -42,6 +42,29 @@ impl Disk {
         }
     }
 
+    /// What `File.getCanonicalPath` gives on Windows.
+    fn canonical(&self, path: &str) -> Result<String, Error> {
+        let (path, ends) = match windows::canonical(path)? {
+            windows::Canonical::Nul(name) => return Ok(name),
+            windows::Canonical::Path(path, ends) => (path, ends),
+        };
+        // It asks for each name in its directory, where some letters stand for others.
+        let mut there = String::new();
+        for name in path.split('/').filter(|n| !n.is_empty()) {
+            let folder = if there.is_empty() { "/" } else { &there };
+            let found = name.contains(['<', '>', '"']).then(|| self.listed(&self.find(folder).ok()?)).flatten();
+            // There, the last name is the only one, and loses its blanks.
+            let less = name.trim_end_matches(['.', ' ']);
+            let is_there = |name: &str| self.find_nofollow(&format!("{there}/{name}")).is_ok();
+            let name = if less != name && !less.is_empty() && is_there(less) { less } else { name };
+            let asked = letters::large(name);
+            let found = found.and_then(|all| all.into_iter().find(|n| windows::fits(&letters::large(n), &asked)));
+            there = format!("{there}/{}", found.as_deref().unwrap_or(name));
+        }
+        let real = self.real_or_not(if there.is_empty() { "/" } else { &there });
+        Ok(self.absolute(if real.is_empty() { "/" } else { &real }) + if ends { "\\" } else { "" })
+    }
+
     /// The same for POSIX, without links. One that leads nowhere stays.
     pub(super) fn without_links_or_not(&self, path: &str) -> String {
         if self.next_link(path, true).is_none() {
@@ -60,16 +83,29 @@ impl Disk {
     /// What the kernel answers of a path that is only asked about: what is there (stat), or its name without links, which
     /// has to be there or not.
     pub fn asked(&self, path: &str, real: Option<bool>) -> Result<Asked, Error> {
+        if self.system.is_windows() && real == Some(false) {
+            return Ok(Asked::Bytes(self.canonical(path)?.into_bytes()));
+        }
         let path = &self.here(path)?;
         match real {
-            Some(false) if self.system.is_windows() => {
-                let real = self.real_or_not(path);
-                Ok(Asked::Bytes(self.absolute(if real.is_empty() { "/" } else { &real }).into_bytes()))
-            }
             Some(true) if self.system.is_windows() => {
+                // A device has no final path.
+                self.find(path).and_then(|place| if let Place::Device(_) = place { Err("EINVAL") } else { Ok(()) })?;
                 Ok(Asked::Bytes(self.absolute(&self.canonicalize(path)?).into_bytes()))
             }
             None => self.asked_of(&self.find(path)?),
+            // Its `realpath` goes name by name: `.` and `..` after a file's name don't go wrong.
+            Some(true) if self.system.is_mac() => {
+                let mut real = String::new();
+                for name in path.split('/').filter(|n| !n.is_empty() && *n != ".") {
+                    if name == ".." {
+                        real.truncate(real.rfind('/').unwrap_or(0));
+                    } else {
+                        real = self.canonicalize(&format!("{real}/{name}"))?;
+                    }
+                }
+                Ok(Asked::Bytes(if real.is_empty() { "/".into() } else { real }.into_bytes()))
+            }
             Some(must) => match self.canonicalize(path) {
                 Err(e) if must => Err(e),
                 Err(_) => Ok(Asked::Bytes(self.without_links_or_not(path).into_bytes())),
@@ -109,9 +145,23 @@ impl Disk {
         let found = match self.system {
             System::Linux => exact,
             System::Mac => exact.or_else(|| same(letters::folded)),
-            System::Windows => exact.or_else(|| same(letters::large)),
+            System::Windows => {
+                exact.or_else(|| same(letters::large)).or_else(|| names.get_key_value(self.long_name(names, name)?))
+            }
         };
         found.map(|(name, n)| (&name[..], *n))
+    }
+
+    /// Whose short name on Windows this is. Simple: they are given by the age of the files that are there, whatever went
+    /// or was moved.
+    fn long_name<'a>(&self, names: &'a BTreeMap<String, Node>, name: &str) -> Option<&'a str> {
+        if !name.contains('~') || name.len() > 12 {
+            return None;
+        }
+        let mut all: Vec<(Node, &str)> = names.iter().map(|(name, n)| (*n, &name[..])).collect();
+        all.sort();
+        let all: Vec<&str> = all.into_iter().map(|n| n.1).collect();
+        windows::short_names(&all).into_iter().find(|n| n.0.eq_ignore_ascii_case(name)).map(|n| n.1)
     }
 
     pub fn has(&self, d: Node, name: &str) -> bool {
@@ -270,8 +320,12 @@ impl Disk {
     pub(super) fn device(&self, path: &str) -> Option<Result<Device, Error>> {
         if self.system.is_windows() {
             // It is in every directory, and none tells.
-            let name = path.rsplit('/').next()?;
-            return name.eq_ignore_ascii_case("nul").then_some(Ok(Device::Null));
+            let (above, name) = path.rsplit_once('/').unwrap_or(("", path));
+            if !windows::is_nul(name) {
+                return None;
+            }
+            let is_there = matches!(self.find(if above.is_empty() { "/" } else { above }), Ok(Place::Node(d)) if self.directory(d).is_some());
+            return Some(if is_there { Ok(Device::Null) } else { Err("ENOTDIR") });
         }
         let real = plain(path);
         let below = real.strip_prefix("/dev").filter(|_| !path.is_empty())?;

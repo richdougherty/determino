@@ -1,10 +1,11 @@
 //! Machines whose JVM is OpenJ9. What is expected was printed by a real one, Semeru 21.0.13 (`tests/guests/openj9/build.sh`).
 
-use determino::drive::{java_machine_on, started, Java};
+use determino::drive::{java_machine_on, started, Java, Point, Run};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::os::Machine;
-use determino::world::World;
+use determino::world::{Step, World};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 fn new(folder: &str, main: &str, quirks: &[(&str, bool)]) -> Machine {
@@ -134,5 +135,153 @@ fn openj9_is_taken_on_arm_and_power_memory_and_refused_on_armv7() {
     for memory in ["armv7", "armv7-interpreted"] {
         let said = on(memory).set_jvm("openj9").unwrap_err();
         assert!(said.contains("isn't modelled for a processor of 32 bits"), "{memory}: {said}");
+    }
+}
+
+/// The methods whose frames the first thread has while it goes to the end.
+fn frames(w: &mut World) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    while w.step(Step::Thread(0, 0, 0)).unwrap() {
+        let threads = w.look("threads", 0).unwrap();
+        let all = threads.lines().filter(|l| l.starts_with("  ") && l.contains("; locals "));
+        found.extend(all.map(|l| l.split(" line ").next().unwrap().split(": ").next().unwrap().trim().to_string()));
+    }
+    found
+}
+
+/// The methods that the JVM runs code of its own for when `Uses` goes its second round, but for calculations. `compiled`:
+/// all that this round calls was compiled before. `said`: what whoever drives says of an intrinsic before.
+fn code_of_its_own(jvm: &str, memory: &str, compiled: bool, said: &str) -> BTreeSet<String> {
+    let folder = Path::new("tests/guests/openj9/classes");
+    let jdk = Image::of_this_computer().unwrap();
+    let mut m = java_machine_on(jdk, "j9", Memory::named(memory).unwrap(), folder, None, "Uses").unwrap();
+    m.set_jvm(jvm).unwrap();
+    let mut w = World::default();
+    w.add(started(m).unwrap());
+    let points = vec![(vec![], Point::Method("Uses.again".into()))];
+    w.run(&Run { points, ..Run::default() }).unwrap();
+    if !said.is_empty() {
+        w.must_step(said.parse().unwrap()).unwrap();
+    }
+    if compiled {
+        let called = frames(&mut w.clone());
+        let j = w.jvm(0, 0).unwrap();
+        let all = (0..).map_while(|m| Some((m, j.name_of(m)?))).filter(|m| called.contains(&m.1));
+        for (m, name) in all.collect::<Vec<_>>() {
+            // The JVM's own have no bytecode.
+            if let Err(e) = w.must_step(Step::Compile(0, 0, m, 0, 0)) {
+                assert!(e.to_string().contains("has no bytecode"), "{name}: {e}");
+            }
+        }
+    }
+    let found = frames(&mut w);
+    w.finish().unwrap();
+    assert_eq!(w.console(0), own("Uses"));
+    let own = found.iter().filter_map(|f| f.strip_suffix(" intrinsic"));
+    let own = own.map(|f| f.split('(').next().unwrap().rsplit('/').next().unwrap().to_string());
+    own.filter(|f| !["Math.", "Long.", "Integer."].iter().any(|c| f.starts_with(c))).collect()
+}
+
+/// Its interpreter runs the JDK's Java code. Its compiled code has some of its own, not the same on each processor, and for
+/// other methods than HotSpot.
+#[test]
+fn openj9_has_code_of_its_own_in_compiled_code_only_and_by_the_processor() {
+    let everywhere = [
+        "ArraysSupport.vectorizedMismatch",
+        "StringLatin1.compareTo",
+        "StringLatin1.indexOf",
+        "StringLatin1.indexOfChar",
+        "StringLatin1.inflate",
+        "StringUTF16.indexOfCharUnsafe",
+    ];
+    // On x86 the JDK's code of `countPositives` is taken into its caller here.
+    let (hash, text) = ("ArraysSupport.vectorizedHashCode", "StringUTF16.indexOfUnsafe");
+    let (sum, positives) = ("CRC32C.updateBytes", "StringCoding.countPositives");
+    for (memory, more) in
+        [("plain", &[hash, text][..]), ("arm", &[text, sum, positives]), ("power", &[hash, sum, positives])]
+    {
+        let expected: BTreeSet<_> = everywhere.iter().chain(more).map(|m| m.to_string()).collect();
+        assert_eq!(code_of_its_own("openj9", memory, true, ""), expected, "{memory}");
+        assert_eq!(code_of_its_own("openj9", memory, false, ""), BTreeSet::new(), "{memory}");
+    }
+}
+
+/// Whoever drives can have fewer steps, or the Java code everywhere.
+#[test]
+fn what_is_said_of_an_intrinsic_counts_with_openj9_too() {
+    let has = |compiled, said: &str| code_of_its_own("openj9", "plain", compiled, said);
+    let all = has(false, "intrinsic 0/0/all/element");
+    for name in ["Arrays.equals", "ArraysSupport.vectorizedHashCode", "CRC32C.updateBytes", "StringLatin1.indexOf"] {
+        assert!(all.contains(name), "{name} of {all:?}");
+    }
+    assert_eq!(has(true, "intrinsic 0/0/all/off"), BTreeSet::new());
+    let but_one = has(true, "intrinsic 0/0/UseVectorizedHashCodeIntrinsic/off");
+    assert!(!but_one.contains("ArraysSupport.vectorizedHashCode") && but_one.contains("StringLatin1.indexOf"));
+}
+
+#[test]
+fn a_machine_tells_how_openj9_does_each_intrinsic_and_takes_that_back() {
+    let world = |jvm: &str| {
+        let mut m = new("tests/guests/openj9/classes", "Uses", &[]);
+        m.set_jvm(jvm).unwrap();
+        let mut w = World::default();
+        w.add(started(m).unwrap());
+        w
+    };
+    let how = |w: &World, name: &str| w.jvm(0, 0).unwrap().intrinsics().into_iter().find(|i| i.0 == name).unwrap().1;
+    let mut w = world("openj9");
+    let own = w.jvm(0, 0).unwrap().intrinsics();
+    for (name, is) in [
+        ("UseVectorizedMismatchIntrinsic", "compiled"),
+        ("_countPositives", "compiled"),
+        // OpenSSL does the first in an IBM Semeru, and Java the second.
+        ("UseSHA256Intrinsics", "element"),
+        ("UseSHA3Intrinsics", "off"),
+        ("UseCRC32CIntrinsics", "off"),
+        ("SpecialStringEquals", "off"),
+        ("java.lang.String.equals", "off"),
+        ("UseCRC32Intrinsics", "element"),
+        ("_arraycopy", "element"),
+    ] {
+        assert_eq!(how(&w, name), is, "{name}");
+    }
+    w.must_step("intrinsic 0/0/all/element".parse().unwrap()).unwrap();
+    assert_eq!(how(&w, "UseSHA3Intrinsics"), "element");
+    // As the Python package puts it back.
+    for (name, was) in &own {
+        if how(&w, name) != *was {
+            w.must_step(format!("intrinsic 0/0/{name}/{was}").parse().unwrap()).unwrap();
+        }
+    }
+    assert_eq!(w.jvm(0, 0).unwrap().intrinsics(), own);
+    // Or all at once.
+    w.must_step("intrinsic 0/0/all/whole".parse().unwrap()).unwrap();
+    w.must_step("intrinsic 0/0/all/off".parse().unwrap()).unwrap();
+    w.must_step("intrinsic 0/0/all/compiled".parse().unwrap()).unwrap();
+    assert_eq!(w.jvm(0, 0).unwrap().intrinsics(), own);
+    // It has none for that, and HotSpot has none that only compiled code has.
+    assert!(!w.step("intrinsic 0/0/UseSHA3Intrinsics/compiled".parse().unwrap()).unwrap());
+    for name in ["_countPositives", "all"] {
+        let step = format!("intrinsic 0/0/{name}/compiled").parse().unwrap();
+        assert!(!world("hotspot").step(step).unwrap(), "{name}");
+    }
+}
+
+/// Texts, arrays and numbers with the JDK's Java code, and with all the code that is here for its methods.
+#[test]
+fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
+    for main in ["Scans", "Compared", "Coders"] {
+        let expected = std::fs::read_to_string(format!("tests/guests/{main}.expected")).unwrap();
+        for way in ["", "element"] {
+            let mut w = World::default();
+            w.add(started(new("tests/guests/classes", main, &[])).unwrap());
+            if !way.is_empty() {
+                w.must_step(format!("intrinsic 0/0/all/{way}").parse().unwrap()).unwrap();
+            }
+            w.finish().unwrap();
+            let said = w.console(0);
+            let differ = said.lines().zip(expected.lines()).find(|(is, should)| is != should);
+            assert_eq!((differ, said.lines().count()), (None, expected.lines().count()), "{main}, {way}");
+        }
     }
 }

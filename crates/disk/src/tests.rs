@@ -615,3 +615,18 @@ fn a_sockets_name_stays_one_when_its_mode_is_changed() {
     d.set_mode(n, 0o600);
     assert_eq!(d.nodes[&n].mode, 0o140600);
 }
+
+/// A Windows Server 2025 gave these names, and opened files by them. That a file goes by it too is by Microsoft's pages.
+#[test]
+fn a_file_on_windows_has_a_short_name_too() {
+    let mut d = Disk { system: System::Windows, ..Disk::default() };
+    d.put("/longer-name.html", vec![1]).unwrap();
+    d.put("/longer-name2.html", vec![2]).unwrap();
+    assert_eq!(shown(&d, &["/longer~1.htm", "/LONGER~2.HTM", "/LONGER~3.HTM"]), "[1] [2] -");
+    assert_eq!(d.stored_name(ROOT, "LONGER~2.HTM"), "longer-name2.html");
+    d.unlink((ROOT, "LONGER~2.HTM"), false, 0).unwrap();
+    assert_eq!(d.find("/longer-name2.html"), Err("ENOENT"));
+    // Nobody else has them.
+    d.system = System::Mac;
+    assert_eq!(d.find("/LONGER~1.HTM"), Err("ENOENT"));
+}

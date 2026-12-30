@@ -1,0 +1,32 @@
+sample.txt: exists true  file true  read sample  canonical DIR\base\sample.txt  real DIR\base\sample.txt
+SAMPLE.TXT: exists true  file true  read sample  canonical DIR\base\sample.txt  real DIR\base\sample.txt
+sample.txt.: exists true  file true  read sample  canonical DIR\base\sample.txt  real DIR\base\sample.txt
+sample.txt...: exists true  file true  read sample  canonical DIR\base\sample.txt  real DIR\base\sample.txt
+sample.txt::$DATA: exists true  file true  read sample  canonical IOException  real InvalidPathException
+sample.txt:other: exists false  file false  read FileNotFoundException  canonical IOException  real InvalidPathException
+sample.txt/: exists true  file true  read sample  canonical DIR\base\sample.txt  real DIR\base\sample.txt
+sample.txt/.: exists true  file true  read sample  canonical DIR\base\sample.txt  real DIR\base\sample.txt
+sample.txt/..: exists true  file false  read FileNotFoundException  canonical DIR\base  real DIR\base
+sample.txt/../../outside.txt: exists true  file true  read outside  canonical DIR\outside.txt  real DIR\outside.txt
+missing/../sample.txt: exists true  file true  read sample  canonical DIR\base\sample.txt  real DIR\base\sample.txt
+missing/../../outside.txt: exists true  file true  read outside  canonical DIR\outside.txt  real DIR\outside.txt
+\u017fample.txt: exists false  file false  read FileNotFoundException  canonical DIR\base\\u017fample.txt  real NoSuchFileException
+sample.<: exists false  file false  read FileNotFoundException  canonical DIR\base\sample.txt  real InvalidPathException
+sample".txt: exists false  file false  read FileNotFoundException  canonical DIR\base\sample".txt  real InvalidPathException
+LONGER~1.HTM: exists true  file true  read longer  canonical DIR\base\longer-name.html  real DIR\base\longer-name.html
+longer~1.htm: exists true  file true  read longer  canonical DIR\base\longer-name.html  real DIR\base\longer-name.html
+sub./inner.txt: exists true  file true  read inner  canonical DIR\base\sub\inner.txt  real DIR\base\sub\inner.txt
+sub.../inner.txt: exists false  file false  read FileNotFoundException  canonical IOException  real DIR\base\sub\inner.txt
+sub::$INDEX_ALLOCATION/inner.txt: exists true  file true  read inner  canonical IOException  real InvalidPathException
+sub:$I30:$INDEX_ALLOCATION/inner.txt: exists true  file true  read inner  canonical IOException  real InvalidPathException
+UP-D\u0131R/page.xml: exists false  file false  read FileNotFoundException  canonical DIR\base\UP-D\u0131R\page.xml  real NoSuchFileException
+.../outside.txt: exists false  file false  read FileNotFoundException  canonical IOException  real NoSuchFileException
+..\outside.txt: exists true  file true  read outside  canonical DIR\outside.txt  real DIR\outside.txt
+C:sample.txt: exists false  file false  read FileNotFoundException  canonical IOException  real DIR\base\sample.txt
+NUL: exists false  file false  read   canonical \\.\NUL  real DIR\base\NUL
+nul:: exists false  file false  read   canonical \\.\nul  real InvalidPathException
+sub/nul: exists false  file false  read   canonical \\.\nul  real DIR\base\sub\nul
+missing/nul: exists false  file false  read FileNotFoundException  canonical \\.\nul  real NoSuchFileException
+strasse.txt: exists false  file false  read FileNotFoundException  canonical DIR\base\strasse.txt  real NoSuchFileException
+CAF\u00c9.TXT: exists true  file true  read coffee  canonical DIR\base\caf\u00e9.txt  real DIR\base\caf\u00e9.txt
+cafe\u0301.txt: exists false  file false  read FileNotFoundException  canonical DIR\base\cafe\u0301.txt  real NoSuchFileException

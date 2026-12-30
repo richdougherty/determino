@@ -161,6 +161,9 @@ impl World {
             Step::InOrder(.., true) => "each load and store happens at once from now on".into(),
             Step::InOrder(.., false) => "loads and stores are the processor's from now on".into(),
             Step::Intrinsic(.., Way::Java) => "the JDK's Java code runs from its next call on".into(),
+            Step::Intrinsic(.., Way::Compiled) => {
+                "compiled code runs OpenJ9's own from its next call on, and the interpreter the JDK's Java code".into()
+            }
             Step::Intrinsic(.., way) => format!("HotSpot's own code runs from its next call on, by {}", way.name()),
             Step::Power(_) => "the power fails".into(),
             Step::Tick(..) => "cycles go by".into(),

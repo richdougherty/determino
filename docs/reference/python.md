@@ -13,6 +13,11 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [DroppedReplies](#droppedreplies) ·
 [DroppedReply](#droppedreply) ·
 [Reply](#reply) ·
+[FailedSyscalls](#failedsyscalls) ·
+[FailedSyscall](#failedsyscall) ·
+[FileSyscall](#filesyscall) ·
+[PowerCuts](#powercuts) ·
+[PowerCut](#powercut) ·
 [Thread](#thread) ·
 [Call](#call) ·
 [Object](#object) ·
@@ -340,6 +345,23 @@ Returns every fault that can be brought about now, ordered by part: network, cal
 Each was tried on a copy of the world, so `step(fault.step)` succeeds. Faults that need a place or an amount are
 not listed: `room`, `refuse`, `tear`, `rot`, and the clock's steps.
 
+**`each_failed_syscall(outcome, error='ENOSPC', *, only=None)`**
+
+Runs a copy of this world once for each system call with which a program changes a file (`FileSyscall`), and lets that one
+call fail. It lists the runs whose outcome differs, such as a program that says "saved" although a write failed:
+
+    print(world.each_failed_syscall(lambda world: (world.run(), world.machines[0].file("/data/state"))[1]))
+
+- `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
+    assert. It must depend only on its world, and is called once without a fault first. Calls count while it runs
+    the world with `run`, `run_to`, or `Thread.until`, not in single steps.
+- `error`: the call returns this error and does nothing, and later calls succeed: `ENOSPC`, `EIO`, or another. With
+    `"disk_full"`, the disk is full from this call on: a write of several pages writes all but the last on Linux, returns how
+    much it wrote, and every later call that needs room fails.
+- `only`: fails only the calls for which this returns true, such as `lambda call: call.path.startswith("/data/")`.
+
+Calls that commonly do not return the error are not failed.
+
 **`partition(*groups)`**
 
 Cuts every link between machines of different groups, in both directions. A machine in no group is alone.
@@ -450,7 +472,8 @@ Discards the method's compiled code; threads running it leave it at their next p
 **`intrinsics`**
 
 JDK methods that have HotSpot intrinsics modelled here, keyed by HotSpot option name, with how each is done:
-"element", "word", "whole", "vector", or "off"; see `intrinsic`.
+"element", "word", "whole", "vector", or "off"; see `intrinsic`. On OpenJ9 also "compiled": compiled code runs OpenJ9's
+own code, and the interpreter the JDK's Java code.
 
 **`intrinsic(name, on=True, steps='element')`**
 
@@ -463,6 +486,9 @@ interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector 
 order (`Thread.element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
 startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
 the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`.
+
+On OpenJ9, only the intrinsics that OpenJ9 has are enabled initially, most of them for calls from compiled code only.
+`intrinsic("all", steps="compiled")` restores that, and `on=True` enables HotSpot's code for every caller.
 
 **`in_order(on=True)`**
 
@@ -593,6 +619,20 @@ Changes the number of processors the machine's programs see from now on, like ch
 
 Simulates a power failure and reboot. Starts with what the disk kept if no further writes completed, or with the files
 from a state returned by `after_power_cuts(directory)`. The clock continues advancing.
+
+**`each_power_cut(directory, outcome, *, only=None, until=None, seconds=None, max_states=10000)`**
+
+Runs a copy of the world to its end, and cuts this machine's power before each system call that changes a file in the
+directory, and at the end. For each state that the disk can have kept (`after_power_cuts`), a copy restarts the
+machine with it, and `outcome` says what the program makes of it. The machine needs a disk with a file system's rules,
+such as `disk="ext4"`.
+
+- `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
+    assert. The console still has what the program printed before the cut, so it can check that what was reported
+    as saved is there.
+- `only`: cuts the power only before the calls for which this returns true, and at the end.
+until, seconds: where the run ends, as for `World.run`, if the program does not end by itself.
+- `max_states`: how many disk states are tried at each call; an error if that is not enough.
 
 **`limit_disk_space(pages)`**
 
@@ -890,6 +930,57 @@ connection: the number of the connection.
 request: what the program sent last on this connection before the reply.
 data: the reply itself.
 
+## FailedSyscalls
+
+The results of `World.each_failed_syscall`.
+
+baseline: the outcome with no call failing.
+calls: the calls of that run that change files, in order.
+runs: a `FailedSyscall` for each call that failed, each in a run of its own.
+different: those of `runs` whose outcome differs from the baseline.
+
+`print` shows the baseline, the number of runs, and each run that differs.
+
+**`different`**
+
+## FailedSyscall
+
+A run in which one call failed, and its outcome.
+
+## FileSyscall
+
+A system call of a program that changes a file or whether it is safe on disk.
+
+number: its place among the calls of the run, from 1.
+thread: the thread that makes it.
+call: `write`, `sync`, `resize`, `create`, `empty` (a file that is opened to be written anew), `rename`, `remove`, `link`,
+    `make link`, `clone`, or `make directory`.
+path: the file. One without a name any more is `(deleted)`.
+to: the other path of a `rename`, a link, or a `clone`.
+size: how many bytes a `write` has, or how long a `resize` makes the file.
+location: where the thread stands in the innermost method that is not the JDK's, such as `shop.Store.save:15`, if anywhere.
+errors: the errors that this call commonly returns, and `disk_full` if it needs room on the disk.
+
+## PowerCuts
+
+The results of `Machine.each_power_cut`.
+
+baseline: the outcome after a power cut at the end, when all that was written is safe.
+calls: the calls that change files in the directory, in order.
+runs: a `PowerCut` for each state that a power cut before one of the calls, or at the end, can leave.
+different: those of `runs` whose outcome differs from the baseline.
+
+`print` shows the baseline, the number of runs, and each run that differs.
+
+**`different`**
+
+## PowerCut
+
+A power cut, and the outcome after it.
+
+call: the call before which the power failed; `None` at the end of the run.
+files: what the disk kept, as `Machine.after_power_cuts` gives it.
+
 ## Thread
 
 A thread of a machine's process. It acts as a handle for the thread and reflects its current state.
@@ -1012,6 +1103,11 @@ Runs this thread alone until it stands before a call ("stack"), a new object ("h
 Makes the operation the thread stands before fail: a method call as if the stack ended there, a new object as if
 the heap were full, a thread start as if the system had no more threads. A system call fails with the given error,
 such as `fail("EIO")`, and has no effect; `possible_errors` lists the usual ones.
+
+**`file_syscall`**
+
+What the system call that the thread stands before changes on the disk, or `None` if it is none that does. Its
+number is 1.
 
 **`possible_errors`**
 
@@ -1308,6 +1404,12 @@ either end.
 A write to a TCP connection, before the thread writes; with a port, only to a connection that has this port at
 either end.
 
+**`changes_file(path='')`**
+
+A system call of a program that changes a file, before it is made: it writes, resizes, syncs, creates, empties, renames,
+links or removes a file, or makes a directory. With a path, only files whose path begins with it: `changes_file("/data/")`.
+`Thread.file_syscall` says what the call does. Stores to a mapped file are not system calls, but `force` is.
+
 **`line(where, number)`**
 
 The first instruction of a source line, in `Class` or `Class.method`.
@@ -1319,7 +1421,8 @@ The instruction of `Class.method` at byte offset `at`, as numbered by `javap -c`
 **`place(name, kind='')`**
 
 A step on `Class.field` of any object, on an array element such as `int[]`, or on `Class` itself as a lock. The kind:
-load, store, swap, lock, try lock, unlock, wait, notify, or any other kind shown by `Thread.next_step`. Without one: any.
+load, store, swap, lock, try lock, unlock, wait, notify, or any other kind shown by `Thread.next_step`; or `changes`, a
+store or swap whose value differs from the present one. Without a kind: any.
 
 **`creates(name)`**
 

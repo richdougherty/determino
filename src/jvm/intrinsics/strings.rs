@@ -230,21 +230,28 @@ impl Jvm {
     }
 
     /// `compareTo(a, b)` of two strings' bytes, of one or of two for each character: the difference of the first two
-    /// characters that aren't the same, or if one text begins the other, of their lengths.
-    pub(crate) fn compared_text(&mut self, each: Element) -> Vec<Ins> {
-        let (bytes, at) = (2, 3);
+    /// characters that aren't the same, or if one text begins the other, of their lengths. `told`: `compareTo(a, b, length,
+    /// length)`, of so many first bytes.
+    pub(crate) fn compared_text(&mut self, each: Element, told: bool) -> Vec<Ins> {
+        let (bytes, at) = if told { (4, 5) } else { (2, 3) };
+        let length = |array: u16| if told { vec![Local(array + 2)] } else { vec![Local(array), Length] };
         let shift = [Const(each.size().ilog2() as i64), Do(Ty::Int, self::Do::Shr)];
         let minus = Do(Ty::Int, self::Do::Sub);
         let of = |array| [Local(array), Local(at), GetElement(each)];
         let cut = [Const(0xff), Do(Ty::Int, self::Do::And)];
         let cut = if each == Element::Byte { &cut[..] } else { &[] };
-        let mut code = Code::new(&[Local(0), Length, Local(1), Length, Calculate(Calculation::MinInt, false)]);
+        let mut code = Code::new(&[]);
+        // More than an array has: as the JDK's code does it.
+        for array in 0..if told { 2 } else { 0 } {
+            code.add(&[Local(array + 2), Local(array), Length, IfTwo(self::If::Gt, label(1))]);
+        }
+        code.add(&length(0)).add(&length(1)).add(&[Calculate(Calculation::MinInt, false)]);
         code.add(&[SetLocal(bytes)]).add(&self.differ(&[Local(bytes)]));
         code.add(&[Dup(1, 0), SetLocal(at), If(self::If::Eq, label(0))]);
         code.add(&[Local(bytes), Local(at), minus]).add(&shift).add(&[SetLocal(at)]);
         code.add(&of(0)).add(cut).add(&of(1)).add(cut).add(&[minus, ReturnValue]);
-        code.mark(0).add(&[Local(0), Length]).add(&shift).add(&[Local(1), Length]).add(&shift);
-        code.add(&[minus, ReturnValue]).end()
+        code.mark(0).add(&length(0)).add(&shift).add(&length(1)).add(&shift).add(&[minus, ReturnValue]);
+        code.mark(1).add(if told { &[InJava(HERE)] } else { &[] }).end()
     }
 
     /// `StringUTF16.getChar(bytes, index)` and `putChar(bytes, index, char)`: two bytes in one access.

@@ -742,10 +742,8 @@ impl Thread {
         if jvm.methods[method as usize].code.is_empty() {
             jvm.translate(method)?;
         }
-        match jvm.methods[method as usize].instead {
-            Some((i, own)) if jvm.way_of(i) != Way::Java => self.enter(jvm, own),
-            _ => self.enter(jvm, method),
-        }
+        let own = jvm.instead_of(method, || self.runs(jvm) == crate::memory::hotspot::Runs::Compiled);
+        self.enter(jvm, own.unwrap_or(method))
     }
 
     /// The same by the method's own code, whatever may be in its place.

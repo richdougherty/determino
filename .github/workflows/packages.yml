@@ -101,7 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97
-      - run: cargo package --workspace --exclude determino-python --exclude determino-java --locked
+      - run: cargo package --workspace --exclude determino-python --exclude determino-java --exclude determino-js --locked
       - uses: actions/upload-artifact@v4
         with:
           name: crates

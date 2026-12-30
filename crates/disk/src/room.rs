@@ -115,8 +115,7 @@ impl Disk {
         if room.whole && !self.fits_size(n, at) {
             return Err("ENOSPC");
         }
-        let is_there = |p: &usize| *p < b.len().div_ceil(PAGE) && !holes.is_some_and(|h| h.contains(p));
-        let mut wants = (at / PAGE..(at + count).div_ceil(PAGE)).filter(|p| !is_there(p));
+        let mut wants = new_pages(b.len(), holes, at, count);
         // The first page that finds no room ends it.
         let fits = wants.nth(room.left as usize).map_or(count, |p| (p * PAGE).saturating_sub(at));
         let is_all_or_nothing = self.system != System::Linux;
@@ -125,6 +124,13 @@ impl Disk {
         } else {
             Ok(fits)
         }
+    }
+
+    /// How many more pages the disk needs for these bytes. The holes are known only where a script said how much room there is.
+    pub fn pages_needed(&self, n: Node, at: usize, count: usize) -> u64 {
+        let Some(File { what: FileKind::File(b), .. }) = self.nodes.get(&n) else { return 0 };
+        let holes = self.room.as_ref().and_then(|r| r.holes.get(&n));
+        new_pages(b.len(), holes, at, count).count() as u64
     }
 
     /// The file can be made so long.
@@ -144,6 +150,17 @@ impl Disk {
             Ok(())
         }
     }
+}
+
+/// The pages of these bytes that a file of this size with these holes doesn't have yet.
+fn new_pages(
+    size: usize,
+    holes: Option<&BTreeSet<usize>>,
+    at: usize,
+    count: usize,
+) -> impl Iterator<Item = usize> + '_ {
+    let is_there = move |p: &usize| *p < size.div_ceil(PAGE) && !holes.is_some_and(|h| h.contains(p));
+    (at / PAGE..(at + count).div_ceil(PAGE)).filter(move |p| !is_there(p))
 }
 
 #[cfg(test)]

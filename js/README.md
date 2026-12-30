@@ -1,0 +1,52 @@
+# determino for JavaScript
+
+determino as WebAssembly, for browsers and Node: emulated machines that run Java programs one step at a time, in the thread order specified by a script. The names match the [Python library](../docs/reference/python.md), using JavaScript naming conventions.
+
+It is not published anywhere and may still change.
+
+```js
+import { load, Jdk, World } from "./determino.js";
+
+await load();
+const jdk = new Jdk("/jdk", files);           // {"lib/modules": bytes, "release": bytes, "conf/...": bytes, ...}
+
+const world = new World();
+const machine = world.java(jdk, { main: "Till", files: { "Till.class": bytes }, memory: "arm" });
+const [ann, bob] = machine.beginAll(["Ann", "Bob"]);
+ann.until("Till.pay:6");                      // both have seen that there is enough
+bob.until("Till.pay:6");
+world.run();
+console.log(machine.console);                 // left: -60
+```
+
+`determino.js` documents each method with a comment. In short:
+
+| | |
+| --- | --- |
+| `world.java(jdk, options)` | creates a machine with a JVM; `world.machine(name)` creates one without |
+| `world.run({ until, hold, maxSteps, seconds })` | continues in a plain thread order; `ended.reason` says why it ended |
+| `thread.until(point)`, `.step()`, `.nextLine()`, `.calls` | operates on a single thread |
+| `machine.views("Till.balance")` | what memory has, and what each thread may load |
+| `world.history = true`, `.undo()`, `.redo()`, `.backTo(point)`, `.backBy(steps)` | steps back and forward through execution |
+| `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
+| `world.hits(points)` | lists each time from now to the end of the history that a thread stands at one of the points |
+| `world.server(port, { onData })` | a server that the script plays |
+| `world.copy()`, `.save()`, `World.load(bytes)` | copies, saves, and loads the world state; a copy costs next to nothing |
+
+Points are written as in the debugger: `Till.pay`, `Till.pay:12`, `store Till.balance`, `begins Ann`, `throws IOException`.
+
+## Files
+
+There is no backing file system. Provide a JDK as its files, keyed by their paths in its directory: `lib/modules` is required, and programs may look for `release`, `conf/`, `lib/security/`, and `lib/tzdb.dat`. The JDK runs nothing; its classes are read.
+
+## In a browser
+
+A run keeps its thread busy. Run the module in a worker, and limit each call to a few million steps (`maxSteps`) if the page needs to stop it. The page's Content Security Policy (CSP) requires `'wasm-unsafe-eval'`.
+
+## Build
+
+    rustup target add wasm32-unknown-unknown
+    cargo install wasm-bindgen-cli --version 0.2.131 --locked
+    make js
+
+This builds `js/pkg` and runs the tests using the JDK in `JAVA_HOME`. Run `PROFILE=release make js` to build a faster, smaller module.

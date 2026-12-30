@@ -18,6 +18,8 @@ pub struct Image(Arc<Inner>);
 struct Inner {
     name: Name,
     bytes: Vec<u8>,
+    /// How many of the bytes are those of `lib/modules`; the files outside it follow.
+    size: usize,
     /// Where each is in the bytes, and its size.
     files: BTreeMap<String, (usize, usize)>,
     /// By where it begins in the bytes: the module of each file that no other module has under the same name.
@@ -30,6 +32,9 @@ struct Name {
     path: String,
     check: u64,
 }
+
+/// Read once by this program, however many worlds are made or read back.
+static OPEN: Mutex<Vec<Image>> = Mutex::new(Vec::new());
 
 /// A class that only a JDK for Windows has.
 pub const WINDOWS: &str = "java/io/WinNTFileSystem.class";
@@ -84,14 +89,11 @@ impl Image {
     }
 
     pub fn open(path: &str) -> Result<Image, String> {
-        // Read once by this program, however many worlds are made or read back.
-        static OPEN: Mutex<Vec<Image>> = Mutex::new(Vec::new());
         let mut open = OPEN.lock().map_err(|e| e.to_string())?;
         if let Some(i) = open.iter().find(|i| i.0.name.path == path) {
             return Ok(i.clone());
         }
         let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-        let size = bytes.len();
         let mut i = read(path, bytes).ok_or(format!("{path} isn't written as a JDK's modules are"))?;
         if let Some(home) = std::path::Path::new(path).parent().and_then(|p| p.parent()) {
             // Such as the certificates that a JVM trusts, and what javac knows of earlier releases.
@@ -108,12 +110,23 @@ impl Image {
             i.outside(home, "conf");
             ["bin/java", "bin/java.exe"].iter().for_each(|java| i.outside(home, java));
         }
-        // The JDK looks whether the file itself is there, and may read it.
-        i.files.insert("lib/modules".into(), (0, size));
-        let mut i = Image(Arc::new(i));
-        // Programs look for it, and start it. A JDK that was unpacked only in part has it too.
-        let java = if i.file(WINDOWS).is_some() { "bin/java.exe" } else { "bin/java" };
-        Arc::get_mut(&mut i.0).expect("nobody else has it yet").files.entry(java.into()).or_insert((0, 0));
+        let i = i.whole();
+        open.push(i.clone());
+        Ok(i)
+    }
+
+    /// Of a JDK that is on no disk, as in a browser: its `lib/modules`, and which there are of its files outside that,
+    /// by their paths in its directory, as `conf/security/java.security`. A world that was written with it reads back
+    /// once this program has been given the same again under the same name.
+    pub fn of_files(home: &str, modules: Vec<u8>, others: &BTreeMap<String, Vec<u8>>) -> Result<Image, String> {
+        let path = format!("{home}/lib/modules");
+        let mut i = read(&path, modules).ok_or(format!("{path} isn't written as a JDK's modules are"))?;
+        others.iter().for_each(|(name, bytes)| i.add(name, bytes));
+        let i = i.whole();
+        let mut open = OPEN.lock().map_err(|e| e.to_string())?;
+        if let Some(there) = open.iter().find(|o| o.0.name.path == path) {
+            return if *there == i { Ok(there.clone()) } else { Err(format!("another JDK is called {home} already")) };
+        }
         open.push(i.clone());
         Ok(i)
     }
@@ -181,12 +194,27 @@ impl Inner {
             names.sort();
             names.iter().for_each(|n| self.outside(home, &format!("{path}/{n}")));
         } else if let Ok(bytes) = std::fs::read(&of) {
-            for b in path.bytes().chain(bytes.iter().copied()) {
-                self.name.check = (self.name.check ^ b as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23);
-            }
-            self.files.insert(path.into(), (self.bytes.len(), bytes.len()));
-            self.bytes.extend(bytes);
+            self.add(path, &bytes);
         }
+    }
+
+    fn add(&mut self, path: &str, bytes: &[u8]) {
+        for b in path.bytes().chain(bytes.iter().copied()) {
+            self.name.check = (self.name.check ^ b as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23);
+        }
+        self.files.insert(path.into(), (self.bytes.len(), bytes.len()));
+        self.bytes.extend(bytes);
+    }
+
+    /// With all of its files here.
+    fn whole(mut self) -> Image {
+        // The JDK looks whether the file itself is there, and may read it.
+        self.files.insert("lib/modules".into(), (0, self.size));
+        let mut i = Image(Arc::new(self));
+        // Programs look for it, and start it. A JDK that was unpacked only in part has it too.
+        let java = if i.file(WINDOWS).is_some() { "bin/java.exe" } else { "bin/java" };
+        Arc::get_mut(&mut i.0).expect("nobody else has it yet").files.entry(java.into()).or_insert((0, 0));
+        i
     }
 }
 
@@ -243,5 +271,5 @@ fn read(path: &str, bytes: Vec<u8>) -> Option<Inner> {
         }
     }
     bytes.get(resources..)?;
-    Some(Inner { name: Name { path: path.into(), check }, files, modules, names, bytes })
+    Some(Inner { name: Name { path: path.into(), check }, files, modules, names, size: bytes.len(), bytes })
 }

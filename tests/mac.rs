@@ -77,6 +77,12 @@ fn gives(main: &str, changes: &[(&str, &str)]) {
     }
 }
 
+/// Each line is one that a real JVM, a JDK 21 as well as a 25, printed on a macOS 15.
+#[test]
+fn files_are_found_by_the_names_by_which_a_mac_finds_them() {
+    gives("FileNames", &[]);
+}
+
 #[test]
 fn what_doesnt_depend_on_the_system_is_the_same_on_a_mac() {
     gives("Library", &[]);

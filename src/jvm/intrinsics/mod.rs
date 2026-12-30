@@ -6,6 +6,9 @@
 //! each is tested against.
 //!
 //! HotSpot stops no thread inside such code: no collection comes there.
+//!
+//! OpenJ9 has code of its own for fewer of them, and only in what it has compiled: see `openj9`. The JDK's Java code does the
+//! rest there, unless whoever drives says otherwise.
 
 pub(crate) mod array_loops;
 pub(crate) mod big_numbers;
@@ -13,6 +16,7 @@ pub(crate) mod checksums;
 pub(crate) mod ciphers;
 pub(crate) mod digests;
 pub(crate) mod numbers;
+pub(crate) mod openj9;
 pub(crate) mod rows;
 pub(crate) mod strings;
 pub(crate) mod text_copies;
@@ -99,14 +103,17 @@ pub enum Way {
     /// By the processors' vector instructions: 32 bytes are loaded and then stored, and the elements among them in any order.
     /// The rest as with [`Way::Element`].
     Vector,
+    /// OpenJ9's: as [`Way::Element`] where a compiled method calls it, and the JDK's Java code where the interpreter does.
+    Compiled,
 }
 
-const WAYS: [(&str, Way); 5] = [
+const WAYS: [(&str, Way); 6] = [
     ("element", Way::Element),
     ("word", Way::Word),
     ("whole", Way::Whole),
     ("vector", Way::Vector),
     ("off", Way::Java),
+    ("compiled", Way::Compiled),
 ];
 /// Those of all intrinsics.
 const COMMON: [Way; 2] = [Way::Element, Way::Java];
@@ -431,14 +438,14 @@ pub const INTRINSICS: [About; 45] = [
         name: "_compareToL",
         methods: &["java/lang/StringLatin1.compareTo([B[B)I"],
         more: &[],
-        code: Some(|jvm, _| jvm.compared_text(Element::Byte)),
+        code: Some(|jvm, method| jvm.compared_text(Element::Byte, method.ends_with("([B[BII)I"))),
     },
     About {
         intrinsic: Intrinsic::CompareUtf16,
         name: "_compareToU",
         methods: &["java/lang/StringUTF16.compareTo([B[B)I"],
         more: &[],
-        code: Some(|jvm, _| jvm.compared_text(Element::Char)),
+        code: Some(|jvm, _| jvm.compared_text(Element::Char, false)),
     },
     About {
         intrinsic: Intrinsic::GetChar,
@@ -482,7 +489,29 @@ fn all() -> impl Iterator<Item = (Intrinsic, &'static str, &'static [&'static st
 impl Intrinsic {
     /// Whether it can be done in this way.
     pub fn has(self, way: Way) -> bool {
-        COMMON.contains(&way) || INTRINSICS.iter().any(|a| a.intrinsic == self && a.more.contains(&way))
+        COMMON.contains(&way)
+            || way == Way::Compiled && !self.is_everywhere()
+            || INTRINSICS.iter().any(|a| a.intrinsic == self && a.more.contains(&way))
+    }
+
+    /// Whether OpenJ9 has it whoever calls, or nobody can tell: a library in C does it, OpenSSL for most of what is secret
+    /// in an IBM Semeru; or it only calculates, with numbers that no other thread can change.
+    fn is_everywhere(self) -> bool {
+        use Intrinsic::*;
+        let by_c = matches!(self, ArrayCopy | Zlib | Crc32 | Adler32);
+        let by_openssl = matches!(self, Md5 | Sha1 | Sha256 | Sha512 | Aes | Ghash | ChaCha20 | Poly1305);
+        let of_large_numbers = matches!(
+            self,
+            MultiplyToLen
+                | SquareToLen
+                | MulAdd
+                | MontgomeryMultiply
+                | MontgomerySquare
+                | ShiftLeft
+                | ShiftRight
+                | IntPoly
+        );
+        by_c || by_openssl || of_large_numbers || matches!(self, Calculation(_))
     }
 
     pub fn name(self) -> &'static str {
@@ -522,11 +551,74 @@ impl Intrinsic {
     }
 }
 
+/// What a JVM has in the place of a method's Java code.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Instead {
+    pub(crate) intrinsic: Intrinsic,
+    /// Its number as a method.
+    pub(crate) code: u32,
+    /// How it is done unless somebody has said so.
+    way: Way,
+    /// The compiler doesn't look into the method: a call stays a call.
+    stays: bool,
+}
+
 impl Jvm {
     /// Says how one is done, or all of them that can be done so. It counts from the next call on: who is in such a method goes on as it began.
     pub(crate) fn has_intrinsic(&mut self, which: Option<Intrinsic>, way: Way) {
-        let these = all().map(|a| a.0).filter(|i| which.is_none_or(|w| w == *i) && i.has(way));
-        self.ways.extend(these.map(|i| (i, way)));
+        if way == Way::Compiled {
+            // As it was before anybody said something.
+            return self.ways.retain(|i, _| which.is_some_and(|w| w != *i));
+        }
+        let can = |i: &Intrinsic| which.is_none_or(|w| w == *i) && self.can_have(*i, way);
+        let these: Vec<_> = all().map(|a| a.0).filter(can).collect();
+        self.ways.extend(these.into_iter().map(|i| (i, way)));
+    }
+
+    /// Whether this JVM can have it done in this way.
+    pub(crate) fn can_have(&self, i: Intrinsic, way: Way) -> bool {
+        match way {
+            Way::Compiled => self.own_way(i) == Way::Compiled,
+            _ => {
+                i.has(way)
+                    && (i != Intrinsic::WholeStringEquals || self.flavour == Flavour::HotSpot || way == Way::Java)
+            }
+        }
+    }
+
+    /// How the JVM does it unless somebody has said so.
+    fn own_way(&self, i: Intrinsic) -> Way {
+        if self.flavour == Flavour::HotSpot || i.is_everywhere() {
+            return Way::default();
+        }
+        let methods = all().find(|a| a.0 == i).map_or(&[][..], |a| a.2).iter().copied();
+        let more = openj9::MORE.iter().filter(|m| m.1 == i).map(|m| m.0);
+        let is_own = methods.chain(more).any(|m| openj9::of(m, &self.architecture).own);
+        if is_own {
+            Way::Compiled
+        } else {
+            Way::Java
+        }
+    }
+
+    /// The code that a call runs in the place of the method's own. `compiled`: whether a compiled method calls it.
+    pub(crate) fn instead_of(&self, method: u32, compiled: impl FnOnce() -> bool) -> Option<u32> {
+        let instead = self.methods[method as usize].instead?;
+        let runs = match self.ways.get(&instead.intrinsic).copied().unwrap_or(instead.way) {
+            Way::Java => false,
+            // Of its methods OpenJ9 may have code for some only.
+            Way::Compiled => instead.way == Way::Compiled && compiled(),
+            _ => true,
+        };
+        runs.then_some(instead.code)
+    }
+
+    /// Whether a call of the method stays one in compiled code, since the JVM has something of its own for it.
+    pub(crate) fn call_stays(&self, method: u32) -> bool {
+        self.methods[method as usize].instead.is_some_and(|i| {
+            let said = self.ways.get(&i.intrinsic).is_some_and(|w| !matches!(w, Way::Java | Way::Compiled));
+            !i.intrinsic.is_seen_through() && (i.stays || said)
+        })
     }
 
     /// Each by its name, and how it is done.
@@ -535,27 +627,33 @@ impl Jvm {
     }
 
     pub(crate) fn way_of(&self, i: Intrinsic) -> Way {
-        self.ways.get(&i).copied().unwrap_or_default()
+        self.ways.get(&i).copied().unwrap_or_else(|| self.own_way(i))
     }
 
-    /// Whether this is code that HotSpot has in the place of a method: it stops no thread there.
+    /// Whether this is code that the JVM has in the place of a method: it stops no thread there.
     pub(crate) fn is_in_own_code(&self, method: u32) -> bool {
         self.methods[method as usize].is_own
     }
 
-    /// For a method of the JDK's that gets its code now: HotSpot's in its place, if that is here. `marked`: whether the JDK
+    /// For a method of the JDK's that gets its code now: the JVM's in its place, if that is here. `marked`: whether the JDK
     /// says of it that a JVM may have one.
     pub(crate) fn own_code_for(&mut self, id: u32, marked: bool) {
         let m = &self.methods[id as usize];
-        let Some(which) = all().find(|a| a.2.contains(&&*m.name)).map(|a| a.0) else { return };
-        if !self.is_jdks(m.class) || marked == (which == Intrinsic::WholeStringEquals) {
+        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let more = openj9::MORE.iter().find(|a| is_openj9 && a.0 == &*m.name).map(|a| a.1);
+        let Some(which) = more.or_else(|| all().find(|a| a.2.contains(&&*m.name)).map(|a| a.0)) else { return };
+        if !self.is_jdks(m.class) || more.is_none() && marked == (which == Intrinsic::WholeStringEquals) {
             return;
         }
         let name = m.name.clone();
+        let (way, stays) = match (openj9::of(&name, &self.architecture), which) {
+            _ if !is_openj9 || which.is_everywhere() => (Way::default(), true),
+            (has, _) => (if has.own { Way::Compiled } else { Way::Java }, has.stays),
+        };
         let code = match which {
             Intrinsic::Calculation(c) => Some(c.code(self, id)),
             // Another JVM's class library compares in another way.
-            Intrinsic::WholeStringEquals if self.flavour == Flavour::HotSpot => self.same_text(id),
+            Intrinsic::WholeStringEquals if !is_openj9 => self.same_text(id),
             i => INTRINSICS.iter().find(|a| a.intrinsic == i).and_then(|a| a.code).map(|code| code(self, &name)),
         };
         let Some(code) = code else { return };
@@ -571,7 +669,7 @@ impl Jvm {
         own.locals = set.fold(own.arguments, u32::max);
         let n = self.methods.len() as u32;
         self.methods.push(own);
-        self.methods[id as usize].instead = Some((which, n));
+        self.methods[id as usize].instead = Some(Instead { intrinsic: which, code: n, way, stays });
     }
 
     /// The code of a native method that HotSpot has some of its own for, if this is one: there is no other here.

@@ -104,10 +104,40 @@ print(all(starts_again(files) for files in jvm.after_power_cuts("/data")))
 True
 ```
 
+## Cut the power before each file call
+
+The interesting power cut is rarely at the end. `each_power_cut` runs a copy of the world, cuts the power before each system call that changes a file in the directory, and cuts it once more at the end. For each state the disk can have kept, it restarts a copy of the machine and calls `outcome`. This tests the first version, `Settings`:
+
+```python
+def outcome(world):
+    jvm, = world.machines
+    saved = "saved" in jvm.console                     # what the program had said before the power cut
+    settings = jvm.file("/data/settings")
+    assert settings in ([b"colour=blue"] if saved else [b"colour=red", b"colour=blue"]), settings
+
+world = determino.World()
+jvm = world.java("classes", "Settings", disk="ext4")
+jvm.put("/data/settings", b"colour=red")
+print(jvm.each_power_cut("/data", outcome))
+```
+
+```text
+cut the power in 13 states around 4 calls that change files; 8 differ from the baseline None
+before call 4, rename /data/settings.new to /data/settings at Settings.main:8, with /data/settings.new b'': 'AssertionError: None'
+before call 4, rename /data/settings.new to /data/settings at Settings.main:8, with /data/settings.new b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00': 'AssertionError: None'
+before call 4, rename /data/settings.new to /data/settings at Settings.main:8, with /data/settings.new b'colour=blue': 'AssertionError: None'
+at the end, with /data/settings b'colour=red': "AssertionError: b'colour=red'"
+at the end, with /data/settings b'colour=red', /data/settings.new b'': "AssertionError: b'colour=red'"
+at the end, with /data/settings.new b'': 'AssertionError: None'
+at the end, with /data/settings b'': "AssertionError: b''"
+at the end, with /data/settings b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00': "AssertionError: b'\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00'"
+```
+
+The console retains what the program printed before the power cut, so `outcome` can check that everything reported as saved is there. Call `world.run()` in `outcome` to test how the program restarts. `until` and `seconds` end a program that does not exit on its own, and `only` selects the calls.
+
 Additional options for recovery checks:
 
-- **Check intermediate points:** The interesting power cut is rarely at the end. Advance from change to change with `world.run(until=...)`, and check at each.
-- **Test clock skew:** The machine's clock continues across the power cut. To see how the program handles an incorrect clock afterwards, call `machine.shift_clock(-60)`.
+- **Test clock skew:** The machine's clock continues across the power cut. Call `machine.shift_clock(-60)` to test how the program handles an incorrect clock afterwards.
 - **Cut power without specifying files:** Without `files`, `jvm.fail_power()` uses the state where the disk did nothing more.
 
 ## Disk options

@@ -45,7 +45,7 @@ impl Machine {
     }
 
     /// The read or write of a file that the thread stands before, or is in the middle of.
-    fn half(&self, p: u32, t: u32, r: &Request) -> Option<Half> {
+    pub(super) fn half(&self, p: u32, t: u32, r: &Request) -> Option<Half> {
         let process = &self.processes[p as usize];
         if let Some(h) = process.halves.get(&t) {
             return Some(h.clone());

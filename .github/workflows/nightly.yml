@@ -79,7 +79,7 @@ jobs:
       - run: sh scripts/jdks.sh "$HOME/jdks" >> "$GITHUB_ENV"
       - run: rustup update stable && rustup default stable
       - run: cargo update --verbose
-      - run: JAVA_HOME=$LINUX_JDK21 cargo test --profile quick --workspace --exclude determino-python --exclude determino-java --lib
+      - run: JAVA_HOME=$LINUX_JDK21 cargo test --profile quick --workspace --exclude determino-python --exclude determino-java --exclude determino-js --lib
 
   packages:
     uses: ./.github/workflows/packages.yml

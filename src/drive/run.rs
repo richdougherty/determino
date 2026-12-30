@@ -4,6 +4,8 @@
 
 use super::*;
 use crate::drive::chaos::Chaos;
+use crate::drive::file_calls::{Calls, FileSyscall, SyscallFault};
+use crate::drive::point::Touch;
 use crate::drive::profile::Profile;
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
@@ -42,6 +44,8 @@ pub struct Told {
     pub threads: Vec<(Who, u64)>,
     /// How many nanoseconds each machine's clock went on.
     pub nanoseconds: Vec<u64>,
+    /// The calls that change files, if the run was to note them ([`Run::calls`]).
+    pub calls: Vec<FileSyscall>,
 }
 
 /// How many stores of a thread wait at most in a [`Run`]: with one more the first goes to memory. x86 processors have room
@@ -82,6 +86,10 @@ pub struct Run {
     /// The run ends where only time could go on and no point can be reached however much of it goes by: each is for certain
     /// threads, and these are blocked by threads that stand still.
     pub ends_blocked: bool,
+    /// The calls that change files are noted, in [`Told::calls`].
+    pub calls: bool,
+    /// Of these the one of this number fails, from 1.
+    pub fails: Option<(u64, SyscallFault)>,
 }
 
 impl Default for Run {
@@ -99,6 +107,8 @@ impl Default for Run {
             chaos: None,
             past: vec![],
             ends_blocked: false,
+            calls: false,
+            fails: None,
         }
     }
 }
@@ -167,6 +177,7 @@ impl World {
             let cycles = (m.counter.cycles.saturating_sub(*before)) as u128;
             (cycles * 1_000_000_000 / m.counter.hertz.max(1) as u128).min(u64::MAX as u128) as u64
         };
+        told.calls = runner.calls.take().map_or(vec![], |c| c.found);
         told.nanoseconds = self.machines.iter().zip(&before).map(gone).collect();
         Ok((ended?, runner.n))
     }
@@ -225,8 +236,23 @@ impl<'r, 't> Watch<'r, 't> {
             return Ok(None);
         }
         self.past.remove(&who);
+        // What the step has to do with is the same for all the points that ask for a place.
+        let mut touches = None;
         for (i, (threads, point)) in self.run.points.iter().enumerate() {
-            if is_for(threads, who) && point.is_at(world, who, &mut self.known[i])? {
+            if !is_for(threads, who) {
+                continue;
+            }
+            let is_there = if matches!(point, Point::Place(..)) {
+                if touches.is_none() {
+                    let process = world.process_of((who.0, who.1)).filter(|_| !world.is_gone(who));
+                    let next = world.next_request(who)?;
+                    touches = Some(process.zip(next).and_then(|(p, r)| Some((p, Touch::of(p, who.2, &r)?))));
+                }
+                touches.as_ref().is_some_and(|t| t.as_ref().is_some_and(|(p, what)| point.is_touched(p, what)))
+            } else {
+                point.is_at(world, who, &mut self.known[i])?
+            };
+            if is_there {
                 if self.tells.is_some() {
                     self.past.insert(who, world.position(who));
                 }
@@ -297,6 +323,7 @@ struct Runner<'r, 't, 'p> {
     /// How many of them in each thread's turns.
     took: BTreeMap<Who, u64>,
     chaos: Option<Chaos>,
+    calls: Option<Calls>,
     /// The threads that stand still for their name, and how many of each process's have been asked for it.
     held: Vec<Who>,
     asked: BTreeMap<(u32, u32), u32>,
@@ -354,6 +381,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             n: 0,
             took: BTreeMap::new(),
             chaos: run.chaos.map(|seed| Chaos::new(seed, world)),
+            calls: Calls::of(run),
             held: vec![],
             asked: BTreeMap::new(),
         }
@@ -535,6 +563,12 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             if let Some(s) = world.keeps_it_back(who)? {
                 self.n += world.step(s)? as u64;
                 continue;
+            }
+            if let Some(s) = self.calls.as_mut().map_or(Ok(None), |c| c.comes(world, who))? {
+                if world.step(s)? {
+                    self.n += 1;
+                    continue;
+                }
             }
             if let Some(s) = self.chaos.as_mut().map_or(Ok(None), |c| c.instead(world, who, self.n, done == 1))? {
                 if world.step(s)? {

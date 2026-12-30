@@ -56,6 +56,16 @@ impl Jvm {
             ("sun/security/provider/NativeSeedGenerator", "nativeGenerateSeed([B)Z") => {
                 vec![Local(0), Const(0), Local(0), Length, Sys(Sys::Random), Const(1), ReturnValue]
             }
+            ("sun/net/dns/ResolverConfigurationImpl", "init0()V") => vec![Return],
+            // Who is to be asked for names is the same as on Linux: nobody is there, and the JDK asks the kernel instead.
+            ("sun/net/dns/ResolverConfigurationImpl", "loadDNSconfig0()V") => {
+                let text = "Ljava/lang/String;";
+                let mut set =
+                    |field, to: &str| [self.refer(Ref::Text(to.into())), self.field_of(0xb3, class, field, text)];
+                [&set("os_searchlist", "")[..], &set("os_nameservers", "127.0.0.53")[..], &[Return]].concat()
+            }
+            // It would wait until a network card gets another address. That never happens: whoever asks need not go on.
+            ("sun/net/dns/ResolverConfigurationImpl", "notifyAddrChange0()I") => vec![Const(1), ReturnValue],
             ("java/lang/ProcessEnvironment", "environmentBlock()Ljava/lang/String;") => {
                 let block = self.environment.iter().map(|e| format!("{e}\0")).collect();
                 vec![self.refer(Ref::Text(block)), ReturnValue]

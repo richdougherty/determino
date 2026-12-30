@@ -20,7 +20,7 @@ use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
 use crate::world::{Step, World};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::{Deref, DerefMut};
 
 /// After so many steps the world is kept.
@@ -60,18 +60,25 @@ impl Did {
         done
     }
 
-    /// The same, and tells of each time that a thread stands at one of the points and then goes on.
-    fn comes_past(&self, world: &mut World, n: u64, points: &Points, tells: Tells) -> Result<(), Stop> {
+    /// The same, and tells of each time that a thread stands at one of the points and then goes on. Where those in `told` stand
+    /// now has been told of already.
+    fn comes_past(&self, world: &mut World, n: u64, points: &Points, told: &[Who], tells: Tells) -> Result<(), Stop> {
         match &self.does {
             Does::Run(run) => {
                 world.is_told_until((n == self.steps).then_some(self.told));
-                let done = world.run_past(&Run { points: points.to_vec(), most: n, ..run.clone() }, tells);
+                let done = world.run_past(
+                    &Run { points: points.to_vec(), most: n, past: [&run.past[..], told].concat(), ..run.clone() },
+                    tells,
+                );
                 world.is_told_until(None);
                 done?;
             }
             Does::Steps(all) => {
+                let mut told = told.to_vec();
                 for (n, s) in (0..n).zip(all) {
-                    if let Some(who) = s.thread() {
+                    let known = told.len();
+                    told.retain(|who| s.thread() != Some(*who));
+                    if let Some(who) = s.thread().filter(|_| told.len() == known) {
                         let mine = points.iter().map(|(of, p)| (of.is_empty() || of.contains(&who), p));
                         for (i, (_, p)) in mine.enumerate().filter(|(_, (is, _))| *is) {
                             if world.is_at(who, std::slice::from_ref(p))?.is_some() {
@@ -146,6 +153,12 @@ impl History {
     pub fn observe(&mut self, on: bool) {
         self.now.observe(on);
         self.kept.values_mut().for_each(|w| w.observe(on));
+    }
+
+    /// [`World::detect_races`], in the same way: what is done from now on is looked at.
+    pub fn detect_races(&mut self, on: bool) {
+        self.now.detect_races(on);
+        self.kept.values_mut().for_each(|w| w.detect_races(on));
     }
 
     /// [`World::tag`], which changes nothing of the world itself.
@@ -382,6 +395,29 @@ impl History {
         Ok(world)
     }
 
+    /// The world as it is now, made again from where the history begins, with all that `notes` turns on noted on the way:
+    /// [`World::observe`], [`World::detect_races`]. So a session needn't note anything until somebody asks. What a change by hand
+    /// did isn't noted, and what was noted before it stays.
+    pub fn replay_with(&mut self, notes: impl FnOnce(&mut World)) -> Result<World, Stop> {
+        self.has_changed();
+        let mut world = self.kept.get(&0).ok_or_else(nothing_kept)?.clone();
+        notes(&mut world);
+        let (i, n) = self.at;
+        for (i, did) in self.done[..i].iter().enumerate() {
+            if let (Does::Unknown, Some(after)) = (&did.does, self.kept.get(&(i + 1))) {
+                let mut after = after.clone();
+                after.outside.takes_notes_of(&mut world.outside);
+                world = after;
+            } else {
+                did.again(&mut world, did.steps)?;
+            }
+        }
+        if n > 0 {
+            self.done[i].again(&mut world, n)?;
+        }
+        Ok(world)
+    }
+
     fn goes_to(&mut self, (i, n): Place) -> Result<(), Stop> {
         if self.now.is_live() {
             return Err(Stop(LIVE.into()));
@@ -422,7 +458,7 @@ impl History {
                 if matches!(did.does, Does::Unknown) {
                     break;
                 }
-                did.comes_past(&mut world, most, points, &mut |world, who, point, n| {
+                did.comes_past(&mut world, most, points, &[], &mut |world, who, point, n| {
                     if n < most && is_it(world, who) {
                         last = Some(((i, n), who, point));
                     }
@@ -443,6 +479,7 @@ impl History {
         self.has_changed();
         let here = self.at;
         let mut world = self.world_at((here.0, 0))?;
+        let mut told = Stood::new();
         for i in here.0..self.done.len() {
             let did = &self.done[i];
             let mut first = None;
@@ -450,7 +487,9 @@ impl History {
                 world = after.clone();
                 continue;
             }
-            did.comes_past(&mut world, did.steps, points, &mut |_, who, point, n| {
+            let known = still_there(&world, &told);
+            did.comes_past(&mut world, did.steps, points, &known, &mut |world, who, point, n| {
+                told.insert(who, world.position(who));
                 if first.is_none() && (i, n) > here {
                     first = Some(((i, n), who, point));
                 }
@@ -462,6 +501,33 @@ impl History {
         }
         (self.now, self.at) = (world, (self.done.len(), 0));
         Ok(None)
+    }
+
+    /// Tells of each time between now and the end of the history that a thread stands at one of these points: of the world as it
+    /// is there, whose, which point, and after how many steps since the history began. The history stays where it is.
+    pub fn for_each_hit(&self, points: &Points, tells: Tells) -> Result<(), Stop> {
+        if self.now.is_live() {
+            return Err(Stop(LIVE.into()));
+        }
+        let here = self.at;
+        let mut world = self.world_at((here.0, 0))?;
+        let mut steps: u64 = self.done[..here.0].iter().map(|d| d.steps).sum();
+        let mut told = Stood::new();
+        for (i, did) in self.done.iter().enumerate().skip(here.0) {
+            if let (Does::Unknown, Some(after)) = (&did.does, self.kept.get(&(i + 1))) {
+                world = after.clone();
+            } else {
+                let known = still_there(&world, &told);
+                did.comes_past(&mut world, did.steps, points, &known, &mut |world, who, point, n| {
+                    told.insert(who, world.position(who));
+                    if (i, n) >= here {
+                        tells(world, who, point, steps + n);
+                    }
+                })?;
+            }
+            steps += did.steps;
+        }
+        Ok(())
     }
 
     /// Back to before the last thing that was done: a run, a change, or some steps on end. False: there is none.
@@ -523,6 +589,14 @@ impl History {
 /// The world after so many things can't be made again.
 fn is_needed(done: &[Did], i: usize) -> bool {
     i == 0 || matches!(done[i - 1].does, Does::Unknown)
+}
+
+/// Where threads stood when they were told of.
+type Stood = HashMap<Who, (usize, Option<(u32, u32)>)>;
+
+/// Of the threads that were told of, those that still stand where they were then.
+fn still_there(world: &World, told: &Stood) -> Vec<Who> {
+    told.iter().filter(|(who, at)| world.position(**who) == **at).map(|(who, _)| *who).collect()
 }
 
 fn nothing_kept() -> Stop {

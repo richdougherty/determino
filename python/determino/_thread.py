@@ -11,6 +11,7 @@ from ._points import Point, as_point, next_line_point
 from ._values import Call
 
 if TYPE_CHECKING:
+    from ._failed import FileSyscall
     from ._machine import Machine
     from ._process import Process
     from ._world import Ended, World
@@ -286,6 +287,14 @@ class Thread:
         the heap were full, a thread start as if the system had no more threads. A system call fails with the given error,
         such as `fail("EIO")`, and has no effect; `possible_errors` lists the usual ones."""
         self._world.step(f"fail {self._step_id}" + (f"/{error}" if error else ""))
+
+    @property
+    def file_syscall(self) -> Optional[FileSyscall]:
+        """What the system call that the thread stands before changes on the disk, or `None` if it is none that does. Its
+        number is 1."""
+        from ._failed import told
+        call = self._world._native.file_syscall(self.who)
+        return told(self._world, 1, call) if call else None
 
     @property
     def possible_errors(self) -> list[str]:

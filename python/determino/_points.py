@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any, Optional, Union
+
+from ._determino import point_words
 
 if TYPE_CHECKING:
     from ._values import Call
@@ -54,6 +55,13 @@ def writes_socket(port: Optional[int] = None) -> Point:
     return Point("socket", "write", "" if port is None else port)
 
 
+def changes_file(path: str = "") -> Point:
+    """A system call of a program that changes a file, before it is made: it writes, resizes, syncs, creates, empties, renames,
+    links or removes a file, or makes a directory. With a path, only files whose path begins with it: `changes_file("/data/")`.
+    `Thread.file_syscall` says what the call does. Stores to a mapped file are not system calls, but `force` is."""
+    return Point("file", path)
+
+
 def throws(name: str = "") -> Point:
     """A `throw` of an exception of this class or of a subclass, before it is thrown; without a name, of any exception.
     The exception is the last of `thread.calls[0].operands`."""
@@ -72,7 +80,8 @@ def instruction(where: str, at: int) -> Point:
 
 def place(name: str, kind: str = "") -> Point:
     """A step on `Class.field` of any object, on an array element such as `int[]`, or on `Class` itself as a lock. The kind:
-    load, store, swap, lock, try lock, unlock, wait, notify, or any other kind shown by `Thread.next_step`. Without one: any."""
+    load, store, swap, lock, try lock, unlock, wait, notify, or any other kind shown by `Thread.next_step`; or `changes`, a
+    store or swap whose value differs from the present one. Without a kind: any."""
     return Point("place", name, kind)
 
 
@@ -105,48 +114,14 @@ def next_line_point(calls: list[Call], into: bool) -> Point:
     return Point("into" if into else "next", len(calls), calls[0].line or 0)
 
 
-_LINE = re.compile(r"([\w.$/<>]+):(\d+)")
-_INSTRUCTION = re.compile(r"([\w.$/<>]+(?:\(.*)?)@(\d+)")
-_KINDS = ("load", "store", "swap", "lock", "try lock", "unlock", "wait", "woken", "again", "try again", "notify")
-
-
 def as_point(p: Union[Point, str]) -> Point:
     """`Class.method`, `Class.method:12`, `Class:12`, `Class.method@16`, a step: `store Class.field`, `new Class`,
     `begins NAME`, `ends` or `says WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
-    Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port."""
+    Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port; `changes file`,
+    and the beginning of a path after it."""
     if isinstance(p, Point):
         return p
-    if p == "ends":
-        return ENDS
-    if p == "begins" or p.startswith("begins "):
-        return begins(p[7:])
-    if p.startswith("says "):
-        return says(p[5:])
-    if m := _LINE.fullmatch(p):
-        return line(m[1], int(m[2]))
-    if m := _INSTRUCTION.fullmatch(p):
-        return instruction(m[1], int(m[2]))
-    if p.startswith("new "):
-        return creates(p[4:])
-    if m := re.fullmatch(r"(read|write)(s?) socket(?: :?(\d+))?", p):
-        if not m[2]:
-            raise ValueError(f"{p!r}: expected `{m[1]}s socket`, with a port after it or none")
-        return Point("socket", m[1], m[3] or "")
-    if p.startswith("returns "):
-        return returns(p[8:].strip())
-    if p == "throws" or p.startswith("throws "):
-        return throws(p[7:].strip())
-    if " from " in p and all("." in part and " " not in part.strip() for part in p.split(" from ")) and p.count(" from ") == 1:
-        called, caller = p.split(" from ")
-        return method(called.strip(), called_from=caller.strip())
-    for kind in sorted(_KINDS, key=len, reverse=True):
-        if p.startswith(kind + " "):
-            return place(p[len(kind) + 1:], kind)
-    if m := re.fullmatch(r"(enter|call|invoke|method) (\S+)", p):
-        raise ValueError(f"{p!r}: a method's name alone, {m[2]!r}, is the point where a thread enters it")
-    if " " in p or "." not in p:
-        raise ValueError(f"{p!r} is not a method, line, or step; see determino.method, line, place, text")
-    return method(p)
+    return Point(*point_words(p))
 
 
 def typed(p: Point) -> str:
@@ -160,6 +135,8 @@ def typed(p: Point) -> str:
         return f"{words[0]}@{words[1]}"
     if kind == "socket":
         return f"{words[0]}s socket {words[1]}".strip()
+    if kind == "file":
+        return f"changes file {words[0]}".strip()
     return " ".join(w for w in ([] if kind == "method" else [kind]) + words if w)
 
 

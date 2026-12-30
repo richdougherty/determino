@@ -58,6 +58,69 @@ fn who_wrote_a_field_is_found_by_going_back() {
 }
 
 #[test]
+fn one_pass_finds_what_going_on_from_each_to_the_next_finds() {
+    let mut h = buffers("x86");
+    for (most, turn) in [(100, 7), (1000, 3), (u64::MAX, 50)] {
+        h.run(&Run { most, turn, ..Run::default() }).unwrap();
+    }
+    h.back_by(u64::MAX).unwrap();
+    let points: Vec<_> = ["x", "y", "ra", "rb"].iter().flat_map(|f| stores(f)).collect();
+    let mut passed = vec![];
+    let mut tells = |world: &World, who: Who, point, steps| passed.push((steps, who, point, world.calls(who)[0].line));
+    h.for_each_hit(&points, &mut tells).unwrap();
+    assert_eq!(h.steps(), 0);
+
+    let mut found = vec![];
+    while let Some((who, point)) = h.on_to(&points).unwrap() {
+        found.push((h.steps(), who, point, h.world().calls(who)[0].line));
+    }
+    assert!(found.len() >= 4);
+    assert_eq!(passed, found);
+}
+
+#[test]
+fn who_still_stands_at_a_point_when_the_next_run_begins_is_told_of_once() {
+    let mut h = buffers("x86");
+    // A run ends as its thread comes to the store; the next is another one's, and then it goes on.
+    assert!(matches!(h.run(&Run { points: stores("x"), ..Run::default() }).unwrap().0, Ended::At(A, 0)));
+    h.run(&Run { only: vec![MAIN], time: 0, ..Run::default() }).unwrap();
+    assert!(h.step(Step::Thread(0, 0, 1)).unwrap());
+    h.run(&Run::default()).unwrap();
+    h.back_by(u64::MAX).unwrap();
+    let mut n = 0;
+    h.for_each_hit(&stores("x"), &mut |_, _, _, _| n += 1).unwrap();
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn what_was_not_noted_is_noted_by_doing_it_again() {
+    let mut h = buffers("x86");
+    let mut watched = h.world().clone();
+    let notes = |w: &mut World| {
+        w.detect_races(true);
+        w.observe(true);
+    };
+    notes(&mut watched);
+    for (most, turn) in [(1000, 3), (u64::MAX, 50)] {
+        let run = Run { most, turn, ..Run::default() };
+        h.run(&run).unwrap();
+        watched.run(&run).unwrap();
+    }
+    assert!(h.races().is_empty() && !watched.races().is_empty());
+    let mut again = h.replay_with(notes).unwrap();
+    assert!(again == *h.world());
+    assert_eq!(again.races(), watched.races());
+    let x = h.address_of_static((0, 0), "Buffers.x").unwrap();
+    assert!(again.origin((0, 0), x).is_some() && again.origin((0, 0), x) == watched.origin((0, 0), x));
+
+    // A change by hand can't be done again: what was noted before it stays.
+    h.change((0, 0), x, Given::Value(Value::Whole(5))).unwrap();
+    again = h.replay_with(notes).unwrap();
+    assert!(again == *h.world());
+    assert_eq!(again.races(), watched.races());
+}
+
+#[test]
 fn a_thread_goes_back_by_lines_and_by_steps() {
     let mut h = buffers("plain");
     let line = |h: &History| h.world().calls(MAIN).first().map(|c| (c.method.clone(), c.line.unwrap_or(0)));

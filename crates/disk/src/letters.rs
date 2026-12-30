@@ -144,9 +144,35 @@ pub fn folded(name: &str) -> String {
     apart(&out).into_iter().collect()
 }
 
+/// Small letters that have a large one by Unicode, but not by NTFS's own table, which is older. Seen on a Windows Server
+/// 2025, with every pair of letters that Java's `toUpperCase` makes one of.
+const NOT_LARGE: &str = "b5 131 17f 1c5 1c8 1cb 1f2 23f-240 252 25c 261 265-266 26a 26c 282 287 29d-29e 345 3c2 3d0-3d1 \
+    3d5-3d6 3f0-3f1 3f3 3f5 525 527 529 52b 52d 52f 10d0-10fa 10fd-10ff 13f8-13fd 1c80-1c88 1d8e 1e9b 1fbe 2c5f 2cec 2cee \
+    2cf3 2d27 2d2d a661 a699 a69b a791 a793-a794 a797 a799 a79b a79d a79f a7a1 a7a3 a7a5 a7a7 a7a9 a7b5 a7b7 a7b9 a7bb a7bd \
+    a7bf a7c1 a7c3 a7c8 a7ca a7d1 a7d7 a7d9 a7f6 ab53 ab70-abbf";
+
+fn has_no_large(c: char) -> bool {
+    static ALL: OnceLock<Vec<(char, char)>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let run = |run: &str| {
+            let (from, to) = run.split_once('-').unwrap_or((run, run));
+            (letter(from), letter(to))
+        };
+        NOT_LARGE.split_whitespace().map(run).collect()
+    });
+    // It goes by halves of two bytes, so that it knows nothing of those that are of two.
+    c > '\u{ffff}' || all.iter().any(|run| (run.0..=run.1).contains(&c))
+}
+
 /// The same for all names that Windows takes for one: letter by letter, and none becomes two.
 pub fn large(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_ascii_uppercase();
+    }
     let large = |c: char| {
+        if has_no_large(c) {
+            return c;
+        }
         let mut all = c.to_uppercase();
         match (all.next(), all.next()) {
             (Some(one), None) => one,
@@ -159,6 +185,26 @@ pub fn large(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_takes_fewer_letters_for_one_than_unicode() {
+        for (a, b) in [("é", "É"), ("я", "Я"), ("σ", "Σ"), ("ÿ", "Ÿ"), ("ǆ", "Ǆ")] {
+            assert_eq!(large(a), large(b), "{a} {b}");
+        }
+        for (a, b) in [
+            ("ſ", "s"),
+            ("ı", "i"),
+            ("İ", "i"),
+            ("\u{212a}", "k"),
+            ("ß", "ss"),
+            ("ς", "σ"),
+            ("µ", "μ"),
+            ("𐐨", "𐐀"),
+            ("ǅ", "ǆ"),
+        ] {
+            assert_ne!(large(a), large(b), "{a} {b}");
+        }
+    }
 
     #[test]
     fn a_letter_and_its_accent_are_the_same_as_the_letter_that_has_it() {

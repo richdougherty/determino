@@ -200,7 +200,7 @@ impl Machine {
     }
 
     /// A path as the disk has it, from what the process gave.
-    fn path_given(&self, p: u32, t: u32, b: &Bytes) -> Result<String, Error> {
+    pub(super) fn path_given(&self, p: u32, t: u32, b: &Bytes) -> Result<String, Error> {
         self.disk.here(&self.processes[p as usize].whole(self.raw(p, t, b)))
     }
 
@@ -485,9 +485,10 @@ impl Machine {
         let Some(folder) = path.strip_suffix('*') else {
             let here = self.disk.here(&path)?;
             let place = self.disk.find_nofollow(&here)?;
-            // No directory has the name of one.
+            // It is found by its name, though no list has it.
             if let Place::Device(_) = place {
-                return Err("ENOENT");
+                let name = here.rsplit('/').next().unwrap_or_default().to_string();
+                return Ok(Answer::Names(vec![name], vec![what(&place)]));
             }
             self.is_searched(here.trim_end_matches('/').rsplit_once('/').map_or("", |h| h.0))?;
             let name = match self.disk.name(&here) {
@@ -700,6 +701,8 @@ impl Machine {
         let given = path;
         let path = &self.disk.without_links(path, !is_new && flags & (flags::NO_LINK | flags::LINK_ITSELF) == 0)?;
         let place = match self.disk.find_nofollow(path) {
+            // Windows's device takes whoever makes a file of its name.
+            Ok(Place::Device(d)) if is_new && self.system.is_windows() => Place::Device(d),
             Ok(_) if is_new => return Err("EEXIST"),
             Ok(Place::Node(n)) if self.disk.is_link(n) && flags & flags::LINK_ITSELF > 0 => return Ok(Place::Node(n)),
             Ok(Place::Node(n)) if self.disk.is_link(n) => return Err("ELOOP"),
