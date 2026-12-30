@@ -593,6 +593,28 @@ impl World {
         Ok(object([("races", list(races)), ("lostUpdates", list(lost))]))
     }
 
+    /// What threads read from connections and wrote to them, the oldest first: `[{thread, name, location, step, local, remote, sent,
+    /// data}]`. Of the whole history, or since `observe`, as with `conflicts`.
+    pub fn traffic(&mut self) -> Result<JsValue> {
+        let again = match self.0.is_kept() {
+            true => Some(self.0.replay_with(|w| w.observe(true)).map_err(stopped)?),
+            false => None,
+        };
+        let world: &Machines = again.as_ref().unwrap_or(&self.0);
+        Ok(list(world.traffic().into_iter().map(|t| {
+            object([
+                ("thread", id(t.origin.who)),
+                ("name", world.name_then(t.origin).unwrap_or_default().into()),
+                ("location", world.place_then(t.origin).unwrap_or_default().into()),
+                ("step", (t.origin.step as f64).into()),
+                ("local", t.local.to_string().into()),
+                ("remote", t.remote.map_or(JsValue::NULL, |r| r.to_string().into())),
+                ("sent", t.sent.into()),
+                ("data", Uint8Array::from(&t.bytes[..]).into()),
+            ])
+        })))
+    }
+
     /// Notes from now on what `conflicts` tells, for a world without a history.
     #[wasm_bindgen(js_name = detectRaces)]
     pub fn detect_races(&mut self, on: bool) {

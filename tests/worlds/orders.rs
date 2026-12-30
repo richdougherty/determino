@@ -429,6 +429,31 @@ fn the_interpreters_barriers_of_stores_are_each_ports_own() {
     }
 }
 
+/// OpenJ9's for ARM has one behind what it makes and at the end of every constructor, and none at any other `return`. Its
+/// compiled code has none of these. (It is so on POWER too, where the other thread's loads come in any order all the same.)
+#[test]
+fn on_arm_openj9s_interpreter_has_a_barrier_of_stores_behind_an_object_and_a_constructor() {
+    for (memory, kept) in [("arm", &ALL_BY_ONE[..]), ("arm-interpreted", &["0,0", "0,1", "0,11"])] {
+        for (name, expected) in
+            [("StoreAfterNew", kept), ("StoreAfterConstructor", kept), ("StoreAfterReturn", &ALL_BY_ONE[..])]
+        {
+            let w = openj9_on(memory, &format!("Shapes${name}"));
+            let expected: BTreeSet<_> = expected.iter().map(|s| s.to_string()).collect();
+            assert_eq!(shape(w, name, &[]), expected, "{name} on {memory}");
+        }
+    }
+}
+
+/// The JDK's Java code for an opaque access calls the volatile one, and OpenJ9's interpreter runs that code.
+#[test]
+fn openj9s_interpreter_has_an_opaque_access_as_a_volatile_one() {
+    for (memory, expected) in [("arm", &ALL_FOUR[..]), ("arm-interpreted", &["0,1", "1,0", "1,1"])] {
+        let name = "StoreBufferingOpaque";
+        let expected: BTreeSet<_> = expected.iter().map(|s| s.to_string()).collect();
+        assert_eq!(shape(openj9_on(memory, &format!("Shapes${name}")), name, &[]), expected, "{memory}");
+    }
+}
+
 /// A division of whole numbers throws if it is by 0, so it has to know its divisor. What is divided can still be on its
 /// way, as with any other calculation: the store behind it goes first.
 #[test]

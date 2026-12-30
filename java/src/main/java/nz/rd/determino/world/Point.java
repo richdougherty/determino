@@ -74,6 +74,16 @@ public record Point(List<String> words) {
         return new Point(List.of("file", path));
     }
 
+    /** A thread cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time. */
+    public static Point blocks() {
+        return new Point(List.of("blocks"));
+    }
+
+    /** A thread waits for a monitor or a lock of this class, such as {@code ReentrantLock}. */
+    public static Point blocks(String name) {
+        return new Point(List.of("blocks", name));
+    }
+
     /** The first instruction of a source line, in {@code Class} or {@code Class.method}. */
     public static Point line(String where, int line) {
         return new Point(List.of("line", where, Integer.toString(line)));

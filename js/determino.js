@@ -202,6 +202,14 @@ export class World {
     return this.#native.conflicts();
   }
 
+  /**
+   * What threads read from connections and wrote to them, the oldest first: `[{thread, name, location, step, local, remote, sent,
+   * data}]`. Of the whole run up to now with a history, which is done again for it; without, since `observe`.
+   */
+  traffic() {
+    return this.#native.traffic();
+  }
+
   races() {
     return this.conflicts().races;
   }

@@ -119,4 +119,58 @@ public class Handled {
         String end() { return asked + " " + r; }
         public static void main(String[] args) throws Exception { new Asks().run(new Asks()); }
     }
+
+    /** The third load may be the first one, if the compiler joins two that are opaque. */
+    static final class LoadsOpaqueAgain extends Handle {
+        int a() { y = 1; x = 1; return 0; }
+        int b() { int i = (int) Y.getOpaque(this), j = x, k = (int) Y.getOpaque(this); return 100 * i + 10 * j + k; }
+        public static void main(String[] args) throws Exception { new LoadsOpaqueAgain().run(new LoadsOpaqueAgain()); }
+    }
+
+    abstract static class Others extends Handle {
+        static int still;
+        static final VarHandle V, STILL;
+
+        static {
+            try {
+                V = MethodHandles.lookup().findVarHandle(Shapes.Shape.class, "v", int.class);
+                STILL = MethodHandles.lookup().findStaticVarHandle(Others.class, "still", int.class);
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+    }
+
+    /** A volatile field, once by its name and once by a handle. */
+    static final class LoadsVolatileByBoth extends Others {
+        int a() { v = 1; x = 1; return 0; }
+        int b() { int i = v, j = x, k = (int) V.getVolatile(this); return 100 * i + 10 * j + k; }
+        public static void main(String[] args) throws Exception { new LoadsVolatileByBoth().run(new LoadsVolatileByBoth()); }
+    }
+
+    /** A plain load of a static field before a store to another. */
+    static final class LoadsStatic extends Others {
+        int a() { int i = (int) STILL.get(); x = 1; return i; }
+        int b() { int i = x; STILL.set(1); return i; }
+        void run() throws Exception {
+            still = 0;
+            super.run();
+        }
+        public static void main(String[] args) throws Exception { new LoadsStatic().run(new LoadsStatic()); }
+    }
+
+    /** The same of a volatile field, whose stores are volatile. */
+    static final class LoadsVolatilePlainly extends Others {
+        int a() { int i = (int) V.get(this); x = 1; return i; }
+        int b() { int i = x; v = 1; return i; }
+        public static void main(String[] args) throws Exception { new LoadsVolatilePlainly().run(new LoadsVolatilePlainly()); }
+    }
+
+    /** What is added and exchanged, alone. */
+    static final class Atomics extends Handle {
+        final AtomicInteger n = new AtomicInteger(5);
+        int a() { return (int) X.getAndAdd(this, 3) + 10 * (int) X.getAndSet(this, 7) + 100 * n.incrementAndGet() + (int) Y.getAndBitwiseOr(this, 6); }
+        int b() { return 0; }
+        public static void main(String[] args) throws Exception { new Atomics().run(new Atomics()); }
+    }
 }

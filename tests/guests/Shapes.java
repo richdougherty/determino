@@ -444,4 +444,20 @@ public class Shapes {
         int b() { y = 1; synchronized (all) { return x; } }
         public static void main(String[] args) throws Exception { new StoreBufferingBesideMonitor().run(); }
     }
+
+    /** The first store is in a constructor whose class has no final field. */
+    static final class StoreAfterConstructor extends Shape {
+        static class Sets {
+            Sets(Shape s) { s.x = 1; }
+        }
+        int a() { new Sets(this); y = 1; return 0; }
+        int b() { int i = y; VarHandle.loadLoadFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new StoreAfterConstructor().run(new StoreAfterConstructor()); }
+    }
+
+    static final class StoreBufferingOpaque extends Shape {
+        int a() { X.setOpaque(this, 1); return y; }
+        int b() { y = 1; VarHandle.fullFence(); return x; }
+        public static void main(String[] args) throws Exception { new StoreBufferingOpaque().run(new StoreBufferingOpaque()); }
+    }
 }

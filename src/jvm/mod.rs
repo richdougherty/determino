@@ -86,6 +86,9 @@ pub struct Jvm {
     /// See [`crate::memory::Memory::interpreter_fences_returns`].
     #[serde(default)]
     pub(crate) returns_behind_stores: bool,
+    /// See [`crate::memory::Memory::is_all_interpreted`].
+    #[serde(default)]
+    pub(crate) is_all_interpreted: bool,
     pub width: Width,
     /// Whose class files it runs.
     pub system: System,
@@ -411,6 +414,16 @@ impl Jvm {
         *self.methods[method as usize].name == *STARTS
     }
 
+    /// Whether its interpreter, on a processor where that matters, has a barrier of stores before this `return`: HotSpot's
+    /// before each, OpenJ9's before a constructor's. One that stands there for a final field is that one.
+    pub(crate) fn ends_behind_stores(&self, method: u32, at: u32) -> bool {
+        let m = &self.methods[method as usize];
+        let before = at.checked_sub(1).map(|n| m.code[n as usize]);
+        self.flavour == Flavour::HotSpot
+            || m.name.contains(".<init>(")
+                && !matches!(before, Some(Ins::StoreFence(crate::memory::hotspot::Stays::Final)))
+    }
+
     /// Will run the main class.
     pub fn new(main: &str, version: Version) -> Jvm {
         Jvm::with_path(main, "/app", version)
@@ -436,6 +449,7 @@ impl Jvm {
             build: Default::default(),
             full_barriers: FullBarriers::default(),
             returns_behind_stores: false,
+            is_all_interpreted: false,
             width: Width::default(),
             system: System::Linux,
             salt: 0,
@@ -534,6 +548,7 @@ impl Jvm {
         self.build = other.build.clone();
         self.full_barriers = other.full_barriers;
         self.returns_behind_stores = other.returns_behind_stores;
+        self.is_all_interpreted = other.is_all_interpreted;
     }
 
     /// It is this one from its beginning. Before anything else is said of it but its main class, its path and its JDK.

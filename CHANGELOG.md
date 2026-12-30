@@ -1,5 +1,13 @@
 # Changes
 
+## 0.80.0, 30 December 2026
+
+- The [point](docs/reference/points-and-steps.md#points) `"blocks"` stops a run when a thread blocks and cannot continue on its own. `"blocks Till"` stops only when it waits for a monitor or a lock of that class. In Java, use `Point.blocks()` and `Point.blocks("Till")`.
+- **OpenJ9:** its [compiler](docs/reference/emulated/openj9.md#its-compiler) inlines accesses by `VarHandle` and `Unsafe`, and with them the atomic classes. A plain `get` or `set` can move, merge or be left out like the field's own access. Two opaque, acquire or volatile loads of one place can become one.
+- **OpenJ9:** on ARM and POWER its [interpreter](docs/reference/emulated/openj9.md#on-arm-and-power-memory) has a barrier of stores after `new` and at the end of every constructor. On the `-interpreted` memories an opaque access is a volatile one. A monitor that a thread waits on is left with a full barrier, in compiled code too.
+- `machine.after_power_cuts` and `machine.each_power_cut` accept `representative=True`, which uses [a subset of the disk states](docs/guides/power-cuts.md#cut-the-power-before-each-file-call) instead of raising an error when a program writes too many pages at once to try every combination. In Java, use `machine.afterRepresentativePowerCuts`.
+- **JavaScript:** `world.traffic()` lists the bytes that each thread read from and wrote to connections.
+
 ## 0.79.0, 30 December 2026
 
 - **OpenJ9:** a machine with `jvm="openj9"` has [OpenJ9's intrinsics](docs/reference/emulated/openj9.md#its-intrinsics) instead of HotSpot's. Its interpreter runs the JDK's Java code, and its compiled code has OpenJ9's own code for the methods that OpenJ9 has code for on that processor. `machine.intrinsics` reports these as `"compiled"`. Startup takes more steps: `machine.intrinsic("all")` turns HotSpot's code on for parts of a run not under test.

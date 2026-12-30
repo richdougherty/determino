@@ -337,8 +337,22 @@ public final class Machine extends AbstractProcess {
      * Checks at most the given number of disk states; if that is not enough, an error occurs.
      */
     public List<Map<String, byte[]>> afterPowerCuts(String directory, int maxStates) {
+        return afterPowerCuts(directory, String.valueOf(maxStates));
+    }
+
+    /**
+     * Returns some of the states that {@link #afterPowerCuts} returns, for a program that writes too much at once to try them
+     * all. Their number grows with the amount of pending data and not with its combinations. They are the states in which
+     * the disk did nothing more, did everything in order up to each step (with and without the changes to names and sizes),
+     * or wrote every pending page but one, or only that one.
+     */
+    public List<Map<String, byte[]>> afterRepresentativePowerCuts(String directory) {
+        return afterPowerCuts(directory, "representative");
+    }
+
+    private List<Map<String, byte[]>> afterPowerCuts(String directory, String most) {
         List<Map<String, byte[]>> found = new ArrayList<>();
-        for (Iterator<String> words = world.ask("after power cuts", number, directory, maxStates).iterator(); words.hasNext(); ) {
+        for (Iterator<String> words = world.ask("after power cuts", number, directory, most).iterator(); words.hasNext(); ) {
             Map<String, byte[]> files = new TreeMap<>();
             for (int n = Integer.parseInt(words.next()); n > 0; n--) {
                 files.put(words.next(), words.next().getBytes(StandardCharsets.ISO_8859_1));

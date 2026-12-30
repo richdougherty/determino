@@ -159,7 +159,7 @@ impl Jvm {
             }
             _ => {}
         }
-        let access = access(m)?;
+        let access = self.as_interpreted(access(m)?);
         let (arguments, back) = types(&m[name.len()..]);
         let last = arguments.last()?;
         let wide = |t: &str| matches!(t, "J" | "D");
@@ -210,6 +210,19 @@ impl Jvm {
                 code.extend(if wide(back) { vec![Const(0), ReturnWide] } else { vec![ReturnValue] });
                 Some(code)
             }
+        }
+    }
+}
+
+impl Jvm {
+    /// Where the JDK's code is interpreted too, an opaque access is a volatile one: the JDK's Java code for it calls that.
+    /// Simple: only on OpenJ9, though HotSpot's interpreter runs the same code.
+    fn as_interpreted(&self, access: Access) -> Access {
+        let is_volatile = self.is_all_interpreted && self.flavour == crate::jvm::flavour::Flavour::OpenJ9;
+        match access {
+            Access::Get(e, _, true) if is_volatile => Access::Get(e, Order::Volatile, true),
+            Access::Put(e, _, true) if is_volatile => Access::Put(e, Order::Volatile, true),
+            other => other,
         }
     }
 }

@@ -955,10 +955,14 @@ impl PyWorld {
         py: Python<'p>,
         m: u32,
         under: &str,
-        most: usize,
+        most: Option<usize>,
     ) -> PyResult<Option<Vec<Files<'p>>>> {
         self.has(m)?;
-        let all = self.0.machines[m as usize].disk.after_power_cuts(under, most);
+        let disk = &self.0.machines[m as usize].disk;
+        let all = most.map_or_else(
+            || Some(disk.after_representative_power_cuts(under)),
+            |most| disk.after_power_cuts(under, most),
+        );
         let known = |c: Contents| c.into_iter().map(|(path, b)| (path, b.map(|b| PyBytes::new(py, &b)))).collect();
         Ok(all.map(|all| all.into_iter().map(known).collect()))
     }

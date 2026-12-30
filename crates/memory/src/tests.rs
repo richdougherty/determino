@@ -771,7 +771,7 @@ fn on_arm_openj9s_interpreter_lets_a_monitor_go_while_a_load_is_open_and_its_com
         m.enter(1, 100);
         m.leave_open(1, Y, 4, Known::default());
         assert!(m.can_put_off_leaving(1, false, false), "{memory}");
-        // Nothing is known of how it leaves one that a thread waits on: that isn't put off.
+        // One that a thread waits on is left by a compare-and-swap, which isn't put off.
         assert!(!m.can_put_off_leaving(1, true, false), "{memory}");
         m.put_off_leaving(1, 100);
         assert!(m.has_deferred_unlock(100), "{memory}");
@@ -800,6 +800,10 @@ fn on_power_openj9s_loads_are_all_plain_and_its_volatile_store_has_a_sync_behind
         assert!(!code.has_weak_swaps_on_power() && !code.enters_behind_a_barrier_on_power());
     }
     assert_eq!(compiled.store_on_power(AcquireRelease), OnPower { before: light, stands: false, after: false });
+    for stays in [Stays::Return, Stays::Made] {
+        assert_eq!((compiled.fence_on_power(Some(stays)), interpreter.fence_on_power(Some(stays))), (None, light));
+        assert_eq!((compiled.store_fence(stays), interpreter.store_fence(stays)), (&[][..], &[Barrier::Stores][..]));
+    }
     assert_eq!(interpreter.store_on_power(AcquireRelease), interpreter.store_on_power(Volatile));
     assert!(compiled.leaves_a_failed_swap_bare() && !interpreter.leaves_a_failed_swap_bare());
 }
@@ -817,6 +821,30 @@ fn on_power_openj9s_interpreter_enters_a_monitor_behind_a_sync_and_its_compiled_
         assert!(m.can_enter(1, 100, false));
         m.enter(1, 100);
         assert_eq!(m.latest_value(2, X, 4), there, "{memory}");
+    }
+}
+
+/// OpenJ9 leaves one that a thread waits on in the JVM's own code, by a compare-and-swap that is a full barrier, from
+/// its interpreter as from compiled code: the thread's own store has come to memory before any later load.
+#[test]
+fn openj9_leaves_an_inflated_monitor_with_a_full_barrier() {
+    for name in ["arm", "arm-interpreted", "arm-8.0", "power", "power-interpreted"] {
+        for inflated in [false, true] {
+            let mut m = Memory::named(name).unwrap();
+            m.set_openj9(true);
+            (1..3).for_each(|t| m.begin(0, t));
+            m.enter(1, 100);
+            // On POWER only its own thread has it at first.
+            m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), name.starts_with("power") as usize);
+            m.write(2, Y, 4, 1, Plain, Known::default(), Known::default(), 0);
+            // On POWER the way that brings nothing more to the others.
+            m.leave(1, 100, name.starts_with("power") as usize, inflated);
+            if name.starts_with("power") {
+                assert_eq!(m.latest_value(2, X, 4), inflated as i64, "{name} {inflated}");
+            } else {
+                assert_eq!(m.ways_to_load(1, Y, 4, Plain, 0, Known::default()) == 1, inflated, "{name} {inflated}");
+            }
+        }
     }
 }
 

@@ -345,13 +345,85 @@ impl Disk {
         }
     }
 
+    /// Some of what `after_power_cuts` tells, for a disk with too much that waits to tell all: a number that grows with
+    /// how much waits, and not with its ways to be combined. They are those that mistakes are found with: nothing more is
+    /// done; all is, in order, up to each step, and there the changes in the journal too or not; and of the contents that
+    /// wait, all but one page, or one file's, and only that one.
+    pub fn after_representative_power_cuts(&self, under: &str) -> Vec<Contents> {
+        let under = format!("{}/", under.trim_end_matches('/'));
+        if let Some(a) = &self.apfs {
+            let of = |nodes: &_| paths(nodes).into_iter().filter(|p| p.0.starts_with(&under)).collect();
+            return a.after_failures(&self.nodes, ROOT, None, of).unwrap_or_default();
+        }
+        let (mut out, mut known) = (Vec::new(), HashSet::new());
+        let mut keep = |d: &Disk| {
+            let contents = d.left_under(&under);
+            if known.insert(contents.clone()) {
+                out.push(contents);
+            }
+        };
+        let start = self.without_idle_files(&under);
+        keep(&start);
+        let is_commit = |o: BackgroundOp| o == BackgroundOp::Commit;
+        let mut contents = Vec::new();
+        start.clone().finish(
+            |_| true,
+            |d, op| {
+                keep(d);
+                if !is_commit(op) {
+                    contents.push(op);
+                    let mut with_names = d.clone();
+                    with_names.finish(is_commit, |_, _| ());
+                    keep(&with_names);
+                }
+            },
+        );
+        start.clone().finish(is_commit, |d, _| keep(d));
+        for one in contents {
+            // A page can only be sent alone once its file's pages have a place.
+            let same = |o: BackgroundOp| {
+                o == one || matches!((o, one), (BackgroundOp::Send(n), BackgroundOp::Page(of, _)) if n == of)
+            };
+            for only in [false, true] {
+                let mut d = start.clone();
+                d.finish(|o| if only { is_commit(o) || same(o) } else { o != one }, |_, _| ());
+                keep(&d);
+            }
+        }
+        out
+    }
+
+    /// Does what waits, in order, as long as anything does of which this is true, and tells of each step.
+    fn finish(&mut self, may: impl Fn(BackgroundOp) -> bool, mut done: impl FnMut(&Disk, BackgroundOp)) {
+        loop {
+            let mut went_on = false;
+            for op in self.pending_actions().into_iter().filter(|o| may(*o)) {
+                if self.step_action(op) {
+                    went_on = true;
+                    done(self, op);
+                }
+            }
+            if !went_on {
+                return;
+            }
+        }
+    }
+
+    /// What is in this directory, whose name ends in a slash, if the power fails now and nothing more was done.
+    fn left_under(&self, under: &str) -> Contents {
+        let mut left = self.clone();
+        left.power_fail();
+        let all = left.all().into_iter().filter(|f| f.0.starts_with(under));
+        all.map(|(path, _, f)| (path, if let FileKind::File(b) = &f.what { Some(b.to_vec()) } else { None })).collect()
+    }
+
     /// What can be in this directory if the power fails now: one for each way in which the disk may have done what waits, or
     /// some of it; the first is that where it did nothing. Files with their contents, and directories. None: it would
     /// have to look at more than so many states of the disk.
     pub fn after_power_cuts(&self, under: &str, most: usize) -> Option<Vec<Contents>> {
         let under = format!("{}/", under.trim_end_matches('/'));
         if let Some(a) = &self.apfs {
-            return a.after_failures(&self.nodes, ROOT, most, |nodes| {
+            return a.after_failures(&self.nodes, ROOT, Some(most), |nodes| {
                 paths(nodes).into_iter().filter(|p| p.0.starts_with(&under)).collect()
             });
         }
@@ -375,12 +447,7 @@ impl Disk {
             if seen.len() > most {
                 return None;
             }
-            let mut left = d;
-            left.power_fail();
-            let all = left.all().into_iter().filter(|f| f.0.starts_with(&under));
-            let contents: Contents = all
-                .map(|(path, _, f)| (path, if let FileKind::File(b) = &f.what { Some(b.to_vec()) } else { None }))
-                .collect();
+            let contents = d.left_under(&under);
             if known.insert(contents.clone()) {
                 out.push(contents);
             }

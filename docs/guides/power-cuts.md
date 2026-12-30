@@ -135,6 +135,8 @@ at the end, with /data/settings b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00':
 
 The console retains what the program printed before the power cut, so `outcome` can check that everything reported as saved is there. Call `world.run()` in `outcome` to test how the program restarts. `until` and `seconds` end a program that does not exit on its own, and `only` selects the calls.
 
+Writing many pages at once doubles the number of possible disk states with each page that is not yet safe. `each_power_cut` and `after_power_cuts` raise an error when there are more than `max_states` of them. With `representative=True`, they use a subset whose size grows with the number of pages and not with their combinations: the disk wrote nothing further, wrote everything in order up to some step, wrote every pending page except one, or wrote only that one. This finds bugs such as a log with a partially written last record or a file without its contents, but not a bug that needs a specific combination of pages. In Java, use `jvm.afterRepresentativePowerCuts("/data")`.
+
 Additional options for recovery checks:
 
 - **Test clock skew:** The machine's clock continues across the power cut. Call `machine.shift_clock(-60)` to test how the program handles an incorrect clock afterwards.

@@ -5,7 +5,7 @@
 //! The facts are from OpenJ9's and OMR's sources at 0.63.1, and for compiled code also from what its compiler made
 //! under JDK 21. The interpreter's rows are from the sources alone. The JDK's version makes no difference here.
 //!
-//! Not here: an opaque access is a plain one, though the interpreter has it as a volatile one; the barrier after `new`.
+//! Not here: the barrier behind an object that compiled code makes.
 
 use crate::arm::{Atomic, Barrier, Loads};
 use crate::hotspot::{Made, OnPower, Runs, Stays};
@@ -43,12 +43,11 @@ impl OpenJ9 {
     }
 
     /// `releaseFence` and `storeStoreFence` are `dmb ish` in compiled code and `dmb ishst` in the interpreter. At the
-    /// end of a constructor with a final field `dmb ishst`: seen in compiled code, assumed of the interpreter and not
-    /// read.
+    /// end of a constructor with a final field `dmb ishst`: seen in compiled code. The interpreter has that at the end of
+    /// every constructor, and behind each object and array that it makes.
     pub fn store_fence(self, stays: Stays) -> &'static [Barrier] {
         match stays {
-            // Not read of its interpreter, and not asked for.
-            Stays::Return | Stays::Made => &[],
+            Stays::Return | Stays::Made if self.is_compiled() => &[],
             Stays::All | Stays::Stores if self.is_compiled() => &[Barrier::Full],
             _ => STORES,
         }
@@ -121,14 +120,15 @@ impl OpenJ9 {
     }
 
     /// The fence of loads is an `isync` alone, which is nothing; each of stores is an `lwsync`, and so is the end of a
-    /// constructor with a final field: that one seen in compiled code, assumed of the interpreter and not read.
+    /// constructor with a final field. The interpreter has one at the end of every constructor and behind what it makes.
     pub fn fence_on_power(self, stays: Option<Stays>) -> Option<Barrier> {
-        stays.map(|_| Barrier::Light)
+        let own = matches!(stays, Some(Stays::Return | Stays::Made));
+        stays.filter(|_| !own || !self.is_compiled()).map(|_| Barrier::Light)
     }
 
-    /// Compiled code takes a monitor by a pair with a branch and an `isync` behind it, and nothing before it. What the
-    /// C compiler makes of the interpreter's compare-and-swap for POWER wasn't read: assumed, a `sync` before the pair
-    /// and the `isync` behind it.
+    /// Compiled code takes a monitor by a pair with a branch and an `isync` behind it, and nothing before it. The
+    /// interpreter's compare-and-swap is GCC's `__sync_val_compare_and_swap`, a full barrier: a `sync` before the pair and
+    /// the `isync` behind it. That is GCC's rule, and wasn't seen in OpenJ9's code.
     pub fn enters_behind_a_sync_on_power(self) -> bool {
         !self.is_compiled()
     }

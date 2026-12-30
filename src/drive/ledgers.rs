@@ -171,11 +171,15 @@ impl World {
         name.or_else(played)
     }
 
+    /// Where in the code it was, as `shop.Till.pay:15`.
+    pub fn place_then(&self, o: Origin) -> Option<String> {
+        self.process_of((o.who.0, o.who.1)).zip(o.place).and_then(|(p, at)| p.place_shown(at))
+    }
+
     /// As `0/0/1 "other" at shop.Till.pay:15, step 350102`.
     pub fn origin_shown(&self, o: Origin) -> String {
-        let process = self.process_of((o.who.0, o.who.1));
         let name = self.name_then(o).map_or(String::new(), |n| format!(" \"{n}\""));
-        let place = process.zip(o.place).and_then(|(p, at)| p.place_shown(at)).map(|p| format!(" at {p}"));
+        let place = self.place_then(o).map(|p| format!(" at {p}"));
         format!("{}/{}/{}{name}{}, step {}", o.who.0, o.who.1, o.who.2, place.unwrap_or_default(), o.step)
     }
 

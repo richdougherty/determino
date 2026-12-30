@@ -66,7 +66,7 @@ These disks use 4096-byte pages.
 - `world.possible_steps()` lists the first four steps. `power 0` (`machine.fail_power()`) is possible at any time and is not listed. The wall clock continues; the cycle counter restarts.
 - When nothing else can happen, `world.run()` lets the disks perform pending steps before time advances. With `hold=["disk"]`, what programs do not sync stays unsafe until the script runs these steps; Linux gets to it within half a minute.
 - `machine.fail_power()` keeps the state where the disk did nothing further.
-- `machine.after_power_cuts(directory, max_states=10_000)` returns every outcome a power failure could leave in `directory` right now, regardless of which disk steps came before it, as one dict of paths and contents per outcome. It raises an error if the disk has more than `max_states` states. `machine.put(path, contents)` places such files on another machine.
+- `machine.after_power_cuts(directory, max_states=10_000)` returns every outcome a power failure could leave in `directory` right now, regardless of which disk steps came before it, as one dict of paths and contents per outcome. It raises an error if the disk has more than `max_states` states; `representative=True` returns [a subset](../../guides/power-cuts.md#cut-the-power-before-each-file-call) instead. `machine.put(path, contents)` places such files on another machine.
 - `machine.look("disk")` shows files, open files, and what is not yet safe.
 - `machine.look("writes")` lists what is written and not yet safe: each thing the disk still has to do, with its step.
 

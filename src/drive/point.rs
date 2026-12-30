@@ -60,6 +60,9 @@ pub enum Point {
     Socket { writes: bool, port: Option<u16> },
     /// Before a call that changes a file whose path begins so, or makes, renames or removes it.
     ChangesFile(String),
+    /// The thread can't go on by itself: it waits for a lock, a notice, another thread, a system call or a time. With a name,
+    /// only for a monitor or a lock of this class, or of one within it, as `ReentrantLock$NonfairSync` is.
+    Blocks(String),
     /// Wherever it stands.
     Any,
 }
@@ -144,6 +147,8 @@ impl Point {
                 let port = if port.is_empty() { None } else { Some(number(port)?) };
                 Point::Socket { writes: way == "write", port }
             }
+            ["blocks"] => Point::Blocks(String::new()),
+            ["blocks", class] => Point::Blocks(class.into()),
             ["file", path] => Point::ChangesFile(path.into()),
             ["method", m, "from", caller] => Point::CalledFrom(m.into(), caller.into()),
             ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
@@ -164,7 +169,7 @@ impl Point {
 
     /// As a person writes it: `Till.pay`, `Till.pay(I)V`, `Till.pay:12` or `Till:12`, `Till.pay@16`, `Pool.close from Till.pay`,
     /// `returns Till.pay`, `throws` or `throws IllegalStateException`, `new Node`, `begins NAME`, `ends`, `says WORDS`,
-    /// `reads socket 7000`, `writes socket`, `changes file /data/`, or a kind of step and its place: `store Till.balance`, `try lock Till`.
+    /// `reads socket 7000`, `writes socket`, `changes file /data/`, `blocks`, or a kind of step and its place: `store Till.balance`, `try lock Till`.
     pub fn read(text: &str) -> Result<Point, String> {
         let words = Point::words_of(text)?;
         Point::parse(&words.iter().map(String::as_str).collect::<Vec<_>>())
@@ -191,13 +196,13 @@ impl Point {
         let text = text.trim();
         let after = |word: &str| text.strip_prefix(word)?.strip_prefix(' ').map(str::trim);
         let is_number = |n: &&str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
-        if matches!(text, "ends" | "throws") {
+        if matches!(text, "ends" | "throws" | "blocks") {
             return words(&[text]);
         }
         if text == "begins" {
             return words(&["begins", ""]);
         }
-        for kind in ["begins", "new", "returns", "throws"] {
+        for kind in ["begins", "new", "returns", "throws", "blocks"] {
             if let Some(name) = after(kind) {
                 return words(&[kind, name]);
             }
@@ -393,6 +398,11 @@ impl Point {
             let class = shown(parted(&method.name).0);
             return Ok(!without.iter().any(|w| is_like(&class, w)));
         }
+        if let Point::Blocks(class) = self {
+            // One whose own stores wait goes on when they have gone to memory.
+            let blocks = !world.ends_jvm(who) && !world.can_go(who)? && process.memory.waiting(who.2).is_empty();
+            return Ok(blocks && (class.is_empty() || process.waits_on_class(who.2, class)));
+        }
         if let Point::ChangesFile(path) = self {
             let machine = &world.machines[who.0 as usize];
             // On Windows as `/data` or as `C:\\data`.
@@ -521,6 +531,17 @@ impl Process {
         }
     }
 
+    /// Whether what the thread waits for is a monitor or a lock of this class, or of one within it.
+    fn waits_on_class(&self, t: u32, wanted: &str) -> bool {
+        let on = self.threads_waits().into_iter().find(|w| w.0 == t && w.2 != 0).map(|w| self.place(w.2 as u64));
+        on.is_some_and(|on| {
+            let class = on.split(['@', ' ']).next().unwrap_or(&on);
+            let ends = class.match_indices('$').map(|(at, _)| at).chain([class.len()]);
+            let wanted = wanted.replace('/', ".");
+            ends.into_iter().any(|end| is_class(&class[..end], &wanted))
+        })
+    }
+
     pub(crate) fn jvm(&self) -> Option<&Jvm> {
         match &self.program {
             Program::Jvm(j) => Some(j),
@@ -598,6 +619,8 @@ mod tests {
             ("reads socket", Point::Socket { writes: false, port: None }),
             ("writes socket 7000", Point::Socket { writes: true, port: Some(7000) }),
             ("changes Till.balance", place("Till.balance", "changes")),
+            ("blocks", Point::Blocks("".into())),
+            ("blocks Till", Point::Blocks("Till".into())),
             ("changes file /data/", Point::ChangesFile("/data/".into())),
             ("store Till.balance", place("Till.balance", "store")),
             ("try lock Till", place("Till", "try lock")),

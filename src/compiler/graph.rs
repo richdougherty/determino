@@ -994,8 +994,8 @@ impl<'m> Graph<'m> {
                         self.wide(b, Some(fence), vec![], at);
                         continue;
                     }
-                    // What C2 has in place of the JDK's own ways to a field or an element. By statements they stay calls.
-                    let own = if self.by_statements { None } else { exchange_for(jvm, m, false) };
+                    // What the compiler has in place of the JDK's own ways to a field or an element.
+                    let own = exchange_for(jvm, m, false);
                     if let Some(own) = own {
                         depth -= given;
                         b = self.exchanges(jvm, b, own, of, at, &mut depth)?;
@@ -1007,11 +1007,7 @@ impl<'m> Graph<'m> {
                     }
                     let before = depth;
                     depth -= given;
-                    let on = match self.by_statements {
-                        true => None,
-                        false => self.of_the_jdk(jvm, b, ins, &of, at, before, &mut depth)?,
-                    };
-                    if let Some(on) = on {
+                    if let Some(on) = self.of_the_jdk(jvm, b, ins, &of, at, before, &mut depth)? {
                         b = on;
                         continue;
                     }
@@ -1287,7 +1283,7 @@ impl<'m> Graph<'m> {
         self.write(b, Var::State(s), n);
     }
 
-    /// An atomic add or exchange of C2's own. No code is left behind it: it is an instruction.
+    /// An atomic add or exchange of the compiler's own. No code is left behind it: it is an instruction.
     pub(super) fn exchanges(
         &mut self,
         jvm: &Jvm,
@@ -1404,30 +1400,56 @@ const EXCHANGES: [&str; 5] = [
 ];
 /// What stands before the names of ours; and before that if nobody takes what an add gives.
 const OF_C2: &str = "C2's ";
+const OF_OPENJ9: &str = "OpenJ9's ";
 const UNUSED: &str = "unused ";
+
+fn before_names(jvm: &Jvm) -> &'static str {
+    if jvm.flavour.compiles_statements() {
+        OF_OPENJ9
+    } else {
+        OF_C2
+    }
+}
+
+/// Whether the compiler has an atomic exchange, and an add if there is any, of a value with this descriptor. OpenJ9's has
+/// none for a reference, nor on 32 bits for a `long`: those are loops in Java.
+pub(super) fn has_exchange(jvm: &Jvm, kind: char) -> bool {
+    match kind {
+        _ if !jvm.flavour.compiles_statements() => true,
+        'I' => true,
+        'J' => jvm.width != crate::jvm::layout::Width::Bits32,
+        _ => false,
+    }
+}
+
+/// The first letter of what it gives.
+fn kind_of(name: &str) -> char {
+    name.split_once(')').and_then(|n| n.1.chars().next()).expect("a method's descriptor")
+}
 
 /// Which of [`EXCHANGES`] a method is, if it is one: Java's, or one that [`exchange`] made.
 fn exchange_named(jvm: &Jvm, m: u32) -> Option<&'static str> {
     let name = &*jvm.methods[m as usize].name;
-    let name = name.strip_prefix("jdk/internal/misc/Unsafe.").or(name.strip_prefix(OF_C2))?;
-    EXCHANGES.into_iter().find(|n| *n == name)
+    let name = name.strip_prefix("jdk/internal/misc/Unsafe.").or(name.strip_prefix(before_names(jvm)))?;
+    EXCHANGES.into_iter().find(|n| *n == name && has_exchange(jvm, kind_of(n)))
 }
 
-/// What C2 has in this method's place, if it is such a one.
+/// What the compiler has in this method's place, if it is such a one.
 pub(super) fn exchange_for(jvm: &mut Jvm, m: u32, is_unused: bool) -> Option<u32> {
     exchange_named(jvm, m).and_then(|n| exchange(jvm, n, is_unused))
 }
 
-/// C2 has instructions of its own in place of the loops that these are in Java. Here too it is a loop, but one that belongs to the
+/// A compiler has instructions of its own in place of the loops that these are in Java. Here too it is a loop, but one that belongs to the
 /// compiled code. Simple: as it ends in a branch, stores behind it wait for it.
 pub(super) fn exchange(jvm: &mut Jvm, name: &str, is_unused: bool) -> Option<u32> {
     let name = *EXCHANGES.iter().find(|n| **n == name)?;
     let adds = name.starts_with("getAndAdd");
     let e = Element::of(crate::jvm::link::types(&name[name.find('(')?..]).1);
     // Only an add has another form then.
+    let own = before_names(jvm);
     let (name, order) = match is_unused && adds {
-        true => (format!("{UNUSED}{OF_C2}{name}"), Swaps::Unused),
-        false => (format!("{OF_C2}{name}"), Swaps::Volatile),
+        true => (format!("{UNUSED}{own}{name}"), Swaps::Unused),
+        false => (format!("{own}{name}"), Swaps::Volatile),
     };
     if let Some(m) = jvm.method_named(&name) {
         return Some(m);
@@ -1451,16 +1473,14 @@ pub(super) fn exchange(jvm: &mut Jvm, name: &str, is_unused: bool) -> Option<u32
 
 const CURRENT_THREAD: &str = "java/lang/Thread.currentThread()Ljava/lang/Thread;";
 
-/// A call of it is none in C2's code: it has instructions in its place, or, by a `VarHandle`, as a rule.
+/// A call of it is none in compiled code: that has instructions in its place, or, by a `VarHandle`, as a rule.
 fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
     let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::LinkedOn(m, _)) = ins else { return false };
     let name = &*jvm.methods[m as usize].name;
     match ins {
-        // Those that are instructions by statements too.
-        _ if jvm.flavour.compiles_statements() => name == CURRENT_THREAD || fence(name).is_some(),
         Ins::LinkedOn(..) => name.starts_with("java/lang/invoke/VarHandleGuards."),
         _ => {
-            let is_ordered = crate::compiler::access::is_ordered(name);
+            let is_ordered = crate::compiler::access::is_ordered(name, jvm.flavour.compiles_statements());
             is_ordered || name == CURRENT_THREAD || fence(name).is_some() || exchange_named(jvm, m).is_some()
         }
     }

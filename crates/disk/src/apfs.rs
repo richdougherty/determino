@@ -284,7 +284,7 @@ impl Apfs {
 
     /// What could be there if the power failed now, the kernel and the drive having done any part of what waits before: the
     /// first is that where they did none. `of` picks files by the names that are left; only those get their contents.
-    /// None: there are more than so many.
+    /// None: there are more than so many. Without a number, only some of them.
     ///
     /// The drive writes pages, and all that isn't contents as it was at some moment, in any order. So each of those moments
     /// goes with each choice of what was written to each page.
@@ -292,7 +292,7 @@ impl Apfs {
         &self,
         nodes: &Nodes,
         root: Node,
-        most: usize,
+        most: Option<usize>,
         of: impl Fn(&Nodes) -> Vec<(String, Node)>,
     ) -> Option<Vec<Contents>> {
         let mut trees = vec![self.safe.clone()];
@@ -339,8 +339,10 @@ impl Apfs {
                 })
                 .filter(|(_, all)| all.len() > 1)
                 .collect();
-            let mut choice = vec![0; open.len()];
-            loop {
+            let counts: Vec<usize> = open.iter().map(|o| o.1.len()).collect();
+            let choices: &mut dyn Iterator<Item = Vec<usize>> =
+                if most.is_some() { &mut each_choice(counts) } else { &mut some_choices(&counts).into_iter() };
+            for choice in choices {
                 for ((place, all), i) in open.iter().zip(&choice) {
                     match &all[*i] {
                         Some(b) => _ = then.pages.insert(*place, b.clone()),
@@ -355,13 +357,9 @@ impl Apfs {
                 if known.insert(contents.clone()) {
                     out.push(contents);
                 }
-                if out.len() > most {
+                if most.is_some_and(|most| out.len() > most) {
                     return None;
                 }
-                // The next choice, as one counts.
-                let Some(i) = (0..open.len()).find(|i| choice[*i] + 1 < open[*i].1.len()) else { break };
-                choice[i] += 1;
-                choice[..i].fill(0);
             }
         }
         Some(out)
@@ -371,4 +369,32 @@ impl Apfs {
     pub fn waiting(&self) -> (usize, usize) {
         (self.waiting.len(), self.given.len())
     }
+}
+
+/// Every way to choose one of so many things for each place, as one counts.
+fn each_choice(counts: Vec<usize>) -> impl Iterator<Item = Vec<usize>> {
+    std::iter::successors(Some(vec![0; counts.len()]), move |last: &Vec<usize>| {
+        let i = (0..counts.len()).find(|i| last[*i] + 1 < counts[*i])?;
+        let mut next = last.clone();
+        next[i] += 1;
+        next[..i].fill(0);
+        Some(next)
+    })
+}
+
+/// Some of them: the first of all and the newest of all, in order from one to the other; and each thing alone among the
+/// first, and among the newest.
+fn some_choices(counts: &[usize]) -> Vec<Vec<usize>> {
+    let (first, newest) = (vec![0; counts.len()], counts.iter().map(|c| c - 1).collect::<Vec<_>>());
+    let mut out: Vec<_> = (0..=counts.len()).map(|n| [&newest[..n], &first[n..]].concat()).collect();
+    for (i, count) in counts.iter().enumerate() {
+        for (others, which) in [(&first, 1..*count), (&newest, 0..count - 1)] {
+            out.extend(which.map(|w| {
+                let mut choice = others.clone();
+                choice[i] = w;
+                choice
+            }));
+        }
+    }
+    out
 }
