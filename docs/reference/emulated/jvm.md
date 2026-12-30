@@ -375,7 +375,7 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 - No method is compiled unless the script requests it: see [compiler.md](compiler.md).
 - No address is reused, except those of [memory outside the heap](#memory-outside-the-heap) on request, so a run can allocate at most 4 GB in total; exceeding this stops by name.
 - Native code via JNI cannot be loaded (`UnsatisfiedLinkError`), but [a script can supply a library's methods](../../guides/native-libraries.md). `java.awt` images work as long as nothing is drawn on them.
-- Native calls via `java.lang.foreign` cannot be made: `Linker.nativeLinker()` throws `UnsupportedOperationException`.
+- Programs can call C functions via `java.lang.foreign` if they are in the built-in part of the C library or [a script supplies them](../../guides/native-libraries.md#supply-c-functions-for-javalangforeign).
 - `ProcessBuilder` and `Runtime.exec` start only [`java` and scripted programs](#processes-and-signals).
 - Management beans report a JVM's uptime, threads, classes, free machine memory, and open file count. Processor and process busyness are not measured: the beans return -1, as allowed.
 - There is [no flight recorder](../limits.md#differences-from-a-real-jvm), matching a JVM built without it.
@@ -397,7 +397,6 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 
 **Limits**
 
-- Every frame counts as one, whatever its size.
 - Some objects created by the JVM itself (`Class` objects, byte arrays from reads) count toward usage but never fail.
 - Metaspace has no limit, nor does memory outside the heap apart from the JDK's own count of direct buffers.
 - A continuation that resumes does not check for room on the stack.

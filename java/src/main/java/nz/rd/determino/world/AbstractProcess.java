@@ -200,6 +200,18 @@ abstract class AbstractProcess {
         void close();
     }
 
+    /** Returns the instructions of the method, each with its number in the class file, which a point can take. */
+    public List<Instruction> disassemble(String method) {
+        List<String> found = world.ask("disassemble", id, method);
+        List<Instruction> all = new ArrayList<>();
+        for (int i = 0; i < found.size(); i += 4) {
+            String line = found.get(i + 2);
+            all.add(new Instruction(Integer.parseInt(found.get(i)), Integer.parseInt(found.get(i + 1)),
+                    line.isEmpty() ? OptionalInt.empty() : OptionalInt.of(Integer.parseInt(line)), found.get(i + 3)));
+        }
+        return List.copyOf(all);
+    }
+
     /** Returns a human-readable listing of the method's instructions and all compiled code for it. */
     public String code(String method) {
         return world.ask("code", id, method).get(0);
@@ -295,6 +307,19 @@ abstract class AbstractProcess {
     /** What is at an address: null for 0, a String, or an EmulatedObject. */
     public Object objectAt(long address) {
         return value("reference", Long.toString(address));
+    }
+
+    /**
+     * A library with native code that this process can load, whose native methods and C functions are functions of the test. Make it
+     * before the program loads it. The name is the one given to {@code System.loadLibrary}, or the file name given to
+     * {@code System.load} or {@code SymbolLookup.libraryLookup}, without its directory. {@code *} stands for anything, for
+     * programs that unpack a library to a file with a random name: {@code "*store*"}. The name {@code c} adds functions to
+     * the C library, or replaces those that are built in.
+     */
+    public NativeLibrary nativeLibrary(String name) {
+        NativeLibrary library = new NativeLibrary(name);
+        world.add(id, library);
+        return library;
     }
 
     /** A value from the library's answer, using the types of {@link EmulatedObject#get}. */

@@ -36,6 +36,16 @@ class UsageTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "has no JVM"):
             machine.scripted_process("peer").heap_usage
 
+    def test_a_methods_instructions_are_points(self):
+        world, machine = support.world("Buffers")
+        machine.main.until("Buffers.main")
+        all = machine.disassemble("Buffers.main")
+        self.assertEqual([i.code_index for i in all], list(range(len(all))))
+        self.assertEqual((all[0].bytecode_index, all[0].line, all[-1].line), (0, 7, 20))
+        last = next(i for i in all if i.line == 17)
+        machine.main.until(f"Buffers.main@{last.bytecode_index}")
+        self.assertEqual((machine.main.calls[0].line, machine.main.calls[0].bytecode), (17, last.bytecode_index))
+
     def test_an_old_name_is_answered_with_the_new_one(self):
         world, machine = support.world("Buffers")
         for of, old, new in ((world, "same_as", "state_equals"), (machine, "settle", "flush_stores"), (machine.main, "alone", "run_alone"),

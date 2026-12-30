@@ -4,6 +4,7 @@
 use crate::disk::system::System;
 use crate::guest::calls::flags;
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
+use crate::jvm::native::foreign::Foreign::Opens;
 use crate::jvm::native::sys::{Sys, What};
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
@@ -71,10 +72,13 @@ impl Code {
 
 /// Is this the file of a library of the JDK's, whose native methods are here, or stop by name?
 pub(crate) fn built_in(file: &str, system: System) -> bool {
-    const ALL: [&str; 21] = [
+    const ALL: [&str; 23] = [
         "attach",
         "awt",
         "extnet",
+        "fallbackLinker",
+        // The C library's functions, for the linker's default lookup.
+        "syslookup",
         "fontmanager",
         "freetype",
         "instrument",
@@ -328,8 +332,11 @@ impl Jvm {
                     vec![Local(0), intern, BuiltIn, ReturnValue]
                 }
                 ("jdk/internal/loader/NativeLibraries", m) if m.starts_with("load(") => {
-                    // Nothing else comes here: the JDK looks first whether the file is there.
-                    vec![Local(2), ReturnValue]
+                    // Nothing else comes here: the JDK looks first whether the file is there. `SymbolLookup.loaderLookup` asks by
+                    // the handle later.
+                    let class = "jdk/internal/loader/NativeLibraries$NativeLibraryImpl";
+                    let handle = self.put(class, "handle", "J");
+                    vec![Local(0), Local(1), Foreign(Opens), Const(0), handle, Local(2), ReturnValue]
                 }
                 ("sun/nio/ch/IOUtil", "iovMax()I") => {
                     vec![Const(if self.system.is_windows() { 16 } else { 1024 }), ReturnValue]

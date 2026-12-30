@@ -6,6 +6,7 @@
 
 use crate::jvm::heap::Kind;
 use crate::jvm::layout::OUTSIDE;
+use crate::jvm::native::foreign::C_FUNCTION;
 use crate::jvm::{Jvm, Thread};
 use determino_base::shared::Shared;
 use serde::{Deserialize, Serialize};
@@ -340,6 +341,9 @@ impl Jvm {
 
     /// `Main.run(Main.java:12)`, as a stack trace has it. None: of one that a trace leaves out.
     pub fn call_shown(&self, (method, at): (u32, u32)) -> Option<String> {
+        if let Some(function) = self.methods[method as usize].name.strip_prefix(C_FUNCTION) {
+            return Some(format!("{function} (C library)"));
+        }
         if !self.is_told(method, false) {
             return None;
         }

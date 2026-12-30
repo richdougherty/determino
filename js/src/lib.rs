@@ -6,7 +6,8 @@ use determino::disk::PageState;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::{
-    empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Run, Settings, Told, Value, Who,
+    empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Run, Settings, StepScope, Told,
+    Value, Who,
 };
 use determino::guest::scripted;
 use determino::jvm::classfile::ClassFile;
@@ -15,7 +16,7 @@ use determino::memory::Memory;
 use determino::net::sockets::State;
 use determino::os::Process;
 use determino::world::{Step, World as Machines};
-use js_sys::Uint8Array;
+use js_sys::{Array, Uint8Array};
 use values::*;
 use wasm_bindgen::prelude::*;
 
@@ -589,6 +590,20 @@ impl World {
         self.0.code(m, p, method).map_err(stopped)
     }
 
+    /// A method's instructions, each with its number in the class file.
+    pub fn disassemble(&self, m: u32, p: u32, method: &str) -> Result<Array> {
+        self.of(m, p)?;
+        let one = |i: determino::drive::Instruction| {
+            object([
+                ("bytecodeIndex", i.bytecode_index.into()),
+                ("codeIndex", i.code_index.into()),
+                ("line", i.line.into()),
+                ("text", i.text.into()),
+            ])
+        };
+        Ok(self.0.disassemble(m, p, method).map_err(stopped)?.into_iter().map(one).collect())
+    }
+
     /// Notes from now on who stores where and who makes which object, for `last_writer`.
     pub fn observe(&mut self, on: bool) {
         self.0.observe(on);
@@ -783,8 +798,14 @@ impl World {
     }
 
     #[wasm_bindgen(js_name = lineBack)]
-    pub fn line_back(&mut self, thread: &str) -> Result<bool> {
-        self.0.line_back(who(thread)?).map_err(stopped)
+    pub fn line_back(&mut self, thread: &str, how: &str, without: Vec<String>) -> Result<bool> {
+        let t = who(thread)?;
+        match how.parse().map_err(|e: String| wrong(e))? {
+            StepScope::Over => self.0.line_back(t),
+            StepScope::Into => self.0.line_back_into(t, without),
+            StepScope::Out => self.0.call_back(t),
+        }
+        .map_err(stopped)
     }
 
     /// Back to where the call that a thread is in was made.

@@ -134,7 +134,7 @@ impl Jvm {
             bytecode,
             handlers,
             instead: None,
-            is_own: false,
+            own: None,
         })
     }
 
@@ -460,7 +460,7 @@ impl Jvm {
                 bytecode: vec![],
                 handlers: vec![],
                 instead: None,
-                is_own: false,
+                own: None,
             });
             if !is_static && m.flags & PRIVATE == 0 && !m.name.starts_with('<') {
                 self.replace(c, &short, id);
@@ -1053,7 +1053,7 @@ impl Jvm {
         let is_recorder = m.name.starts_with("jdk/jfr/internal/JVM.");
         // `Net`: see tests/guests/Net.java.
         if m.flags & NATIVE != 0 && (is_recorder || !self.is_jdks(m.class) && !m.name.starts_with("Net.")) {
-            if !self.libraries.is_empty() && !is_recorder {
+            if !self.libraries.names.is_empty() && !is_recorder {
                 let gives = types(&m.name[m.name.find('(').unwrap_or(0)..]).1;
                 let ends = match gives {
                     "V" => Ins::Return,

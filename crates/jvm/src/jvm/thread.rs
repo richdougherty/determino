@@ -674,7 +674,9 @@ impl Thread {
             Ins::Sys(s) => return s.request(jvm, &self.slots),
             Ins::Zip(z) => return z.request(jvm, &self.slots),
             Ins::Sum(s) => return s.request(jvm, &self.slots),
-            Ins::Row(r) => return r.request(jvm, &self.slots),
+            Ins::Row(r) => {
+                return r.request(jvm, &self.slots, self.frames.last().is_some_and(|f| jvm.takes_whole(f.method)))
+            }
             Ins::Scan(s) => return s.request(jvm, &self.slots),
             Ins::SameText(s) => return s.request(jvm, &self.slots),
             Ins::Text(t) => return t.request(jvm, &self.slots),
@@ -694,7 +696,7 @@ impl Thread {
                 Request::Send { machine: top(2) as u32, port: top(1) as u32, bytes }
             }
             Ins::Receive => Request::Receive { port: top(0) as u32 },
-            Ins::Native if jvm.is_played(ins) => Request::Native,
+            Ins::Native | Ins::Foreign(_) if jvm.is_played(ins, self) => Request::Native,
             Ins::Stop(i) => return stop(jvm.texts[i as usize].clone())?,
             _ => Request::Own,
         })
@@ -799,15 +801,17 @@ impl Thread {
         // HotSpot's interpreter calls a native method through the wrapper though a compiler would have it in place, but
         // for the few that it has code of its own for. Only where the program's own method calls it: the JDK's code
         // between may be compiled when the program's isn't yet, so there both can be, and the one with no barrier stays.
-        let called_by_the_program = self.frames.last().is_some_and(|f| {
-            let by = &jvm.methods[f.method as usize];
-            by.member.is_some() && !jvm.is_jdks(by.class) && !jvm.compiled.contains_key(&f.method)
-        });
+        let is_called_by_the_program = || {
+            self.frames.last().is_some_and(|f| {
+                let by = &jvm.methods[f.method as usize];
+                by.member.is_some() && !jvm.is_jdks(by.class) && !jvm.compiled.contains_key(&f.method)
+            })
+        };
         let fences = m.fences
             || m.flags & crate::jvm::link::NATIVE != 0
                 && jvm.flavour == crate::jvm::flavour::Flavour::HotSpot
                 && !INTERPRETERS_OWN.iter().any(|own| m.name.starts_with(own))
-                && called_by_the_program;
+                && is_called_by_the_program();
         self.slots.fill_up(base + m.locals as usize);
         self.frames.push(Frame {
             method,
@@ -2181,10 +2185,15 @@ impl Thread {
                 }
             }
             Ins::Digest(kind) => kind.done(jvm, &mut self.slots),
+            Ins::RunsAlone(m) => {
+                let base = self.frame().base as usize;
+                jvm.runs_alone(m, base, &mut self.slots);
+            }
             Ins::Cipher(kind) => kind.done(jvm, &mut self.slots),
             Ins::Number(kind) => kind.done(jvm, &mut self.slots),
             Ins::Row(r) => {
-                if !r.done(jvm, &mut self.slots, answer)? {
+                let whole = jvm.takes_whole(self.frame().method);
+                if !r.done(jvm, &mut self.slots, answer, whole)? {
                     self.frame().at -= 1;
                 }
             }
@@ -2291,6 +2300,7 @@ impl Thread {
                 let throw = jvm.native_missing(class, &name);
                 self.call(jvm, throw)?;
             }
+            Ins::Foreign(f) => f.done(jvm, self)?,
             Ins::AboutClass(what) => {
                 let c = jvm.mirrored(self.pop())?;
                 let m = jvm.about_class(c, what)?;
@@ -3082,10 +3092,10 @@ pub(crate) fn frames_shown(jvm: &Jvm, frames: &[Frame], slots: &[i64], stands: b
             None => "the end".into(),
         };
         let (l, o) = (&slots[base..operands], &slots[operands..end]);
-        let how = match m.is_own {
-            true => " intrinsic",
-            false if jvm.compiled.contains_key(&f.method) => " compiled",
-            false => "",
+        let how = match m.own {
+            Some(_) => " intrinsic",
+            None if jvm.compiled.contains_key(&f.method) => " compiled",
+            None => "",
         };
         out += &format!("  {}{how}{line}: {ins}; locals {l:?}, operands {o:?}\n", m.name);
         end = base;

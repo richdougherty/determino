@@ -353,8 +353,8 @@ pub struct Method {
     pub handlers: Vec<Handler>,
     /// What the JVM has in its place: it runs, unless whoever drives wants the Java code.
     pub instead: Option<Instead>,
-    /// It is such code.
-    pub is_own: bool,
+    /// It is such code, of this one.
+    pub own: Option<Intrinsic>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

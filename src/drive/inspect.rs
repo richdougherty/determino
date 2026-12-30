@@ -9,6 +9,18 @@ use crate::memory::Memory;
 use crate::os::{Body, Process};
 use crate::world::World;
 
+/// An instruction of a method.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Instruction {
+    /// Where it stands in the engine's own code.
+    pub code_index: u32,
+    /// The instruction of the class file that it comes of, as `javap -c` numbers them and [`Point::Instruction`] takes it.
+    /// Several can come of one.
+    pub bytecode_index: u16,
+    pub line: Option<u16>,
+    pub text: String,
+}
+
 /// One call that a thread is in.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Call {

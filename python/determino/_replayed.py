@@ -16,6 +16,7 @@ and MariaDB, `lines` for protocols of lines.
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING, Callable, Optional, Union
 
 from ._served import Connection, Server
@@ -132,5 +133,8 @@ def record(listen: int, target: int, path: str, host: str = "127.0.0.1") -> None
                 (server if side is client else client).sendall(data)
         client.close()
         server.close()
-        with open(path, "w", encoding="utf-8") as f:
+        # Under its name there is always a whole recording: the one before, or this one.
+        beside = f"{path}.part"
+        with open(beside, "w", encoding="utf-8") as f:
             json.dump(connections, f)
+        os.replace(beside, path)

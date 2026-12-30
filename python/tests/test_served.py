@@ -372,6 +372,38 @@ class Replay(unittest.TestCase):
             time.sleep(0.02)
         with open(path) as f:
             self.assertEqual(json.load(f), [[["s", b"hello\n".hex()], ["c", b"list\n".hex()], ["s", b"LIST\n".hex()]]])
+        self.assertEqual(os.listdir(os.path.dirname(path)), ["recording.json"])
+
+    def test_a_recording_is_whole_whenever_its_file_is_read(self):
+        import json, os, socket, tempfile, threading, unittest.mock
+        from determino import _replayed
+        with socket.create_server(("127.0.0.1", 0)) as real, socket.create_server(("127.0.0.1", 0)) as probe:
+            port = probe.getsockname()[1]
+            probe.close()
+            path, seen = os.path.join(tempfile.mkdtemp(), "recording.json"), []
+            begun = json.dump
+
+            def slowly(what, f):
+                f.write("[")
+                f.flush()
+                seen.append(os.path.exists(path))
+                f.seek(0)
+                begun(what, f)
+
+            with unittest.mock.patch.object(_replayed.json, "dump", slowly):
+                threading.Thread(target=_replayed.record, args=[port, real.getsockname()[1], path], daemon=True).start()
+                for _ in range(500):
+                    try:
+                        socket.create_connection(("127.0.0.1", port)).close()
+                        break
+                    except ConnectionRefusedError:
+                        time.sleep(0.02)
+                real.accept()[0].close()
+                for _ in range(500):
+                    if os.path.exists(path):
+                        break
+                    time.sleep(0.02)
+        self.assertEqual(seen, [False])
 
     def test_a_machines_clock_goes_on_as_time_passes_so_that_a_server_can_expire_what_it_keeps(self):
         world = determino.World()

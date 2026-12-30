@@ -354,7 +354,7 @@ pub(super) fn methods_of_lambda(jvm: &Jvm, class: u32) -> Vec<(u32, &str, &str)>
 
 /// Of the methods of a class those with a class file's code behind them, in its order: the member and the JVM's number.
 pub(super) fn methods_of(jvm: &Jvm, class: u32) -> Vec<(usize, u32)> {
-    let all = (0..).zip(jvm.methods.iter()).filter(|(_, m)| m.class == class && !m.is_own);
+    let all = (0..).zip(jvm.methods.iter()).filter(|(_, m)| m.class == class && m.own.is_none());
     let mut all: Vec<_> = all.filter_map(|(n, m)| Some((m.member? as usize, n))).collect();
     all.sort_unstable();
     all.dedup_by_key(|m| m.0);

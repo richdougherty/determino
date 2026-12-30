@@ -74,6 +74,8 @@ pub enum Point {
     DeadLocal(String),
     /// Before a load, a store, a swap, a system call or a free that has to do with the block at this address, or with any.
     UsesMemory(Option<u64>),
+    /// Before the first instruction of whatever line, but not in classes of these names, with a `*` at an end.
+    AnyLine(Vec<String>),
     /// Wherever it stands.
     Any,
 }
@@ -328,6 +330,11 @@ impl Point {
             Point::Line(wanted, line) if is(wanted) || is_class(class, &wanted.replace('/', ".")) => {
                 begins(jvm, m, *line)
             }
+            Point::AnyLine(without) if !without.iter().any(|w| is_like(&shown(parted(&m.name).0), w)) => {
+                let lines: Vec<_> = (0..m.code.len()).map(|at| jvm.line(m, at)).collect();
+                let begins = |at: usize| lines[at].is_some() && (at == 0 || lines[at] != lines[at - 1]);
+                Some((0..lines.len()).map(begins).collect()).filter(|b: &Vec<bool>| b.contains(&true))
+            }
             Point::Source(file, line) if jvm.source(m.class).is_some_and(|s| s == *file) => begins(jvm, m, *line),
             Point::Code(_, of, at) if *of == method => {
                 let first = m.bytecode.iter().position(|b| b >= at)?;
@@ -416,6 +423,7 @@ impl Point {
         if let Point::Method(_)
         | Point::Line(..)
         | Point::Source(..)
+        | Point::AnyLine(_)
         | Point::Instruction(..)
         | Point::Code(..)
         | Point::Returns(_)

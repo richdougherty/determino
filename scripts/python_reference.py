@@ -65,6 +65,7 @@ CLASSES = [
     "Point",
     "FileState",
     "InFlight",
+    "Instruction",
     "NativeMemoryError",
 ]
 POINTS = ["begins", "outputs", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "dead_local", "allocates_memory", "frees_memory", "uses_memory", "blocks", "line", "instruction", "place", "creates", "text"]

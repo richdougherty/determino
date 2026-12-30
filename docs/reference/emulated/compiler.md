@@ -207,7 +207,11 @@ For the three sums, a script can also choose how much of the array one step load
 | `"word"` | 8 bytes (`CRC32C`, and any 32-bit JVM: 4) at an address that is a multiple of that size, otherwise one | a store by another thread that comes between two of those bytes |
 | `"whole"` | all bytes, each the newest value there is | every store by another thread in between, and on ARM and POWER every older value |
 
-`machine.intrinsic("UseCRC32Intrinsics", steps="whole")` (in Java, `machine.intrinsic("UseCRC32Intrinsics", "whole")`) is for parts of a run not under test, such as reading a large archive. Passing `"all"` changes all intrinsics that support `steps`.
+`machine.intrinsic("UseCRC32Intrinsics", steps="whole")` (in Java, `machine.intrinsic("UseCRC32Intrinsics", "whole")`) is for parts of a run not under test, such as reading a large archive. Passing `"all"` changes all intrinsics that support `steps` and are not off.
+
+The digests, AES, GHASH, ChaCha20, Poly1305, Base64, and the arithmetic of `BigInteger` and P-256 support `"whole"` as well: each block or number they take is one load, and each result is one store.
+
+`"bignum"` stands for methods that only calculate and for which HotSpot has no intrinsic: the arithmetic of elliptic curves (`sun.security.util.math.intpoly`: the NIST curves, X25519, X448, Ed25519, Ed448) and some helper methods of `BigInteger`. It is `"off"` unless a script asks for `"whole"`. Then a call loads its arrays, runs the method's Java code in one step, and stores the arrays that changed. The results are the same. An elliptic curve signature takes hundreds of millions of steps on JDK 21 without it.
 
 `"java.lang.System.arraycopy"` also supports `"vector"`: see [vector instructions](#vector-instructions).
 
@@ -230,4 +234,4 @@ Two things create vector instructions:
 - C2, with `vector=1`, for the array accesses of a loop with grouped iterations. An instruction covers a group: the same access in each iteration, to neighbouring elements, 8 to 64 bytes in total. Accesses with gaps, and those where one iteration needs the result of another, stay single.
 - `System.arraycopy` between primitive arrays, after `machine.intrinsic("java.lang.System.arraycopy", steps="vector")`. The copy loads 32 bytes, stores them, and continues with the next 32; the remainder is copied one element at a time. HotSpot does this in interpreted code too. The default, `steps="element"`, copies one element at a time in order.
 
-On a 32-bit JVM neither creates vector instructions. The Vector API is not modelled.
+On a 32-bit JVM neither creates vector instructions. The [Vector API](jvm.md#the-vector-api) runs lane by lane, as in the interpreter.

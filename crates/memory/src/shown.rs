@@ -47,7 +47,16 @@ impl Memory {
 
     /// The bytes from an address on, as they are in memory. Those that nobody has stored to are zero.
     pub fn bytes(&self, from: u64, count: usize) -> Vec<u8> {
-        (0..count as u64).map(|i| from.checked_add(i).map_or(0, |a| self.at(a, 1) as u8)).collect()
+        let mut all = vec![0; count];
+        let mut at = 0;
+        while at < count {
+            let Some(a) = from.checked_add(at as u64) else { break };
+            let there = self.space.from(a);
+            let n = there.len().min(count - at);
+            all[at..at + n].copy_from_slice(&there[..n]);
+            at += n.max(1);
+        }
+        all
     }
 
     /// What a thread has stored there, or will, and nobody else sees yet.

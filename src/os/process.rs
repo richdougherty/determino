@@ -163,9 +163,7 @@ impl Process {
     /// What the thread gives to the kernel.
     pub fn bytes(&self, t: u32, b: &Bytes) -> Vec<u8> {
         match b {
-            Bytes::At { from, count } => {
-                (*from..from + *count as u64).map(|a| self.memory.latest_value(t, a, 1) as u8).collect()
-            }
+            Bytes::At { from, count } => self.memory.latest_bytes(t, *from, *count as usize),
             Bytes::Text { from } => {
                 (*from..).map(|a| self.memory.latest_value(t, a, 1) as u8).take_while(|b| *b != 0).collect()
             }

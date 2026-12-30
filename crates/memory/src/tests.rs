@@ -296,6 +296,26 @@ fn a_store_to_one_byte_leaves_its_neighbour_as_old_as_it_was() {
 }
 
 #[test]
+fn many_bytes_at_once_are_what_each_is_by_itself() {
+    for mut m in [Memory::plain(), Memory::x86()] {
+        // Across two pages, and past the last byte that was ever stored.
+        let at = 4096 - 8;
+        m.store(0, at, 8, 0x0807_0605_0403_0201, Plain);
+        m.store(0, at + 8, 4, 0x0c0b_0a09, Plain);
+        m.drain(0);
+        m.store(0, at + 2, 4, -1, Plain);
+        m.store(0, at + 4, 1, 0x55, Plain);
+        m.store(0, at + 14, 8, 7, Plain);
+        for t in 0..2 {
+            for (from, count) in [(at - 3, 30), (at + 3, 2), (at + 17, 4), (at + 5, 0)] {
+                let each: Vec<u8> = (from..from + count).map(|a| m.latest_value(t, a, 1) as u8).collect();
+                assert_eq!(m.latest_bytes(t, from, count as usize), each, "thread {t}, {count} from {from}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_load_that_a_waiting_store_has_only_a_part_of_waits_for_it() {
     let mut m = Memory::x86();
     m.store(0, X, 8, -2, Plain);

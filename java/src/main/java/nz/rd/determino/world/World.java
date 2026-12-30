@@ -3,7 +3,10 @@ package nz.rd.determino.world;
 import java.lang.ref.Cleaner;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -24,6 +27,12 @@ public final class World implements AutoCloseable {
 
     private final long number;
     private final Cleaner.Cleanable cleanable;
+    /** Of each process, by its id. */
+    private final Map<String, List<NativeLibrary>> libraries = new LinkedHashMap<>();
+    /** The functions of native libraries that wait for Java: for each thread those it is in, the innermost first. */
+    private final Map<String, Deque<JavaCall>> waiting = new HashMap<>();
+    /** Of a copy: for each thread how many of those the original had. */
+    private final Map<String, Integer> left = new HashMap<>();
 
     public World() {
         this(Native.answer(0, "new"));
@@ -453,14 +462,78 @@ public final class World implements AutoCloseable {
     }
 
     void requireHistory() {
+        if (!libraries.isEmpty()) {
+            throw new IllegalStateException(
+                    "a world with a native library cannot rewind: copy the world (World.copy) and continue from the copy");
+        }
         if (!recordsHistory()) {
             throw new IllegalStateException("this world records no history: call world.recordHistory(true) first");
         }
     }
 
-    /** An independent copy of this world in its current state. */
+    /**
+     * An independent copy of this world in its current state. It uses the same functions of each {@link NativeLibrary}. It cannot
+     * go on with one that waits for a call of Java ({@link JavaCall}): copy the world before or after that call.
+     */
     public World copy() {
-        return new World(ask("copy"));
+        World copy = new World(ask("copy"));
+        libraries.forEach((process, all) -> copy.libraries.put(process, new ArrayList<>(all)));
+        copy.left.putAll(left);
+        waiting.forEach((thread, all) -> copy.left.merge(thread, all.size(), Integer::sum));
+        return copy;
+    }
+
+    void add(String process, NativeLibrary library) {
+        ask("plays library", process, library.name());
+        libraries.computeIfAbsent(process, p -> new ArrayList<>()).add(library);
+    }
+
+    /** Does the native method or C function that the thread is in. False if it is in none, or a test does it by hand. */
+    boolean play(EmulatedThread thread) {
+        Optional<NativeCall> found = thread.nativeCall();
+        if (found.isEmpty()) {
+            return false;
+        }
+        NativeCall call = found.get();
+        List<NativeLibrary> all = libraries.getOrDefault(thread.process().id, List.of());
+        if (call.isDone()) {
+            Deque<JavaCall> of = waiting.getOrDefault(thread.id(), new ArrayDeque<>());
+            if (of.isEmpty()) {
+                if (left.getOrDefault(thread.id(), 0) > 0) {
+                    throw new IllegalStateException(call + " waits for Java in a function of the test, which a copy of a world cannot"
+                            + " go on with: copy the world before or after the call");
+                }
+                return false;
+            }
+            JavaCall java = of.pop();
+            NativeCall.Outcome outcome = java.goOn(call.outcome());
+            finish(call, outcome);
+            return true;
+        }
+        if (call.isLookup()) {
+            Optional<Boolean> has = all.stream().flatMap(l -> l.has(call).stream()).max(Boolean::compare);
+            // Without a word of the test's the C library has its own function, or the run stops if that isn't built in.
+            ask("native", thread.id(), "has", has.map(String::valueOf).orElse(call.library().equals("c") ? "" : "false"));
+            return true;
+        }
+        NativeFunction function = all.stream().flatMap(l -> l.function(call).stream()).findFirst().orElseThrow(
+                () -> new NotModelledException(call.name() + ": no NativeLibrary of the process has a function for it"));
+        finish(call, NativeCall.Outcome.of(() -> function.call(call)));
+        return true;
+    }
+
+    private void finish(NativeCall call, NativeCall.Outcome outcome) {
+        if (outcome.exception() != null) {
+            call.throwException(outcome.exception());
+        } else if (outcome.value() instanceof JavaCall java) {
+            waiting.computeIfAbsent(call.thread().id(), t -> new ArrayDeque<>()).push(java);
+        } else {
+            if (call.thread().nativeCall().isEmpty()) {
+                throw new IllegalStateException("the function for " + call
+                        + " returned while Java runs: it has to return what invoke(...) gives it");
+            }
+            call.returnValue(outcome.value());
+        }
     }
 
     /**
@@ -720,26 +793,37 @@ public final class World implements AutoCloseable {
 
         public Ended go() {
             String past = again ? numbers(threads().toArray(EmulatedThread[]::new)) : "";
-            List<Object> words = new ArrayList<>(List.of(hold, String.join("\n", holdNamed), only, turn, maxSteps, time, arrives, disk, chaos, past));
-            for (Stop s : stops) {
-                words.addAll(List.of(s.threads, s.point.words().size()));
-                words.addAll(s.point.words());
-            }
-            List<String> ended = ask("run", words.toArray());
-            Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(Locale.ROOT));
-            long steps = Long.parseLong(ended.get(1));
-            Duration went = Duration.ofNanos(Long.parseLong(ended.get(2)));
+            long steps = 0;
+            long gone = 0;
             Map<EmulatedThread, Long> byThread = new LinkedHashMap<>();
-            List<String> diagnostics = ended.get(5).lines().toList();
-            for (int i = 6; i + 1 < ended.size(); i += 2) {
-                byThread.put(new EmulatedThread(World.this, ended.get(i)), Long.parseLong(ended.get(i + 1)));
+            while (true) {
+                long left = time == Long.MAX_VALUE ? time : Math.max(time - gone, 0);
+                List<Object> words = new ArrayList<>(List.of(hold, String.join("\n", holdNamed), only, turn,
+                        Math.max(maxSteps - steps, 0), left, arrives, disk, chaos, past));
+                for (Stop s : stops) {
+                    words.addAll(List.of(s.threads, s.point.words().size()));
+                    words.addAll(s.point.words());
+                }
+                List<String> ended = ask("run", words.toArray());
+                Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(Locale.ROOT));
+                steps += Long.parseLong(ended.get(1));
+                gone += Long.parseLong(ended.get(2));
+                for (int i = 6; i + 1 < ended.size(); i += 2) {
+                    byThread.merge(new EmulatedThread(World.this, ended.get(i)), Long.parseLong(ended.get(i + 1)), Long::sum);
+                }
+                Optional<EmulatedThread> thread =
+                        Optional.of(ended.get(3)).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(World.this, t));
+                if (reason == Ended.Reason.NATIVE_CALL && play(thread.orElseThrow())) {
+                    if (steps < maxSteps) {
+                        continue;
+                    }
+                    reason = Ended.Reason.LIMIT;
+                    thread = Optional.empty();
+                }
+                Optional<Point> point =
+                        Optional.of(ended.get(4)).filter(p -> !p.isEmpty()).map(p -> stops.get(Integer.parseInt(p)).point);
+                return new Ended(reason, thread, point, steps, byThread, Duration.ofNanos(gone), ended.get(5).lines().toList());
             }
-            if (reason != Ended.Reason.REACHED) {
-                return new Ended(reason, Optional.empty(), Optional.empty(), steps, byThread, went, diagnostics);
-            }
-            Point point = stops.get(Integer.parseInt(ended.get(4))).point;
-            EmulatedThread thread = new EmulatedThread(World.this, ended.get(3));
-            return new Ended(reason, Optional.of(thread), Optional.of(point), steps, byThread, went, diagnostics);
         }
 
         /**

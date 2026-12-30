@@ -340,6 +340,8 @@ pub enum Ins {
     Cipher(Cipher),
     Number(Number),
     Row(Row),
+    /// The method, on its arguments and with these arrays as rows: see `intrinsics::arithmetic`.
+    RunsAlone(u32),
     Sum(Sum),
     Scan(Scan),
     SameText(SameText),
@@ -500,6 +502,8 @@ pub enum Ins {
     /// A native method of the program's: a script does it, if the program has loaded a library that the script plays. If
     /// not, no library has it.
     Native,
+    /// Of `java.lang.foreign`.
+    Foreign(crate::jvm::native::foreign::Foreign),
     AboutClass(About),
     /// What the JVM is told of modules, or asked.
     Modules(crate::jvm::modules::Told),

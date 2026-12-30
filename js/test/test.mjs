@@ -197,6 +197,27 @@ test("lines: over, into, out, and back", () => {
   assert.equal(world.steps, steps - 2);
 });
 
+test("back into a call, and a method's instructions as points", () => {
+  const { world, machine } = start("Till");
+  world.history = true;
+  const ann = machine.begin("Ann"), at = () => `${ann.calls[0].method}:${ann.calls[0].line}`;
+  world.run({ until: "ends" });
+  assert.ok(ann.isGone);
+  assert.ok(world.reverseContinue("Till.pay"));
+  ann.until("Till.pay:6").nextLine("out");
+  assert.match(at(), /^lambda/);
+  assert.ok(ann.reverseNextLine("into", { without: ["java.*", "jdk.*"] }));
+  assert.equal(at(), "pay:8");
+  assert.ok(ann.reverseNextLine("into", { without: ["java.*", "jdk.*"] }));
+  assert.equal(at(), "pay:6");
+
+  const all = machine.process(0).disassemble("Till.pay(I)V"), sub = all.find((i) => /^Do\(.*Sub/i.test(i.text));
+  assert.ok(all.every((i) => i.line >= 5 && i.line <= 8) && all[0].bytecodeIndex === 0, JSON.stringify(all));
+  assert.ok(sub, JSON.stringify(all));
+  ann.until(`Till.pay@${sub.bytecodeIndex}`);
+  assert.equal(ann.calls[0].bytecode, sub.bytecodeIndex);
+});
+
 test("on through what was gone back over, for one thread and with what the others did", () => {
   const { world, machine } = start("Till"), { main } = machine;
   world.history = true;

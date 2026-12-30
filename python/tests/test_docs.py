@@ -40,7 +40,12 @@ def java(blocks, directory):
     files = sorted(str(f) for f in directory.glob("*.java"))
     if files:
         path = os.pathsep.join(map(str, directory.glob("*.jar"))) or "."
-        subprocess.run([JAVAC, "-g", "-cp", path, "-d", str(directory / "classes"), *files], check=True)
+        # `java.lang.foreign` is a preview of JDK 21's, and a class file that uses one says so.
+        version = subprocess.run([JAVAC, "-version"], capture_output=True, text=True, check=True).stdout.split()[1].split(".")[0]
+        foreign = [f for f in files if "import java.lang.foreign." in pathlib.Path(f).read_text(encoding="utf-8")] if version == "21" else []
+        for options, some in [([], [f for f in files if f not in foreign]), (["--enable-preview", "--release", "21"], foreign)]:
+            if some:
+                subprocess.run([JAVAC, "-g", *options, "-cp", path, "-d", str(directory / "classes"), *some], check=True)
 
 
 def without_jdk_lines(text):

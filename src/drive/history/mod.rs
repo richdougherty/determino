@@ -517,6 +517,8 @@ impl History {
             let (from, world) = self.kept.range(..=before).next_back().ok_or_else(nothing_kept)?;
             let mut world = world.clone();
             let mut last = None;
+            // Who stands at one already came there in an earlier part, or stood there when the history began.
+            let mut told = if *from > 0 { standing(&world, points)? } else { Stood::new() };
             let mut steps: u64 = self.done[..*from].iter().map(|d| d.steps).sum();
             for i in *from..=before {
                 let did = &self.done[i];
@@ -525,7 +527,9 @@ impl History {
                 if matches!(did.does, Does::Unknown) {
                     break;
                 }
-                did.comes_past(&mut world, most, points, &[], &mut |world, who, point, n| {
+                let known = still_there(&world, &told);
+                did.comes_past(&mut world, most, points, &known, &mut |world, who, point, n| {
+                    told.insert(who, world.position(who));
                     if steps + n < here && is_it(world, who) {
                         last = Some(((i, n), who, point));
                     }
@@ -547,7 +551,8 @@ impl History {
         self.has_changed();
         let here = self.at;
         let mut world = self.world_at((here.0, 0))?;
-        let mut told = Stood::new();
+        // Who stands at one now isn't there anew when it goes on, however much later that is.
+        let mut told = standing(&world, points)?;
         for i in here.0..self.done.len() {
             let did = &self.done[i];
             let mut first = None;
@@ -639,6 +644,12 @@ impl History {
         Ok(self.back_where(&points, |world, who| depth(world, who) <= deep)?.is_some())
     }
 
+    /// Back to where a thread last began a line, whatever call that was in: from the line after a call, into the last line of
+    /// the method that was called. Not in classes of these names, with a `*` at an end. False: there is none.
+    pub fn line_back_into(&mut self, who: Who, without: Vec<String>) -> Result<bool, Stop> {
+        Ok(self.back_to(&[(vec![who], Point::AnyLine(without))])?.is_some())
+    }
+
     /// Back to before the last thing that a thread did with memory, a lock or the system. False: there is none.
     pub fn step_back(&mut self, who: Who) -> Result<bool, Stop> {
         Ok(self.back_to(&[(vec![who], Point::Text(String::new()))])?.is_some())
@@ -691,6 +702,20 @@ fn is_needed(done: &[Did], i: usize) -> bool {
 
 /// Where threads stood when they were told of.
 type Stood = HashMap<Who, (usize, Option<(u32, u32)>)>;
+
+/// The threads that stand at one of these points now.
+fn standing(world: &World, points: &Points) -> Result<Stood, Stop> {
+    let mut all = Stood::new();
+    for who in world.threads() {
+        for (of, p) in points {
+            if (of.is_empty() || of.contains(&who)) && world.is_at(who, std::slice::from_ref(p))?.is_some() {
+                all.insert(who, world.position(who));
+                break;
+            }
+        }
+    }
+    Ok(all)
+}
 
 /// Of the threads that were told of, those that still stand where they were then.
 fn still_there(world: &World, told: &Stood) -> Vec<Who> {

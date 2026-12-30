@@ -145,7 +145,7 @@ class Thread(Renamed):
 
     @property
     def native_call(self) -> Optional[NativeCall]:
-        """The call of a native method that the thread is in, if a `NativeLibrary` has the method; otherwise None. A script that
+        """The call of a native method or C function that the thread is in, if a `NativeLibrary` has it; otherwise None. A script that
         holds the thread there can do the call by hand, in parts between which other threads run, and then has it return:
 
             t = world.run_to("Store.get")
@@ -160,7 +160,8 @@ class Thread(Renamed):
             return None
         while self._world._native.waiting(self.who):
             self._world.step(f"drain {self._step_id}")
-        return NativeCall(self, found)
+        # Only now are the arguments of a C function in memory.
+        return NativeCall(self, self._world._native.native_call(self.who))
 
     @property
     def calls(self) -> list[Call]:
@@ -249,6 +250,11 @@ class Thread(Renamed):
         to its beginning. Only with `world.history`."""
         return self._step_back("line")
 
+    def reverse_step_into(self) -> Thread:
+        """Steps back to the last source line that the thread began, in any call: from the line after a call, into the method that
+        was called. Only with `world.history`."""
+        return self._step_back("line into")
+
     def reverse_step(self) -> Thread:
         """Steps back to before the thread's last step: a memory access, a lock, or a system operation. Only with `world.history`."""
         return self._step_back("step")
@@ -279,7 +285,7 @@ class Thread(Renamed):
     def _step_back(self, by: str) -> Thread:
         self._world._require_history()
         if not self._world._native.goes_back(self.who, by):
-            raise NotReached(f"{self}: its caller is not in history" if by == "call" else f"{self}: no earlier {by} in history")
+            raise NotReached(f"{self}: its caller is not in history" if by == "call" else f"{self}: no earlier {by.split()[0]} in history")
         return self
 
     def run_alone(self) -> Thread:

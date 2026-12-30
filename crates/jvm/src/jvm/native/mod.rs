@@ -5,6 +5,7 @@
 mod beans;
 mod classes;
 pub mod files;
+pub mod foreign;
 pub(crate) mod invoke;
 mod management;
 pub(crate) mod net;
@@ -369,5 +370,6 @@ impl Jvm {
             .or_else(|| self.system_native(class, method))
             .or_else(|| self.management_native(class, method))
             .or_else(|| self.agents_native(class, method))
+            .or_else(|| self.foreign_native(class, method))
     }
 }

@@ -127,7 +127,7 @@ impl Jvm {
             return None;
         }
         // The innermost with bytecode: above it are native methods, and what the JVM has in the place of others.
-        let has_bytecode = |i: usize| !method(i).bytecode.is_empty() && !method(i).is_own;
+        let has_bytecode = |i: usize| !method(i).bytecode.is_empty() && method(i).own.is_none();
         let top = (frame..thread.frames.len()).rev().find(|i| has_bytecode(*i))?;
         if top + 1 < thread.frames.len() {
             return (!self.is_in_place(method(top + 1))).then_some(Safepoint::Call);

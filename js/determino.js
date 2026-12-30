@@ -224,7 +224,7 @@ export class World {
     return this.#native.sockets().map((s) => ({ ...s, blockedReaders: threads(s.blockedReaders), blockedWriters: threads(s.blockedWriters) }));
   }
 
-  /** What was sent and has not arrived: `[{sender, receiver, protocol, flags, data, arrives, machine, socket}]`. */
+  /** What was sent and has not arrived: `[{sender, receiver, protocol, flags, data, arrives, machine, socket}]`, `arrives` in nanoseconds. */
   inFlight() {
     return this.#native.inFlight();
   }
@@ -615,6 +615,14 @@ export class Machine {
     return this.world.native.lastWriter(this.number, this.processNumber, name, at) ?? null;
   }
 
+  /**
+   * `{bytecodeIndex, codeIndex, line, text}` for each instruction of a method. `bytecodeIndex` is its number as `javap -c` has
+   * it, that of the point `Main.run@16`: several can have the same one. `codeIndex` counts the engine's own.
+   */
+  disassemble(method) {
+    return this.world.native.disassemble(this.number, this.processNumber, method);
+  }
+
   code(method) {
     return this.world.native.code(this.number, this.processNumber, method);
   }
@@ -753,8 +761,9 @@ export class Thread {
     return this.world.native.nextLine(this.id, how, without);
   }
 
-  reverseNextLine() {
-    return this.world.native.lineBack(this.id);
+  /** Back to where the line before began: "over" the calls in between, or "into" the last of them. False: there is none. */
+  reverseNextLine(how = "over", { without = [] } = {}) {
+    return this.world.native.lineBack(this.id, how, without);
   }
 
   /** Goes back to where the call that it is in was made. */

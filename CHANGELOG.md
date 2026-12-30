@@ -1,5 +1,20 @@
 # Changes
 
+## 0.94.0, 31 December 2026
+
+- Programs can call [C functions with `java.lang.foreign`](docs/guides/native-libraries.md#supply-c-functions-for-javalangforeign): `Linker` works, with `malloc`, `strlen`, and other functions of the C library built in. A script supplies all others with `NativeLibrary(jvm, name, functions={...})`. Structs by value, upcall stubs, and `errno` work.
+- [Native code can call back into Java](docs/guides/native-libraries.md#call-back-into-java): in a function of a `NativeLibrary`, `yield call.upcall("Listener.changed", listener, 3)` calls a method, a constructor, or an upcall stub, and other threads can run meanwhile.
+- With `steps="whole"`, the digests, AES, GHASH, ChaCha20, Poly1305, Base64, and the arithmetic of `BigInteger` and P-256 also take a whole block or number in one step: `machine.intrinsic("all", steps="whole")`. `process.fast_forward()` uses it, so a TLS handshake or a signed JAR that is not under test takes fewer steps. The new name `"bignum"` does the same for the JDK's elliptic curve arithmetic, for which HotSpot has no intrinsic. Intrinsics that are switched off stay off with `"all"`.
+- The Java library has native libraries too: `jvm.nativeLibrary("store").method("Store.open", call -> ...)` and `thread.nativeCall()`.
+- On Windows, `System.getenv("SystemRoot")` is `C:\Windows` unless the script sets it, and so a program finds C functions there with `Linker.nativeLinker().defaultLookup()`.
+- **Changed:** which method OpenJ9's compiler takes a virtual call to have, if only one is possible, follows its own table of classes: a class that was only loaded doesn't count, and an abstract class that overrides the method does.
+- `thread.reverse_step_into()` steps back to the last source line that the thread began in any call: from the line after a call, into the method that was called. In Java it is `reverseStepInto()`, in JavaScript `reverseNextLine("into")`, and in the debugger `reverse-step`.
+- `process.disassemble(method)` returns a method's instructions as data, each with its source line and the number that the point `Class.method@16` takes.
+- Fixed: in a history, a thread that stood at a point while other threads went on was reported there again when it continued, so `replay_continue` stopped where it began and `reverse_continue` stopped twice.
+- **Changed:** the debugger's command `rs` is `reverse-step`, as in `gdb`; it was `reverse-stepi`, which is `rsi`.
+- A program that spends its time in the JDK's code runs about 30% faster.
+- `python3 -m determino.record` puts a recording under its name only when all of it is written.
+
 ## 0.93.0, 31 December 2026
 
 - `world.state(path, depth, limit)` sets how many entries of a long list or map come; `limit=None` (JavaScript: `Infinity`) gives all. The default is still 100.

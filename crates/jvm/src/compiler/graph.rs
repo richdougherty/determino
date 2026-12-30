@@ -7,6 +7,7 @@
 use crate::compiler::anywhere::{HEAP, NATIVE};
 use crate::compiler::directly::Base;
 use crate::compiler::flow::{Tree, B};
+use crate::compiler::j9;
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::compiled::{live, next};
@@ -1617,10 +1618,12 @@ pub(super) fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
     })
 }
 
-/// The one method that all classes linked so far have for a selector. One that was only loaded, to verify another, has
-/// no objects yet: HotSpot's compilers don't count it either. OpenJ9's inliner asks its table of classes for the one
-/// method as well; simple: with the same classes counted.
+/// The one method that a call by a selector can come to. For HotSpot's compilers it is what all classes linked so far
+/// have. One that was only loaded, to verify another, has no objects yet, and isn't counted.
 pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
+    if jvm.flavour.compiles_statements() {
+        return j9::only_one(jvm, selector, m);
+    }
     let above = jvm.methods[m as usize].class;
     let mut found = None;
     for c in (0..jvm.classes.len() as u32).filter(|c| jvm.is_a(*c, above)) {

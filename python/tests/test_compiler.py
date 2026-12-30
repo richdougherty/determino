@@ -83,7 +83,8 @@ class Compiler(unittest.TestCase):
             w = determino.World()
             jvm = w.java(CLASSES, "Hashed", options=options)
             if later:
-                self.assertEqual(set(jvm.intrinsics.values()), {"element"})
+                # No JVM has code of its own for these: they are for `steps="whole"`.
+                self.assertEqual({name for name, way in jvm.intrinsics.items() if way != "element"}, {"bignum"})
                 jvm.intrinsic(later, on=False)
             self.assertEqual(jvm.intrinsics["UseSHA256Intrinsics"], "off" if options or later else "element")
             self.assertEqual(jvm.intrinsics["UseSHA512Intrinsics"], "off" if later == "all" else "element")
@@ -107,7 +108,7 @@ class Compiler(unittest.TestCase):
             self.assertIn("saw ", jvm.console)
         self.assertEqual(sorted(taken, reverse=True), taken)
         with self.assertRaisesRegex(ValueError, "can't be whole"):
-            jvm.intrinsic("UseSHA256Intrinsics", steps="whole")
+            jvm.intrinsic("_equalsU", steps="whole")
 
     def test_a_quick_part_of_a_run_leaves_everything_as_it_was(self):
         for memory in ("x86", "power"):

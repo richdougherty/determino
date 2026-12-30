@@ -37,9 +37,10 @@ public record Ended(
     /**
      * {@code REACHED}: a thread stands at a point. {@code IDLE}: nothing else can happen, except perhaps what was held.
      * {@code BLOCKED}: every thread that was to reach a point is blocked by a monitor that a held thread owns. {@code LIMIT}:
-     * the step limit was reached.
+     * the step limit was reached. {@code NATIVE_CALL}: a call of Java is over that a test made by hand from a native
+     * method ({@link NativeCall#invoke}); {@link Ended#thread} is in that method.
      */
-    public enum Reason { REACHED, IDLE, BLOCKED, LIMIT }
+    public enum Reason { REACHED, IDLE, BLOCKED, LIMIT, NATIVE_CALL }
 
     public Ended {
         List<Map.Entry<EmulatedThread, Long>> busiest = new ArrayList<>(stepsByThread.entrySet());
@@ -68,7 +69,8 @@ public record Ended(
      */
     @Override
     public String toString() {
-        String where = thread.isPresent() ? thread.get() + " at " + point.map(Point::toString).orElse("a point")
+        String where = thread.isPresent()
+                ? thread.get() + " at " + point.map(Point::toString).orElse("the end of a call from native code")
                 : reason.name().toLowerCase(Locale.ROOT);
         return where + " after " + steps + " steps" + (reason == Reason.LIMIT ? spent() : "")
                 + diagnostics.stream().map(h -> "; " + h).collect(Collectors.joining());

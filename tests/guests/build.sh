@@ -68,6 +68,8 @@ if [ -x "$j25/bin/java" ]; then
   (ulimit -n 1024; setpriv --reuid=65534 --regid=65534 --clear-groups "$j25/bin/java" -cp classes Edges > on25/Edges.expected 2>&1)
   # A class file with 21's preview features runs on 21 alone.
   "$j25/bin/javac" -g:lines -d on25/classes preview/Arenas.java
+  # What is only in the class library of 25.
+  "$j25/bin/javac" -g:lines -d on25/classes only25/*.java
   # And with those of 25.
   "$j25/bin/javac" --enable-preview --release 25 -g:lines -d on25/classes preview25/*.java
   for g in Joined Stable Primitives; do

@@ -18,7 +18,7 @@ from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
 from ._points import Point, points_by_thread
 from ._process import Process
 from ._profile import Profile
-from ._native_library import NativeLibrary, play
+from ._native_library import Calls, NativeLibrary
 from ._reasons import reasons
 from ._scripted import ScriptedProcess
 from ._thread import Hold, Thread, is_pattern, several
@@ -30,7 +30,8 @@ class Ended:
     can happen except perhaps what was held (`idle`), every thread that was to reach a point is blocked by a monitor
     that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
     (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
-    to it (`World.attach`).
+    to it (`World.attach`), or (`native call`, with the thread) when a call of Java is over that a script made from a
+    native method by hand (`NativeCall.upcall`).
 
     steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
         thread's (time, the disk, the network) are in `steps` only.
@@ -51,7 +52,7 @@ class Ended:
         return self.thread is not None
 
     def __repr__(self) -> str:
-        where = f"{self.thread} at {self.point}" if self.thread else self.reason
+        where = f"{self.thread} at {self.point or 'the end of a call from native code'}" if self.thread else self.reason
         spent = self._spent() if self.reason == "limit" else ""
         return f"<{where} after {self.steps} steps{spent}{''.join('; ' + d for d in self.diagnostics)}>"
 
@@ -200,6 +201,7 @@ class World(Renamed):
         self._attached: dict[tuple[int, int], Callable[[], object]] = {}
         self._follows: dict[tuple[int, int], Callable[[World], object]] = {}
         self._libraries: dict[tuple[int, int], list[NativeLibrary]] = {}
+        self._native_calls = Calls()
 
     @contextlib.contextmanager
     def profile(self, every: int = 1009) -> Iterator[Profile]:
@@ -372,7 +374,8 @@ class World(Renamed):
                 tally[t] = tally.get(t, 0) + n
             # A process that the script plays was woken: its part is played now, and the run goes on.
             if reason == "native call":
-                self._plays(Thread(self, who))
+                if not self._plays(Thread(self, who)):
+                    break
             else:
                 act = self._attached.get(who[:2]) if reason == "scripted" else None
                 if act is None:
@@ -381,7 +384,7 @@ class World(Renamed):
             if steps >= max_steps:
                 reason, who = "limit", None
                 break
-        thread = Thread(self, who) if who is not None and reason == "reached" else None
+        thread = Thread(self, who) if who is not None and reason in ("reached", "native call") else None
         ended = Ended(reason, thread, points[reached][1] if reached is not None else None, steps,
                       [(Thread(self, t), n) for t, n in tally.items()], gone, diagnostics)
         if reason == "scripted":
@@ -392,12 +395,12 @@ class World(Renamed):
         return ended
 
     def _plays(self, thread: Thread) -> bool:
-        """Performs the native method that the thread is in, by the script's function; false if it is in none."""
+        """Performs the native method that the thread is in, by the script's function; false if it is in none, or in one
+        that the script does by hand."""
         call = thread.native_call
         if call is None:
             return False
-        play(self._libraries.get(thread.who[:2], []), call)
-        return True
+        return self._native_calls.play(self._libraries.get(thread.who[:2], []), call)
 
     def attach(self, process: Process, act: Callable[[], object], follow: Optional[Callable[[World], object]] = None) -> None:
         """The script plays this scripted process: every run calls `act` when the process has been woken from its wait
@@ -657,6 +660,7 @@ class World(Renamed):
         # A script that plays a process of this world plays the copy's as well, if it said how (`attach`).
         for follow in list(self._follows.values()):
             follow(world)
+        world._native_calls = self._native_calls.copy()
         world._libraries = {process: list(libraries) for process, libraries in self._libraries.items()}
         return world
 

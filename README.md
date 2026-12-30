@@ -93,7 +93,7 @@ Building from source takes a few minutes. Once installed, start with the [tutori
 ## Limitations
 
 - **No automatic search.** A script defines one specific execution order. A passing run tells you only that this schedule passed and says nothing about other schedules.
-- **Incomplete emulation.** Unimplemented native methods or OS features stop execution with a `NotModelled` error naming what is missing rather than silently skipping it. The ones you may meet first are third-party JNI libraries (unless [a script supplies their methods](docs/guides/native-libraries.md)), `java.awt` rendering, and, in an isolated world, spawning anything but `java`. See [the limits reference](docs/reference/limits.md).
+- **Incomplete emulation.** Unimplemented native methods or OS features stop execution with a `NotModelled` error naming what is missing rather than silently skipping it. The ones you may meet first are third-party JNI libraries (unless [a script supplies their functions](docs/guides/native-libraries.md)), `java.awt` rendering, and, in an isolated world, spawning anything but `java`. See [the limits reference](docs/reference/limits.md).
 - **Interpreter speed.** Execution runs at roughly 10 million bytecodes per second.
 - **Unstable API.** Determino 0.7+ is under active development and APIs will change. If you want automated schedule exploration inside a real JVM today, use determino 0.4 on the [`0.4`](https://github.com/richdougherty/determino/tree/0.4) branch.
 

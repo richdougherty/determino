@@ -336,14 +336,22 @@ fn who_uses_the_flight_recorder_is_told_that_there_is_none() {
     on_25("Recorder", include_str!("../guests/Recorder.expected"));
 }
 
-/// As a real JVM does that is told so, by `-Djdk.internal.foreign.CABI=UNSUPPORTED`.
+/// As by a real JVM. By default there is a linker.
 #[test]
-fn native_code_by_java_lang_foreign_is_refused_as_where_the_jdk_has_no_linker() {
-    let said = "java.lang.UnsupportedOperationException: Platform does not support native linker\n";
-    let mut w = java("Linkless", Memory::plain());
-    w.run_cooperative(u64::MAX).unwrap();
-    assert_eq!(w.console(0), said);
-    on_25("Linkless", said);
+fn native_code_by_java_lang_foreign_is_refused_where_the_jvm_is_told_to_have_no_linker() {
+    let refused = "java.lang.UnsupportedOperationException: Platform does not support native linker\n";
+    for (option, said) in [(None, "it has one\n"), (Some("-Djdk.internal.foreign.CABI=UNSUPPORTED"), refused)] {
+        let w = from_the_start(CLASSES, "Linkless", Memory::plain());
+        for mut m in w.machines.into_iter().chain(new_25(Memory::plain(), "Linkless")) {
+            if let Some(o) = option {
+                m.add_option(o).unwrap();
+            }
+            let mut w = World::default();
+            w.add(m);
+            w.run_cooperative(u64::MAX).unwrap();
+            assert_eq!(w.console(0), said);
+        }
+    }
 }
 
 /// Time goes by for the thread that takes a step, and what is allocated is the maker's.
