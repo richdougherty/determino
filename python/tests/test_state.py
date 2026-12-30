@@ -37,7 +37,7 @@ class State(unittest.TestCase):
             w.state("engines")
         with self.assertRaisesRegex(ValueError, "no entry `3` at machines; entries: 0"):
             w.state("machines/3/name")
-        with self.assertRaisesRegex(ValueError, "machines/0/name is a text: empty"):
+        with self.assertRaisesRegex(ValueError, "machines/0/name is a text, which has no entries"):
             w.state("machines/0/name/first")
 
     def test_a_part_of_the_state_has_the_name_that_an_operating_system_gives_it(self):

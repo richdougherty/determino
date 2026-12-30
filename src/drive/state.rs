@@ -129,7 +129,7 @@ impl<'a> Pick<'a> {
         if self.rest.is_empty() {
             return Ok(v);
         }
-        Err(Not::Words(format!("{} is {what}: empty", self.so_far())))
+        Err(Not::Words(format!("{} is {what}, which has no entries", self.so_far())))
     }
 
     /// Past a variant's name, which is one part of the path.
@@ -701,8 +701,8 @@ mod tests {
         assert_eq!(w.state("machines/7", 1).unwrap_err(), "no entry `7` at machines; entries: 0 to 1");
         assert_eq!(w.state("engines", 1).unwrap_err().split(';').next(), Some("no entry `engines` at the top"));
         let e = w.state("machines.0.counter", 1).unwrap_err();
-        assert!(e.ends_with(" (`/` separates the parts of a path)"), "{e}");
-        assert_eq!(w.state("machines/0/name/x", 1).unwrap_err(), "machines/0/name is a text: empty");
+        assert!(e.ends_with(" (`/` separates path components)"), "{e}");
+        assert_eq!(w.state("machines/0/name/x", 1).unwrap_err(), "machines/0/name is a text, which has no entries");
         let e = w.state("machines/0/processes/0/program/Jvm/main", 1).unwrap_err();
         assert_eq!(e, "no entry `Jvm` at machines/0/processes/0/program; found: Toy");
     }
@@ -761,7 +761,7 @@ mod tests {
         assert_eq!(state_of(&a, "by_name/c/Pair/1", 1), Ok(json!("x")));
         assert_eq!(state_of(&a, "by_pair", 1), Ok(json!({"1,2": {"...": "1 entry"}})));
         assert_eq!(state_of(&a, "by_pair/1,2/0", 1), Ok(json!([1, 2, 3])));
-        assert_eq!(state_of(&a, "by_name/a/x", 1).unwrap_err(), "by_name/a is a text: empty");
+        assert_eq!(state_of(&a, "by_name/a/x", 1).unwrap_err(), "by_name/a is a text, which has no entries");
     }
 
     #[test]
