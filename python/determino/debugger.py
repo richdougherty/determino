@@ -112,6 +112,8 @@ breakpoints
 reverse execution
   reverse-next (rn) [COUNT]
                          step back over to the previous source line
+  reverse-step (rs) [COUNT]
+                         step back to the previous source line, into calls
   reverse-finish (rf) [COUNT]
                          run back to the call of the current method
   reverse-stepi (rsi) [COUNT]
@@ -902,6 +904,12 @@ class Debugger:
         self.call = 0
         self.show_place()
 
+    def do_reverse_step(self, words: list[str]) -> None:
+        for _ in range(int(words[0]) if words else 1):
+            self.thread.reverse_step_into()
+        self.call = 0
+        self.show_place()
+
     def do_reverse_finish(self, words: list[str]) -> None:
         for _ in range(int(words[0]) if words else 1):
             self.thread.reverse_step_out()
@@ -1369,7 +1377,8 @@ COMMANDS = {
     # reverse execution
     "reverse-next": Command(Debugger.do_reverse_next, Effect.WORLD, short=("rn", "rline")),
     "reverse-finish": Command(Debugger.do_reverse_finish, Effect.WORLD, short=("rf", "ro", "rout")),
-    "reverse-stepi": Command(Debugger.do_reverse_stepi, Effect.WORLD, short=("rsi", "rs", "rstep")),
+    "reverse-step": Command(Debugger.do_reverse_step, Effect.WORLD, short=("rs",)),
+    "reverse-stepi": Command(Debugger.do_reverse_stepi, Effect.WORLD, short=("rsi", "rstep")),
     "reverse-continue": Command(Debugger.do_reverse_continue, Effect.WORLD, short=("rc", "rgo")),
     "replay-continue": Command(Debugger.do_replay_continue, Effect.WORLD),
     "replay-next": Command(Debugger.do_replay_next, Effect.WORLD),

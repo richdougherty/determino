@@ -12,7 +12,7 @@ from ._errors import NotReached
 from ._native_memory import NativeAccessError, NativeBlock, as_block, as_error
 from ._points import begins
 from ._thread import Hold, Thread, several
-from ._usage import HeapUsage
+from ._usage import HeapUsage, Instruction
 from ._values import Array, Object, to_native
 from ._views import View, Views
 
@@ -222,6 +222,10 @@ class _ProcessBase(Renamed):
         even if an intervening volatile load shows that another thread stored something newer (JDK-8391181)."""
         self._world.step(f"quick {self._step_id}/{self._find_method(method)}/0")
 
+    def disassemble(self, method: str) -> list[Instruction]:
+        """The instructions of the method, each with its number in the class file, which the point `Class.method@16` takes."""
+        return [Instruction(*i) for i in self._world._native.disassemble(self._id, self._find_method(method))]
+
     def code(self, method: str) -> str:
         """Human-readable instructions for the method and all compiled versions of it."""
         return self._world._native.code(self._id, self._find_method(method))
@@ -249,10 +253,10 @@ class _ProcessBase(Renamed):
         """Configures whether subsequent calls to a JDK method run HotSpot's intrinsic or, when off, the JDK's Java code (which
         does the same work in many more steps). All intrinsics are enabled initially. `name` is a key from `intrinsics`, a
         method such as `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` sets how much of an array is processed
-        in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
-        HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
-        interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
-        order (`Thread.access_element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+        in one step: `"element"`, `"whole"` (the entire array or block at once, with no other thread interleaving; for
+        checksums, digests, ciphers, `BigInteger`, `System.arraycopy`, and zlib), or `"word"` (as many bytes as HotSpot's
+        instruction takes and processors do atomically; for `java.util.zip` checksums). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
+        order (`Thread.access_element_first`). With `"all"`, only intrinsics that have these steps and are not off change: `intrinsic("all", steps="whole")` suits program
         startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
         the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`.
 

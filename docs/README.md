@@ -15,7 +15,7 @@
 - [Run a program under chaos](guides/chaos.md): legal but unusual thread order, delays, and short reads and writes
 - [Trigger failures and garbage collection](guides/failures.md) at a step you choose
 - [Check off-heap memory](guides/native-memory.md): use after free, accesses outside a block, double frees, and uninitialized reads
-- [Script a native library](guides/native-libraries.md): supply a program's JNI methods as Python functions
+- [Script a native library](guides/native-libraries.md): supply a program's JNI methods and C functions as Python functions
 - [Test what the compiler may do](guides/compiled-code.md)
 - [Debug interactively](guides/debugger.md)
 - [A tour of the debugger](guides/debugger-tour.md): one session on the full screen, key by key, with each screen

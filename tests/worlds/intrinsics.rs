@@ -36,6 +36,21 @@ fn digests_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
     run(machine_25("Digests"), &DIGESTS_IN_JAVA);
 }
 
+/// A block is one load and one store then, on a processor with store buffers, too.
+#[test]
+fn a_digest_takes_each_block_whole_if_told_to() {
+    let steps = ["element", "whole"].map(|way| {
+        let mut w = from_the_start(CLASSES, "Digests", Memory::x86());
+        for name in ["MD5", "SHA1", "SHA256", "SHA512", "SHA3"] {
+            w.must_step(format!("intrinsic 0/0/Use{name}Intrinsics/{way}").parse().unwrap()).unwrap();
+        }
+        let steps = w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Digests.expected"), "{way}");
+        steps
+    });
+    assert!(steps[0] - steps[1] > 400_000, "{steps:?}");
+}
+
 /// Before the first load from the block that `Hashed` hashes, by HotSpot's code or by Java's.
 fn until_it_hashes(w: &mut World) {
     let point = Point::Method("sun.security.provider.SHA2.implCompress0".into());
@@ -206,18 +221,33 @@ fn coders(argument: &str, expected: &str, jdks: &[u16], ways: &[&str]) {
 
 #[test]
 fn texts_and_large_numbers_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
-    coders("", include_str!("../guests/Coders.expected"), &[21, 25], &["element", "off"]);
+    coders("", include_str!("../guests/Coders.expected"), &[21, 25], &["element", "whole", "off"]);
 }
 
 #[test]
 fn ciphers_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
-    coders("ciphers", include_str!("../guests/Coders-ciphers.expected"), &[21, 25], &["element", "off"]);
+    coders("ciphers", include_str!("../guests/Coders-ciphers.expected"), &[21, 25], &["element", "whole", "off"]);
 }
 
 /// In Java it takes minutes. JDK 21 has no intrinsic for it.
 #[test]
 fn a_key_agreement_on_p256_is_a_real_jvms_by_hotspots_code() {
-    coders("curve", include_str!("../guests/Coders-curve.expected"), &[25], &["element"]);
+    coders("curve", include_str!("../guests/Coders-curve.expected"), &[25], &["element", "whole"]);
+}
+
+/// The JDK's methods that only calculate, each in one step with its arrays, by the Java code of each curve's numbers.
+#[test]
+fn key_agreements_and_signatures_are_a_real_jvms_with_whole_numbers() {
+    let curves = ["secp256r1", "secp384r1", "secp521r1", "X25519", "X448", "Ed25519", "Ed448"].map(String::from);
+    let on_21 = from_the_start(CLASSES, "Curves", Memory::plain()).machines.remove(0);
+    for mut m in std::iter::once(on_21).chain(machine_25("Curves")) {
+        m.set_arguments(&curves);
+        let mut w = World::default();
+        w.add(m);
+        w.must_step("intrinsic 0/0/all/whole".parse().unwrap()).unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Curves.expected"));
+    }
 }
 
 /// Before the first load of the hash code that `Scans` makes of `SHARED`, and before the first store of the other thread.
@@ -375,7 +405,8 @@ fn an_intrinsic_is_off_from_the_start_by_hotspots_options() {
         assert!(w.machines[0].add_option(none).is_err(), "{none}");
     }
     let off = w.jvm(0, 0).unwrap().intrinsics().into_iter().filter(|i| i.1 == "off").map(|i| i.0);
-    assert_eq!(off.collect::<Vec<_>>(), ["_countPositives", "SpecialStringEquals"]);
+    // The last is no JVM's: only a script switches it on.
+    assert_eq!(off.collect::<Vec<_>>(), ["_countPositives", "SpecialStringEquals", "bignum"]);
 }
 
 #[test]

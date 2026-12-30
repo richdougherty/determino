@@ -115,5 +115,88 @@ class NativeLibraries(unittest.TestCase):
         self.assertEqual(other.machines[0].console, jvm.console)
 
 
+def tells(call, listener, n):
+    """Tells a listener, a new one if there is none, and returns what it says."""
+    if listener is None:
+        listener = yield call.upcall("NativeCallsJava$Counts.<init>", 40)
+    seen = yield call.upcall("NativeCallsJava$Listener.seen", listener, n, "n", 0.5)
+    return (yield call.upcall("NativeCallsJava.joined(Ljava/lang/String;C)Ljava/lang/String;", str(seen), "!"))
+
+
+class NativeCodeCallsJava(unittest.TestCase):
+    SAID = "30000000000! 3\nn 0.5 NativeCallsJava.tells(Native Method)\n410000000000!\n"
+
+    def run_with(self, options, arguments=()):
+        w, jvm = world("NativeCallsJava", arguments=arguments, **options)
+        NativeLibrary(jvm, "tells", {"NativeCallsJava.tells": tells})
+        return w, jvm
+
+    def test_a_native_method_calls_java_and_waits_for_it(self):
+        for jvm_kind in ["hotspot", "openj9"] if os.environ.get("SEMERU21") else ["hotspot"]:
+            with self.subTest(jvm_kind):
+                w, jvm = self.run_with({"jvm": "openj9", "jdk": os.environ["SEMERU21"]} if jvm_kind == "openj9" else {})
+                w.run()
+                self.assertEqual(said(jvm), self.SAID)
+
+    def test_other_threads_run_while_native_code_waits_for_java(self):
+        w, jvm = self.run_with({}, ["both"])
+        w.run()
+        self.assertEqual(said(jvm), self.SAID + "first\n130000000000!\n")
+
+    def test_what_java_gives_native_code_is_not_collected_meanwhile(self):
+        def new_one(call, listener, n):
+            made = yield call.upcall("NativeCallsJava$Counts.<init>", 40)
+            yield call.upcall("java.lang.System.gc")
+            seen = yield call.upcall("NativeCallsJava$Listener.seen", made, n, "n", 0.5)
+            return str(seen)
+
+        w, jvm = world("NativeCallsJava", gc=True)
+        NativeLibrary(jvm, "tells", {"NativeCallsJava.tells": new_one})
+        w.run()
+        self.assertTrue(said(jvm).startswith("420000000000 1\nn 0.5 "), jvm.console)
+
+    def test_the_calls_of_a_thread_show_who_called_java(self):
+        w, jvm = self.run_with({})
+        t = w.run_to("NativeCallsJava$Counts.seen")
+        self.assertEqual([c.method for c in t.calls[:3]], ["seen", "seen", "tells"])
+        self.assertTrue(str(t.calls[1]).startswith("native code's call of NativeCallsJava$Listener.seen"), t.calls[1])
+
+    def test_a_call_of_java_by_hand(self):
+        w, jvm = self.run_with({})
+        t = w.run_to("NativeCallsJava.tells")
+        call = t.native_call
+        call.upcall("NativeCallsJava$Counts.seen", call.arguments[0], 6, "by hand", 1.5)
+        self.assertIsNone(t.native_call)
+        ended = w.run()
+        self.assertEqual((ended.reason, ended.thread), ("native call", t))
+        call = t.native_call
+        with self.assertRaises(JavaException) as e:
+            call.result
+        self.assertEqual((e.exception.class_name, e.exception.message), ("java.lang.IllegalStateException", "by hand 1.5"))
+        call.upcall("NativeCallsJava.joined", "x", "y")
+        w.run()
+        t.native_call.return_value(t.native_call.result)
+        self.assertIsNone(t.native_call)
+        t.until("java.io.PrintStream.println")
+        self.assertEqual(t.calls[0].method, "println")
+
+    def test_a_copy_cannot_go_on_with_a_python_function_that_waits(self):
+        w, jvm = self.run_with({})
+        w.run_to("NativeCallsJava$Counts.seen")
+        copy = w.copy()
+        with self.assertRaisesRegex(ValueError, "copy"):
+            copy.run()
+        w.run()
+        self.assertEqual(said(jvm), self.SAID)
+
+    def test_what_goes_wrong_is_said(self):
+        w, jvm = self.run_with({})
+        call = w.run_to("NativeCallsJava.tells").native_call
+        for wrong, said in [(("NativeCallsJava.none",), "no such method"), (("NativeCallsJava.joined", "a"), "takes 2"),
+                            (("NativeCallsJava$Counts.seen", None, 1, "a", 1.0), "object"), ((12345,), "12345")]:
+            with self.assertRaisesRegex(ValueError, said):
+                call.upcall(*wrong)
+
+
 if __name__ == "__main__":
     unittest.main()

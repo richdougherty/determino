@@ -1,8 +1,12 @@
 //! Rows of elements that HotSpot's code takes from an array at once, or gives to one: here each is a step.
 //!
+//! With [`Way::Whole`] a row is one step: it sees the newest that there is.
+//!
 //! On the stack a row is the array, the index of its first, all elements, and how many they are.
+//!
+//! [`Way::Whole`]: super::Way::Whole
 
-use crate::guest::{Answer, Request};
+use crate::guest::{Answer, Bytes, Request};
 use crate::jvm::slots::Slots;
 use crate::jvm::{Element, Jvm, Trouble, Width};
 use crate::memory::Order;
@@ -55,8 +59,27 @@ impl Row {
         Ok(Some(Next { array, value: array + 2 + done, at, part }))
     }
 
-    pub(crate) fn request(self, jvm: &Jvm, slots: &Slots) -> Result<Request, Trouble> {
+    /// All of it, in one step.
+    fn whole(self, jvm: &Jvm, slots: &Slots, first: Next) -> Result<Request, Trouble> {
+        let (e, top) = (self.element(), slots.len() - 1);
+        let count = slots[top - 1];
+        jvm.element(slots[first.array], slots[first.array + 1] + count - 1, e)?;
+        Ok(match self {
+            Row::Load(_) => Request::Peek(Bytes::At { from: first.at, count: (count * e.size() as i64) as u32 }),
+            Row::Store(_) => {
+                let all = elements(jvm, e, &slots[first.value..top - 1]);
+                let bytes = all.iter().flat_map(|v| v.to_le_bytes().into_iter().take(e.size() as usize)).collect();
+                Request::Put { at: first.at, bytes }
+            }
+        })
+    }
+
+    /// `whole`: it is one step, unless it has begun as more.
+    pub(crate) fn request(self, jvm: &Jvm, slots: &Slots, whole: bool) -> Result<Request, Trouble> {
         let Some(n) = self.next(jvm, slots)? else { return Ok(Request::Own) };
+        if whole && slots[slots.len() - 1] == 0 {
+            return self.whole(jvm, slots, n);
+        }
         let address = slots.known_at(n.array).and(slots.known_at(n.array + 1));
         let (at, size, order) = (n.at, n.part.size(), Order::Plain);
         Ok(match self {
@@ -68,8 +91,20 @@ impl Row {
         })
     }
 
-    /// Whether it is through.
-    pub(crate) fn done(self, jvm: &Jvm, slots: &mut Slots, answer: Answer) -> Result<bool, Trouble> {
+    /// Whether it is through. `whole`: as in [`Row::request`].
+    pub(crate) fn done(self, jvm: &Jvm, slots: &mut Slots, answer: Answer, whole: bool) -> Result<bool, Trouble> {
+        if let (Row::Load(e), Answer::Bytes(bytes)) = (self, &answer) {
+            let word = |b: &[u8]| b.iter().rev().fold(0, |v, b| v << 8 | *b as u64);
+            let all: Vec<_> = bytes.chunks(e.size() as usize).map(word).collect();
+            slots.leave(2);
+            slots.give_row(jvm, e, &all);
+            return Ok(true);
+        }
+        if whole && matches!(self, Row::Store(_)) && slots[slots.len() - 1] == 0 {
+            slots.end();
+            slots.leave(4 + self.there(slots));
+            return Ok(true);
+        }
         let next = self.next(jvm, slots)?;
         let top = slots.len() - 1;
         let (count, mut done) = (slots[top - 1], slots[top]);

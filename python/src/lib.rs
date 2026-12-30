@@ -12,7 +12,7 @@ use determino::drive::profile::Profile;
 use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
-use determino::drive::{Ended, FileSyscall, HeapObject, Point, Run, Told, Value};
+use determino::drive::{Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted;
 use determino::guest::Stop;
 use determino::jdwp::connection::{Open, TransportConfig};
@@ -462,6 +462,7 @@ impl PyWorld {
         let h = &mut self.0;
         py.detach(|| match by {
             "line" => h.line_back(who),
+            "line into" => h.line_back_into(who, vec![]),
             "call" => h.call_back(who),
             _ => h.step_back(who),
         })
@@ -946,13 +947,62 @@ impl PyWorld {
         self.0.plays_library(of, name).map_err(PyValueError::new_err)
     }
 
-    /// The native method that a thread is in, which the script plays: its class, name and descriptor, the object or 0, and
-    /// the arguments.
+    /// What a thread asks the script for: to do a `method` or a `function`, or whether there is a `symbol`; the library of the
+    /// last two; the class, name and descriptor, the object or 0, and the arguments. Last, if it has called Java and that is
+    /// over: whether that threw, and what it returned or threw.
     #[allow(clippy::type_complexity)]
-    fn native_call(&self, py: Python, who: Who) -> PyResult<Option<(String, String, String, i64, Vec<PyValue>)>> {
+    fn native_call(
+        &self,
+        py: Python,
+        who: Who,
+    ) -> PyResult<Option<((&'static str, String, String, String, String, i64, Vec<PyValue>), Option<(bool, PyValue)>)>>
+    {
         let Some(c) = self.0.native_call(who) else { return Ok(None) };
-        let arguments = c.arguments.into_iter().map(|v| to_python(py, v)).collect::<PyResult<_>>()?;
-        Ok(Some((c.class, c.method, c.descriptor, c.on, arguments)))
+        let of = |a: Argument| match a {
+            Argument::Value(v) => to_python(py, v),
+            Argument::Struct(b) => Ok(("bytes", PyBytes::new(py, &b).into_any().unbind())),
+        };
+        let arguments = c.arguments.into_iter().map(of).collect::<PyResult<_>>()?;
+        let (kind, library) = match c.asked {
+            Asked::Method => ("method", String::new()),
+            Asked::Function { library } => ("function", library),
+            Asked::Symbol { library } => ("symbol", library),
+        };
+        let back = match c.back {
+            None => None,
+            Some(Back::Returned(a)) => Some((false, of(a)?)),
+            Some(Back::Threw(e)) => Some((true, to_python(py, Value::Reference(e))?)),
+        };
+        Ok(Some(((kind, library, c.class, c.method, c.descriptor, c.on, arguments), back)))
+    }
+
+    /// The native code calls Java: a method by its name, or an upcall stub by its address.
+    fn native_calls_java(
+        &mut self,
+        who: Who,
+        method: Option<&str>,
+        stub: u64,
+        arguments: Vec<(String, Bound<PyAny>)>,
+    ) -> PyResult<()> {
+        let arguments = arguments.into_iter().map(|(kind, v)| from_python(&kind, v)).collect::<PyResult<_>>()?;
+        match method {
+            Some(m) => self.0.native_calls_method(who, m, arguments),
+            None => self.0.native_calls_stub(who, stub, arguments),
+        }
+        .map_err(PyValueError::new_err)
+    }
+
+    fn native_rethrows(&mut self, who: Who, exception: i64) -> PyResult<()> {
+        self.0.native_rethrows(who, exception).map_err(stopped)
+    }
+
+    /// Whether a library has the function that a thread looks for; None: the C library's own.
+    fn native_has(&mut self, who: Who, has: Option<bool>) -> PyResult<()> {
+        self.0.native_has(who, has).map_err(stopped)
+    }
+
+    fn native_sets_errno(&mut self, who: Who, errno: i32) -> PyResult<bool> {
+        self.0.native_sets_errno(who, errno).map_err(stopped)
     }
 
     fn native_returns(&mut self, who: Who, kind: &str, v: Bound<PyAny>) -> PyResult<()> {
@@ -1158,6 +1208,14 @@ impl PyWorld {
     }
 
     /// A method's instructions, and those of all that was compiled of it.
+    /// Each instruction: its number in the class file, in the engine's own code, its line, and its text.
+    #[allow(clippy::type_complexity)]
+    fn disassemble(&self, of: (u32, u32), method: u32) -> PyResult<Vec<(u16, u32, Option<u16>, String)>> {
+        let name = self.0.jvm(of.0, of.1).and_then(|j| j.name_of(method)).ok_or_else(|| wrong("no such method"))?;
+        let all = self.0.disassemble(of.0, of.1, &name).map_err(stopped)?;
+        Ok(all.into_iter().map(|i| (i.bytecode_index, i.code_index, i.line, i.text)).collect())
+    }
+
     fn code(&self, of: (u32, u32), method: u32) -> PyResult<String> {
         let name = self.0.jvm(of.0, of.1).and_then(|j| j.name_of(method)).ok_or_else(|| wrong("no such method"))?;
         self.0.code(of.0, of.1, &name).map_err(stopped)

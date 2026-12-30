@@ -297,7 +297,7 @@ When something goes wrong, the cause happened earlier. You can step backwards fr
 |---|---|
 | `reverse-continue store Till.balance` | Go back to the last write to a field; the writing thread stops before that write with its call stack and locals intact |
 | `reverse-continue Till.pay:6` | Go back to the last time a thread reached that line; `reverse-continue` alone goes back to the last breakpoint |
-| `reverse-next`, `reverse-stepi` | Step the current thread backwards by one line over calls, or by a single step |
+| `reverse-next`, `reverse-step`, `reverse-stepi` | Step the current thread backwards by one line over calls, by one line into calls, or by a single step |
 | `reverse-finish` | Go back to where the current call was made |
 | `replay-continue Till.pay:6` | After going back: replay forward to the next time a thread reached that line; `replay-continue` alone goes on to the next breakpoint |
 | `replay-next`, `replay-stepi`, `replay-finish` | Replay forward to the current thread's next line, to its next step, or until its call has returned |
@@ -338,7 +338,7 @@ writer = world.reverse_continue("store Till.balance")
 print(writer, "is at line", writer.calls[0].line, "and the balance is", jvm.static_field("Till.balance"))
 ```
 
-`thread.reverse_next_line()`, `thread.reverse_step()`, and `thread.reverse_step_out()` go back for one thread, and `world.reverse_steps(100)` for all threads together. Each has a counterpart that goes forward through the same run: `world.replay_continue(...)`, `thread.replay_next_line()`, and so on. `world.undo()` reverts the entire last run, and `world.redo()` replays it.
+`thread.reverse_next_line()`, `thread.reverse_step_into()`, `thread.reverse_step()`, and `thread.reverse_step_out()` go back for one thread, and `world.reverse_steps(100)` for all threads together. Each has a counterpart that goes forward through the same run: `world.replay_continue(...)`, `thread.replay_next_line()`, and so on. `world.undo()` reverts the entire last run, and `world.redo()` replays it.
 
 In Java, call `world.recordHistory(true)`; the methods have the same names in Java style, such as `world.reverseContinue(Point.store("Till.balance"))` and `thread.replayNextLine()`.
 

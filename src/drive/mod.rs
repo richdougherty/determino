@@ -37,7 +37,7 @@ pub use inspect::*;
 pub(crate) use invoke::*;
 pub use ledgers::{Ledgers, Origin, Traffic};
 pub use lost_updates::LostUpdate;
-pub use native_calls::NativeCall;
+pub use native_calls::{Argument, Asked, Back, NativeCall};
 pub use point::*;
 pub use races::{Access, Race, Races};
 pub use rests::*;
@@ -316,6 +316,19 @@ impl World {
             }
         }
         Ok(out)
+    }
+
+    /// The instructions of a method, as in `Main.run(I)V`.
+    pub fn disassemble(&self, m: u32, p: u32, name: &str) -> Result<Vec<Instruction>, Stop> {
+        let Some(j) = self.jvm(m, p) else { return stop("no JVM") };
+        let Some(id) = j.method_named(name) else { return stop(format!("no method {name}")) };
+        let method = &j.methods[id as usize];
+        let all = j.disassemble(id).into_iter().enumerate();
+        let one = |(i, text)| {
+            let bytecode_index = *method.bytecode.get(i)?;
+            Some(Instruction { code_index: i as u32, bytecode_index, line: j.line(method, i), text })
+        };
+        Ok(all.filter_map(one).collect())
     }
 
     /// What the JVMs of a machine have made so far: of each class so many objects, and their bytes.

@@ -262,7 +262,12 @@ class Talks(unittest.TestCase):
 
     def test_the_commands_of_going_back_by_lines(self):
         self.assertIn("Buffers.main:16", self.say("until Buffers.main:16"))
-        self.assertIn("Thread.start", self.say("rs", "where"))
+        self.assertIn("Thread.start", self.say("rsi", "where"))
+
+    def test_reverse_step_goes_into_calls(self):
+        self.assertIn("Buffers.main:16", self.say("until Buffers.main:16"))
+        self.assertIn("Thread.start", self.say("reverse-step", "where"))
+        self.assertIn("Buffers.main:15", self.say("reverse-finish"))
 
     def test_back_is_as_it_was(self):
         self.say("break Buffers:16")
@@ -611,7 +616,7 @@ class Talks(unittest.TestCase):
         self.assertEqual([full_name(w) for w in ("go", "line", "rgo", "hold", "who", "s", "n", "c")],
                          ["continue", "next", "reverse-continue", "suspend", "last-write", "step", "next", "continue"])
         self.assertIn("resume N...", self.say("help resume"))
-        self.assertIn("near matches: reverse-stepi", self.say("reverse-step"))
+        self.assertIn("near matches: reverse-step", self.say("reverse-ste"))
 
     def test_next_and_step_take_a_count(self):
         self.say("next 2")

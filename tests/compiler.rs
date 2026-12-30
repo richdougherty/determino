@@ -1666,3 +1666,30 @@ fn who_closes_an_arena_waits_for_compiled_code_to_come_to_a_poll() {
         }
     }
 }
+
+/// Which method a call can come to alone, each JVM's compiler says by its own table of classes. For OpenJ9's a class that
+/// was only loaded isn't there yet; one of which there is an array is, and so is an abstract one that overrides.
+/// HotSpot's compilers count what was linked and can have objects.
+#[test]
+fn each_jvm_counts_the_classes_whose_method_a_call_can_come_to() {
+    let asks = |w: &World, name: &str| {
+        let seen = std::cell::RefCell::new(BTreeSet::new());
+        let note = |c: &Choice| {
+            seen.borrow_mut().insert(c.about == About::Receiver);
+            false
+        };
+        w.compile_variants((0, 0), method(w, &format!("OneMethod.{name}")), 0, note, 10).unwrap();
+        seen.into_inner().contains(&true)
+    };
+    let all = |jvm| {
+        let mut w = java_by(jvm, "OneMethod", "plain");
+        ["alone", "loaded", "array", "begun"].map(|stage| {
+            while !w.console(0).contains(stage) {
+                w.must_step(step(MAIN)).unwrap();
+            }
+            ["corners(LOneMethod$Shape;)I", "kind(LOneMethod$Plain;)I", "name(LOneMethod$Named;)I"].map(|m| asks(&w, m))
+        })
+    };
+    assert_eq!(all("openj9"), [[false, false, true], [false, false, true], [true, false, true], [true, true, true]]);
+    assert_eq!(all("hotspot"), [[false; 3], [false; 3], [false; 3], [true, false, false]]);
+}

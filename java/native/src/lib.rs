@@ -2,9 +2,10 @@
 //! as words. What is pleasant to use is in `../src/main/java`.
 
 use determino::compiler::graph::{About, Choice};
+use determino::drive::change::Given;
 use determino::drive::history::History;
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
-use determino::drive::{Ended, HeapObject, Point, Run, Told, Value};
+use determino::drive::{Argument, Asked, Back, Ended, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Stop;
 use determino::jvm::image::Image;
@@ -111,6 +112,77 @@ fn value_words(v: Value) -> [String; 2] {
 /// As text whose characters are the bytes.
 fn as_text(bytes: &[u8]) -> String {
     bytes.iter().map(|b| *b as char).collect()
+}
+
+fn as_bytes(text: &str) -> Vec<u8> {
+    text.chars().map(|c| c as u8).collect()
+}
+
+/// A value that a script gives: its kind and itself.
+fn given(words: &[&str]) -> Result<Given, Failure> {
+    let [kind, v] = words else { return Err("a kind and a value".into()) };
+    Ok(Given::Value(match *kind {
+        "truth" => Value::Truth(*v == "true"),
+        "whole" => Value::Whole(number(v)?),
+        "float" => Value::Float(number(v)?),
+        "reference" => Value::Reference(number(v)?),
+        "bytes" => return Ok(Given::Bytes(as_bytes(v))),
+        _ => return Ok(Given::Text(v.to_string())),
+    }))
+}
+
+fn argument_words(a: Argument) -> [String; 2] {
+    match a {
+        Argument::Value(v) => value_words(v),
+        Argument::Struct(b) => ["bytes".into(), as_text(&b)],
+    }
+}
+
+/// What a thread asks of a script that has the code of a native library, and what the script does in its place.
+fn native(w: &mut World, who: Who, what: &str, words: &[&str]) -> Result<Vec<String>, Failure> {
+    let done = |()| vec![];
+    Ok(match (what, words) {
+        // First what is asked, then how a call of Java's ended, then the object and the arguments.
+        ("call", _) => {
+            let Some(c) = w.native_call(who) else { return Ok(vec![]) };
+            let (kind, library) = match c.asked {
+                Asked::Method => ("method", String::new()),
+                Asked::Function { library } => ("function", library),
+                Asked::Symbol { library } => ("symbol", library),
+            };
+            let (ended, back) = match c.back {
+                None => ("", [String::new(), String::new()]),
+                Some(Back::Returned(a)) => ("returned", argument_words(a)),
+                Some(Back::Threw(e)) => ("threw", value_words(Value::Reference(e))),
+            };
+            [kind.into(), library, c.class, c.method, c.descriptor, ended.into()]
+                .into_iter()
+                .chain(back)
+                .chain([c.on.to_string()])
+                .chain(c.arguments.into_iter().flat_map(argument_words))
+                .collect()
+        }
+        ("invoke", [method, stub, arguments @ ..]) => {
+            let arguments = arguments.chunks(2).map(given).collect::<Result<Vec<_>, _>>()?;
+            match *method {
+                "" => w.native_calls_stub(who, number(stub)?, arguments)?,
+                m => w.native_calls_method(who, m, arguments)?,
+            }
+            done(())
+        }
+        ("has", [has]) => done(w.native_has(who, has.parse().ok())?),
+        ("errno", [n]) => vec![w.native_sets_errno(who, number(n)?)?.to_string()],
+        ("returns", value) => done(w.native_returns(who, given(value)?)?),
+        ("throws", [class, message @ ..]) => {
+            done(w.native_throws(who, class, message.first().map(|m| m.to_string()))?)
+        }
+        ("rethrows", [exception]) => done(w.native_rethrows(who, number(exception)?)?),
+        ("loads", [at, count]) => vec![as_text(&w.native_loads(who, number(at)?, number(count)?)?)],
+        ("stores", [at, bytes]) => done(w.native_stores(who, number(at)?, as_bytes(bytes))?),
+        ("allocates", [size]) => vec![w.native_allocates(who, number(size)?)?.to_string()],
+        ("frees", [at]) => done(w.native_frees(who, number(at)?)?),
+        _ => return Err(Failure::Wrong(format!("nobody knows what {what:?} of native code is"))),
+    })
 }
 
 /// C2 compiles a method from this instruction on; how is said in words of the form `about=way`, or `about:text=way` for the
@@ -238,10 +310,9 @@ fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
         Ended::At(who, i) => ("reached", thread_id(who), i.to_string()),
         Ended::Rests => ("idle", String::new(), String::new()),
         Ended::Blocked => ("blocked", String::new(), String::new()),
+        Ended::Native(who) => ("native_call", thread_id(who), String::new()),
         // Nothing interrupts one from Java, and no process waits there for a script.
-        Ended::Long | Ended::Interrupted | Ended::Scripted(_) | Ended::Native(_) => {
-            ("limit", String::new(), String::new())
-        }
+        Ended::Long | Ended::Interrupted | Ended::Scripted(_) => ("limit", String::new(), String::new()),
     };
     // The time is that of the machine whose clock went furthest; then each thread that had steps, and how many.
     let nanoseconds = told.nanoseconds.iter().max().copied().unwrap_or(0);
@@ -435,17 +506,41 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("replay continue", points) => w.on_to(&points_of(points)?)?.map(|(t, _)| thread_id(t)).into_iter().collect(),
         ("reverse line", [t]) => truth(w.line_back(who(t)?)?),
+        ("reverse line into", [t]) => truth(w.line_back_into(who(t)?, vec![])?),
         ("reverse step", [t]) => truth(w.step_back(who(t)?)?),
         ("reverse out", [t]) => truth(w.call_back(who(t)?)?),
         ("replay line", [t, goes]) => truth(w.line_on(who(t)?, goes.parse()?, vec![])?),
         ("replay step", [t]) => truth(w.step_on(who(t)?)?),
         // This thread alone, to where the source goes on.
-        ("next line", [t, goes]) => {
+        // With how deep it was and at which line, if it goes on after a native method that the script did.
+        ("next line", [t, goes, from @ ..]) => {
             let t = who(t)?;
-            let next = w.next_line(t, goes.parse()?, vec![]).ok_or("the thread is in no method")?;
+            let mut next = w.next_line(t, goes.parse()?, vec![]).ok_or("the thread is in no method")?;
+            if let (Point::Next { deep, line, .. }, [was_deep, at]) = (&mut next, from) {
+                (*deep, *line) = (number(was_deep)?, at.parse().ok());
+            }
+            let Point::Next { deep, line, .. } = next.clone() else { unreachable!("it is that point") };
             let run =
                 Run { points: vec![(vec![t], next)], only: vec![t], time: 0, most: 100_000_000, ..Run::default() };
-            truth(matches!(w.run(&run)?.0, Ended::At(..)))
+            match w.run(&run)?.0 {
+                Ended::Native(_) => {
+                    vec!["native".into(), deep.to_string(), line.map_or(String::new(), |l| l.to_string())]
+                }
+                ended => truth(matches!(ended, Ended::At(..))),
+            }
+        }
+        ("plays library", [p, name]) => {
+            let of = of_process(w, p)?;
+            w.plays_library(of, name)?;
+            vec![]
+        }
+        ("native", [t, what, words @ ..]) => native(w, who(t)?, what, words)?,
+        ("waiting", [t]) => vec![w.pending_store_count(who(t)?).to_string()],
+        // Where the first element of an array is, how many bytes each has, and how many there are.
+        ("array", [p, at]) => {
+            let (m, p) = of_process(w, p)?;
+            let found = w.jvm(m, p).and_then(|j| j.array_at(number(at).ok()?));
+            found.map_or(vec![], |(first, each, n)| vec![first.to_string(), each.to_string(), n.to_string()])
         }
         ("observe", [on]) => {
             w.observe(*on == "true");
@@ -603,6 +698,16 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let method = method(w, p, name)?;
             let name = w.jvm(p.0, p.1).and_then(|j| j.name_of(method)).ok_or("no such method")?;
             vec![w.code(p.0, p.1, &name)?]
+        }
+        ("disassemble", [p, name]) => {
+            let p = of_process(w, p)?;
+            let method = method(w, p, name)?;
+            let name = w.jvm(p.0, p.1).and_then(|j| j.name_of(method)).ok_or("no such method")?;
+            let words = |i: determino::drive::Instruction| {
+                let line = i.line.map_or(String::new(), |l| l.to_string());
+                [i.bytecode_index.to_string(), i.code_index.to_string(), line, i.text]
+            };
+            w.disassemble(p.0, p.1, &name)?.into_iter().flat_map(words).collect()
         }
         ("look", [m, component]) => {
             let m = of_machine(w, m)?;
@@ -777,8 +882,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("replace", [m, directory, files @ ..]) => {
             let m = of_machine(w, m)?;
-            let bytes = |text: &str| text.chars().map(|c| c as u8).collect();
-            let files = files.chunks_exact(2).map(|f| (f[0].to_string(), Some(bytes(f[1])))).collect();
+            let files = files.chunks_exact(2).map(|f| (f[0].to_string(), Some(as_bytes(f[1])))).collect();
             w.machines[m as usize].disk.replace(directory, files).map_err(|e| format!("{directory}: {e:?}"))?;
             vec![]
         }

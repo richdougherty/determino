@@ -4,7 +4,7 @@ use determino::drive::change::Given;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::{java_machine, started, Who};
-use determino::drive::{Ended, Point, Run, Value};
+use determino::drive::{Ended, Point, Run, StepScope, Value};
 use determino::memory::Memory;
 use determino::world::{Step, World};
 use std::path::Path;
@@ -79,6 +79,22 @@ fn a_step_that_is_done_again_keeps_what_comes_after_it() {
     h.back_by(2).unwrap();
     h.step(Step::Tick(0, 1)).unwrap();
     assert!(!h.redo().unwrap() && h.steps() == steps);
+}
+
+/// Others go on while a thread stands at a point, and it goes on much later: it came there once, and that is where going back leads.
+#[test]
+fn a_thread_that_stands_at_a_point_is_not_there_anew_when_it_goes_on() {
+    let mut h = buffers("x86");
+    let x = stores("x");
+    assert!(matches!(h.run(&Run { points: x.clone(), ..Run::default() }).unwrap().0, Ended::At(A, 0)));
+    let came = h.steps();
+    h.run(&Run { only: vec![MAIN], time: 0, ..Run::default() }).unwrap();
+    h.run(&Run::default()).unwrap();
+    assert_eq!(h.back_to(&x).unwrap(), Some((A, 0)));
+    assert_eq!(h.steps(), came);
+    assert_eq!(h.back_to(&x).unwrap(), None);
+    assert_eq!(h.steps(), came);
+    assert_eq!(h.on_to(&x).unwrap(), None);
 }
 
 /// Where a run stopped is come back to like any other place, however many runs there were.
@@ -219,6 +235,15 @@ fn a_thread_goes_back_by_lines_and_by_steps() {
     }
     let there = h.world().clone();
     assert!(!h.line_back(MAIN).unwrap() && *h.world() == there);
+
+    // Into them: from the line after a call to the last line that began in it, or not in classes that are left out.
+    assert!(h.on_to(&at(16)).unwrap().is_some());
+    let here = h.world().clone();
+    assert!(h.line_back_into(MAIN, vec![]).unwrap());
+    assert_eq!(h.world().calls(MAIN)[0].method, "start");
+    assert!(h.line_on(MAIN, StepScope::Into, vec![]).unwrap() && *h.world() == here);
+    assert!(h.line_back_into(MAIN, vec!["java.*".into()]).unwrap());
+    assert_eq!(line(&h), Some(("main".into(), 15)));
 
     assert!(h.on_to(&at(16)).unwrap().is_some());
     assert!(h.step_back(MAIN).unwrap());

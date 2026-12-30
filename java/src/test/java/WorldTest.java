@@ -18,10 +18,14 @@ import nz.rd.determino.world.Ended;
 import nz.rd.determino.world.Fault;
 import nz.rd.determino.world.FileState;
 import nz.rd.determino.world.InFlight;
+import nz.rd.determino.world.JavaCall;
+import nz.rd.determino.world.JavaException;
+import nz.rd.determino.world.Instruction;
 import nz.rd.determino.world.KernelException;
 import nz.rd.determino.world.LostUpdate;
 import nz.rd.determino.world.Machine;
 import nz.rd.determino.world.NativeBlock;
+import nz.rd.determino.world.NativeCall;
 import nz.rd.determino.world.NativeMemoryException;
 import nz.rd.determino.world.NotModelledException;
 import nz.rd.determino.world.NotReachedException;
@@ -1053,6 +1057,10 @@ public class WorldTest {
             same(writer, w.replayContinue(Point.store("Buffers.x")).orElseThrow());
             // It waits for that thread there: what that one did is done on the way.
             w.reverseContinue(Point.line("Buffers.main", 16));
+            same("start", main.reverseStepInto().calls().get(0).method());
+            List<Instruction> all = jvm.disassemble("Buffers.main");
+            same(0, all.get(0).bytecodeIndex());
+            same(20, all.get(all.size() - 1).line().getAsInt());
             w.replayContinue(Point.line("Buffers.main", 17));
             same(18, main.replayNextLine().calls().get(0).line().getAsInt());
             same(1L, jvm.staticField("Buffers.x"));
@@ -1077,6 +1085,128 @@ public class WorldTest {
             int line = main.calls().get(0).line().getAsInt();
             same(true, main.nextLine().calls().get(0).line().getAsInt() != line);
         }
+    }
+
+    static final String JAVA_CALLED = "30000000000! 3\nn 0.5 NativeCallsJava.tells(Native Method)\n410000000000!\n";
+
+    /** A machine whose native method tells a listener, a new one if there is none, and returns what it says. */
+    static Machine tells(World w, String... arguments) {
+        Machine jvm = w.java(GUESTS, "NativeCallsJava").arguments(arguments).start();
+        jvm.nativeLibrary("tells").method("NativeCallsJava.tells", call -> {
+            String seen = "NativeCallsJava$Listener.seen";
+            JavaCall java = call.getObject(0) != null ? call.upcall(seen, call.getObject(0), call.getLong(1), "n", 0.5)
+                    : call.upcall("NativeCallsJava$Counts.<init>", 40).thenApply(made -> call.upcall(seen, made, call.getLong(1), "n", 0.5));
+            return java.thenApply(n -> call.upcall("NativeCallsJava.joined(Ljava/lang/String;C)Ljava/lang/String;", n.toString(), '!'));
+        });
+        return jvm;
+    }
+
+    static void aNativeMethodCallsJava() {
+        try (World w = new World()) {
+            Machine jvm = tells(w);
+            same(Ended.Reason.IDLE, w.run().go().reason());
+            same(JAVA_CALLED, said(jvm));
+        }
+        try (World w = new World()) {
+            Machine jvm = tells(w, "both");
+            w.run().go();
+            same(JAVA_CALLED + "first\n130000000000!\n", said(jvm));
+        }
+    }
+
+    static void aCopyCannotGoOnWithAFunctionThatWaits() {
+        try (World w = new World()) {
+            Machine jvm = tells(w);
+            w.run().until(Point.method("NativeCallsJava$Counts.seen")).go().at();
+            try (World copy = w.copy()) {
+                fails(IllegalStateException.class, () -> copy.run().go());
+            }
+            w.run().go();
+            same(JAVA_CALLED, said(jvm));
+        }
+    }
+
+    static void aNativeCallIsDoneByHand() {
+        try (World w = new World()) {
+            Machine jvm = tells(w);
+            EmulatedThread t = w.run().until(Point.method("NativeCallsJava.tells")).go().at();
+            t.nativeCall().orElseThrow().upcall("NativeCallsJava$Counts.seen", t.nativeCall().orElseThrow().getObject(0), 6, "by hand", 1.5);
+            same(true, t.nativeCall().isEmpty());
+            Ended ended = w.run().go();
+            same(Ended.Reason.NATIVE_CALL, ended.reason());
+            same(t, ended.at());
+            NativeCall call = t.nativeCall().orElseThrow();
+            try {
+                call.result();
+                throw new AssertionError("it threw");
+            } catch (JavaException e) {
+                same("java.lang.IllegalStateException: by hand 1.5", e.getMessage());
+            }
+            call.returnValue("done");
+            w.run().until(Point.method("java.io.PrintStream.println")).go();
+            fails(IllegalStateException.class, () -> w.reverseContinue(Point.method("NativeCallsJava.main")));
+        }
+    }
+
+    static void nativeCodeHandlesAnException() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "NativeCallsJava").start();
+            jvm.nativeLibrary("tells").method("NativeCallsJava.tells", call -> {
+                if (call.getObject(0) == null) {
+                    throw new JavaException("java.lang.IllegalStateException");
+                }
+                return call.upcall("NativeCallsJava$Counts.seen", call.getObject(0), 7, "n", 0.5)
+                        .thenApply(n -> "not here").exceptionally(e -> e.text().orElseThrow());
+            });
+            w.run().go();
+            same(true, said(jvm).startsWith("n 0.5 8\n"));
+            same(true, said(jvm).contains("java.lang.IllegalStateException\n\tat NativeCallsJava.tells(Native Method)"));
+        }
+    }
+
+    static void aThreadGoesByLinesOverANativeMethod() {
+        try (World w = new World()) {
+            Machine jvm = tells(w);
+            EmulatedThread main = jvm.threads().get(0).until(Point.line("NativeCallsJava.main", 32));
+            same(34, main.nextLine().calls().get(0).line().getAsInt());
+            same("30000000000! 3\n", said(jvm));
+        }
+    }
+
+    static void aProgramCallsCFunctions() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Upcalls").options("--enable-preview").start();
+            jvm.nativeLibrary("c").function("qsort", call -> sorts(call, 1, 1));
+            w.run().go();
+            same(true, said(jvm).endsWith("[-1, 3, 4, 5] true\n"));
+        }
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Upcalls").options("--enable-preview").start();
+            jvm.nativeLibrary("c").withoutFunction("qsort");
+            w.run().go();
+            same(true, said(jvm).contains("NoSuchElementException"));
+        }
+    }
+
+    /** Insertion: element {@code i} goes down from place {@code at}. */
+    static Object sorts(NativeCall call, int i, int at) {
+        long array = call.getLong(0);
+        int size = (int) call.getLong(2);
+        if (i == call.getLong(1)) {
+            return null;
+        } else if (at == 0) {
+            return sorts(call, i + 1, i + 1);
+        }
+        long above = array + (long) at * size;
+        return call.upcall(call.getLong(3), above - size, above).thenApply(order -> {
+            if ((Long) order <= 0) {
+                return sorts(call, i + 1, i + 1);
+            }
+            byte[] kept = call.read(above, size);
+            call.write(above, call.read(above - size, size));
+            call.write(above - size, kept);
+            return sorts(call, i, at - 1);
+        });
     }
 
     /** Runs the tests of these names, or all of them. */

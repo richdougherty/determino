@@ -13,7 +13,7 @@ public final class EmulatedThread {
     /** After this many steps, a thread that is asked what it touches stops if nothing else is said. */
     private static final long TOUCHING = 100_000;
 
-    private final World world;
+    final World world;
     private final String number;
 
     EmulatedThread(World world, String number) {
@@ -98,7 +98,26 @@ public final class EmulatedThread {
         return world.truth("at", words);
     }
 
+    /**
+     * The call of a native method or C function that the thread is in, if a {@link NativeLibrary} has it. A test that holds
+     * the thread there can do the call by hand, in parts between which other threads run, and then has it return
+     * ({@link NativeCall#returnValue}). The thread's own earlier stores reach memory first, as in a run.
+     */
+    public Optional<NativeCall> nativeCall() {
+        if (world.ask("native", number, "call").isEmpty()) {
+            return Optional.empty();
+        }
+        while (!world.ask("waiting", number).get(0).equals("0")) {
+            world.step("drain " + number);
+        }
+        // Only now are the arguments of a C function in memory.
+        return Optional.of(new NativeCall(this, world.ask("native", number, "call")));
+    }
+
     public EmulatedThread step() {
+        if (!canGo() && world.play(this)) {
+            return this;
+        }
         world.step(number);
         return this;
     }
@@ -133,7 +152,11 @@ public final class EmulatedThread {
     }
 
     private EmulatedThread line(String what, String goes) {
-        if (!world.truth(what, number, goes)) {
+        List<String> ended = world.ask(what, number, goes);
+        while (ended.get(0).equals("native") && world.play(this)) {
+            ended = world.ask(what, number, goes, ended.get(1), ended.get(2));
+        }
+        if (!Boolean.parseBoolean(ended.get(0))) {
             throw new NotReachedException(this + (what.startsWith("replay") ? ": no later line in the history"
                     : " did not come to another line: next step is " + (isGone() ? "none" : nextStep())));
         }
@@ -146,6 +169,14 @@ public final class EmulatedThread {
      */
     public EmulatedThread reverseNextLine() {
         return travel("reverse line", "no earlier line in the history");
+    }
+
+    /**
+     * Steps back to the beginning of the previous source line, as {@link #reverseNextLine}, or into a method that was
+     * called in between, to the last line that it began.
+     */
+    public EmulatedThread reverseStepInto() {
+        return travel("reverse line into", "no earlier line in the history");
     }
 
     /** Steps back to before the thread's last step: a memory access, a lock, or a system operation. */

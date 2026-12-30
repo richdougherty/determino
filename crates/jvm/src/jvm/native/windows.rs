@@ -67,7 +67,11 @@ impl Jvm {
             // It would wait until a network card gets another address. That never happens: whoever asks need not go on.
             ("sun/net/dns/ResolverConfigurationImpl", "notifyAddrChange0()I") => vec![Const(1), ReturnValue],
             ("java/lang/ProcessEnvironment", "environmentBlock()Ljava/lang/String;") => {
-                let block = self.environment.iter().map(|e| format!("{e}\0")).collect();
+                // Every process on Windows has this one; `ProcessBuilder` adds it where a program took it away.
+                const ROOT: &str = "SystemRoot=C:\\Windows";
+                let is_root = |e: &String| e.split('=').next().is_some_and(|n| n.eq_ignore_ascii_case("SystemRoot"));
+                let root = (!self.environment.iter().any(is_root)).then_some(ROOT);
+                let block = self.environment.iter().map(|e| &**e).chain(root).map(|e| format!("{e}\0")).collect();
                 vec![self.refer(Ref::Text(block)), ReturnValue]
             }
             _ => return None,

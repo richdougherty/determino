@@ -653,7 +653,7 @@ impl Jvm {
                     bytecode: vec![],
                     handlers: vec![],
                     instead: None,
-                    is_own: false,
+                    own: None,
                     ..was.clone()
                 };
                 self.methods[id as usize] = new;

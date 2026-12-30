@@ -223,6 +223,7 @@ impl Found<'_> {
             self.mark(self.load(at), How::Jvm);
         }
         held.iter().for_each(|v| self.mark(*v, How::Jvm));
+        self.jvm.stub_targets().for_each(|v| self.mark(v, How::Jvm));
         for (n, t) in threads {
             // OpenJ9's interpreter knows what is read again as well as its compiled code does.
             let dead: BTreeSet<u32> = match self.jvm.flavour {

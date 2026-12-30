@@ -68,7 +68,7 @@ Loops:
 
 Calls, objects and monitors:
 
-- A call's method can be taken in, up to 30 calls deep. A virtual call's method is taken in if the classes linked so far have one method for it. Otherwise a script names the class, as in `receiver="DirectByteBuffer"`, and objects of other classes get a call. The methods of a `ByteBuffer` are then [inlined down to the access](compiler.md#buffers-and-memory-segments).
+- A call's method can be taken in, up to 30 calls deep. A virtual call's method is taken in if the compiler's table of classes has one method for it. A class counts once its initialization has begun, or once an array of it was made. One that was only loaded doesn't, and an abstract class that overrides a method does. If an object of another class arrives later, the rest of the method runs interpreted, where OpenJ9 makes a call. Otherwise a script names the class, as in `receiver="DirectByteBuffer"`, and objects of other classes get a call. The methods of a `ByteBuffer` are then [inlined down to the access](compiler.md#buffers-and-memory-segments).
 - A new object that never leaves its method has no monitor taken, and accesses to its fields are plain.
 - Two regions of one monitor can be one, and a region inside another of the same monitor can go. See [Joined regions](#joined-regions).
 - A static final field of an initialized class is a constant, except those of `System`.

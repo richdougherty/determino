@@ -56,6 +56,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Point](#point) ·
 [FileState](#filestate) ·
 [InFlight](#inflight) ·
+[Instruction](#instruction) ·
 [NativeMemoryError](#nativememoryerror)
 
 ## World
@@ -564,6 +565,10 @@ Compiles a method with HotSpot's C1 quick compiler; subsequent calls run that co
 stores and leaves no choices. However, a load can return a value the thread itself previously stored to that field,
 even if an intervening volatile load shows that another thread stored something newer (JDK-8391181).
 
+**`disassemble(method)`**
+
+The instructions of the method, each with its number in the class file, which the point `Class.method@16` takes.
+
 **`code(method)`**
 
 Human-readable instructions for the method and all compiled versions of it.
@@ -588,10 +593,10 @@ own code, and the interpreter the JDK's Java code.
 Configures whether subsequent calls to a JDK method run HotSpot's intrinsic or, when off, the JDK's Java code (which
 does the same work in many more steps). All intrinsics are enabled initially. `name` is a key from `intrinsics`, a
 method such as `sun.security.provider.SHA2.implCompress0`, or `"all"`. `steps` sets how much of an array is processed
-in one step for `java.util.zip` checksums, `System.arraycopy`, and zlib: `"element"`, `"word"` (as many bytes as
-HotSpot's instruction takes and processors do atomically), or `"whole"` (the entire array at once, with no other thread
-interleaving). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
-order (`Thread.access_element_first`). With `"all"`, only intrinsics with step sizes change: `intrinsic("all", steps="whole")` suits program
+in one step: `"element"`, `"whole"` (the entire array or block at once, with no other thread interleaving; for
+checksums, digests, ciphers, `BigInteger`, `System.arraycopy`, and zlib), or `"word"` (as many bytes as HotSpot's
+instruction takes and processors do atomically; for `java.util.zip` checksums). `System.arraycopy` also takes `"vector"`: 32 bytes by one vector instruction, whose elements go in any
+order (`Thread.access_element_first`). With `"all"`, only intrinsics that have these steps and are not off change: `intrinsic("all", steps="whole")` suits program
 startup with many libraries, and `steps="element"` suits code under test. To disable an intrinsic from startup, give
 the machine HotSpot's option: `options=["-XX:-UseSHA256Intrinsics"]`.
 
@@ -847,7 +852,7 @@ The working directory of the process.
 
 The environment variables that the process was started with.
 
-And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views()`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views()`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `disassemble(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -1107,19 +1112,23 @@ The number of the first turn before which the recorded client sent these words (
 
 ## NativeLibrary
 
-A library of native methods whose code is Python functions of the script.
+A library of native methods, C functions, or both, whose code is Python functions of the script.
 
     store = determino.NativeLibrary(jvm, "store")              # for System.loadLibrary("store")
     store.methods["Store.open"] = lambda call, size: call.allocate(size)
     store.methods["Store.get"] = lambda call, handle, at: int.from_bytes(call.read(handle + at, 8), "little")
+    store.functions["store_size"] = lambda call, store: 8      # for a program that calls it with a Linker
     world.run()
 
 process: the process that can load it. Make the library before the program loads it.
-name: the name given to `System.loadLibrary`, or the file name given to `System.load`, without its directory. `*` stands
-    for anything, for programs that unpack a library to a file with a random name: `"*store*"`.
+name: the name given to `System.loadLibrary`, or the file name given to `System.load` or `SymbolLookup.libraryLookup`,
+    without its directory. `*` stands for anything, for programs that unpack a library to a file with a random name:
+    `"*store*"`. The name "c" adds functions to the C library, or replaces those that are built in.
 methods: the function for each native method, by "Class.method" with or without the package, or with the descriptor,
     "Class.method(J)V", for one of several. A function gets the `NativeCall` and then the method's arguments, and what it returns
     is the method's result (`NativeCall.return_value`). It raises `JavaException` to throw a Java exception.
+functions: the function for each C function that the program looks up with a `SymbolLookup`, by its name. The program does
+    not find other names, or one whose value here is None.
 
 A run calls the function when a thread's turn comes to a native method, and the function does all of the call at once. To
 let other threads run in the middle of a call, hold the thread at the method and use `Thread.native_call` by hand.
@@ -1129,11 +1138,15 @@ than in Python variables. A world with such a library cannot rewind.
 
 ## NativeCall
 
-A call of a native method that a thread is in, carried out by the script (`NativeLibrary`, `Thread.native_call`).
+A call of a native method or a C function that a thread is in, carried out by the script (`NativeLibrary`,
+`Thread.native_call`).
 
-class_name, method, descriptor: the native method, such as "shop.Store", "get", "(JLjava/lang/String;)J".
+class_name, method, descriptor: the native method, such as "shop.Store", "get", "(JLjava/lang/String;)J". Of a C function
+    `method` is its name, and `class_name` is empty.
+library: of a C function: the name of its `NativeLibrary`.
 receiver: the object it was called on, or None for a static method.
-arguments: their values, as `Process.object_at` has them: numbers, a str for a String, an `Array`, an `Object`, or None.
+arguments: their values, as `Process.object_at` has them: numbers, a str for a String, an `Array`, an `Object`, or None. A
+    C function has an int for a pointer, and bytes for a struct.
 
 What it reads and writes is done by the thread that is in the call. Each `read` or `write` is one memory access that all
 threads see at once, whatever its size; other threads may run between two of them. Accesses to native memory are checked as
@@ -1144,6 +1157,10 @@ those of Java code are (`Process.check_native_memory`).
 **`read(address, size)`**
 
 Reads `size` bytes of native memory. `int.from_bytes(call.read(a, 8), "little")` is a long as Java wrote it.
+
+**`read_c_string(address)`**
+
+Reads the bytes of a C string, up to the zero that ends it. Each byte is a memory access of its own.
 
 **`write(address, data)`**
 
@@ -1165,16 +1182,49 @@ Allocates a block of native memory, as `malloc` does, and returns its address.
 
 Frees a block of native memory, as `free` does.
 
+**`upcall(target, *arguments)`**
+
+The native code calls Java, and the thread runs that call from here on. `target` is one of:
+
+- a method, "Class.method" or, for one of several, "Class.method(I)V", as JNI's functions call it. Unless it is static,
+  the first argument is the object. "Class.<init>" makes a new object.
+- a pointer to a function that Java gave out (`Linker.upcallStub`), as an int.
+
+A function of a `NativeLibrary` waits for the result with `yield`, and other threads can run meanwhile:
+
+    def sort(call, array, count, compare):
+        order = yield call.upcall(compare, array, array + 4)
+        yield call.upcall("Progress.done", listener, count)
+
+If the method throws, `yield` raises a `JavaException`; unless the function catches it, the native method throws the
+same exception. Without a `NativeLibrary`'s function, run the world until the call is over (`is_done`).
+
+**`is_done`**
+
+Whether a call of Java that this native code made is over, and the native code goes on. `result` has what it gave.
+
+**`result`**
+
+What the call of Java returned (`upcall`). Raises `JavaException` if it threw.
+
 **`return_value(value=None)`**
 
 The native method returns this value: a number, a bool for a boolean, a str for a new String, bytes for a new byte[],
-an `Object` or `Array` that exists already, or None for null or a method that returns nothing.
+an `Object` or `Array` that exists already, or None for null or a method that returns nothing. A C function returns
+an int for a pointer, or None for NULL, and bytes for a struct.
 
-**`throw_exception(class_name, message=None)`**
+**`set_errno(errno)`**
 
-The native method throws a new exception of this class (`JavaException` says which classes it can be).
+Sets `errno`, for a C function that the program calls with `Linker.Option.captureCallState("errno")`. Other programs
+cannot see it.
+
+**`throw_exception(exception, message=None)`**
+
+The native method throws a new exception of this class (`JavaException` says which classes it can be), or this one.
 
 ## JavaException
+
+A Java exception in native code.
 
 Raised by a function of a `NativeLibrary`: the native method throws a new Java exception of this class. The class is found
 as the class with the native method finds it, and needs a constructor with one String, or, without a message, one
@@ -1291,7 +1341,7 @@ instruction.
 
 **`native_call`**
 
-The call of a native method that the thread is in, if a `NativeLibrary` has the method; otherwise None. A script that
+The call of a native method or C function that the thread is in, if a `NativeLibrary` has it; otherwise None. A script that
 holds the thread there can do the call by hand, in parts between which other threads run, and then has it return:
 
     t = world.run_to("Store.get")
@@ -1353,6 +1403,11 @@ Runs until the current call has returned to its caller. Runs this thread alone, 
 
 Steps back to the beginning of the previous source line, in the same call or its caller. From within a line, steps back
 to its beginning. Only with `world.history`.
+
+**`reverse_step_into()`**
+
+Steps back to the last source line that the thread began, in any call: from the line after a call, into the method that
+was called. Only with `world.history`.
 
 **`reverse_step()`**
 
@@ -1496,7 +1551,8 @@ How a run ended. `thread` is the thread standing at a point, and `point` is that
 can happen except perhaps what was held (`idle`), every thread that was to reach a point is blocked by a monitor
 that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
 (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
-to it (`World.attach`).
+to it (`World.attach`), or (`native call`, with the thread) when a call of Java is over that a script made from a
+native method by hand (`NativeCall.upcall`).
 
 steps_by_thread: the threads that took steps in the run, each with its count, the busiest first. Steps that are no
     thread's (time, the disk, the network) are in `steps` only.
@@ -1800,6 +1856,15 @@ arrives: the earliest time it can arrive, on the monotonic clock of the sender's
     latency and no bandwidth limit.
 machine: the number of the sender's machine.
 socket: the number of the sender's TCP socket there, as in `SocketState.number`.
+
+## Instruction
+
+An instruction of a method: `Process.disassemble`.
+
+bytecode_index: its number as `javap -c` prints it, for the point `Class.method@16`. Several instructions can have the same one.
+code_index: its number in determino's own code.
+line: the source line, or `None` if the class file has no line numbers.
+text: what it does.
 
 ## NativeMemoryError
 

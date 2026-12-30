@@ -684,6 +684,22 @@ impl Memory {
         }
     }
 
+    /// That of many bytes from an address on.
+    pub fn latest_bytes(&self, thread: u32, from: u64, count: usize) -> Vec<u8> {
+        if let Backend::Power { .. } = &self.backend {
+            return (from..from + count as u64).map(|a| self.latest_value(thread, a, 1) as u8).collect();
+        }
+        let mut all = self.bytes(from, count);
+        for w in self.waiting(thread).iter().filter(|w| w.at < from + count as u64 && w.at + w.size as u64 > from) {
+            for (a, b) in (w.at..w.at + w.size as u64).zip(w.value.to_le_bytes()) {
+                if let Some(to) = a.checked_sub(from).and_then(|i| all.get_mut(i as usize)) {
+                    *to = b;
+                }
+            }
+        }
+        all
+    }
+
     pub fn store(&mut self, thread: u32, a: u64, size: u8, value: i64, order: Order) {
         let was = self.at(a / 8 * 8, 8) as u64;
         match &mut self.backend {

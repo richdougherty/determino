@@ -10,6 +10,7 @@
 //! OpenJ9 has code of its own for fewer of them, and only in what it has compiled: see `openj9`. The JDK's Java code does the
 //! rest there, unless whoever drives says otherwise.
 
+pub(crate) mod arithmetic;
 pub(crate) mod array_loops;
 pub(crate) mod big_numbers;
 pub(crate) mod checksums;
@@ -28,8 +29,8 @@ use crate::jvm::intrinsics::ciphers::Cipher;
 use crate::jvm::intrinsics::digests::Digest;
 use crate::jvm::intrinsics::numbers::{Calculation, CALCULATIONS};
 use crate::jvm::intrinsics::strings::{char_in_chars, compared_mixed, HERE};
-use crate::jvm::link::NATIVE;
-use crate::jvm::{Element, Ins, Jvm};
+use crate::jvm::link::{NATIVE, STATIC};
+use crate::jvm::{Element, Ins, Jvm, Width};
 use serde::{Deserialize, Serialize};
 use Ins::*;
 
@@ -84,6 +85,8 @@ pub enum Intrinsic {
     PutChar,
     /// `String.equals` as a whole. HotSpot has none for it: it is the JDK's code with its loads alone as steps.
     WholeStringEquals,
+    /// What only calculates, and HotSpot has no code of its own for: the JDK's Java code unless somebody asks for whole ones.
+    Arithmetic,
     Calculation(Calculation),
 }
 
@@ -151,35 +154,35 @@ pub const INTRINSICS: [About; 45] = [
         intrinsic: Intrinsic::Md5,
         name: "UseMD5Intrinsics",
         methods: &["sun/security/provider/MD5.implCompress0([BI)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.digest(Digest::Md5)),
     },
     About {
         intrinsic: Intrinsic::Sha1,
         name: "UseSHA1Intrinsics",
         methods: &["sun/security/provider/SHA.implCompress0([BI)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.digest(Digest::Sha1)),
     },
     About {
         intrinsic: Intrinsic::Sha256,
         name: "UseSHA256Intrinsics",
         methods: &["sun/security/provider/SHA2.implCompress0([BI)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.digest(Digest::Sha256)),
     },
     About {
         intrinsic: Intrinsic::Sha512,
         name: "UseSHA512Intrinsics",
         methods: &["sun/security/provider/SHA5.implCompress0([BI)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.digest(Digest::Sha512)),
     },
     About {
         intrinsic: Intrinsic::Sha3,
         name: "UseSHA3Intrinsics",
         methods: &["sun/security/provider/SHA3.implCompress0([BI)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.digest(Digest::Sha3)),
     },
     About {
@@ -280,28 +283,28 @@ pub const INTRINSICS: [About; 45] = [
             "com/sun/crypto/provider/AESCrypt.implEncryptBlock([BI[BI)V",
             "com/sun/crypto/provider/AESCrypt.implDecryptBlock([BI[BI)V",
         ],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, method| jvm.aes_block(method)),
     },
     About {
         intrinsic: Intrinsic::Ghash,
         name: "UseGHASHIntrinsics",
         methods: &["com/sun/crypto/provider/GHASH.processBlocks([BII[J[J)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.blocks_into_a_state(Cipher::Ghash)),
     },
     About {
         intrinsic: Intrinsic::ChaCha20,
         name: "UseChaCha20Intrinsics",
         methods: &["com/sun/crypto/provider/ChaCha20Cipher.implChaCha20Block([I[B)I"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.chacha20_block()),
     },
     About {
         intrinsic: Intrinsic::Poly1305,
         name: "UsePoly1305Intrinsics",
         methods: &["com/sun/crypto/provider/Poly1305.processMultipleBlocks([BII[J[J)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.blocks_into_a_state(Cipher::Poly1305)),
     },
     About {
@@ -311,56 +314,56 @@ pub const INTRINSICS: [About; 45] = [
             "java/util/Base64$Encoder.encodeBlock([BII[BIZ)V",
             "java/util/Base64$Decoder.decodeBlock([BII[BIZZ)I",
         ],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, method| if method.contains("encode") { jvm.encoded() } else { jvm.decoded() }),
     },
     About {
         intrinsic: Intrinsic::MultiplyToLen,
         name: "UseMultiplyToLenIntrinsic",
         methods: &["java/math/BigInteger.implMultiplyToLen([II[II[I)[I"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.times()),
     },
     About {
         intrinsic: Intrinsic::SquareToLen,
         name: "UseSquareToLenIntrinsic",
         methods: &["java/math/BigInteger.implSquareToLen([II[II)[I"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.square()),
     },
     About {
         intrinsic: Intrinsic::MulAdd,
         name: "UseMulAddIntrinsic",
         methods: &["java/math/BigInteger.implMulAdd([I[IIII)I"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.times_and_added()),
     },
     About {
         intrinsic: Intrinsic::MontgomeryMultiply,
         name: "UseMontgomeryMultiplyIntrinsic",
         methods: &["java/math/BigInteger.implMontgomeryMultiply([I[I[IIJ[I)[I"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.by_montgomery(false)),
     },
     About {
         intrinsic: Intrinsic::MontgomerySquare,
         name: "UseMontgomerySquareIntrinsic",
         methods: &["java/math/BigInteger.implMontgomerySquare([I[IIJ[I)[I"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.by_montgomery(true)),
     },
     About {
         intrinsic: Intrinsic::ShiftLeft,
         name: "_bigIntegerLeftShiftWorker",
         methods: &["java/math/BigInteger.shiftLeftImplWorker([I[IIII)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.shift(Number::Left)),
     },
     About {
         intrinsic: Intrinsic::ShiftRight,
         name: "_bigIntegerRightShiftWorker",
         methods: &["java/math/BigInteger.shiftRightImplWorker([I[IIII)V"],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, _| jvm.shift(Number::Right)),
     },
     About {
@@ -370,7 +373,7 @@ pub const INTRINSICS: [About; 45] = [
             "sun/security/util/math/intpoly/MontgomeryIntegerPolynomialP256.mult([J[J[J)V",
             "sun/security/util/math/intpoly/IntegerPolynomial.conditionalAssign(I[J[J)V",
         ],
-        more: &[],
+        more: &[Way::Whole],
         code: Some(|jvm, method| if method.contains("mult") { jvm.times_on_p256() } else { jvm.chosen() }),
     },
     About {
@@ -483,12 +486,16 @@ fn all() -> impl Iterator<Item = (Intrinsic, &'static str, &'static [&'static st
     let calculations =
         CALCULATIONS.iter().map(|(c, name, method)| (Intrinsic::Calculation(*c), *name, std::slice::from_ref(method)));
     let ours = (Intrinsic::WholeStringEquals, EQUALS, &["java/lang/String.equals(Ljava/lang/Object;)Z"][..]);
-    INTRINSICS.iter().map(|a| (a.intrinsic, a.name, a.methods)).chain(calculations).chain([ours])
+    let arithmetic = (Intrinsic::Arithmetic, "bignum", arithmetic::METHODS);
+    INTRINSICS.iter().map(|a| (a.intrinsic, a.name, a.methods)).chain(calculations).chain([ours, arithmetic])
 }
 
 impl Intrinsic {
     /// Whether it can be done in this way.
     pub fn has(self, way: Way) -> bool {
+        if self == Intrinsic::Arithmetic {
+            return matches!(way, Way::Java | Way::Whole);
+        }
         COMMON.contains(&way)
             || way == Way::Compiled && !self.is_everywhere()
             || INTRINSICS.iter().any(|a| a.intrinsic == self && a.more.contains(&way))
@@ -564,15 +571,21 @@ pub struct Instead {
 }
 
 impl Jvm {
-    /// Says how one is done, or all of them that can be done so. It counts from the next call on: who is in such a method goes on as it began.
+    /// Says how one is done, or all of them that can be done so: with fewer steps only those that aren't off. It counts from the next call on: who is in such a method goes on as it began.
     pub fn has_intrinsic(&mut self, which: Option<Intrinsic>, way: Way) {
         if way == Way::Compiled {
             // As it was before anybody said something.
             return self.ways.retain(|i, _| which.is_some_and(|w| w != *i));
         }
-        let can = |i: &Intrinsic| which.is_none_or(|w| w == *i) && self.can_have(*i, way);
+        let on = |i: Intrinsic| COMMON.contains(&way) || self.ways.get(&i) != Some(&Way::Java);
+        let can = |i: &Intrinsic| which.map_or_else(|| on(*i), |w| w == *i) && self.can_have(*i, way);
         let these: Vec<_> = all().map(|a| a.0).filter(can).collect();
-        self.ways.extend(these.into_iter().map(|i| (i, way)));
+        for i in these {
+            match self.own_way(i) == way {
+                true => self.ways.remove(&i),
+                false => self.ways.insert(i, way),
+            };
+        }
     }
 
     /// Whether this JVM can have it done in this way.
@@ -588,6 +601,9 @@ impl Jvm {
 
     /// How the JVM does it unless somebody has said so.
     fn own_way(&self, i: Intrinsic) -> Way {
+        if i == Intrinsic::Arithmetic {
+            return Way::Java;
+        }
         if self.flavour == Flavour::HotSpot || i.is_everywhere() {
             return Way::default();
         }
@@ -626,13 +642,18 @@ impl Jvm {
         all().map(|a| (a.1, self.way_of(a.0).name())).collect()
     }
 
+    /// Whether the code that the JVM has in the place of a method takes its arrays whole.
+    pub(crate) fn takes_whole(&self, method: u32) -> bool {
+        self.methods[method as usize].own.is_some_and(|i| self.way_of(i) == Way::Whole)
+    }
+
     pub(crate) fn way_of(&self, i: Intrinsic) -> Way {
         self.ways.get(&i).copied().unwrap_or_else(|| self.own_way(i))
     }
 
     /// Whether this is code that the JVM has in the place of a method: it stops no thread there.
     pub fn is_in_own_code(&self, method: u32) -> bool {
-        self.methods[method as usize].is_own
+        self.methods[method as usize].own.is_some()
     }
 
     /// For a method of the JDK's that gets its code now: the JVM's in its place, if that is here. `marked`: whether the JDK
@@ -641,12 +662,17 @@ impl Jvm {
         let m = &self.methods[id as usize];
         let is_openj9 = self.flavour == Flavour::OpenJ9;
         let more = openj9::MORE.iter().find(|a| is_openj9 && a.0 == &*m.name).map(|a| a.1);
-        let Some(which) = more.or_else(|| all().find(|a| a.2.contains(&&*m.name)).map(|a| a.0)) else { return };
-        if !self.is_jdks(m.class) || more.is_none() && marked == (which == Intrinsic::WholeStringEquals) {
+        // Those that are ours are no methods that a JVM may have code for, and the others are.
+        let is_ours = |i: Intrinsic| matches!(i, Intrinsic::WholeStringEquals | Intrinsic::Arithmetic);
+        let found = || all().find(|a| marked != is_ours(a.0) && a.2.contains(&&*m.name)).map(|a| a.0);
+        let Some(which) = more.or_else(found) else { return };
+        if !self.is_jdks(m.class) || which == Intrinsic::Arithmetic && self.width == Width::Bits32 {
             return;
         }
+        let is_static = m.flags & STATIC != 0;
         let name = m.name.clone();
         let (way, stays) = match (openj9::of(&name, &self.architecture), which) {
+            (_, Intrinsic::Arithmetic) => (Way::Java, false),
             _ if !is_openj9 || which.is_everywhere() => (Way::default(), true),
             (has, _) => (if has.own { Way::Compiled } else { Way::Java }, has.stays),
         };
@@ -654,13 +680,19 @@ impl Jvm {
             Intrinsic::Calculation(c) => Some(c.code(self, id)),
             // Another JVM's class library compares in another way.
             Intrinsic::WholeStringEquals if !is_openj9 => self.same_text(id),
+            Intrinsic::Arithmetic => Some(self.calculated_alone(&name, is_static)),
             i => INTRINSICS.iter().find(|a| a.intrinsic == i).and_then(|a| a.code).map(|code| code(self, &name)),
         };
         let Some(code) = code else { return };
         let mut own = self.methods[id as usize].clone();
-        (own.member, own.is_own) = (None, true);
+        (own.member, own.own) = (None, Some(which));
         own.code = code;
-        own.code.iter_mut().filter(|i| **i == InJava(HERE)).for_each(|i| *i = InJava(id));
+        for i in &mut own.code {
+            match i {
+                InJava(m) | RunsAlone(m) if *m == HERE => *m = id,
+                _ => {}
+            }
+        }
         let set = own.code.iter().filter_map(|i| match i {
             SetLocal(l) => Some(*l as u32 + 1),
             SetLocalWide(l) => Some(*l as u32 + 2),
@@ -676,11 +708,12 @@ impl Jvm {
     pub(crate) fn own_native(&mut self, id: u32) -> bool {
         let m = &self.methods[id as usize];
         let about = INTRINSICS.iter().find(|a| m.flags & NATIVE != 0 && a.methods.contains(&&*m.name));
-        let Some(code) = about.filter(|_| self.is_jdks(m.class)).and_then(|a| a.code) else { return false };
+        let about = about.filter(|_| self.is_jdks(m.class));
+        let Some((which, code)) = about.and_then(|a| Some((a.intrinsic, a.code?))) else { return false };
         let name = m.name.clone();
         let code = code(self, &name);
         let to = &mut self.methods[id as usize];
-        (to.code, to.is_own) = (code, true);
+        (to.code, to.own) = (code, Some(which));
         true
     }
 }

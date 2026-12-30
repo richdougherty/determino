@@ -50,6 +50,20 @@ class HeapUsage(NamedTuple):
     allocation_stats: dict[str, tuple[int, int]]
 
 
+class Instruction(NamedTuple):
+    """An instruction of a method: `Process.disassemble`.
+
+    bytecode_index: its number as `javap -c` prints it, for the point `Class.method@16`. Several instructions can have the same one.
+    code_index: its number in determino's own code.
+    line: the source line, or `None` if the class file has no line numbers.
+    text: what it does."""
+
+    bytecode_index: int
+    code_index: int
+    line: Optional[int]
+    text: str
+
+
 class ClockState(NamedTuple):
     """The clocks of a machine: `Machine.clock`.
 
