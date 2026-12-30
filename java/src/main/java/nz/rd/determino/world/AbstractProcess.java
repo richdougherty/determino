@@ -175,9 +175,10 @@ abstract class AbstractProcess {
      * }
      * }</pre>
      *
-     * Until closed, loads and stores happen {@link #inOrder}, and every intrinsic that can takes arrays whole. Threads
-     * still take turns, and everything that happens can happen on a real JVM. What is omitted are orders that another run
-     * on a real JVM could take. Afterwards, everything is restored to how it was before.
+     * Until closed, loads and stores happen in order ({@link #sequentiallyConsistent}), and every intrinsic that
+     * can takes arrays whole. Threads still take turns, and everything that happens can happen on a real JVM. What is
+     * omitted are orders that another run on a real JVM could take. Afterwards, everything is restored to how it was
+     * before.
      */
     public Quick fastForward() {
         Map<String, String> before = intrinsics();

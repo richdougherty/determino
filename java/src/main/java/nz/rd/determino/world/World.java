@@ -735,7 +735,7 @@ public final class World implements AutoCloseable {
     /**
      * Notes from now on, for each step, who stored to which address and which objects it made, so that {@link #lastWriter}
      * and {@link #allocationSite} can answer; or with {@code false} stops, and forgets what was noted. The notes lie beside the
-     * world: an observed world takes the same steps as one that isn't, and is the same as it for {@link #sameAs}. It runs
+     * world: an observed world takes the same steps as one that isn't, and is the same as it for {@link #stateEquals}. It runs
      * a little slower, because each store and each new object is noted.
      */
     public void observe(boolean on) {
