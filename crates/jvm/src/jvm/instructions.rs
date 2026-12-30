@@ -491,6 +491,8 @@ pub enum Ins {
     },
     /// The Method objects of a class, or its Constructor objects.
     MethodsOf(bool),
+    /// A class, a name, and the types of parameters, both Strings that are interned: the Method objects of that class with them.
+    MethodsNamed,
     /// An object, an array of arguments, a class and the number of one of its methods: calls it as reflection does.
     Invoker,
     /// From the last two: does it ask who calls it?

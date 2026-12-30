@@ -74,15 +74,17 @@ Program-defined class loaders work, including `URLClassLoader` over a directory 
 - The first thread calls `premain` after the JVM starts and before it loads the main class. If `premain` throws, the JVM exits with status 134; if the jar or its manifest's `Premain-Class` is missing, it exits with status 1.
 - Transformers are called by the thread defining a class, before its bytes are read: first non-retransformable transformers, then retransformable ones. Exceptions thrown by a transformer are discarded.
 - `redefineClasses` and `retransformClasses` update all classes in a call in one step, during which all threads stand still. A call already under way continues in the old version; every later call, including calls made from an old version, goes to the new version. Requests that HotSpot rejects are rejected with its message.
-- `getAllLoadedClasses`, `getObjectSize`, and adding jars to the boot loader and the class path work.
+- `getAllLoadedClasses`, `getInitiatedClasses`, `getObjectSize`, and adding jars to the boot loader and the class path work, as does `Boot-Class-Path` in the manifest.
+- An agent can wrap a native method: it gives the method another name with a prefix (`setNativeMethodPrefix`) and adds a Java method of the old name. The JVM then finds the native code by the name without the prefix. In a [library that the script supplies](../../guides/native-libraries.md), the function keeps its old name too.
+- With `Launcher-Agent-Class` in the manifest of the program's own jar, the launcher calls that class's `agentmain` before `main`.
 
 Transformers are told of the JDK's own classes too: of those that load after the agent has started, by the thread that loads them, except while that thread is in a transformer of the same agent.
 
 Compared against HotSpot 21 and 25: a program whose agents change its own classes and the JDK's gives the same output.
 
-Simpler than on a real JVM: a transformer gets no `ProtectionDomain` for a class of the JDK, two threads that load the same one at once may both call the transformers, new versions are not verified, and a jar for the boot loader is read whole when added. `Boot-Class-Path` in a manifest and native method prefixes stop the run.
+Simpler than on a real JVM: a transformer gets no `ProtectionDomain` for a class of the JDK, two threads that load the same one at once may both call the transformers, new versions are not verified, and a jar for the boot loader is read whole when added. `getInitiatedClasses` of the boot or the platform loader lists the classes that this loader defines.
 
-A JVM **attaches** an agent to another JVM on its machine, or with `-Djdk.attach.allowAttachSelf=true` to itself, via `com.sun.tools.attach.VirtualMachine`. A thread named "Attach Listener" calls `agentmain` alongside the program's threads. It prints HotSpot's warning first unless the JVM has `-XX:+EnableDynamicAgentLoading`. Simpler: there is a separate thread for each agent without files, signals, or sockets, and `load` is the only command a JVM supports. The target JVM needs a class path of a jar or multiple entries.
+A JVM **attaches** an agent to another JVM on its machine, or with `-Djdk.attach.allowAttachSelf=true` to itself, via `com.sun.tools.attach.VirtualMachine`. A thread named "Attach Listener" calls `agentmain` alongside the program's threads. It prints HotSpot's warning first unless the JVM has `-XX:+EnableDynamicAgentLoading`. Simpler: there is a separate thread for each agent without files, signals, or sockets, and `load` is the only command a JVM supports. The target JVM needs a class path of a jar or multiple entries. On a Semeru JDK, whose library attaches in its own way, attaching stops the run.
 
 ## Verification
 
@@ -292,7 +294,7 @@ A garbage collection is one step. It finds what is still reachable and clears we
 | no `gc` argument | collects | no | begin with the first `System.gc()` |
 | `gc=True` | collects | at any time | begin before `main`, as in a real JVM |
 
-It also runs when the heap is full.
+It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNewSize=`) in `options=`, it runs each time the program has allocated 4 MB since the last one, as a real JVM collects when its young generation is full. This is still a collection of the whole heap.
 
 - Collection stops the program, like HotSpot's Serial collector: the step is available only when every thread's stores are in memory, and afterward all threads have seen everything stored before it.
 - Soft references remain unless `machine.collect(soft=True)` is used.

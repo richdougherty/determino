@@ -223,6 +223,7 @@ about = "A script drives one schedule. These features would search schedules aut
 "Data races of a run" = "done: by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run)"
 "Updates that can be lost between a read and a write" = "done: `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost)"
 "One run for each lost reply of a server" = "done: `server.each_dropped_reply()`. [How](guides/played-server.md#drop-each-reply-in-turn)"
+"One run for each place where a request can be split" = "done: `socket.each_split()`. [How](guides/played-server.md#split-a-request-at-every-byte)"
 "Seeded random scheduling" = "done: one run for each seed, [with other legal but unusual behaviour](guides/chaos.md)"
 "PCT: randomized scheduling with few thread switches" = "todo"
 "Exploring thread orders at selected points" = "todo"

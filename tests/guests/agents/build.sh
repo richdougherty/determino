@@ -32,3 +32,16 @@ java -Xshare:off -javaagent:files/agent.jar=opts=1 -cp files OfTheJdks > OfTheJd
 # Without what HotSpot's own code says of its state, and with the jar where the machine has it.
 java -Xshare:off -Djdk.attach.allowAttachSelf=true -cp files:files/versions/boot.jar Attaching files/agent.jar 2>&1 |
   sed '/ASSERTION FAILED/d; s/(\/.*agent.jar)/(\/app\/agent.jar)/' > Attaching.expected
+# The agent that wraps native methods, without what HotSpot's debugging of its intrinsics says: with a prefix and a Boot-Class-Path, and once started by the program's own jar.
+asm='--add-exports java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED'
+javac -g:lines $asm -d "$work/wraps" Wraps.java
+javac -g:lines -cp "$work/wraps" -d "$work/wrapped" Wrapped.java
+{ printf 'Premain-Class: Wraps\nMain-Class: Wrapped\nCan-Set-Native-Method-Prefix: true\nCan-Retransform-Classes: true\n'
+  printf 'Launcher-Agent-Class: Wraps\nBoot-Class-Path: absent.jar versions/bo%%6ft.jar\n'; } > "$work/wraps.txt"
+jar --create --date $date --file files/wraps.jar --manifest "$work/wraps.txt" -C "$work/wraps" . -C "$work/wrapped" .
+java -Xshare:off $asm -javaagent:files/wraps.jar=opts -cp files/wraps.jar Wrapped 2>&1 | sed '/^Method \[/d' > Wrapped.expected
+java -Xshare:off $asm -jar files/wraps.jar 2>&1 | sed '/^Method \[/d' > WrappedByJar.expected
+# The same on a real OpenJ9, whose folder the environment tells.
+if [ -n "${SEMERU21:-}" ]; then
+  "$SEMERU21/bin/java" -Xshareclasses:none -javaagent:files/agent.jar=opts=1 -Dversions=files/versions -cp files Changing > Changing.openj9.expected 2>&1 || true
+fi

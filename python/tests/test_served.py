@@ -303,6 +303,60 @@ class DroppedReplies(unittest.TestCase):
             self.server.each_dropped_reply(self.paid)
 
 
+class Splitting(unittest.TestCase):
+    """`Commands` ends a command at CR, LF or both, but looks for the LF only in the part that it has just read."""
+    DATA = b"GET\r\nSET\r\n"
+
+    def setUp(self):
+        self.world, self.jvm = support.world("Commands")
+        self.world.run()
+        client = self.jvm.scripted_process("client")
+        client.connect(7000, now=False)
+        self.world.run(hold=["time"])
+        self.client = client.answer()
+
+    def replies(self, world):
+        world.run(hold=["time"])
+        return self.client.on(world).read()
+
+    def test_the_one_place_shows_where_the_program_reads_a_line_end_in_two_parts(self):
+        before = self.world.where()
+        found = self.client.each_split(self.DATA, self.replies)
+        self.assertEqual((found.baseline, len(found.runs)), (b"<GET><SET>", 10))
+        self.assertEqual([(r.at, r.outcome) for r in found.different],
+                         [((4,), b"<GET><><SET>"), ((9,), b"<GET><SET><>"), (tuple(range(1, 10)), b"<GET><><SET><>")])
+        self.assertEqual(str(found), "split 10 bytes in 10 ways, one per run; 3 differ from the baseline b'<GET><SET>'\n"
+                                     "at 4: b'<GET><><SET>'\nat 9: b'<GET><SET><>'\nat every byte: b'<GET><><SET><>'\n"
+                                     "first: b'GET\\r' | b'\\nSET\\r\\n'")
+        self.assertEqual(self.world.where(), before)
+
+    def test_pairs_of_places_and_places_of_ones_own(self):
+        found = self.client.each_split(self.DATA, self.replies, cuts=2, at=[3, 4, 9])
+        self.assertEqual([r.at for r in found.runs], [(3,), (4,), (9,), (3, 4), (3, 9), (4, 9)])
+        self.assertEqual([r.at for r in found.different], [(4,), (9,), (3, 4), (3, 9), (4, 9)])
+        with self.assertRaisesRegex(ValueError, "offsets from 1 to 9"):
+            self.client.each_split(self.DATA, self.replies, at=[10])
+
+    def test_a_connection_that_closes_in_the_middle(self):
+        def ends(world):
+            world.run()
+            return world.machines[0].processes[0].status
+        found = self.client.each_split(self.DATA, ends, truncate=True, at=[2, 5])
+        self.assertEqual([r.at for r in found.runs], [(2,), (5,)])
+        self.assertIn("truncated 10 bytes in 2 ways", str(found))
+
+    def test_a_scripted_server_splits_what_it_sends(self):
+        world = determino.World()
+        server = determino.Server(world, 7000)
+        client = world.machine("client").scripted_process("client")
+        client.connect(7000, to=server.machine, now=False)
+        world.run(hold=["time"])
+        socket = client.answer()
+        first = lambda world: socket.on(world).read()
+        found = server.connections[0].each_split(b"abc", lambda world: (world.run(hold=["time"]), first(world))[1])
+        self.assertEqual((found.baseline, found.different), (b"abc", []))
+
+
 class Replay(unittest.TestCase):
     """A recording: the server greets; the client logs in; the client asks; the server answers with three lines."""
     RECORDING = [[["s", b"hello\n".hex()], ["c", b"login pid=4711\n".hex()], ["s", b"welcome\n".hex()],

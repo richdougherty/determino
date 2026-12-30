@@ -519,7 +519,7 @@ class Debugger:
 
     def changes(self, name: Optional[str] = None, all: bool = False) -> dict:
         """What differs from the earlier world, as `rows` for a list: each has its `text` and its `kind`, which is `head`,
-        `memory`, `object`, `thread`, `console` or `more`. A row of memory or of an object says where it is: `machine`,
+        `memory`, `object`, `thread`, `monitor`, `file`, `socket`, `console` or `more`. A row of memory or of an object says where it is: `machine`,
         `process` and `address`. `back` says that the earlier world is the later of the two: the session went back.
         Without `all`, the values and objects that are the JDK's own (`is_the_jdks`) are counted in a row, not listed."""
         before = self.earlier(name)
@@ -549,6 +549,13 @@ class Debugger:
             rows += [{"text": "OBJECTS", "kind": "head"}, {"text": f"  {found['made_in_all']} are not created yet", "kind": "more"}]
         later = before if back else self.world
         part("THREADS", [self.thread_row(Thread(later, tuple(who)), moved, back) for who, moved in found["threads"]])
+        # These read the same in both directions: what is so now, and what it was.
+        now = self.world.changes_since(before) if back else found
+        monitors = [{"text": self.named(f"  {c['shown']}", (c["machine"], c["process"])), "kind": "monitor", "jdk": is_jdk_class(c["name"]) and not c["name"].startswith("java.lang.Object@")}
+                    for c in now["monitors"]]
+        part("MONITORS", monitors, of="monitors")
+        part("FILES", [{"text": f"  {c['machine']}:{c['shown']}", "kind": "file"} for c in now["files"]], of="files")
+        part("SOCKETS", [{"text": f"  {c['shown']}", "kind": "socket"} for c in now["sockets"]], of="sockets")
         said = [(m, line) for m, text in ([] if back else found["console"]) for line in text.splitlines()]
         part("CONSOLE", [{"text": f"  {m}| {line}", "kind": "console"} for m, line in said], of="lines")
         if not rows:

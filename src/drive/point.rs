@@ -72,6 +72,8 @@ pub enum Point {
     /// At a safepoint, while the thread has an object of this class, or of one below it, only in locals that nothing reads
     /// again. Without a name: any object.
     DeadLocal(String),
+    /// Before the first instruction of a method that is so many calls deep or deeper.
+    Depth(usize),
     /// Before a load, a store, a swap, a system call or a free that has to do with the block at this address, or with any.
     UsesMemory(Option<u64>),
     /// Before the first instruction of whatever line, but not in classes of these names, with a `*` at an end.
@@ -177,6 +179,9 @@ impl Point {
             ["blocks", class] => Point::Blocks(class.into()),
             ["file", path] => Point::ChangesFile(path.into()),
             ["dead", "local", class] => Point::DeadLocal(class.into()),
+            ["stack", "depth", n] => {
+                Point::Depth(n.parse().ok().filter(|n| *n > 0).ok_or("stack depth: expected a number of calls")?)
+            }
             [does @ ("allocates" | "frees" | "uses"), "memory", n] => {
                 let n = if n.is_empty() { Ok(None) } else { n.parse().map(Some) };
                 let n = n.map_err(|_| format!("{does} memory: expected a number"))?;
@@ -251,6 +256,9 @@ impl Point {
         }
         if let Some(class) = after("dead").and_then(|t| t.strip_prefix("local")).filter(|p| starts_a_word(p)) {
             return words(&["dead", "local", class.trim()]);
+        }
+        if let Some(n) = after("stack").and_then(|t| t.strip_prefix("depth")).filter(|p| starts_a_word(p)) {
+            return words(&["stack", "depth", n.trim()]);
         }
         for does in ["allocates", "frees", "uses"] {
             if let Some(n) = after(does).and_then(|t| t.strip_prefix("memory")).filter(|p| starts_a_word(p)) {
@@ -378,7 +386,7 @@ impl Point {
     /// [`Point::within`] marks, or not at all.
     pub(super) fn is_at_marks(&self) -> (bool, bool) {
         match self {
-            Point::Next { .. } | Point::New(_) | Point::DeadLocal(_) | Point::Any => (false, false),
+            Point::Next { .. } | Point::New(_) | Point::DeadLocal(_) | Point::Depth(_) | Point::Any => (false, false),
             Point::Place(..) | Point::Text(_) | Point::UsesMemory(_) => (true, false),
             _ => (true, true),
         }
@@ -387,7 +395,9 @@ impl Point {
     /// Whether a step that has to do with this place is one that a [`Point::Place`] means.
     pub(super) fn is_touched(&self, process: &Process, touch: &Touch) -> bool {
         let Point::Place(wanted, kind) = self else { return false };
-        if !kind.is_empty() && touch.word != kind && !(touch.changes && kind == "changes") {
+        // Whoever enters a monitor tries first, and waits for it only if another has it.
+        let enters = kind == "lock" && touch.word == "try lock";
+        if !kind.is_empty() && touch.word != kind && !(touch.changes && kind == "changes") && !enters {
             return false;
         }
         let name = &touch.name;
@@ -446,6 +456,10 @@ impl Point {
         if let Point::Begins(name) = self {
             let new = matches!(&process.threads[who.2 as usize].body, Body::Jvm(t) if !t.has_begun());
             return Ok(new && (name.is_empty() || world.thread_name(who).as_ref() == Some(name)));
+        }
+        if let Point::Depth(n) = self {
+            let (deep, at) = world.position(who);
+            return Ok(deep >= *n && at.is_some_and(|(_, at)| at == 0));
         }
         if let Point::DeadLocal(wanted) = self {
             let (Some(jvm), Some((method, at))) = (process.jvm(), process.stands_in(who.2)) else { return Ok(false) };
@@ -724,6 +738,7 @@ mod tests {
             ("allocates memory 1024", Point::Allocates(Some(1024))),
             ("frees memory 455248", Point::Frees(Some(455248))),
             ("dead local Page", Point::DeadLocal("Page".into())),
+            ("stack depth 500", Point::Depth(500)),
             ("uses memory 455248", Point::UsesMemory(Some(455248))),
             ("store Till.balance", place("Till.balance", "store")),
             ("try lock Till", place("Till", "try lock")),
@@ -731,7 +746,16 @@ mod tests {
         ] {
             assert_eq!(Point::read(text), Ok(point), "{text}");
         }
-        for text in ["", "Till", "call Till.pay", "writes socket 70000", "write socket", "Till.pay:99999"] {
+        for text in [
+            "",
+            "Till",
+            "call Till.pay",
+            "writes socket 70000",
+            "write socket",
+            "Till.pay:99999",
+            "stack depth",
+            "stack depth x",
+        ] {
             assert!(Point::read(text).is_err(), "{text}");
         }
     }

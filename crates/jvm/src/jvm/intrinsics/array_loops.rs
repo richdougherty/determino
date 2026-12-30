@@ -290,7 +290,7 @@ impl Jvm {
 
     /// `Arrays.equals(a, b)` for arrays of bytes, or of chars.
     pub(crate) fn same_arrays(&mut self, each: Element) -> Vec<Ins> {
-        let (yes, no, first) = (label(0), label(1), self.first(each) as i64);
+        let (yes, no, first) = (label(0), label(1), self.offset_of_first(each) as i64);
         let mut code = Code::new(&[Local(0), Local(1), IfTwo(self::If::Eq, yes)]);
         code.add(&[Local(0), If(self::If::Eq, no), Local(1), If(self::If::Eq, no)]);
         code.add(&[Local(0), Length, Local(1), Length, IfTwo(self::If::Ne, no)]);

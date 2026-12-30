@@ -195,7 +195,7 @@ impl Graph<'_> {
         let class = known.class.map(|c| (c, array_of(&jvm.classes[c as usize].name)));
         if let Some((_, Some(op))) = class {
             // Not of its length, nor what it is.
-            if (op == 0x32) != is_reference || at.is_some_and(|a| a < jvm.first(e) as i64) {
+            if (op == 0x32) != is_reference || at.is_some_and(|a| a < jvm.offset_of_first(e) as i64) {
                 return None;
             }
             return Some(if on_heap {

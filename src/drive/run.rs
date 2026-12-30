@@ -658,6 +658,12 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         Ok(())
     }
 
+    /// Whether the run was given a cleaner's thread by name.
+    fn is_for_cleaners(&self, world: &World) -> bool {
+        let mut named = self.run.only.iter().chain(self.run.points.iter().flat_map(|p| &p.0));
+        named.any(|who| world.is_idle_cleaner(*who))
+    }
+
     /// No thread can go: a step of the machines' own, or the end if there is none.
     fn rests(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
         let run = self.run;
@@ -676,7 +682,16 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             Step::GiveUp(..) => run.time > 0,
             _ => false,
         };
-        if let Some(s) = world.can()?.into_iter().find(own) {
+        let can = world.can()?;
+        let next = can.iter().copied().find(own);
+        // Nobody would ever come to anything: the cleaners would go round until the run has had all its steps.
+        if matches!(next, Some(Step::Tick(..)))
+            && !self.is_for_cleaners(world)
+            && world.is_time_for_cleaners_only(&can)?
+        {
+            return Ok(Some(Ended::Rests));
+        }
+        if let Some(s) = next {
             self.n += world.step_everywhere(s)?;
             let late = self.chaos.as_mut().filter(|_| matches!(s, Step::Tick(..))).map_or(0, |c| c.oversleeps());
             self.passes(world, late)?;

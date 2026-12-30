@@ -110,6 +110,26 @@ class Points(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, hint):
                 as_point(text)
 
+    def test_a_thread_stops_before_it_enters_a_monitor_that_nobody_has(self):
+        for point in ("lock Object", "lock java.lang.Object"):
+            _, jvm = world("Embrace")
+            first = jvm.begin("left-first").until(point)
+            self.assertEqual((first.next_step.split("@")[0], first.calls[0].line), ("try lock java.lang.Object", 18))
+        with self.assertRaisesRegex(determino.NotReached, "class java.util.ArrayDeck is not loaded"):
+            jvm.begin("right-first").until("lock java.util.ArrayDeck")
+
+    def test_a_recursion_stops_when_the_stack_is_so_deep(self):
+        w, jvm = world("Depth", arguments=["one", "main"])
+        main = jvm.main.until("Depth.one")
+        before = len(main.calls)
+        main.until("stack depth 300")
+        self.assertEqual((len(main.calls), main.calls[0].method), (300, "one"))
+        self.assertLess(before, 300)
+        # It is that deep already: the next call stops it.
+        main.until(determino.stack_depth(300), next_hit=True)
+        self.assertEqual(len(main.calls), 301)
+        self.assertEqual(typed(as_point("stack depth 300")), "stack depth 300")
+
 
 if __name__ == "__main__":
     unittest.main()

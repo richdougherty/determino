@@ -1,0 +1,41 @@
+Places$Empty
+Places$Short a=8
+Places$Mixed o=32 d=16 z=12 l=24 c=40 p=36
+Places$Below o=48 i=44
+Places$Wide a=8 b=16
+Places$TwoWide a=24 b=20
+Places$OnlyObjects a=8 b=12 c=16
+Places$MoreObjects a=20 b=24
+Places$Finalized a=8
+Places$BelowFinalized b=16 c=24
+Places$NothingToFinalize a=8 b=12
+Places$BelowNothing c=20
+Places$OfThread a=128 b=120
+Places$OfLoader a=92 b=96
+Places$OfReference a=32 b=24
+Places$OfSynchronizer a=28 b=32
+Places$OfTable a=48 b=40
+Places$OfEnum a=32 b=24
+java.lang.String value=4 coder=8 hash=12 hashIsZero=16
+java.lang.StackTraceElement moduleName=8 moduleVersion=12 classLoaderName=16 includeClassLoaderName=36 includeModuleVersion=40 declaringClass=20 methodName=24 fileName=28 lineNumber=44 source=32
+java.util.HashMap table=16 entrySet=20 size=24 modCount=28 threshold=32 loadFactor=36
+java.util.concurrent.ConcurrentHashMap table=24 nextTable=28 baseCount=16 sizeCtl=48 transferIndex=52 cellsBusy=56 counterCells=32 keySet=36 values=40 entrySet=44
+java.util.concurrent.ForkJoinPool termination=56 saturate=60 factory=64 ueh=68 container=72 workerNamePrefix=76 poolName=80 delayScheduler=84 queues=88 runState=8 keepAlive=16 config=24 stealCount=32 threadIds=40 ctl=48 parallelism=92
+java.util.concurrent.locks.StampedLock head=16 tail=20 readLockView=24 writeLockView=28 readWriteLockView=32 state=8 readerOverflow=36
+java.util.concurrent.Exchanger arena=8 ncpu=12 bound=16
+java.util.Hashtable$Entry hash=16 key=4 value=8 next=12
+java.util.concurrent.atomic.Striped64$Cell value=72
+java.util.concurrent.atomic.Striped64 cells=16 base=8 cellsBusy=20
+java.util.concurrent.ConcurrentHashMap$CounterCell value=72
+java.util.concurrent.ForkJoinPool$WorkQueue owner=8 array=12 base=16 config=20 top=24 phase=28 stackPred=32 source=36 nsteals=40 parking=44
+java.util.concurrent.SubmissionPublisher$BufferedSubscription timeout=72 head=120 tail=124 maxCapacity=128 ctl=132 array=88 subscriber=92 onNextHandler=96 executor=100 waiter=104 pendingError=108 next=112 nextRetry=116 demand=80 waiting=136
+[Z from 8 by 1
+[B from 8 by 1
+[C from 8 by 2
+[S from 8 by 2
+[I from 8 by 4
+[F from 8 by 4
+[J from 8 by 8
+[D from 8 by 8
+[Ljava.lang.Object; from 8 by 4
+[[I from 8 by 4

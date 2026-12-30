@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from support import is_for_windows, said, world
+from support import GUESTS, is_for_windows, said, world
 
 import determino
 from determino import JavaException, NativeLibrary, NativeMemoryError, NotModelled
@@ -196,6 +196,15 @@ class NativeCodeCallsJava(unittest.TestCase):
                             (("NativeCallsJava$Counts.seen", None, 1, "a", 1.0), "object"), ((12345,), "12345")]:
             with self.assertRaisesRegex(ValueError, said):
                 call.upcall(*wrong)
+
+    def test_a_function_keeps_its_name_where_an_agent_wraps_the_method(self):
+        files = str(GUESTS / "agents" / "files")
+        w = determino.World()
+        jvm = w.java(files, "Wrapped", class_path="wraps.jar", arguments=["own"], options=[
+            "--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED", "-javaagent:wraps.jar=opts"])
+        NativeLibrary(jvm, "own", {"Wrapped$Own.twice": lambda call, n: 2 * n})
+        w.run()
+        self.assertIn("calls twice\n42\n", said(jvm))
 
 
 if __name__ == "__main__":

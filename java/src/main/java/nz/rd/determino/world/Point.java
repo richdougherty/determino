@@ -74,6 +74,11 @@ public record Point(List<String> words) {
         return new Point(List.of("file", path));
     }
 
+    /** The first instruction of a method when the thread has at least this many calls on its stack. */
+    public static Point stackDepth(int calls) {
+        return new Point(List.of("stack", "depth", Integer.toString(calls)));
+    }
+
     /** An allocation of native memory, or a mapping of a file, before it is made. */
     public static Point allocatesMemory() {
         return new Point(List.of("allocates", "memory", ""));

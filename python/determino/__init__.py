@@ -27,11 +27,12 @@ from ._machine import Machine
 from ._native_library import JavaException, NativeCall, NativeLibrary
 from ._native_memory import NativeAccessError, NativeBlock, NativeSite
 from ._network import Datagram, Flow, InFlight, NetworkSummary, Sockets, SocketState
-from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, dead_local, frees_memory, instruction, line, method, place, reads_socket, returns, outputs, text,
+from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, dead_local, frees_memory, instruction, line, method, place, reads_socket, returns, stack_depth, outputs, text,
                       throws, uses_memory, writes_socket)
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
 from ._dropped import DroppedReplies, DroppedReply, Reply
+from ._split import Split, Splits
 from ._failed import FailedSyscall, FailedSyscalls, FileSyscall, PowerCut, PowerCuts
 from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
@@ -77,6 +78,8 @@ __all__ = [
     "DatagramPeer",
     "DeadLocal",
     "DeterminoError",
+    "Split",
+    "Splits",
     "DroppedReplies",
     "DroppedReply",
     "ENDS",
@@ -135,6 +138,7 @@ __all__ = [
     "class_name",
     "creates",
     "dead_local",
+    "stack_depth",
     "debug",
     "fields",
     "frees_memory",

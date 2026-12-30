@@ -163,6 +163,69 @@ There is one run per reply, always the same ones, so the cost is known in advanc
 
 By default, the connection stays open after a dropped reply and nothing more arrives on it, so the program needs a timeout to continue. With `close=True`, the server closes the connection instead of replying. One call to `connection.send` counts as one reply.
 
+## Split a request at every byte
+
+TCP delivers a stream of bytes, not messages. A program usually reads a short request in one piece, but it may also read it in two, divided anywhere. A parser that looks ahead in its buffer works until the bytes it looks for arrive in the next read.
+
+`Commands` ends a command at CR, LF, or both:
+
+```java
+import java.io.*;
+import java.net.*;
+
+public class Commands {
+    public static void main(String[] args) throws IOException {
+        try (ServerSocket listener = new ServerSocket(7000); Socket socket = listener.accept()) {
+            byte[] buffer = new byte[256];
+            StringBuilder command = new StringBuilder();
+            for (int n; (n = socket.getInputStream().read(buffer)) > 0; ) {
+                for (int i = 0; i < n; i++) {
+                    if (buffer[i] != '\r' && buffer[i] != '\n') {
+                        command.append((char) buffer[i]);
+                        continue;
+                    }
+                    if (buffer[i] == '\r' && i + 1 < n && buffer[i + 1] == '\n') i++;
+                    socket.getOutputStream().write(("<" + command + ">").getBytes());
+                    command.setLength(0);
+                }
+            }
+        }
+    }
+}
+```
+
+Here the program is the server, and a scripted process is the client. `socket.each_split(data, outcome)` writes the data in one piece, then once for each place to divide it, and once with every byte by itself. The program reads each part before the next one is written. `outcome` runs the world it is given and returns what the client would notice, here the replies:
+
+```python
+world = determino.World()
+program = world.java("classes", "Commands")
+world.run()
+client = program.scripted_process("client")
+client.connect(7000, now=False)
+world.run()
+socket = client.answer()
+
+def outcome(world):
+    world.run()
+    return socket.on(world).read()
+
+print(socket.each_split(b"GET\r\nSET\r\n", outcome))
+```
+
+```text
+split 10 bytes in 10 ways, one per run; 3 differ from the baseline b'<GET><SET>'
+at 4: b'<GET><><SET>'
+at 9: b'<GET><SET><>'
+at every byte: b'<GET><><SET><>'
+first: b'GET\r' | b'\nSET\r\n'
+```
+
+When a line end is divided, the program reads the LF as an empty command. The last line shows the data around the first split that made a difference.
+
+- With `cuts=2` there is also a run for each pair of places. That is 36 runs more for 10 bytes and 4,851 for 100, so choose the places with `at=[4, 9]` if the data is long.
+- With `truncate=True` the connection is closed after the first part instead, which shows what the program does with half a request.
+- `connection.each_split` does the same for what a `Server` sends to the program.
+
 ## See what went over a connection
 
 `world.observe()` makes the world record each TCP read and write: which thread, at which line of the program, and which bytes. `world.traffic()` returns the entries in step order. `world.traffic(7000)` returns only entries for connections with that port at either end.

@@ -19,6 +19,7 @@ pub(crate) mod instructions;
 pub mod intrinsics;
 mod launcher;
 pub mod layout;
+mod layout_openj9;
 pub mod libraries;
 pub mod limits;
 pub mod link;
@@ -123,6 +124,9 @@ pub struct Jvm {
     pub heap: u64,
     /// `-XX:MaxDirectMemorySize`. 0: as much as the heap can have.
     pub(crate) direct: u64,
+    /// The bytes of new objects after which the heap is collected, by an option. 0: only when it is full.
+    #[serde(default, skip_serializing_if = "limits::is_unset")]
+    pub(crate) new_generation: u64,
     /// What `main` is given. Before the first step.
     pub arguments: Vec<String>,
     /// `NAME=value` each. Before the first step, too.
@@ -186,6 +190,9 @@ pub struct Jvm {
     /// What agents answered about a class of the JDK's that is being loaded: None if they
     /// changed nothing.
     pub(crate) answered: BTreeMap<String, Option<crate::jvm::agents::Changed>>,
+    /// Native methods of the JDK's, by class and name, that agents gave some code: it runs, and not what the JVM has for them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) not_native: BTreeSet<String>,
     /// The same before that, by the array that they came in.
     pub(crate) kept_bytes: BTreeMap<i64, Vec<u8>>,
     /// Classes that these are given to define, before those above them are there, by the text of their name.
@@ -280,7 +287,12 @@ pub struct Class {
     pub size: u32,
     /// Fields of it or of a class above are kept off the cache lines of others.
     pub apart: bool,
-    /// Where HotSpot's own fields are, of it and of those above, and how long each is.
+    /// Of OpenJ9: where 4 bytes at its end are free for a class below, or 0.
+    pub free: u32,
+    /// Of OpenJ9: its objects have a word for their monitor, and one for the collector's list of those with a `finalize`.
+    pub has_lock_word: bool,
+    pub has_finalizer_link: bool,
+    /// Where the JVM's own fields are, of it and of those above, and how long each is.
     pub hidden: Vec<(u32, u32)>,
     /// The object that holds the statics. Its address is what a thread locks to initialize the class.
     pub statics_at: u64,
@@ -331,6 +343,13 @@ pub struct Field {
     pub flags: u16,
     /// How far from where its object begins, or the object with the statics.
     pub at: u32,
+}
+
+impl Field {
+    /// One that a class file has, at this place.
+    fn at(f: &classfile::Member, at: u32) -> Field {
+        Field { name: f.name.clone(), descriptor: f.descriptor.clone(), flags: f.flags, at }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -493,6 +512,7 @@ impl Jvm {
             stack_size: 0,
             heap: 0,
             direct: 0,
+            new_generation: 0,
             arguments: Vec::new(),
             environment: Vec::new(),
             directory: "/".into(),
@@ -530,6 +550,7 @@ impl Jvm {
             for_boot: BTreeMap::new(),
             unread: BTreeMap::new(),
             answered: BTreeMap::new(),
+            not_native: BTreeSet::new(),
             kept_bytes: BTreeMap::new(),
             read: BTreeMap::new(),
             unresolved: BTreeMap::new(),
@@ -611,7 +632,7 @@ impl Jvm {
     pub fn has_limits(&mut self, stack: u32, heap: u64) {
         (self.stack, self.heap) = (stack, heap);
         // A full heap has it collected, and what comes of that needs the JDK's threads for it.
-        if heap > 0 && self.collects == Collects::Asked {
+        if (heap > 0 || self.new_generation > 0) && self.collects == Collects::Asked {
             self.collects = Collects::Always;
         }
     }
@@ -659,6 +680,13 @@ impl Jvm {
         let jar = |m: &str| m.ends_with(".jar");
         (!jar(main) && !jar(&self.main) && !self.has_main_module())
             .then(|| std::mem::replace(&mut self.main, main.into()))
+    }
+
+    /// Whether the thread is one of a `java.lang.ref.Cleaner` and waits for the next object to clean up after.
+    pub fn is_idle_cleaner(&self, thread: &Thread) -> bool {
+        let mut names = thread.frames.iter().map(|f| &*self.methods[f.method as usize].name);
+        names.any(|name| name == "jdk/internal/ref/CleanerImpl.run()V")
+            && names.next().is_some_and(|name| name.starts_with("java/lang/ref/ReferenceQueue.remove("))
     }
 
     pub fn is_daemon(&self, t: u32) -> bool {

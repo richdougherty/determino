@@ -675,6 +675,10 @@ class World(Renamed):
         - `threads`: a pair for each thread that began, ended or went on: the thread (machine, process, thread), and
           `"Began"`, `"Ended"` or `{"Went": [from, to]}` with the two places as `shop.Till.pay:15`.
         - `console`: a pair for each machine that printed: its number, and the text.
+        - `monitors`, `files` and `sockets`: what is owned, stored and connected differently. Each has `machine`, `name`,
+          `before` and `after` (None: not owned, or no such file or socket), and `shown` as text. A monitor has `owner` and
+          `entry_count`; a file `kind`, `size`, `mode`, `dirty_pages` and `is_durable`; a socket `state`, `recv_buffered`, `send_pending`,
+          `accept_queue` and `fin_received`.
 
         A store that still waits in a thread's store buffer isn't in memory, and so isn't a change yet."""
         return json.loads(self._native.changes_since(before._native)[0])

@@ -9,7 +9,7 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 | What a program requests | Stops at |
 |---|---|
 | **Drawing** with `java.awt`: `Graphics2D`, fonts, JPEG, or scaling an image. When headless, a program can create a `BufferedImage`, set and read its pixels, and write it as PNG, GIF or BMP | the native method |
-| **Java agent features**: `Boot-Class-Path` in the manifest, native method prefixes, `getInitiatedClasses`, and communicating with another JVM via `sun.tools.attach` except `load` | what was requested |
+| **Communicating with another JVM** via `sun.tools.attach`, except `load`, and a directory in the `Boot-Class-Path` of a Java agent | what was requested |
 | **Starting a program** with `ProcessBuilder` or `Runtime.exec` that is on the machine's disk, but is neither `java` nor [scripted](emulated/jvm.md#processes-and-signals) | the program's name |
 
 ## Differences from a real JVM

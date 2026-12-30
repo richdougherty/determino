@@ -68,6 +68,12 @@ def dead_local(class_name: str = "") -> Point:
     return Point("dead", "local", class_name)
 
 
+def stack_depth(calls: int) -> Point:
+    """The first instruction of a method when the thread has at least this many calls on its stack: to stop in a recursion
+    before it overflows the stack."""
+    return Point("stack", "depth", calls)
+
+
 def allocates_memory(size: Optional[int] = None) -> Point:
     """An allocation outside the heap, before it is made: by `Unsafe.allocateMemory`, as for a direct buffer or an arena, or a
     mapping of a file. With a size in bytes, only one of that size."""
@@ -149,7 +155,8 @@ def as_point(p: Union[Point, str]) -> Point:
     """`Class.method`, `Class.method:12`, `Class:12`, `Class.method@16`, a step: `store Class.field`, `new Class`,
     `begins NAME`, `ends` or `outputs WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
     Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port; `changes file`,
-    and the beginning of a path after it; `allocates memory`, `frees memory` or `uses memory`, and a number after it; `dead local`, and a class after it; `blocks`, and the class of a lock after it."""
+    and the beginning of a path after it; `allocates memory`, `frees memory` or `uses memory`, and a number after it; `dead local`,
+    and a class after it; `stack depth`, and a number of calls after it; `blocks`, and the class of a lock after it."""
     if isinstance(p, Point):
         return p
     return Point(*point_words(p))

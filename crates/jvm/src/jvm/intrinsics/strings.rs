@@ -224,7 +224,7 @@ impl Jvm {
 
     /// How many of so many first bytes of the arrays there are from the first that differs on.
     fn differ(&self, bytes: &[Ins]) -> Vec<Ins> {
-        let first = Const(self.first(Element::Byte) as i64);
+        let first = Const(self.offset_of_first(Element::Byte) as i64);
         let from = [Const(0), Local(0), first, Local(1), first];
         [&from[..], bytes, &[Const(0), Const(0), Scan(self::Scan::Differs)]].concat()
     }

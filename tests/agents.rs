@@ -89,3 +89,40 @@ fn a_java_agent_changes_classes_of_jdk_25() {
     w.run(&Run::default()).unwrap();
     assert_eq!(w.console(0), include_str!("guests/agents/Changing.expected"));
 }
+
+/// OpenJ9 with its own class library says how it refuses some changes, and loads the types in `main`'s class later. Not run
+/// without a Semeru, whose folder the environment tells.
+#[test]
+fn a_java_agent_changes_classes_on_a_semeru_as_on_a_real_one() {
+    for version in ["SEMERU21", "SEMERU25"] {
+        let Ok(home) = std::env::var(version) else { return println!("not run: no {version}") };
+        let mut w = World::default();
+        let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/agents/files");
+        let jdk = Image::of(Path::new(&home)).unwrap();
+        w.add(java_machine_on(jdk, "m0", Memory::plain(), &classes, None, "Changing").unwrap());
+        w.machines[0].set_jvm("openj9").unwrap();
+        for o in ["-javaagent:agent.jar=opts=1", "-Dversions=/app/versions"] {
+            w.machines[0].add_option(o).unwrap();
+        }
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.console(0), include_str!("guests/agents/Changing.openj9.expected"), "{version}");
+    }
+}
+
+/// A prefix for native methods, whose machine code is then found by the old name: one of the JDK's, and one that no
+/// library has. A Boot-Class-Path, with a jar that isn't there. Which classes a loader was asked for.
+#[test]
+fn a_java_agent_wraps_native_methods() {
+    let asm = "--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED";
+    let mut w = java("Wrapped", "wraps.jar", Memory::plain());
+    for o in [asm, "-javaagent:wraps.jar=opts"] {
+        w.machines[0].add_option(o).unwrap();
+    }
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), include_str!("guests/agents/Wrapped.expected"));
+    // The same agent, that the program's own jar starts.
+    let mut w = java("wraps.jar", ".", Memory::plain());
+    w.machines[0].add_option(asm).unwrap();
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), include_str!("guests/agents/WrappedByJar.expected"));
+}
