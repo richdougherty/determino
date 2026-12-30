@@ -1,6 +1,7 @@
 #!/bin/sh
 # jdks.sh DIRECTORY: JDKs 21 and 25 for each system that is emulated, and 17 for Linux, unpacked there, and what names them for the
-# tests. Of a JDK for another system than this computer's only the class files are read. And a JDK 21 for Linux on 32-bit x86.
+# tests. Of a JDK for another system than this computer's only the class files are read. And a JDK 21 for Linux on 32-bit x86,
+# and IBM Semeru JDKs, whose class library is OpenJ9's.
 set -eu
 mkdir -p "$1"
 for version in 17 21 25; do
@@ -40,3 +41,17 @@ if [ ! -d "$at" ]; then
 fi
 modules=$(find "$at" -path '*/lib/modules')
 echo "JDK21_32=${modules%/lib/modules}"
+# The versions that the expected output was made with.
+for release in 21.0.13.0 25.0.5.0; do
+  version=${release%%.*}
+  at=$1/semeru-$version
+  if [ ! -d "$at" ]; then
+    curl -fsSL --retry 5 -o "$at.archive" \
+      "https://github.com/ibmruntimes/semeru$version-binaries/releases/download/jdk-$release/ibm-semeru-open-jdk_x64_linux_$release.tar.gz"
+    mkdir "$at"
+    tar xz --exclude '*/legal' -C "$at" < "$at.archive"
+    rm "$at.archive"
+  fi
+  modules=$(find "$at" -path '*/lib/modules')
+  echo "SEMERU$version=${modules%/lib/modules}"
+done

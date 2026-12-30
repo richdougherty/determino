@@ -321,6 +321,9 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
         let jdk = Image::of(Path::new(&home)).unwrap();
         let mut w = World::default();
         w.add(started(new_on(jdk, "tests/guests/classes", main, &[])).unwrap());
+        if main == "OpenLimit" {
+            w.step(Step::OpenFiles(0, 64)).unwrap();
+        }
         let ended = w.run(&Run::default());
         let said = w.console(0);
         if ended.is_err() || said != expected {
