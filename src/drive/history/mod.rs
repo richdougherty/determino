@@ -15,7 +15,7 @@ pub mod file;
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
 use crate::drive::Who;
-use crate::drive::{Ended, Point, Run, StepScope, Tells, Told};
+use crate::drive::{Ended, LoggedAccess, Point, Run, StepScope, Tells, Told};
 use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
@@ -431,6 +431,13 @@ impl History {
         notes(&mut world);
         let to = self.at;
         self.goes_on(world, (0, 0), to)
+    }
+
+    /// The accesses to these places since the history began, the first first: the history is done again, and the world stays as
+    /// it is. Not among them is what [`History::replay_with`] can't note.
+    pub fn access_log(&mut self, places: &[Point]) -> Result<Vec<LoggedAccess>, Stop> {
+        let world = self.replay_with(|w| w.log_accesses(places.to_vec()))?;
+        Ok(world.logged_accesses().to_vec())
     }
 
     /// The world as it is now, observed since the history began, as [`History::replay_with`] makes it. Asked again further on, it

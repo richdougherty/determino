@@ -42,12 +42,15 @@ pub struct Outside {
     pub(crate) ledgers: Option<Box<crate::drive::Ledgers>>,
     /// See [`crate::drive::Races`]: while they are looked for.
     pub(crate) races: Option<std::sync::Arc<crate::drive::Races>>,
+    /// See [`crate::drive::AccessLog`]: while accesses are noted.
+    pub(crate) accesses: Option<Box<crate::drive::AccessLog>>,
 }
 
 impl Outside {
     /// What was noted beside another world goes on beside this one.
     pub(crate) fn takes_notes_of(&mut self, other: &mut Outside) {
         (self.ledgers, self.races) = (other.ledgers.take(), other.races.take());
+        self.accesses = other.accesses.take();
     }
 }
 
@@ -63,6 +66,7 @@ impl Clone for Outside {
             real: real.map(|r| Box::new(Mutex::new(r))),
             ledgers: self.ledgers.clone(),
             races: self.races.clone(),
+            accesses: self.accesses.clone(),
         }
     }
 }
@@ -80,7 +84,7 @@ impl Serialize for Outside {
 impl<'d> Deserialize<'d> for Outside {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Outside, D::Error> {
         let Written(steps, real) = Written::deserialize(d)?;
-        Ok(Outside { steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: None, races: None })
+        Ok(Outside { steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: None, races: None, accesses: None })
     }
 }
 

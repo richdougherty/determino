@@ -191,6 +191,25 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Returns every load and store of a field since the history began, in order: which thread, at which line, what it loaded
+     * or stored, and whether a load gave an older value than the last store's. The world needs a history
+     * ({@link #recordHistory} before the first run), which is replayed with the log on; the world stays as it is. Loads and stores that an intrinsic does in one step with
+     * others, such as those of {@code System.arraycopy}, are not listed.
+     *
+     * @param places fields such as {@code "Till.balance"} of any object of the class, or {@code "store Till.balance"} for
+     *     one kind of access; {@code "int[]"} for the elements of arrays
+     */
+    public List<LoggedAccess> accessLog(String... places) {
+        List<String> words = ask("access log", (Object[]) places);
+        List<LoggedAccess> all = new ArrayList<>();
+        for (int i = 0; i + 8 < words.size(); i += 9) {
+            all.add(new LoggedAccess(words.get(i), access(words.subList(i + 1, i + 6)), LoggedAccess.value(words.get(i + 6)),
+                    LoggedAccess.value(words.get(i + 7)), Boolean.parseBoolean(words.get(i + 8))));
+        }
+        return all;
+    }
+
+    /**
      * Returns the sockets of all machines with their buffers and the threads blocked in them. A connection has two, one
      * for each end.
      */

@@ -106,6 +106,13 @@ class FileWatch:
 
 def each_failed_syscall(world: World, outcome: Callable[[World], object], error: str,
                         only: Optional[Callable[[FileSyscall], object]]) -> FailedSyscalls:
+    calls, seen, runs = _each_call(world, outcome, error, lambda c: error in c.errors and (only is None or only(c)))
+    return FailedSyscalls(seen, calls, runs, error)
+
+
+def _each_call(world: World, outcome: Callable[[World], object], error: str,
+               is_wanted: Callable[[FileSyscall], object]) -> tuple[list[FileSyscall], object, list[FailedSyscall]]:
+    """The calls of a run, what it came to, and a run for each wanted call in which `error` befalls that one."""
     def run(number: int) -> tuple[FileWatch, Callable[[], object]]:
         copy = world.copy()
         copy._file_watch = watch = FileWatch(copy, number, error)
@@ -115,16 +122,80 @@ def each_failed_syscall(world: World, outcome: Callable[[World], object], error:
     seen = runs_it()
     runs = []
     for call in baseline.calls:
-        if error not in call.errors or only is not None and not only(call):
+        if not is_wanted(call):
             continue
         watch, runs_it = run(call.number)
         came = came_to(runs_it)
         # Up to the call that failed nothing differs, unless `outcome` depends on more than its world.
         if [c._same() for c in watch.calls[:call.number]] != [c._same() for c in baseline.calls[:call.number]]:
-            raise ValueError(f"the run with {call} failed differs from the baseline before that call: `outcome` must depend only on the "
+            raise ValueError(f"the run with a fault at {call} differs from the baseline before that call: `outcome` must depend only on the "
                              "world it is given")
         runs.append(FailedSyscall(call, came))
-    return FailedSyscalls(seen, baseline.calls, runs, error)
+    return baseline.calls, seen, runs
+
+
+class IoCall(NamedTuple):
+    """A read or write that could transfer fewer bytes than it did: an entry of `ShortTransfers.calls`.
+
+    number: its place among such calls of the run, from 1.
+    thread: the thread that makes it.
+    call: `read` or `write`.
+    path: the file, the address at the other end of the connection, `(pipe)`, or `(console)`.
+    size: how many bytes it transfers in full.
+    location: where the thread stands in the innermost method that is not the JDK's, such as `shop.Store.load:15`, if anywhere."""
+
+    number: int
+    thread: Thread
+    call: str
+    path: str
+    size: int
+    location: Optional[str]
+
+    def __str__(self) -> str:
+        what = f"{self.call} of {self.size} bytes {'from' if self.call == 'read' else 'to'} {self.path}"
+        return f"call {self.number}, {what}{f' at {self.location}' if self.location else ''}"
+
+
+class ShortTransfer(NamedTuple):
+    """A run in which one read or write was short, and its outcome."""
+
+    call: IoCall
+    outcome: object
+
+
+class ShortTransfers(Compared[ShortTransfer]):
+    """The results of `World.each_short_io`.
+
+    baseline: the outcome with every read and write in full.
+    calls: the reads and writes of that run that could be short, in order.
+    runs: a `ShortTransfer` for each call that was cut short, each in a run of its own.
+    different: those of `runs` whose outcome differs from the baseline.
+
+    `print` shows the baseline, the number of runs, and each run that differs."""
+
+    def __init__(self, baseline: object, calls: list[IoCall], runs: list[ShortTransfer], count: int):
+        super().__init__(baseline, runs)
+        self.calls, self._count = calls, count
+
+    def __str__(self) -> str:
+        head = (f"cut {len(self.runs)} of {len(self.calls)} reads and writes short, one per run, to {self._count} "
+                f"byte{'s' * (self._count != 1)}; {self._differ()}")
+        return "\n".join([head, *(f"{r.call}: {r.outcome!r}" for r in self.different)])
+
+    def __repr__(self) -> str:
+        return f"<{len(self.runs)} short transfers, {len(self.different)} differ>"
+
+
+def each_short_io(world: World, outcome: Callable[[World], object], count: int,
+                  only: Optional[Callable[[IoCall], object]]) -> ShortTransfers:
+    if count < 1:
+        raise ValueError(f"count={count}: at least 1")
+
+    def told_io(c: FileSyscall) -> IoCall:
+        return IoCall(c.number, c.thread, c.call, c.path, c.size, c.location)
+
+    calls, seen, runs = _each_call(world, outcome, f"short {count}", lambda c: only is None or only(told_io(c)))
+    return ShortTransfers(seen, [told_io(c) for c in calls], [ShortTransfer(told_io(r.call), r.outcome) for r in runs], count)
 
 
 class PowerCut(NamedTuple):

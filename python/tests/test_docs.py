@@ -52,6 +52,8 @@ def without_jdk_lines(text):
     """The text without what differs between builds of a JDK: the line numbers of its own classes, and addresses, of which
     more or fewer are taken when the program begins."""
     text = re.sub(r"^WARNING: .*\n(?:\n(?!WARNING))?", "", text, flags=re.M)  # Of JDK 25.
+    # The number of a step depends on the update of the JDK, such as 21.0.10.
+    text = re.sub(r"^\d+(?=  \S+  (?:load|store|swap) )|(?<=, step )\d+", "STEP", text, flags=re.M)
     return re.sub(r"\b[4-9]\d{5}\b", "ADDRESS", re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+(?:\(\w+\.java)?):\d+", r"\1", text)).strip()
 
 

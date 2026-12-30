@@ -604,6 +604,15 @@ class Talks(unittest.TestCase):
         self.assertIn("main at shop.Till.main:30: own links new", self.say("break shop.Till:30", "break shop.Till:32", "go"))
         self.assertIn("main at shop.Till.main:32", self.say("go"))
 
+    def test_the_accesses_to_a_field_are_listed(self):
+        w = determino.World()
+        w.java(str(GUESTS / "classes"), "Counter")
+        self.debugger = Debugger(w, None, self.said.append)
+        said = self.say("go", "access-log store Counter.without", "access-log Counter.without 2", "access-log Counter.none")
+        self.assertRegex(said, r"Thread-1  store Counter@\d+\.without: 2  at Counter\.add:9")
+        self.assertIn("the last 2 of 5:", said)
+        self.assertIn("no accesses to Counter.none", said)
+
     def test_all_commands_are_told_of(self):
         for name in [n[3:].replace("_", "-") for n in dir(Debugger) if n.startswith("do_")]:
             self.assertIn(name, HELP + " help", name)

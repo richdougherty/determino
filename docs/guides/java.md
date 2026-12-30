@@ -115,6 +115,7 @@ The table below maps Python calls to their Java equivalents:
 | `world.run(until=determino.frees_memory(at))` | `world.run().until(Point.freesMemory(at)).go()` |
 | `world.run(until="reads socket")`, `"writes socket 7000"` | `world.run().until(Point.readsSocket()).go()`, `Point.writesSocket(7000)` |
 | `world.observe()`, `world.traffic()`, `world.traffic(7000)` | `world.observe(true)`, `world.traffic()`, `world.traffic(7000)`: a list of `Traffic` records |
+| `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
 | `world.lost_updates()` | `world.lostUpdates()`: a list of `LostUpdate` records |
 | `world.history = True`, `world.reverse_continue("store Main.done")` | `world.recordHistory(true)`, `world.reverseContinue(Point.store("Main.done"))`: an `Optional` with the thread |

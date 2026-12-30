@@ -263,6 +263,20 @@ test("each time that a field was used", () => {
   assert.equal(machine.console, "");
 });
 
+test("the accesses to a field with their values", () => {
+  const { world } = start("Till");
+  world.history = true;
+  world.run();
+  const { steps } = world;
+  const log = world.accessLog(["Till.balance"]);
+  assert.equal(world.steps, steps);
+  const stores = log.filter((a) => a.kind === "store");
+  assert.deepEqual(stores.map((a) => [a.name, a.location, a.loaded]), [["main", "Till.<clinit>:2", null], ["Ann", "Till.pay:6", null]]);
+  assert.equal(stores[1].stored, "20");
+  assert.ok(log.every((a) => a.place === "Till.balance" && !a.isStale));
+  assert.deepEqual(world.accessLog(["store Till.balance"]), stores);
+});
+
 test("the data races of a run that was not watched", () => {
   const { world, machine } = start("Till");
   world.history = true;

@@ -138,7 +138,11 @@ impl World {
     fn answers(&mut self, (m, p, t): Who, r: Request, way: usize) -> Result<(), Stop> {
         // The guest knows nothing of this one.
         let wakes = r == Request::Wakes;
+        let logged = self.logs((m, p, t), &r);
         let answer = self.answer_to((m, p, t), r, way)?;
+        if let Some(l) = logged {
+            self.notes_access(l, Some(&answer));
+        }
         if let Some(ledgers) = &mut self.outside.ledgers {
             ledgers.answered = match &answer {
                 Answer::Word(n) => Some(Ok(*n)),
@@ -190,7 +194,13 @@ impl World {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
                 let r = machine.next_request(p, t)?.filter(|r| machine.can_put_off(p, t, r));
                 let Some(r) = r else { return Ok(false) };
+                let logged = self.logs((m, p, t), &r);
+                let machine = &mut self.machines[m as usize];
                 let answer = machine.defer(p, t, r);
+                if let Some(l) = logged {
+                    self.notes_access(l, None);
+                }
+                let machine = &mut self.machines[m as usize];
                 machine.processes[p as usize].complete_request(t, answer)?;
                 machine.count_step(p, t);
             }

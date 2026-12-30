@@ -231,6 +231,7 @@ Each changed value is followed by the thread that stored it last, the method and
 | `references till` | List the fields and array elements that refer to the object |
 | `accesses returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
 | `conflicts Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
+| `access-log Till.balance`, `access-log store Till.balance 5` | List the loads and stores of a field since the run began, each with the thread, the line, the value, and whether a load was stale: the last 20 or the given count |
 | `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
 | `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
 | `untag first` | Remove the name |

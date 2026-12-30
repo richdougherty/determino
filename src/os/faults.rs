@@ -209,6 +209,42 @@ impl Machine {
     }
 }
 
+impl Machine {
+    /// The read or write that the thread stands before and could do now, if it would transfer more than `n` bytes and a
+    /// system may do only so many of them: `read` or `write`, the file or the other end of the connection, and how many
+    /// bytes it would transfer.
+    pub(crate) fn could_be_short(&self, p: u32, t: u32, n: u32) -> Result<Option<FileChange>, Stop> {
+        let Some(r) = self.system_call(p, t)? else { return Ok(None) };
+        let (Request::Read { fd, .. } | Request::Write { fd, .. }) = &r else { return Ok(None) };
+        if self.cut_short(p, t, n)?.is_none() || !self.ready(p, t, &r) {
+            return Ok(None);
+        }
+        let process = &self.processes[p as usize];
+        let Some(open) = process.number(*fd).and_then(|o| self.open.get(&o)) else { return Ok(None) };
+        let (does, most) = match &r {
+            Request::Read { max, .. } => ("read", *max as u64),
+            Request::Write { bytes, .. } => ("write", process.bytes(t, bytes).len() as u64),
+            _ => return Ok(None),
+        };
+        let (path, there) = match &open.thing {
+            Thing::Socket(s) => {
+                let Some(s) = self.sockets.sockets.get(s) else { return Ok(None) };
+                (s.remote.map_or("(socket)".into(), |a| a.to_string()), s.arrived.len() as u64)
+            }
+            Thing::File(_) => {
+                let Some(h) = self.half(p, t, &r) else { return Ok(None) };
+                let size = self.disk.bytes(&Place::Node(h.node)).map_or(0, |b| b.len() as u64);
+                let path = self.disk.path_of(h.node).map_or("(deleted)".into(), |path| self.disk.absolute(&path));
+                (path, size.saturating_sub(h.from))
+            }
+            Thing::Console => ("(console)".into(), most),
+            _ => ("(pipe)".into(), most),
+        };
+        let size = if does == "read" { most.min(there) } else { most };
+        Ok((size > n as u64).then_some(FileChange { does, path, to: None, size, pages: 0 }))
+    }
+}
+
 fn usual_errors(system: System, r: &Request) -> Vec<Error> {
     let windows = system.is_windows();
     let mut all = match r {

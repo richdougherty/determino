@@ -1,5 +1,10 @@
 # Changes
 
+## 0.96.0, 31 December 2026
+
+- `world.each_short_io(outcome)` runs a program once for each read and write that a system could [cut short](docs/guides/failures.md#cut-each-read-and-write-short-in-turn), and lists the runs with a different outcome, such as when a program ignores what `InputStream.read` returns.
+- `world.access_log("Till.balance")` lists [every load and store of a field](docs/guides/tests.md#list-every-access-to-a-field) since the start of the run: thread, line, value, and whether a load returned an older value than the last store wrote. It replays the history of a world recorded with `world.history = True`. The method is `accessLog` in Java and JavaScript, and `access-log` in the debugger.
+
 ## 0.95.0, 31 December 2026
 
 - Java agents can [wrap native methods](docs/reference/emulated/jvm.md#java-agents) with a prefix, call `getInitiatedClasses`, name jars in `Boot-Class-Path`, and be started by the program's own jar with `Launcher-Agent-Class`.

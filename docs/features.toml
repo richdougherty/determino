@@ -186,6 +186,7 @@ about = "See [files](reference/emulated/files.md) and [power cuts](guides/power-
 "XFS, ZFS" = "todo"
 "Full disk" = "done"
 "Partial writes" = "part: Linux only"
+"Every read and write cut short in turn" = "done: `world.each_short_io(outcome)`. [How](guides/failures.md#cut-each-read-and-write-short-in-turn)"
 "Read and write errors" = "done: [any error of the system, or fewer bytes than asked for](guides/failures.md#fail-reads-writes-and-other-system-calls)"
 "Network file systems" = "todo"
 
@@ -221,6 +222,7 @@ about = "Actions available from a script or the [debugger](guides/debugger.md). 
 about = "A script drives one schedule. These features would search schedules automatically; none guarantees that other schedules are bug-free."
 "Power-cut crash states" = "done: a script iterates through them"
 "Data races of a run" = "done: by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run)"
+"Every load and store of a field, with its value" = "done: `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field)"
 "Updates that can be lost between a read and a write" = "done: `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost)"
 "One run for each lost reply of a server" = "done: `server.each_dropped_reply()`. [How](guides/played-server.md#drop-each-reply-in-turn)"
 "One run for each place where a request can be split" = "done: `socket.each_split()`. [How](guides/played-server.md#split-a-request-at-every-byte)"

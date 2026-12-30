@@ -192,6 +192,64 @@ To stop before such a call yourself, use the point `"changes file /data/"`. `thr
 
 For power cuts, `jvm.each_power_cut` works in the same way: see [cut the power before each file call](power-cuts.md#cut-the-power-before-each-file-call).
 
+## Cut each read and write short in turn
+
+`InputStream.read(buffer)` may return after reading only part of the bytes, and a `SocketChannel` may write only part of its buffer. With short messages on a fast network, this rarely happens. A program that ignores the return value passes its tests and fails later.
+
+`Frames` reads messages of a length byte and a body:
+
+```java
+import java.io.*;
+import java.net.*;
+
+public class Frames {
+    public static void main(String[] args) throws IOException {
+        try (ServerSocket listener = new ServerSocket(7000); Socket socket = listener.accept()) {
+            InputStream in = socket.getInputStream();
+            for (int length; (length = in.read()) >= 0; ) {
+                byte[] frame = new byte[length];
+                in.read(frame);
+                System.out.println(new String(frame));
+            }
+        }
+    }
+}
+```
+
+`world.each_short_io(outcome)` runs the program once as it is. Then, for each system call that reads or writes more than one byte, it runs a fresh copy of the world in which that single call transfers one byte:
+
+```python
+world = determino.World()
+jvm = world.java("classes", "Frames")
+world.run()
+client = jvm.scripted_process("client")
+client.connect(7000, now=False)
+world.run()
+socket = client.answer()
+socket.write(b"\x05hello\x02ok")
+socket.close()
+
+def outcome(world):
+    world.run()
+    return [line.strip("\0") for line in world.machines[0].console.splitlines()]
+
+print(world.each_short_io(outcome, only=lambda call: call.call == "read"))
+```
+
+```text
+cut 2 of 4 reads and writes short, one per run, to 1 byte; 2 differ from the baseline ['hello', 'ok']
+call 1, read of 5 bytes from 127.0.0.1:32768 at Frames.main:10: ['h', 'llo\x02ok']
+call 3, read of 2 bytes from 127.0.0.1:32768 at Frames.main:10: ['hello', 'o', '']
+```
+
+After the short read, the program treats the second byte of the body as the length of the next message. `in.readNBytes(frame, 0, length)` or `DataInputStream.readFully` keeps reading until the body is complete.
+
+- `count` sets how many bytes the short call transfers, by default 1.
+- `only`, `found.calls`, and `found.different` work as for `each_failed_syscall`. Each call has `call` (`read` or `write`), `path` (a file or the other end of a connection), `size`, and `location`.
+- To cut a single call short yourself, use `thread.short_io(count)`.
+
+To divide what the program *receives*, whatever it reads, [split the request](played-server.md#split-a-request-at-every-byte).
+
 ## List the faults that can happen now
 
 `world.faults()` returns every fault that can be triggered at this moment. Each fault has the part of the world it belongs to (`network`, `call`, `thread`, `process`, or `machine`), a step for `world.step`, and a description. The thread in `Save` is stopped before its write again:

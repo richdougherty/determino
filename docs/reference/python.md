@@ -21,6 +21,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Reply](#reply) ·
 [FailedSyscalls](#failedsyscalls) ·
 [FailedSyscall](#failedsyscall) ·
+[ShortTransfers](#shorttransfers) ·
+[ShortTransfer](#shorttransfer) ·
+[IoCall](#iocall) ·
 [FileSyscall](#filesyscall) ·
 [PowerCuts](#powercuts) ·
 [PowerCut](#powercut) ·
@@ -41,6 +44,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Sockets](#sockets) ·
 [Fault](#fault) ·
 [Traffic](#traffic) ·
+[LoggedAccess](#loggedaccess) ·
 [NetworkSummary](#networksummary) ·
 [Flow](#flow) ·
 [Datagram](#datagram) ·
@@ -378,6 +382,22 @@ delivered. Observe the world from the start. Connections with the same addresses
 Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
 world. The world takes the same steps as another, several times more slowly.
 
+**`access_log(*places)`**
+
+Returns every load and store of a value since the history began, in order: which thread, at which line, what it loaded or
+stored, and whether a load gave an older value than the last store's.
+
+    print(*world.access_log("Till.balance"), sep="\n")
+
+The world needs a history (`world.history = True` before the first run). The history is replayed with the log on, and the
+world stays as it is, so a call takes about as long as the runs did. What scripted processes and changes by the script
+did is not listed.
+
+- `places`: fields as in points: `"Till.balance"` for each object of the class, `"Till@179784.balance"` for one,
+    `"load Till.balance"` or `"store Till.balance"` for one kind, `"int[]"` for the elements of arrays.
+
+Loads and stores that an intrinsic does in one step with others, such as those of `System.arraycopy`, are not listed.
+
 **`races()`**
 
 Returns the data races of the runs since `detect_races`: pairs of accesses to one field or array element, from two
@@ -437,6 +457,22 @@ call fail. It lists the runs whose outcome differs, such as a program that says 
 - `only`: fails only the calls for which this returns true, such as `lambda call: call.path.startswith("/data/")`.
 
 Calls that commonly do not return the error are not failed.
+
+**`each_short_io(outcome, count=1, *, only=None)`**
+
+Runs a copy of this world once for each `read` and `write` system call that transfers more than `count` bytes, and lets that
+one call transfer only `count`. Systems may do so at any time, mostly on sockets and pipes. It lists the runs whose outcome
+differs, such as a program that ignores what `InputStream.read` returns:
+
+    print(world.each_short_io(lambda world: (world.run(), world.machines[0].console)[1]))
+
+- `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
+    assert. It must depend only on its world, and is called once without a short call first. Calls count while it
+    runs the world with `run`, `run_to`, or `Thread.until`, not in single steps.
+- `only`: cuts only the calls for which this returns true, such as `lambda call: call.call == "read" and call.path == "/data/log"`.
+
+Datagrams, and files on Windows, are never short. The JVM's own reads of classes count too; they are few after a program has
+started.
 
 **`partition(*groups)`**
 
@@ -1335,6 +1371,34 @@ different: those of `runs` whose outcome differs from the baseline.
 
 A run in which one call failed, and its outcome.
 
+## ShortTransfers
+
+The results of `World.each_short_io`.
+
+baseline: the outcome with every read and write in full.
+calls: the reads and writes of that run that could be short, in order.
+runs: a `ShortTransfer` for each call that was cut short, each in a run of its own.
+different: those of `runs` whose outcome differs from the baseline.
+
+`print` shows the baseline, the number of runs, and each run that differs.
+
+**`different`**
+
+## ShortTransfer
+
+A run in which one read or write was short, and its outcome.
+
+## IoCall
+
+A read or write that could transfer fewer bytes than it did: an entry of `ShortTransfers.calls`.
+
+number: its place among such calls of the run, from 1.
+thread: the thread that makes it.
+call: `read` or `write`.
+path: the file, the address at the other end of the connection, `(pipe)`, or `(console)`.
+size: how many bytes it transfers in full.
+location: where the thread stands in the innermost method that is not the JDK's, such as `shop.Store.load:15`, if anywhere.
+
 ## FileSyscall
 
 A system call of a program that changes a file or whether it is safe on disk.
@@ -1738,6 +1802,16 @@ sent: whether the thread wrote the bytes; otherwise it read them.
 local: the address and port of the thread's end of the connection.
 remote: the address and port of the other end.
 data: the bytes.
+
+## LoggedAccess
+
+One access to a value: one entry of `World.access_log`.
+
+name: the value, such as `shop.Till@179784.balance`.
+access: which thread, whether it is a `load`, a `store`, or a `swap`, where, and at which step (`Access`).
+loaded: what it loaded, as a debugger writes it: `3`, `true`, `null`, `"closed"`, or `shop.Till@179784`. None for a store.
+stored: what it stored. None for a load, and for a compare-and-swap that found another value than expected.
+is_stale: whether it loaded another value than the last store before it stored.
 
 ## NetworkSummary
 

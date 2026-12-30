@@ -162,6 +162,14 @@ def as_point(p: Union[Point, str]) -> Point:
     return Point(*point_words(p))
 
 
+def as_place(p: Union[Point, str]) -> Point:
+    """`Till.balance`, with or without a kind before it: `store Till.balance`."""
+    if isinstance(p, Point):
+        return p
+    kind, _, name = p.strip().rpartition(" ")
+    return place(name, kind.strip())
+
+
 def typed(p: Point) -> str:
     """A point as `as_point` reads it, where it can be written so: `store Till.balance`, `Till.pay:6`, `new Node`."""
     kind, *words = p.words

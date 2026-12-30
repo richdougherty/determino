@@ -16,10 +16,10 @@
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 16 | 5 | 2 |  |  |
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
-| [Files and disks](#files-and-disks) | 5 | 2 | 3 |  |  |
+| [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 6 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 7 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 13 | 3 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
@@ -202,6 +202,7 @@ See [files](reference/emulated/files.md) and [power cuts](guides/power-cuts.md).
 | ⬜ | XFS, ZFS |  |
 | ✅ | Full disk |  |
 | 🟡 | Partial writes | Linux only |
+| ✅ | Every read and write cut short in turn | `world.each_short_io(outcome)`. [How](guides/failures.md#cut-each-read-and-write-short-in-turn) |
 | ✅ | Read and write errors | [any error of the system, or fewer bytes than asked for](guides/failures.md#fail-reads-writes-and-other-system-calls) |
 | ⬜ | Network file systems |  |
 
@@ -249,6 +250,7 @@ A script drives one schedule. These features would search schedules automaticall
 |---|---|---|
 | ✅ | Power-cut crash states | a script iterates through them |
 | ✅ | Data races of a run | by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run) |
+| ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
 | ✅ | One run for each lost reply of a server | `server.each_dropped_reply()`. [How](guides/played-server.md#drop-each-reply-in-turn) |
 | ✅ | One run for each place where a request can be split | `socket.each_split()`. [How](guides/played-server.md#split-a-request-at-every-byte) |

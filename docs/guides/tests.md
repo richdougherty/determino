@@ -218,6 +218,34 @@ The console shows `9`.
 
 `lost_updates` considers values whose accesses are all volatile, or all under one monitor or `ReentrantLock`. That includes `count++` on a volatile field and `set(get() + 1)` on an `AtomicInteger`. It does not list a thread that reads the value again under the lock before writing. It also does not list a compare-and-swap. An entry is a possibility, not a verdict: the written value may not depend on the value that was read.
 
+### List every access to a field
+
+`world.access_log` shows how a field got its value. It lists every load and store of the field so far, with the thread, the line, and the value:
+
+```python
+world = determino.World()
+world.history = True
+world.java("classes", "Stock")
+ann = world.run_to("Stock.setLeft")
+world.run(hold=[ann])
+world.run()
+for access in world.access_log("Stock.left"):
+    print(access)
+```
+
+```text
+28  main  store Stock.left: 10  at Stock.<clinit>:2
+1236  ann  load Stock.left: 10  at Stock.left:3
+1273  bob  load Stock.left: 10  at Stock.left:3
+1282  bob  store Stock.left: 9  at Stock.setLeft:4
+1374  ann  store Stock.left: 9  at Stock.setLeft:4
+1553  main  load Stock.left: 9  at Stock.left:3
+```
+
+Each line starts with the step number. Both threads loaded `10`, so one sale is lost.
+
+`world.history = True` records the steps of the run, and `access_log` replays them. This does not slow down the run itself. `"store Stock.left"` lists only stores. `"Till.balance"` lists that field in every object of the class. `"int[]"` lists the elements of all `int` arrays. A load is marked `stale` if it returned an older value than the last store wrote, for example because that store is still in another thread's [store buffer](memory-order.md).
+
 ### What it costs
 
 A run with race detection takes the same steps as a run without it, but about three times more slowly.

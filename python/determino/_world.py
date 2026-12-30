@@ -12,10 +12,11 @@ from ._renamed import Renamed
 from . import _kept
 from ._determino import World as _NativeWorld
 from ._errors import NotReached
-from ._failed import FailedSyscalls, FileSyscall, FileWatch, each_failed_syscall
+from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTransfers, each_failed_syscall,
+                      each_short_io)
 from ._machine import Machine, environment_lines, strings
 from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
-from ._points import Point, points_by_thread
+from ._points import Point, as_place, points_by_thread
 from ._process import Process
 from ._profile import Profile
 from ._native_library import Calls, NativeLibrary
@@ -155,6 +156,29 @@ class Access(NamedTuple):
 
     def __str__(self) -> str:
         return f"{self.op} by {self.name or '/'.join(map(str, self.thread))} at {self.location}, step {self.step}"
+
+
+class LoggedAccess(NamedTuple):
+    """One access to a value: one entry of `World.access_log`.
+
+    name: the value, such as `shop.Till@179784.balance`.
+    access: which thread, whether it is a `load`, a `store`, or a `swap`, where, and at which step (`Access`).
+    loaded: what it loaded, as a debugger writes it: `3`, `true`, `null`, `"closed"`, or `shop.Till@179784`. None for a store.
+    stored: what it stored. None for a load, and for a compare-and-swap that found another value than expected.
+    is_stale: whether it loaded another value than the last store before it stored."""
+
+    name: str
+    access: Access
+    loaded: Optional[str]
+    stored: Optional[str]
+    is_stale: bool
+
+    def __str__(self) -> str:
+        a = self.access
+        what = " -> ".join(v for v in (self.loaded, self.stored) if v is not None)
+        failed = ", not swapped" if a.op == "swap" and self.stored is None else ""
+        stale = ", stale" if self.is_stale else ""
+        return f"{a.step}  {a.name}  {a.op} {self.name}: {what or 'deferred'}{failed}{stale}  at {a.location}"
 
 
 class Race(NamedTuple):
@@ -738,6 +762,23 @@ class World(Renamed):
         world. The world takes the same steps as another, several times more slowly."""
         self._native.detect_races(on)
 
+    def access_log(self, *places: Union[Point, str]) -> list[LoggedAccess]:
+        """Returns every load and store of a value since the history began, in order: which thread, at which line, what it loaded or
+        stored, and whether a load gave an older value than the last store's.
+
+            print(*world.access_log("Till.balance"), sep="\\n")
+
+        The world needs a history (`world.history = True` before the first run). The history is replayed with the log on, and the
+        world stays as it is, so a call takes about as long as the runs did. What scripted processes and changes by the script
+        did is not listed.
+
+        places: fields as in points: `"Till.balance"` for each object of the class, `"Till@179784.balance"` for one,
+            `"load Till.balance"` or `"store Till.balance"` for one kind, `"int[]"` for the elements of arrays.
+
+        Loads and stores that an intrinsic does in one step with others, such as those of `System.arraycopy`, are not listed."""
+        return [LoggedAccess(name, Access(*access), *rest)
+                for name, access, *rest in self._native.access_log([as_place(p).words for p in places])]
+
     def races(self) -> list[Race]:
         """Returns the data races of the runs since `detect_races`: pairs of accesses to one field or array element, from two
         threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered.
@@ -802,6 +843,23 @@ class World(Renamed):
 
         Calls that commonly do not return the error are not failed."""
         return each_failed_syscall(self, outcome, error, only)
+
+    def each_short_io(self, outcome: Callable[[World], object], count: int = 1, *,
+                      only: Optional[Callable[[IoCall], object]] = None) -> ShortTransfers:
+        """Runs a copy of this world once for each `read` and `write` system call that transfers more than `count` bytes, and lets that
+        one call transfer only `count`. Systems may do so at any time, mostly on sockets and pipes. It lists the runs whose outcome
+        differs, such as a program that ignores what `InputStream.read` returns:
+
+            print(world.each_short_io(lambda world: (world.run(), world.machines[0].console)[1]))
+
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too, so it can
+            assert. It must depend only on its world, and is called once without a short call first. Calls count while it
+            runs the world with `run`, `run_to`, or `Thread.until`, not in single steps.
+        only: cuts only the calls for which this returns true, such as `lambda call: call.call == "read" and call.path == "/data/log"`.
+
+        Datagrams, and files on Windows, are never short. The JVM's own reads of classes count too; they are few after a program has
+        started."""
+        return each_short_io(self, outcome, count, only)
 
     def partition(self, *groups: Iterable[Machine]) -> None:
         """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""

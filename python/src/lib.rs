@@ -655,6 +655,23 @@ impl PyWorld {
         self.0.races().iter().map(shown).collect()
     }
 
+    /// Each access to these places since the history began: the value, who did what where as in `races`, what it loaded and what
+    /// it stored in words, and whether it loaded something older than the last store's.
+    #[allow(clippy::type_complexity)]
+    fn access_log(
+        &mut self,
+        py: Python<'_>,
+        places: Vec<Vec<String>>,
+    ) -> PyResult<Vec<(String, (Who, String, &'static str, String, u64), Option<String>, Option<String>, bool)>> {
+        let places = places.into_iter().map(point).collect::<PyResult<Vec<_>>>()?;
+        let h = &mut self.0;
+        let all = py.detach(|| h.access_log(&places)).map_err(stopped)?;
+        let words = |a: determino::drive::LoggedAccess| {
+            (a.place, (a.origin.who, a.name, a.kind, a.location, a.origin.step), a.loaded, a.stored, a.is_stale)
+        };
+        Ok(all.into_iter().map(words).collect())
+    }
+
     /// The updates that can be lost: the value, and three accesses as in `races`: a thread's load, its store, and the store of
     /// another that can come between.
     #[allow(clippy::type_complexity)]

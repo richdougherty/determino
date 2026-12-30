@@ -1,0 +1,83 @@
+"""The loads and stores of a field, listed after a run (`World.access_log`)."""
+
+import unittest
+
+from support import CLASSES
+
+import determino
+
+
+def done(entries):
+    """What each access did, without where."""
+    return [(e.access.name, e.access.op, e.loaded, e.stored, e.is_stale) for e in entries]
+
+
+class AccessLog(unittest.TestCase):
+    def test_a_lost_update_is_seen_in_the_values(self):
+        w = determino.World()
+        w.history = True
+        main = w.java(CLASSES, "Counter").threads[0]
+        a, b = main.process.begin_all("Thread-0", "Thread-1")
+        # The first loads, and the other one adds in between.
+        a.until("store Counter.without")
+        w.run(hold=[a])
+        w.run()
+        console = w.machines[0].console
+        possible = w.possible_steps()
+        log = w.access_log("Counter.without")
+        self.assertEqual(
+            done(log),
+            [
+                ("Thread-0", "load", "0", None, False),
+                ("Thread-1", "load", "0", None, False),
+                ("Thread-1", "store", None, "1", False),
+                ("Thread-0", "store", None, "1", False),
+                ("main", "load", "1", None, False),
+            ],
+            "\n".join(map(str, log)),
+        )
+        self.assertRegex(str(log[2]), r"^\d+  Thread-1  store Counter@\d+\.without: 1  at Counter\.add:9$")
+        self.assertEqual([e.access.step for e in log], sorted(e.access.step for e in log))
+        # Only one kind; and the world is as it was, and its other values aren't listed.
+        self.assertEqual(done(w.access_log("store Counter.without")), done(log)[2:4])
+        self.assertEqual((w.machines[0].console, w.possible_steps()), (console, possible))
+        self.assertEqual({e.name.split(".")[1] for e in w.access_log("Counter.with")}, {"with"})
+        self.assertEqual(w.access_log("Counter.none"), [])
+
+    def test_a_load_of_an_older_value_is_stale(self):
+        w = determino.World()
+        w.history = True
+        main = w.java(CLASSES, "Counter", memory="x86").threads[0]
+        a, _ = main.process.begin_all("Thread-0", "Thread-1")
+        # The store waits in the store buffer of the first.
+        a.until("store Counter.without")
+        a.step()
+        w.run(hold=[a])
+        entries = [e for e in w.access_log("Counter.without") if e.access.name == "Thread-1"]
+        self.assertEqual(done(entries)[0], ("Thread-1", "load", "0", None, True))
+        self.assertIn(", stale  at Counter.add:9", str(entries[0]))
+
+    def test_a_load_before_a_deferred_store_is_done_is_stale(self):
+        w = determino.World()
+        w.history = True
+        main = w.java(CLASSES, "Counter", memory="arm").threads[0]
+        a, _ = main.process.begin_all("Thread-0", "Thread-1")
+        a.until("store Counter.without").defer()
+        w.run(hold=[a])
+        entries = [e for e in w.access_log("Counter.without") if e.access.name == "Thread-1"]
+        self.assertEqual(done(entries)[0], ("Thread-1", "load", "0", None, True))
+
+    def test_a_compare_and_swap_has_both_values(self):
+        w = determino.World()
+        w.history = True
+        w.java(CLASSES, "Updates")
+        w.run()
+        swaps = [e for e in w.access_log("swap java.util.concurrent.atomic.AtomicInteger.value") if "Updates" in e.access.location]
+        self.assertTrue(swaps)
+        for e in swaps:
+            self.assertIn(int(e.stored) - int(e.loaded), (1, 2), str(e))
+            self.assertIn(f"{e.loaded} -> {e.stored}", str(e))
+
+
+if __name__ == "__main__":
+    unittest.main()
