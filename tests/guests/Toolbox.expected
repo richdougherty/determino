@@ -1,0 +1,4 @@
+jar 0: []
+jar 0: [META-INF/, META-INF/MANIFEST.MF, Toolbox.class]
+java 0: [from the jar: one]
+javap 0: [public class Toolbox {,   public Toolbox();,   static void run(java.lang.String...) throws java.lang.Exception;,   public static void main(java.lang.String[]) throws java.lang.Exception;, }]

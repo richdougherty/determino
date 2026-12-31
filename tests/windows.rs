@@ -59,6 +59,11 @@ fn gives(main: &str, arguments: &[&str], changes: &[(&str, &str)]) {
     }
 }
 
+#[test]
+fn files_of_the_jdk_have_real_paths() {
+    gives("JdkPaths", &[], &[]);
+}
+
 /// Not held against a real Windows, whose limit is far off: the words are those of Windows for files (4) and of the JDK for
 /// sockets (WSAEMFILE).
 #[test]

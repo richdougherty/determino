@@ -314,7 +314,7 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
 /// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of
 /// its folders, its disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: digests by OpenSSL,
 /// constraints of a loader that is gone. And one that needs arguments.
-const NOT_COMPARED: [&str; 13] = [
+const NOT_COMPARED: [&str; 15] = [
     "Agrees",
     "Curves",
     "Digests",
@@ -324,9 +324,11 @@ const NOT_COMPARED: [&str; 13] = [
     "Limits",
     "Loaders",
     "Names",
+    "Queued",
     "Rooms",
     "Spent",
     "Terminals",
+    "Uncompact",
     "Watches",
 ];
 
@@ -334,9 +336,24 @@ const NOT_COMPARED: [&str; 13] = [
 const PREVIEWS: [&str; 3] = ["Previewed", "Scoped", "Tasks"];
 
 /// On 25 these say other line numbers or names.
-const ON_21_ONLY: [&str; 13] = [
-    "Carried", "Context", "Fails", "Loads", "OverSix", "Pins", "Reflects", "Sockets", "Told", "Walks", "Web",
-    "Watches", "Zips",
+const ON_21_ONLY: [&str; 17] = [
+    "Carried",
+    "ClassNames",
+    "Context",
+    "Fails",
+    "Hides",
+    "Listed",
+    "Loads",
+    "OverSix",
+    "Pins",
+    "Privileges",
+    "Reflects",
+    "Sockets",
+    "Told",
+    "Walks",
+    "Web",
+    "Watches",
+    "Zips",
 ];
 
 /// One part in `parts` of the programs, on a machine whose JDK is a Semeru: OpenJ9 with its own class library. Not run

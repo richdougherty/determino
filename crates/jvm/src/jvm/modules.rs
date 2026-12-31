@@ -9,6 +9,8 @@
 //! the JDK has follows here from its module, as each module has one.
 
 use crate::guest::Stop;
+use crate::jvm::asks::asks;
+use crate::jvm::assertions::is_of_assertions;
 use crate::jvm::intrinsics::Intrinsic;
 use crate::jvm::launcher::bytes;
 use crate::jvm::limits::is_of_memory;
@@ -168,22 +170,28 @@ const PLAIN: [&str; 3] = [
     "-XX:-ShowCodeDetailsInExceptionMessages",
 ];
 
-const COMPACT: [&str; 2] = ["-XX:-UseCompactObjectHeaders", "-XX:+UseCompactObjectHeaders"];
+/// Whether the letters of a String take one byte each if none needs more.
+const STRINGS: [&str; 2] = ["-XX:-CompactStrings", "-XX:+CompactStrings"];
 
-/// Whether the assertions of the program's classes are on, all of them.
-const ASSERTS: [&str; 4] = ["-ea", "-enableassertions", "-da", "-disableassertions"];
+/// Whether finalizers run: from JDK 18 on.
+const FINALIZATION: [&str; 2] = ["--finalization=disabled", "--finalization=enabled"];
+
+const COMPACT: [&str; 2] = ["-XX:-UseCompactObjectHeaders", "-XX:+UseCompactObjectHeaders"];
 
 /// Is it one of them, one of assertions, one that says whether classes are verified or an intrinsic is on, or a system property, `-Dname=value`?
 pub fn is_option(text: &str) -> bool {
     text.starts_with("-D")
         || VERIFIES.contains(&text)
-        || ASSERTS.contains(&text)
+        || is_of_assertions(text)
         || Intrinsic::of_option(text).is_some()
         || text.starts_with("-javaagent:")
         || text == PREVIEW
         || PLAIN.contains(&text)
         || COMPACT.contains(&text)
+        || STRINGS.contains(&text)
+        || FINALIZATION.contains(&text)
         || is_of_memory(text)
+        || asks(text)
         || crate::jvm::vectors::is_of_vectors(text)
         || [MODULE_PATH, MAIN_MODULE, ILLEGAL_NATIVE.0].iter().any(|o| text.starts_with(o))
         || OPTIONS.iter().any(|o| text.starts_with(o.0))
@@ -202,8 +210,11 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
+        if let Some(done) = self.asked(text) {
+            return done;
+        }
         if VERIFIES.contains(&text) {
-            self.verifies = text != VERIFIES[0] && (self.verifies || text == VERIFIES[1]);
+            self.choices.verifies = text != VERIFIES[0] && (self.choices.verifies || text == VERIFIES[1]);
             self.given.push(text.into());
             return Ok(());
         }
@@ -213,7 +224,7 @@ impl Jvm {
             return Ok(());
         }
         if text == PREVIEW {
-            self.previews = true;
+            self.choices.previews = true;
             self.given.push(text.into());
             return Ok(());
         }
@@ -221,11 +232,21 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
+        if STRINGS.contains(&text) {
+            self.choices.compact_strings = text == STRINGS[1];
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if FINALIZATION.contains(&text) && self.version.has_finalization_option {
+            self.choices.finalization = text == FINALIZATION[1];
+            self.given.push(text.into());
+            return Ok(());
+        }
         if COMPACT.contains(&text) {
             if self.flavour != Flavour::HotSpot || self.version.compact_headers.is_none() {
                 return Err(format!("not an option that this JVM has: {text}"));
             }
-            self.compact_headers = text == COMPACT[1];
+            self.choices.compact_headers = text == COMPACT[1];
             self.given.push(text.into());
             return Ok(());
         }
@@ -258,13 +279,15 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
-        if ASSERTS.contains(&text) {
-            self.asserts = ASSERTS[..2].contains(&text);
+        if is_of_assertions(text) {
+            self.choices.asserts.option(text);
             self.given.push(text.into());
             return Ok(());
         }
-        let (begins, property) =
-            OPTIONS.iter().find(|o| text.starts_with(o.0)).ok_or(format!("not an option that this JVM has: {text}"))?;
+        let (begins, property) = OPTIONS
+            .iter()
+            .find(|o| text.starts_with(o.0))
+            .ok_or(format!("not modelled, or not an option of this JVM: {text}"))?;
         let n = self.options.iter().filter(|o| o.0.starts_with(property)).count();
         self.options.push((format!("{property}.{n}"), text[begins.len()..].into()));
         self.given.push(text.into());
@@ -289,7 +312,7 @@ impl Jvm {
     }
 
     pub(crate) fn has_main_module(&self) -> bool {
-        self.options.iter().any(|o| o.0 == MAIN_PROPERTY)
+        self.options.iter().any(|o| o.0 == MAIN_PROPERTY) || self.runs_a_source_file()
     }
 
     /// The class whose place an array or a class made for a lambda has. None: it is of a primitive.
@@ -476,6 +499,20 @@ impl Jvm {
                 let name = slashes(self, 1)?;
                 let m = *self.modules.by_object.get(&on[0]).ok_or(Stop("a package of no module".into()))?;
                 let loader = self.modules.all[m as usize].loader;
+                let is_java = name == "java" || name.starts_with("java/");
+                if is_java && loader != 0 && !self.is_platforms(loader) && self.flavour == Flavour::HotSpot {
+                    let why = format!(" tried to define prohibited package name: {}", name.replace('/', "."));
+                    let says = vec![
+                        Piece::Text("Class loader (instance of): ".into()),
+                        Piece::Loader(loader),
+                        Piece::Text(why),
+                    ];
+                    return Err(Trouble::Do(self.throws(
+                        "java/lang/IllegalArgumentException",
+                        "define such a package",
+                        says,
+                    )));
+                }
                 let mut keys = vec![self.number_of_loader(loader)?];
                 if loader == 0 || self.is_builtin(loader) {
                     keys = [0, keys[0]].into_iter().collect::<BTreeSet<_>>().into_iter().collect();
@@ -610,8 +647,8 @@ impl Jvm {
                 code.add(&[IfTwo(Is::Eq, label(0)), ReturnValue]).mark(0);
                 code.add(&[Pop(1), Local(0), loader, unnamed, ReturnValue]).end()
             }
-            // What reads the JDK's file of modules isn't here: their files are on the disk, under `/jdk/modules`.
-            ("jdk/internal/jimage/ImageReaderFactory", "getImageReader") => vec![Const(0), ReturnValue],
+            // The files of the JDK's modules are on the disk too, under `/jdk/modules`: that is less work than what reads them
+            // from its one file, which only a list of all goes through.
             (READER, "containsImageLocation") => {
                 let mut code = Code::new(&self.path_in_module());
                 code.add(&[SetLocal(2)]).add(&self.file_at(2, "isFile()Z")).add(&[ReturnValue]).end()
@@ -637,7 +674,6 @@ impl Jvm {
                 code.add(&[some, ReturnValue]).mark(0).add(&[none, ReturnValue]).end()
             }
             (READER, "release") => vec![Return],
-            (READER, "list") => vec![self.refuse("a list of the files in a module of the JDK's".into())],
             // What a `jrt:` URL leads to.
             ("sun/net/www/protocol/jrt/JavaRuntimeURLConnection", "findResource") => {
                 const FILES: &str = "jdk/internal/loader/URLClassPath$FileLoader";

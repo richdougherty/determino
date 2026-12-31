@@ -2,23 +2,25 @@
 
 use crate::disk::system::System;
 use crate::jvm::collectors::{Holds, Manager, Pool};
+use crate::jvm::launcher::bytes;
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::sys::Sys as Kernel;
 use crate::jvm::native::SPARE;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
+use std::borrow::Cow;
 use Ins::*;
 
 const THREAD: &str = "java/lang/Thread";
 
 /// An option's value.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Value {
     Yes(bool),
     Long(i64),
     Double(f64),
-    Text(&'static str),
+    Text(Cow<'static, str>),
 }
 
 use Value::{Double, Long, Text, Yes};
@@ -32,7 +34,7 @@ pub(crate) const SETTABLE: [(&str, Value); 14] = [
     ("HeapDumpBeforeFullGC", Yes(false)),
     ("HeapDumpGzipLevel", Long(0)),
     ("HeapDumpOnOutOfMemoryError", Yes(false)),
-    ("HeapDumpPath", Text("")),
+    ("HeapDumpPath", Text(Cow::Borrowed(""))),
     ("MaxHeapFreeRatio", Long(70)),
     ("MinHeapFreeRatio", Long(40)),
     ("PrintClassHistogram", Yes(false)),
@@ -52,20 +54,20 @@ const USUAL: [(&str, Value); 25] = [
     ("CrashOnOutOfMemoryError", Yes(false)),
     ("DisableAttachMechanism", Yes(false)),
     ("DisableExplicitGC", Yes(false)),
-    ("ErrorFile", Text("")),
+    ("ErrorFile", Text(Cow::Borrowed(""))),
     ("ExitOnOutOfMemoryError", Yes(false)),
     ("FlightRecorder", Yes(false)),
     ("MaxGCPauseMillis", Long(200)),
     ("MaxJavaStackTraceDepth", Long(1024)),
     ("MaxMetaspaceSize", Long(-1)),
-    ("NativeMemoryTracking", Text("off")),
+    ("NativeMemoryTracking", Text(Cow::Borrowed("off"))),
     ("OmitStackTraceInFastThrow", Yes(true)),
-    ("OnError", Text("")),
-    ("OnOutOfMemoryError", Text("")),
+    ("OnError", Text(Cow::Borrowed(""))),
+    ("OnOutOfMemoryError", Text(Cow::Borrowed(""))),
     ("PerfDisableSharedMem", Yes(false)),
     ("PreserveFramePointer", Yes(false)),
     ("StackTraceInThrowable", Yes(true)),
-    ("StartFlightRecording", Text("")),
+    ("StartFlightRecording", Text(Cow::Borrowed(""))),
     ("TieredCompilation", Yes(true)),
     ("UseContainerSupport", Yes(true)),
     ("UseLargePages", Yes(false)),
@@ -216,6 +218,11 @@ impl Jvm {
         self.given.iter().rev().find_map(is_on)
     }
 
+    /// What was said last of an option with a value, `-XX:NAME=VALUE`.
+    pub(crate) fn value_given(&self, name: &str) -> Option<&str> {
+        self.given.iter().rev().find_map(|text| text.strip_prefix("-XX:")?.strip_prefix(name)?.strip_prefix('='))
+    }
+
     /// The options that this JVM says something of, with where the value is from, or else the place among those that can
     /// be changed. Simple: any other of HotSpot's is as one that no JVM has.
     fn vm_options(&self) -> Vec<(&'static str, Value, Result<&'static str, u32>)> {
@@ -240,12 +247,15 @@ impl Jvm {
                 "MaxHeapFreeRatio" if by_time => Long(100),
                 _ => usual,
             };
-            (name, self.is_given(name).map_or(usual, Yes), Err(n))
+            (name, self.said_of(name, &usual).unwrap_or(usual), Err(n))
         });
         let given = |is_usual: bool| Ok(if is_usual { "DEFAULT" } else { "VM_CREATION" });
         let most = self.heap_limit() as i64;
         let mut options: Vec<_> = settable.collect();
-        options.extend(USUAL.iter().map(|o| (o.0, o.1, given(true))));
+        options.extend(USUAL.into_iter().map(|(name, usual)| match self.said_of(name, &usual) {
+            Some(value) => (name, value, given(false)),
+            None => (name, usual, given(true)),
+        }));
         options.extend([
             ("CompactStrings", Yes(self.strings_are_compact()), given(true)),
             ("MaxDirectMemorySize", Long(self.direct as i64), given(self.direct == 0)),
@@ -264,12 +274,22 @@ impl Jvm {
             if let Some(usual) = self.version.compact_headers {
                 options.push((
                     "UseCompactObjectHeaders",
-                    Yes(self.compact_headers),
-                    given(self.compact_headers == usual),
+                    Yes(self.choices.compact_headers),
+                    given(self.choices.compact_headers == usual),
                 ));
             }
         }
         options
+    }
+
+    /// What was said of an option when the JVM was started, if its value is of this kind.
+    fn said_of(&self, name: &str, like: &Value) -> Option<Value> {
+        match like {
+            Yes(_) => self.is_given(name).map(Yes),
+            Long(_) => self.value_given(name).and_then(bytes).map(|n| Long(n as i64)),
+            Double(_) => self.value_given(name)?.parse().ok().map(Double),
+            Text(_) => self.value_given(name).map(|text| Text(text.to_string().into())),
+        }
     }
 
     pub(crate) fn how_many_options(&self) -> i64 {
@@ -297,24 +317,25 @@ impl Jvm {
             code.mark(5 * n + 2).add(&[Local(3), Const(n as i64), IfTwo(self::If::Ne, next)]);
             code.mark(5 * n + 3).add(&[Local(1), Local(3)]).add(&new).add(&[name]);
             // What it is set to, or else what it was at first.
+            let is_one_slot = matches!(value, Yes(_) | Text(_));
             let (first, boxes) = match value {
                 Yes(yes) => (vec![Const(yes as i64)], Some(("java/lang/Boolean", "valueOf(Z)Ljava/lang/Boolean;"))),
                 Long(long) => (vec![ConstWide(long)], Some(("java/lang/Long", "valueOf(J)Ljava/lang/Long;"))),
                 Double(d) => {
                     (vec![ConstWide(d.to_bits() as i64)], Some(("java/lang/Double", "valueOf(D)Ljava/lang/Double;")))
                 }
-                Text(text) => (vec![self.refer(Ref::Text(text.into()))], None),
+                Text(text) => (vec![self.refer(Ref::Text((&*text).into()))], None),
             };
             let boxes = boxes.map(|(class, method)| self.refer(call(STATICALLY, class, method)));
             if let Err(place) = from {
                 let set = origin(self, "MANAGEMENT");
                 code.add(&[IsSet(place), If(self::If::Eq, usual), Setting(place)]);
-                if matches!(value, Yes(_) | Text(_)) {
+                if is_one_slot {
                     code.add(&[Pop(1)]);
                 }
                 code.add(boxes.as_slice()).add(&[Const(1), Const(1), set, Goto(on)]).mark(5 * n + 5);
             }
-            let is_given = self.is_given(option).is_some();
+            let is_given = self.is_given(option).is_some() || self.value_given(option).is_some();
             let first_from = origin(self, from.unwrap_or(if is_given { "VM_CREATION" } else { "DEFAULT" }));
             // Whether it can be changed; and it is there for everyone.
             code.add(&first).add(boxes.as_slice()).add(&[Const(from.is_err() as i64), Const(1), first_from]);

@@ -426,7 +426,7 @@ impl Jvm {
         let (all, usual): (&'static [Collector], _) = match self.flavour {
             Flavour::OpenJ9 => (&OPENJ9S, "gencon"),
             // HotSpot takes the simplest one if there is one processor. It doesn't look at how much memory is set.
-            Flavour::HotSpot if self.processors < 2 => (&HOTSPOTS, "UseSerialGC"),
+            Flavour::HotSpot if self.counted_processors() < 2 => (&HOTSPOTS, "UseSerialGC"),
             Flavour::HotSpot => (&HOTSPOTS, "UseG1GC"),
         };
         let mut name = self.chosen_collector.as_deref().unwrap_or(usual);

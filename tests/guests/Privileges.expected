@@ -1,0 +1,16 @@
+this class: no, its version: yes
+by the JDK: [no]
+plain: no no, no no, on a thread no no, no no
+privileged: yes yes, yes yes, on a thread yes yes, yes yes
+context: yes yes, yes yes, on a thread yes yes, yes yes
+nothing: no no, no no, on a thread no no, no no
+limited: yes no, yes no, on a thread yes no, yes no
+twice: yes yes, yes yes, on a thread yes yes, yes yes
+combiner: yes yes, yes yes, on a thread yes yes, yes yes
+limited combiner: yes no, yes no, on a thread yes no, yes no
+by reflection: yes yes, yes yes, on a thread yes yes, yes yes
+a context: no yes
+a context within: no
+a thread: no
+another: yes
+equal: true

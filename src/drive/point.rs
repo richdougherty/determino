@@ -302,6 +302,11 @@ impl Point {
         }
         for kind in ["enter", "call", "invoke", "method"] {
             if let Some(name) = after(kind) {
+                if !is_name(name) {
+                    return Err(format!(
+                        "{text:?}: use the method name alone, with its class, such as \"PrintStream.println\", for the point where a thread enters it"
+                    ));
+                }
                 return Err(format!(
                     "{text:?}: use the method name alone, {name:?}, for the point where a thread enters it"
                 ));

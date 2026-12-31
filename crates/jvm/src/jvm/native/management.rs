@@ -176,16 +176,21 @@ impl Jvm {
                     }
                     "getAvailableProcessors()I" => self.native("java/lang/Runtime.availableProcessors()I")?,
                     // Null if there are none.
-                    "getVmArguments0()[Ljava/lang/String;" if self.given.is_empty() => vec![Const(0), ReturnValue],
-                    "getVmArguments0()[Ljava/lang/String;" => {
-                        let all = self.given.clone();
-                        let all: Vec<_> = (0..).zip(all.iter().map(String::as_str)).collect();
-                        self.texts(all.len() as i64, &all)
-                    }
+                    "getVmArguments0()[Ljava/lang/String;" => self.arguments_of_the_jvm(),
                     _ => return None,
                 }
             }
             _ => return None,
         })
+    }
+
+    /// The options that it was started with. Null if there are none.
+    pub(super) fn arguments_of_the_jvm(&mut self) -> Vec<Ins> {
+        if self.given.is_empty() {
+            return vec![Const(0), ReturnValue];
+        }
+        let all = self.given.clone();
+        let all: Vec<_> = (0..).zip(all.iter().map(String::as_str)).collect();
+        self.texts(all.len() as i64, &all)
     }
 }

@@ -1992,6 +1992,9 @@ pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
     found
 }
 
+/// What the JVM looks for on the stack to know who asks with which permissions.
+const PRIVILEGED: [&str; 2] = ["/AccessController.executePrivileged(", "/AccessController.doPrivileged("];
+
 fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
@@ -2009,7 +2012,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     }
     // Simple: the JVM looks for the frames of these.
     let looked_for = jvm.member_of(of).is_some_and(|m| m.reserved);
-    if looked_for || of.name.contains(".runWith(") {
+    if looked_for || PRIVILEGED.iter().chain(&[".runWith("]).any(|n| of.name.contains(n)) {
         return Ok(Fits::Not);
     }
     if of.code.is_empty() {

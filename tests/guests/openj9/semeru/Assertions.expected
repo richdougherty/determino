@@ -1,0 +1,9 @@
+this class: false, run: false
+the JDK's: false
+a loader's own: false
+on for all: true
+off for one: false true
+off for the package: true
+cleared: false false
+asked for null: null
+[;, a;b, [, a[, , ., [;, , [Lx, a..b, ], ,]

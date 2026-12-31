@@ -7,6 +7,9 @@
 
 pub(crate) mod agents;
 pub(crate) mod arithmetic;
+pub(crate) mod asks;
+mod assertions;
+mod choices;
 pub mod classfile;
 pub mod collect;
 pub mod collectors;
@@ -18,7 +21,7 @@ pub mod heap;
 pub mod image;
 pub(crate) mod instructions;
 pub mod intrinsics;
-mod launcher;
+pub mod launcher;
 pub mod layout;
 mod layout_openj9;
 pub mod libraries;
@@ -27,9 +30,11 @@ pub mod link;
 pub mod loaders;
 pub(crate) mod mains;
 pub mod modules;
+mod names;
 pub mod native;
 pub mod native_memory;
 pub(crate) mod nulls;
+pub(crate) mod privileges;
 pub(crate) mod resolve;
 pub mod safepoints;
 pub(crate) mod slots;
@@ -40,6 +45,7 @@ pub mod version;
 
 use crate::disk::system::System;
 use crate::guest::Stop;
+use crate::jvm::choices::Choices;
 use crate::jvm::classfile::ClassFile;
 use crate::jvm::collect::{Collects, GcPlan};
 use crate::jvm::compiled::Compiled;
@@ -147,10 +153,10 @@ pub struct Jvm {
     pub environment: Vec<String>,
     /// Where it was started.
     pub directory: String,
+    /// What the options switch on and off.
+    pub(crate) choices: Choices,
     /// What the system says of its user and of itself where that isn't as usual, by the names that the JDK has for it.
     pub here: BTreeMap<String, String>,
-    /// Are the assertions of the program's classes on?
-    pub(crate) asserts: bool,
     /// How many processors `Runtime` tells of. It is only what it says: whoever drives decides how many threads go on.
     pub processors: u32,
     /// The bytes of all objects but those that the last look for room found nobody can reach.
@@ -160,9 +166,6 @@ pub struct Jvm {
     /// See `collectors.rs`: which one was asked for, whether that of ZGC with generations, and what the collections did.
     pub(crate) chosen_collector: Option<String>,
     pub(crate) zgc_has_generations: bool,
-    /// An object's class stands in the word that its monitor is in, and so its header has 8 bytes. HotSpot's.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) compact_headers: bool,
     pub(crate) collected: collectors::Collected,
     /// How many OutOfMemoryErrors with a trace of their own are left; and after those the one for each message.
     pub(crate) errors: u8,
@@ -194,6 +197,8 @@ pub struct Jvm {
     pub(crate) options: Vec<(String, String)>,
     /// Its options as they were given.
     pub(crate) given: Vec<String>,
+    /// What else the `java` command is asked for, by its options.
+    pub(crate) asks: Vec<String>,
     /// In the order in which they were given.
     pub agents: Vec<agents::Agent>,
     /// New versions of classes that a thread has read, and that aren't the case yet.
@@ -225,6 +230,8 @@ pub struct Jvm {
     pub(crate) hostless: BTreeMap<u32, String>,
     /// The protection domains that classes were defined with.
     pub(crate) domains: BTreeMap<u32, i64>,
+    /// The one that all classes of the class path have, once one of them was asked for it.
+    pub(crate) class_paths_domain: i64,
     /// Who signed a class: an array.
     pub(crate) signers: BTreeMap<u32, i64>,
     /// By what names it: the method that a call through a method handle or an invokedynamic goes to, and an object that
@@ -236,10 +243,6 @@ pub struct Jvm {
     pub(crate) failures: BTreeMap<u32, i64>,
     /// Which of the program's classes have been looked at, and for those where that goes on, how far it is.
     pub(crate) checked: BTreeSet<u32>,
-    /// `--enable-preview`.
-    pub(crate) previews: bool,
-    /// `-XX:-BytecodeVerificationRemote`: they aren't.
-    pub(crate) verifies: bool,
     pub(crate) checks: BTreeMap<u32, (crate::jvm::verify::Checked, usize)>,
     /// By class and constant: those that the JDK's code made.
     pub(crate) resolved: BTreeMap<u64, i64>,
@@ -547,13 +550,11 @@ impl Jvm {
             environment: Vec::new(),
             directory: "/".into(),
             here: BTreeMap::new(),
-            asserts: false,
             processors: 4,
             used: 0,
             most_used: 0,
             chosen_collector: None,
             zgc_has_generations: false,
-            compact_headers: flavour == Flavour::HotSpot && version.compact_headers == Some(true),
             collected: Default::default(),
             errors: crate::jvm::limits::ERRORS,
             last_errors: BTreeMap::new(),
@@ -575,6 +576,7 @@ impl Jvm {
             modules: Default::default(),
             options: Vec::new(),
             given: Vec::new(),
+            asks: Vec::new(),
             agents: Vec::new(),
             changes: BTreeMap::new(),
             originals: BTreeMap::new(),
@@ -589,6 +591,8 @@ impl Jvm {
             walks: BTreeMap::new(),
             hostless: BTreeMap::new(),
             domains: BTreeMap::new(),
+            choices: Choices::of(flavour, version),
+            class_paths_domain: 0,
             signers: BTreeMap::new(),
             linked: BTreeMap::new(),
             unlinked: vec![],
@@ -596,8 +600,6 @@ impl Jvm {
             versions: BTreeMap::new(),
             failures: BTreeMap::new(),
             checked: BTreeSet::new(),
-            previews: false,
-            verifies: true,
             checks: BTreeMap::new(),
             resolved: BTreeMap::new(),
             threads: BTreeMap::new(),

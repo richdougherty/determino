@@ -361,3 +361,54 @@ fn without_an_option_the_collector_hangs_on_how_many_processors_there_are() {
     assert_eq!(pools(jdk.clone(), &[], 1), real_pools("21-Serial"));
     assert_eq!(pools(jdk, &["-XX:+UseZGC", "-XX:+ZGenerational"], 1), real_pools("21-ZGenerational"));
 }
+
+/// What a program sees of the options in its start script, held against real JDKs' 21 of both kinds (a machine of 8 GB aside).
+#[test]
+fn options_of_a_start_script() {
+    let says = |jvm: &str, options: &[&str], how: &str| {
+        let mut w = from_the_start(CLASSES, "Tunes", Memory::plain());
+        let m = &mut w.machines[0];
+        m.set_jvm(jvm).unwrap();
+        options.iter().for_each(|o| m.add_option(o).unwrap());
+        m.set_arguments(&[how.into()]);
+        w.run(&Run::default()).unwrap();
+        (w.console(0).to_string(), w.machines[0].processes[0].ended)
+    };
+    let usual = |gcs: u32| {
+        format!(
+            "4 processors, 3 in the common pool\n2048 MB at most\ncollections: {gcs}\nthe program's own\n\
+             caught: Java heap space\nhook\n"
+        )
+    };
+    let small = "1 processors, 1 in the common pool\n64 MB at most\ncollections: 0\nthe program's own\n";
+    let exits = ["-XX:ActiveProcessorCount=1", "-XX:+DisableExplicitGC", "-Xmx64m", "-XX:+ExitOnOutOfMemoryError"];
+    let shares = ["-XX:MaxRAM=1g", "-XX:MaxRAMPercentage=10", "-XX:ActiveProcessorCount=7", "-XX:MaxGCPauseMillis=5"];
+    let hotspots = format!("{small}Terminating due to java.lang.OutOfMemoryError: Java heap space\n");
+    for (jvm, gcs, exited, share) in [("hotspot", 1, &*hotspots, 102), ("openj9", 2, small, 819)] {
+        assert_eq!(says(jvm, &[], "full"), (usual(gcs), Some(0)));
+        assert_eq!(says(jvm, &exits, "full"), (exited.into(), Some(3)));
+        let shared = format!("7 processors, 6 in the common pool\n{share} MB at most\n");
+        assert!(says(jvm, &shares, "").0.starts_with(&shared), "{jvm}");
+    }
+    let refused = |jvm: &str, option: &str| {
+        let mut w = from_the_start(CLASSES, "Tunes", Memory::plain());
+        w.machines[0].set_jvm(jvm).unwrap();
+        w.machines[0].add_option(option).unwrap_err()
+    };
+    let wrong = "Improperly specified VM option 'MaxRAMPercentage=150'";
+    assert_eq!(refused("hotspot", "-XX:MaxRAMPercentage=150"), wrong);
+    assert_eq!(refused("hotspot", "-Xquickstart"), "not an option that this JVM has: -Xquickstart");
+    assert_eq!(refused("openj9", "-Xlog:gc"), "not modelled, or not an option of this JVM: -Xlog:gc");
+}
+
+/// Another JVM that a program starts tells its version, or compiles a source file and runs it.
+#[test]
+fn a_started_jvm_tells_its_version_and_runs_a_source_file() {
+    let mut w = from_the_start(CLASSES, "Tunes", Memory::plain());
+    w.machines[0].set_arguments(&["starts".into()]);
+    w.run(&Run::default()).unwrap();
+    let from = "Hello.java: 0 hello from source\n";
+    let absent = "Absent.java: 1 Error: Could not find or load main class Absent.java\n";
+    let first = "-version: 0 openjdk version \"V\" D\n--version: 0 openjdk V D\n";
+    assert_eq!(w.console(0), format!("{first}{from}{from}{absent}"));
+}

@@ -1,26 +1,112 @@
 //! The command `java`, when a program on the machine starts it.
 
 use crate::disk::{letters, Disk, Place};
+use crate::jvm::asks::ends;
 use crate::jvm::Jvm;
 
 /// Of the options that say how a JVM does its work: these change nothing here.
-const NOTHING: [&str; 12] = [
+const NOTHING: [&str; 9] = [
     "-server",
-    "-Xms",
-    "-Xshare:",
     "-Xint",
+    "-Xmixed",
+    "-Xcomp",
     "-Xbatch",
+    "-Xnoclassgc",
+    "-Xdebug",
     "-XX:+UnlockExperimentalVMOptions",
-    "-XX:TieredStopAtLevel=",
-    "-XX:+TieredCompilation",
-    "-XX:-TieredCompilation",
-    "-XX:MaxMetaspaceSize=",
-    "-XX:+HeapDumpOnOutOfMemoryError",
-    "-XX:-HeapDumpOnOutOfMemoryError",
+    "-XX:+UseCompressedOops",
 ];
 
+/// The same, and only OpenJ9 has them.
+const NOTHING_TO_OPENJ9: [&str; 8] = [
+    "-Xaggressive",
+    "-Xcompressedrefs",
+    "-Xdump:",
+    "-Xgcthreads",
+    "-Xquickstart",
+    "-Xscmx",
+    "-Xshareclasses",
+    "-Xtune:",
+];
+
+/// The same, switched on by `-XX:+` or off by `-XX:-`.
+const IDLE_SWITCHES: [&str; 20] = [
+    "AlwaysPreTouch",
+    "BackgroundCompilation",
+    "CreateCoredumpOnCrash",
+    "G1UseAdaptiveIHOP",
+    "HeapDumpOnOutOfMemoryError",
+    "OmitStackTraceInFastThrow",
+    "ParallelRefProcEnabled",
+    "PerfDisableSharedMem",
+    "PreserveFramePointer",
+    "ScavengeBeforeFullGC",
+    "SegmentedCodeCache",
+    "TieredCompilation",
+    "UseAdaptiveSizePolicy",
+    "UseCodeCacheFlushing",
+    "UseContainerSupport",
+    "UseDynamicNumberOfGCThreads",
+    "UseNUMA",
+    "UsePerfData",
+    "UseStringDeduplication",
+    "UseTransparentHugePages",
+];
+
+/// The same with a value, `-XX:NAME=VALUE`.
+const IDLE_VALUES: [&str; 32] = [
+    "CICompilerCount",
+    "CompileThreshold",
+    "CompressedClassSpaceSize",
+    "ConcGCThreads",
+    "ErrorFile",
+    "G1HeapRegionSize",
+    "G1HeapWastePercent",
+    "G1MaxNewSizePercent",
+    "G1MixedGCCountTarget",
+    "G1NewSizePercent",
+    "G1ReservePercent",
+    "GCPauseIntervalMillis",
+    "GCTimeRatio",
+    "HeapDumpPath",
+    "InitialCodeCacheSize",
+    "InitialHeapSize",
+    "InitialRAMPercentage",
+    "InitiatingHeapOccupancyPercent",
+    "MaxGCPauseMillis",
+    "MaxHeapFreeRatio",
+    "MaxMetaspaceSize",
+    "MaxTenuringThreshold",
+    "MetaspaceSize",
+    "MinHeapFreeRatio",
+    "MinRAMPercentage",
+    "NewRatio",
+    "ParallelGCThreads",
+    "ReservedCodeCacheSize",
+    "SoftRefLRUPolicyMSPerMB",
+    "StringTableSize",
+    "SurvivorRatio",
+    "TieredStopAtLevel",
+];
+
+/// These two are read where they matter: see [`Jvm::is_given`].
+const SWITCHES: [&str; 2] = ["DisableExplicitGC", "ExitOnOutOfMemoryError"];
+
 pub(crate) fn does_nothing(option: &str) -> bool {
-    NOTHING.iter().any(|n| option.starts_with(n))
+    let is_one_of = |names: &[&str], name: &str| names.contains(&name);
+    match option.strip_prefix("-XX:") {
+        Some(o)
+            if o.starts_with(['+', '-']) && (is_one_of(&IDLE_SWITCHES, &o[1..]) || is_one_of(&SWITCHES, &o[1..])) =>
+        {
+            true
+        }
+        Some(o) if o.split_once('=').is_some_and(|(name, _)| is_one_of(&IDLE_VALUES, name)) => true,
+        _ => NOTHING.contains(&option) || ["-Xms", "-Xshare:"].iter().any(|n| option.starts_with(n)),
+    }
+}
+
+pub(crate) fn does_nothing_to_openj9(option: &str) -> bool {
+    NOTHING_TO_OPENJ9.iter().any(|n| option.starts_with(n))
 }
 
 /// A number of bytes as `-Xmx` has it: `64m`.
@@ -68,6 +154,32 @@ fn fits(name: &[char], pattern: &[char]) -> bool {
     }
 }
 
+/// The JDK's other programs: each starts a JVM with these words before its own. Those that look into another JVM aren't here.
+const TOOLS: [(&str, &str, &[&str]); 12] = [
+    ("jar", "jdk.jartool/sun.tools.jar.Main", &[]),
+    ("jarsigner", "jdk.jartool/sun.security.tools.jarsigner.Main", &[]),
+    ("javac", "jdk.compiler/com.sun.tools.javac.Main", &["--add-modules=ALL-DEFAULT"]),
+    ("javadoc", "jdk.javadoc/jdk.javadoc.internal.tool.Main", &["--add-modules=ALL-DEFAULT"]),
+    ("javap", "jdk.jdeps/com.sun.tools.javap.Main", &[]),
+    ("jdeprscan", "jdk.jdeps/com.sun.tools.jdeprscan.Main", &[]),
+    ("jdeps", "jdk.jdeps/com.sun.tools.jdeps.Main", &[]),
+    ("jimage", "jdk.jlink/jdk.tools.jimage.Main", &[]),
+    ("jlink", "jdk.jlink/jdk.tools.jlink.internal.Main", &["--add-modules=ALL-DEFAULT"]),
+    ("jmod", "jdk.jlink/jdk.tools.jmod.Main", &[]),
+    ("keytool", "java.base/sun.security.tools.keytool.Main", &[]),
+    ("serialver", "jdk.compiler/sun.tools.serialver.SerialVer", &[]),
+];
+
+/// The words for `java` that the tool of this name begins with; a word of its own that begins with `-J` is for that too.
+pub fn tool(name: &str, words: Vec<(String, bool)>) -> Option<Vec<(String, bool)>> {
+    let (_, main, first) = TOOLS.iter().find(|t| t.0 == name)?;
+    let (of_java, own): (Vec<_>, Vec<_>) = words.into_iter().partition(|w| w.0.starts_with("-J"));
+    let of_java = of_java.into_iter().map(|(w, is)| (w[2..].to_string(), is));
+    let plain = |w: &str| (w.to_string(), false);
+    let first = first.iter().copied().map(plain);
+    Some(first.chain(of_java).chain([plain("-m"), plain(main)]).chain(own).collect())
+}
+
 impl Jvm {
     /// The JVM that these words after `java` start, of the same JDK as this one. With each word, whether it stands for names
     /// on the disk: on Windows `java.exe` looks for those itself.
@@ -103,9 +215,15 @@ impl Jvm {
         let mut options = Vec::new();
         let mut left = words.iter();
         let mut words = left.by_ref().map(|w| &*w.0);
-        let (mut is_jar, mut modules, mut is_module) = (false, None, false);
+        let (mut is_jar, mut modules, mut is_module, mut tells) = (false, None, false, false);
         let main = loop {
-            let Some(word) = words.next() else { return Err("not emulated: java without a main class".into()) };
+            let Some(word) = words.next() else {
+                if tells {
+                    break "";
+                }
+                return Err("not emulated: java without a main class".into());
+            };
+            tells |= ends(word);
             let mut value = || words.next().ok_or(format!("not emulated: java {word} without what it is about"));
             match word {
                 "-jar" => {
@@ -120,6 +238,12 @@ impl Jvm {
                 "-p" | "--module-path" => modules = Some(value()?.to_string()),
                 "--add-exports" | "--add-opens" | "--add-reads" | "--add-modules" | "--enable-native-access" => {
                     options.push(format!("{word}={}", value()?));
+                }
+                "--source" => options.push(format!("-Djdk.internal.javac.source={}", value()?)),
+                "-d" | "--describe-module" => options.push(format!("--describe-module={}", value()?)),
+                "-version" => {
+                    options.push(word.into());
+                    break "";
                 }
                 _ if !word.starts_with('-') => break word,
                 _ => match (
@@ -138,6 +262,19 @@ impl Jvm {
             }
         };
         let main = if is_jar { here(main)? } else { main.to_string() };
+        let is_there = |name: &str| {
+            let name = here(name).unwrap_or_default();
+            let at = if is_windows { crate::disk::windows::inside(directory) } else { Ok(directory.into()) };
+            let whole = if name.starts_with('/') { name } else { format!("{}/{name}", at.unwrap_or_default()) };
+            matches!(disk.find(&whole), Ok(Place::Node(_)))
+        };
+        let is_source = !is_jar
+            && !is_module
+            && ((main.ends_with(".java") && is_there(&main))
+                || options.iter().any(|o| o.starts_with("-Djdk.internal.javac.source=")));
+        if is_source {
+            options.push("--source-launcher".into());
+        }
         if is_windows {
             path = path.split(';').map(here).collect::<Result<Vec<_>, _>>()?.join(":");
         }
@@ -165,12 +302,14 @@ impl Jvm {
         if is_module {
             new.is_module(&main);
         }
-        new.arguments = left
-            .flat_map(|(word, is_wild)| match is_wild {
-                true => matching(word, &at, disk).unwrap_or(vec![word.clone()]),
-                false => vec![word.clone()],
-            })
-            .collect();
+        if is_source {
+            new.arguments.push(main);
+        }
+        let arguments = left.flat_map(|(word, is_wild)| match is_wild {
+            true => matching(word, &at, disk).unwrap_or(vec![word.clone()]),
+            false => vec![word.clone()],
+        });
+        new.arguments.extend(arguments);
         new.environment = environment.to_vec();
         new.directory = directory.into();
         Ok(new)

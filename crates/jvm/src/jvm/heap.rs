@@ -123,7 +123,7 @@ impl Jvm {
 
     /// Compact headers are as long as those of 32 bits.
     fn own_width(&self) -> Width {
-        if self.compact_headers {
+        if self.choices.compact_headers {
             Width::Bits32
         } else {
             self.width
@@ -268,7 +268,11 @@ impl Jvm {
             Kind::Statics => field(&c.statics, &name),
             Kind::Raw => Some(("the next thread's id".into(), o.at + OUTSIDE as u64, Some(Element::Wide))),
             Kind::Bytes(_) => element(Element::Byte, OUTSIDE),
-            Kind::Array(_) => element(c.each, self.first(c.each) as u32),
+            // What is after the last element is padding.
+            Kind::Array(n) => {
+                let first = self.first(c.each) as u32;
+                element(c.each, first).filter(|_| from < first + n * c.each.size() as u32)
+            }
             _ => field(&c.fields, &format!("{name}@{}", o.at)),
         };
         found.or(Some((own, o.at, None)))

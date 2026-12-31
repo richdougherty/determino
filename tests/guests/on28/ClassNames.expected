@@ -1,0 +1,966 @@
+nothing, a: defined V
+class, a: defined V
+class, : java.lang.ClassFormatError: Illegal class name "" in class file V
+class, a.b: java.lang.ClassFormatError: Illegal class name "a.b" in class file V
+class, a;b: java.lang.ClassFormatError: Illegal class name "a;b" in class file V
+class, a[b: java.lang.ClassFormatError: Illegal class name "a[b" in class file V
+class, a/b: defined V
+class, /a: java.lang.ClassFormatError: Illegal class name "/a" in class file V
+class, a/: java.lang.ClassFormatError: Illegal class name "a/" in class file V
+class, a//b: java.lang.ClassFormatError: Illegal class name "a//b" in class file V
+class, <a: defined V
+class, a>: defined V
+class, <init>: defined V
+class, <clinit>: defined V
+class, a b: defined V
+class, 1: defined V
+class, e': defined V
+class, [I: defined V
+class, [: java.lang.ClassFormatError: Illegal class name "[" in class file V
+class, [Lb;: defined V
+class, [Lb: java.lang.ClassFormatError: Illegal class name "[Lb" in class file V
+class, [b: java.lang.ClassFormatError: Illegal class name "[b" in class file V
+class, [V: java.lang.ClassFormatError: Illegal class name "[V" in class file V
+class, [[...I: java.lang.ClassFormatError: Array type descriptor has more than 255 dimensions in class file V
+class, a before 5: defined V
+class, 1 before 5: java.lang.ClassFormatError: Illegal class name "1" in class file V
+class, a b before 5: java.lang.ClassFormatError: Illegal class name "a b" in class file V
+class, a-b before 5: java.lang.ClassFormatError: Illegal class name "a-b" in class file V
+class, a/b before 5: defined V
+class, a//b before 5: java.lang.ClassFormatError: Illegal class name "a//b" in class file V
+class,  before 5: java.lang.ClassFormatError: Illegal class name "" in class file V
+class, [La-b; before 5: java.lang.ClassFormatError: Illegal class name "[La-b;" in class file V
+class, <a before 5: java.lang.ClassFormatError: Illegal class name "<a" in class file V
+name and type, a: defined V
+name and type, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+name and type, a.b: java.lang.ClassFormatError: Illegal field name "a.b" in class V
+name and type, a;b: java.lang.ClassFormatError: Illegal field name "a;b" in class V
+name and type, a[b: java.lang.ClassFormatError: Illegal field name "a[b" in class V
+name and type, a/b: java.lang.ClassFormatError: Illegal field name "a/b" in class V
+name and type, /a: java.lang.ClassFormatError: Illegal field name "/a" in class V
+name and type, a/: java.lang.ClassFormatError: Illegal field name "a/" in class V
+name and type, a//b: java.lang.ClassFormatError: Illegal field name "a//b" in class V
+name and type, <a: defined V
+name and type, a>: defined V
+name and type, <init>: defined V
+name and type, <clinit>: defined V
+name and type, a b: defined V
+name and type, 1: defined V
+name and type, e': defined V
+name and type, [I: java.lang.ClassFormatError: Illegal field name "[I" in class V
+name and type, [: java.lang.ClassFormatError: Illegal field name "[" in class V
+name and type, [Lb;: java.lang.ClassFormatError: Illegal field name "[Lb;" in class V
+name and type, [Lb: java.lang.ClassFormatError: Illegal field name "[Lb" in class V
+name and type, [b: java.lang.ClassFormatError: Illegal field name "[b" in class V
+name and type, [V: java.lang.ClassFormatError: Illegal field name "[V" in class V
+name and type, [[...I: java.lang.ClassFormatError: Illegal field name "[[...I" in class V
+name and type, I of m: defined V
+name and type,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+name and type, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+name and type, Lb; of m: defined V
+name and type, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+name and type, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+name and type, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+name and type, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+name and type, [I of m: defined V
+name and type, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+name and type, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+name and type, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+name and type, ()V of m: defined V
+name and type, ()V of <init>: defined V
+name and type, ()V of <clinit>: defined V
+name and type, ()I of m: defined V
+name and type, ()I of <init>: defined V
+name and type, ()I of <clinit>: defined V
+name and type, (I)V of m: defined V
+name and type, (I)V of <init>: defined V
+name and type, (I)V of <clinit>: defined V
+name and type, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+name and type, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+name and type, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+name and type, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+name and type, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+name and type, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+name and type, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+name and type, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+name and type, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+name and type, (La;[J)[La/b; of m: defined V
+name and type, (La;[J)[La/b; of <init>: defined V
+name and type, (La;[J)[La/b; of <clinit>: defined V
+name and type, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+name and type, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+name and type, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+name and type, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+name and type, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+name and type, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+name and type, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+name and type, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+name and type, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+name and type, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+name and type, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+name and type, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+name and type, (JJ...)V of m: defined V
+name and type, (JJ...)V of <init>: defined V
+name and type, (JJ...)V of <clinit>: defined V
+name and type, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+name and type, a before 5: defined V
+name and type, 1 before 5: java.lang.ClassFormatError: Illegal field name "1" in class V
+name and type, a b before 5: java.lang.ClassFormatError: Illegal field name "a b" in class V
+name and type, a-b before 5: java.lang.ClassFormatError: Illegal field name "a-b" in class V
+name and type, a/b before 5: java.lang.ClassFormatError: Illegal field name "a/b" in class V
+name and type, a//b before 5: java.lang.ClassFormatError: Illegal field name "a//b" in class V
+name and type,  before 5: java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+name and type, [La-b; before 5: java.lang.ClassFormatError: Illegal field name "[La-b;" in class V
+name and type, <a before 5: java.lang.ClassFormatError: Illegal field name "<a" in class V
+field, a: defined V
+field, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+field, a.b: java.lang.ClassFormatError: Illegal field name "a.b" in class V
+field, a;b: java.lang.ClassFormatError: Illegal field name "a;b" in class V
+field, a[b: java.lang.ClassFormatError: Illegal field name "a[b" in class V
+field, a/b: java.lang.ClassFormatError: Illegal field name "a/b" in class V
+field, /a: java.lang.ClassFormatError: Illegal field name "/a" in class V
+field, a/: java.lang.ClassFormatError: Illegal field name "a/" in class V
+field, a//b: java.lang.ClassFormatError: Illegal field name "a//b" in class V
+field, <a: defined V
+field, a>: defined V
+field, <init>: defined V
+field, <clinit>: defined V
+field, a b: defined V
+field, 1: defined V
+field, e': defined V
+field, [I: java.lang.ClassFormatError: Illegal field name "[I" in class V
+field, [: java.lang.ClassFormatError: Illegal field name "[" in class V
+field, [Lb;: java.lang.ClassFormatError: Illegal field name "[Lb;" in class V
+field, [Lb: java.lang.ClassFormatError: Illegal field name "[Lb" in class V
+field, [b: java.lang.ClassFormatError: Illegal field name "[b" in class V
+field, [V: java.lang.ClassFormatError: Illegal field name "[V" in class V
+field, [[...I: java.lang.ClassFormatError: Illegal field name "[[...I" in class V
+field, I of m: defined V
+field,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+field, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+field, Lb; of m: defined V
+field, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+field, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+field, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+field, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+field, [I of m: defined V
+field, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+field, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+field, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+field, ()V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "()V"
+field, ()V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "()V"
+field, ()V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "()V"
+field, ()I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "()I"
+field, ()I of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "()I"
+field, ()I of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "()I"
+field, (I)V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(I)V"
+field, (I)V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(I)V"
+field, (I)V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(I)V"
+field, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+field, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+field, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+field, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+field, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+field, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+field, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+field, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+field, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+field, (La;[J)[La/b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(La;[J)[La/b;"
+field, (La;[J)[La/b; of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(La;[J)[La/b;"
+field, (La;[J)[La/b; of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(La;[J)[La/b;"
+field, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+field, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+field, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+field, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+field, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+field, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+field, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+field, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+field, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+field, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+field, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+field, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+field, (JJ...)V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(JJ...)V"
+field, (JJ...)V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(JJ...)V"
+field, (JJ...)V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(JJ...)V"
+field, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+field, a before 5: defined V
+field, 1 before 5: java.lang.ClassFormatError: Illegal field name "1" in class V
+field, a b before 5: java.lang.ClassFormatError: Illegal field name "a b" in class V
+field, a-b before 5: java.lang.ClassFormatError: Illegal field name "a-b" in class V
+field, a/b before 5: java.lang.ClassFormatError: Illegal field name "a/b" in class V
+field, a//b before 5: java.lang.ClassFormatError: Illegal field name "a//b" in class V
+field,  before 5: java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+field, [La-b; before 5: java.lang.ClassFormatError: Illegal field name "[La-b;" in class V
+field, <a before 5: java.lang.ClassFormatError: Illegal field name "<a" in class V
+method, a: defined V
+method, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+method, a.b: java.lang.ClassFormatError: Illegal method name "a.b" in class V
+method, a;b: java.lang.ClassFormatError: Illegal method name "a;b" in class V
+method, a[b: java.lang.ClassFormatError: Illegal method name "a[b" in class V
+method, a/b: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+method, /a: java.lang.ClassFormatError: Illegal method name "/a" in class V
+method, a/: java.lang.ClassFormatError: Illegal method name "a/" in class V
+method, a//b: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+method, <a: java.lang.ClassFormatError: Illegal method name "<a" in class V
+method, a>: java.lang.ClassFormatError: Illegal method name "a>" in class V
+method, <init>: defined V
+method, <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+method, a b: defined V
+method, 1: defined V
+method, e': defined V
+method, [I: java.lang.ClassFormatError: Illegal method name "[I" in class V
+method, [: java.lang.ClassFormatError: Illegal method name "[" in class V
+method, [Lb;: java.lang.ClassFormatError: Illegal method name "[Lb;" in class V
+method, [Lb: java.lang.ClassFormatError: Illegal method name "[Lb" in class V
+method, [b: java.lang.ClassFormatError: Illegal method name "[b" in class V
+method, [V: java.lang.ClassFormatError: Illegal method name "[V" in class V
+method, [[...I: java.lang.ClassFormatError: Illegal method name "[[...I" in class V
+method, I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "I"
+method,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+method, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+method, Lb; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "Lb;"
+method, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+method, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+method, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+method, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+method, [I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[I"
+method, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+method, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+method, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+method, ()V of m: defined V
+method, ()V of <init>: defined V
+method, ()V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+method, ()I of m: defined V
+method, ()I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()I"
+method, ()I of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+method, (I)V of m: defined V
+method, (I)V of <init>: defined V
+method, (I)V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+method, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+method, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+method, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+method, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+method, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+method, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+method, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+method, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+method, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+method, (La;[J)[La/b; of m: defined V
+method, (La;[J)[La/b; of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(La;[J)[La/b;"
+method, (La;[J)[La/b; of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+method, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+method, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+method, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+method, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+method, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+method, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+method, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+method, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+method, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+method, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+method, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+method, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+method, (JJ...)V of m: defined V
+method, (JJ...)V of <init>: defined V
+method, (JJ...)V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+method, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+method, a before 5: java.lang.ClassFormatError: Method "a" in class V has illegal signature "(La-b;)V"
+method, 1 before 5: java.lang.ClassFormatError: Illegal method name "1" in class V
+method, a b before 5: java.lang.ClassFormatError: Illegal method name "a b" in class V
+method, a-b before 5: java.lang.ClassFormatError: Illegal method name "a-b" in class V
+method, a/b before 5: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+method, a//b before 5: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+method,  before 5: java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+method, [La-b; before 5: java.lang.ClassFormatError: Illegal method name "[La-b;" in class V
+method, <a before 5: java.lang.ClassFormatError: Illegal method name "<a" in class V
+interface method, a: defined V
+interface method, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+interface method, a.b: java.lang.ClassFormatError: Illegal method name "a.b" in class V
+interface method, a;b: java.lang.ClassFormatError: Illegal method name "a;b" in class V
+interface method, a[b: java.lang.ClassFormatError: Illegal method name "a[b" in class V
+interface method, a/b: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+interface method, /a: java.lang.ClassFormatError: Illegal method name "/a" in class V
+interface method, a/: java.lang.ClassFormatError: Illegal method name "a/" in class V
+interface method, a//b: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+interface method, <a: java.lang.ClassFormatError: Illegal method name "<a" in class V
+interface method, a>: java.lang.ClassFormatError: Illegal method name "a>" in class V
+interface method, <init>: defined V
+interface method, <clinit>: defined V
+interface method, a b: defined V
+interface method, 1: defined V
+interface method, e': defined V
+interface method, [I: java.lang.ClassFormatError: Illegal method name "[I" in class V
+interface method, [: java.lang.ClassFormatError: Illegal method name "[" in class V
+interface method, [Lb;: java.lang.ClassFormatError: Illegal method name "[Lb;" in class V
+interface method, [Lb: java.lang.ClassFormatError: Illegal method name "[Lb" in class V
+interface method, [b: java.lang.ClassFormatError: Illegal method name "[b" in class V
+interface method, [V: java.lang.ClassFormatError: Illegal method name "[V" in class V
+interface method, [[...I: java.lang.ClassFormatError: Illegal method name "[[...I" in class V
+interface method, I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "I"
+interface method,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+interface method, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+interface method, Lb; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "Lb;"
+interface method, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+interface method, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+interface method, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+interface method, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+interface method, [I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[I"
+interface method, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+interface method, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+interface method, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+interface method, ()V of m: defined V
+interface method, ()V of <init>: defined V
+interface method, ()V of <clinit>: defined V
+interface method, ()I of m: defined V
+interface method, ()I of <init>: defined V
+interface method, ()I of <clinit>: defined V
+interface method, (I)V of m: defined V
+interface method, (I)V of <init>: defined V
+interface method, (I)V of <clinit>: defined V
+interface method, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+interface method, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+interface method, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+interface method, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+interface method, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+interface method, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+interface method, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+interface method, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+interface method, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+interface method, (La;[J)[La/b; of m: defined V
+interface method, (La;[J)[La/b; of <init>: defined V
+interface method, (La;[J)[La/b; of <clinit>: defined V
+interface method, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+interface method, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+interface method, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+interface method, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+interface method, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+interface method, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+interface method, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+interface method, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+interface method, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+interface method, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+interface method, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+interface method, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+interface method, (JJ...)V of m: defined V
+interface method, (JJ...)V of <init>: defined V
+interface method, (JJ...)V of <clinit>: defined V
+interface method, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+interface method, a before 5: java.lang.ClassFormatError: Method "a" in class V has illegal signature "(La-b;)V"
+interface method, 1 before 5: java.lang.ClassFormatError: Illegal method name "1" in class V
+interface method, a b before 5: java.lang.ClassFormatError: Illegal method name "a b" in class V
+interface method, a-b before 5: java.lang.ClassFormatError: Illegal method name "a-b" in class V
+interface method, a/b before 5: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+interface method, a//b before 5: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+interface method,  before 5: java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+interface method, [La-b; before 5: java.lang.ClassFormatError: Illegal method name "[La-b;" in class V
+interface method, <a before 5: java.lang.ClassFormatError: Illegal method name "<a" in class V
+invokedynamic, a: defined V
+invokedynamic, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+invokedynamic, a.b: java.lang.ClassFormatError: Illegal method name "a.b" in class V
+invokedynamic, a;b: java.lang.ClassFormatError: Illegal method name "a;b" in class V
+invokedynamic, a[b: java.lang.ClassFormatError: Illegal method name "a[b" in class V
+invokedynamic, a/b: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+invokedynamic, /a: java.lang.ClassFormatError: Illegal method name "/a" in class V
+invokedynamic, a/: java.lang.ClassFormatError: Illegal method name "a/" in class V
+invokedynamic, a//b: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+invokedynamic, <a: java.lang.ClassFormatError: Illegal method name "<a" in class V
+invokedynamic, a>: java.lang.ClassFormatError: Illegal method name "a>" in class V
+invokedynamic, <init>: defined V
+invokedynamic, <clinit>: defined V
+invokedynamic, a b: defined V
+invokedynamic, 1: defined V
+invokedynamic, e': defined V
+invokedynamic, [I: java.lang.ClassFormatError: Illegal method name "[I" in class V
+invokedynamic, [: java.lang.ClassFormatError: Illegal method name "[" in class V
+invokedynamic, [Lb;: java.lang.ClassFormatError: Illegal method name "[Lb;" in class V
+invokedynamic, [Lb: java.lang.ClassFormatError: Illegal method name "[Lb" in class V
+invokedynamic, [b: java.lang.ClassFormatError: Illegal method name "[b" in class V
+invokedynamic, [V: java.lang.ClassFormatError: Illegal method name "[V" in class V
+invokedynamic, [[...I: java.lang.ClassFormatError: Illegal method name "[[...I" in class V
+invokedynamic, I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "I"
+invokedynamic,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+invokedynamic, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+invokedynamic, Lb; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "Lb;"
+invokedynamic, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+invokedynamic, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+invokedynamic, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+invokedynamic, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+invokedynamic, [I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[I"
+invokedynamic, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+invokedynamic, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+invokedynamic, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+invokedynamic, ()V of m: defined V
+invokedynamic, ()V of <init>: defined V
+invokedynamic, ()V of <clinit>: defined V
+invokedynamic, ()I of m: defined V
+invokedynamic, ()I of <init>: defined V
+invokedynamic, ()I of <clinit>: defined V
+invokedynamic, (I)V of m: defined V
+invokedynamic, (I)V of <init>: defined V
+invokedynamic, (I)V of <clinit>: defined V
+invokedynamic, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+invokedynamic, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+invokedynamic, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+invokedynamic, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+invokedynamic, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+invokedynamic, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+invokedynamic, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+invokedynamic, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+invokedynamic, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+invokedynamic, (La;[J)[La/b; of m: defined V
+invokedynamic, (La;[J)[La/b; of <init>: defined V
+invokedynamic, (La;[J)[La/b; of <clinit>: defined V
+invokedynamic, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+invokedynamic, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+invokedynamic, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+invokedynamic, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+invokedynamic, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+invokedynamic, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+invokedynamic, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+invokedynamic, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+invokedynamic, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+invokedynamic, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+invokedynamic, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+invokedynamic, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+invokedynamic, (JJ...)V of m: defined V
+invokedynamic, (JJ...)V of <init>: defined V
+invokedynamic, (JJ...)V of <clinit>: defined V
+invokedynamic, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+invokedynamic, a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic, 1 before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic, a b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic, a-b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic, a/b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic, a//b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic,  before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic, [La-b; before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+invokedynamic, <a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+dynamic, a: defined V
+dynamic, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+dynamic, a.b: java.lang.ClassFormatError: Illegal field name "a.b" in class V
+dynamic, a;b: java.lang.ClassFormatError: Illegal field name "a;b" in class V
+dynamic, a[b: java.lang.ClassFormatError: Illegal field name "a[b" in class V
+dynamic, a/b: java.lang.ClassFormatError: Illegal field name "a/b" in class V
+dynamic, /a: java.lang.ClassFormatError: Illegal field name "/a" in class V
+dynamic, a/: java.lang.ClassFormatError: Illegal field name "a/" in class V
+dynamic, a//b: java.lang.ClassFormatError: Illegal field name "a//b" in class V
+dynamic, <a: defined V
+dynamic, a>: defined V
+dynamic, <init>: defined V
+dynamic, <clinit>: defined V
+dynamic, a b: defined V
+dynamic, 1: defined V
+dynamic, e': defined V
+dynamic, [I: java.lang.ClassFormatError: Illegal field name "[I" in class V
+dynamic, [: java.lang.ClassFormatError: Illegal field name "[" in class V
+dynamic, [Lb;: java.lang.ClassFormatError: Illegal field name "[Lb;" in class V
+dynamic, [Lb: java.lang.ClassFormatError: Illegal field name "[Lb" in class V
+dynamic, [b: java.lang.ClassFormatError: Illegal field name "[b" in class V
+dynamic, [V: java.lang.ClassFormatError: Illegal field name "[V" in class V
+dynamic, [[...I: java.lang.ClassFormatError: Illegal field name "[[...I" in class V
+dynamic, I of m: defined V
+dynamic,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+dynamic, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+dynamic, Lb; of m: defined V
+dynamic, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+dynamic, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+dynamic, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+dynamic, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+dynamic, [I of m: defined V
+dynamic, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+dynamic, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+dynamic, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+dynamic, ()V of m: java.lang.ClassFormatError: CONSTANT_Dynamic "m" in class V has illegal signature "()V"
+dynamic, ()V of <init>: java.lang.ClassFormatError: CONSTANT_Dynamic "<init>" in class V has illegal signature "()V"
+dynamic, ()V of <clinit>: java.lang.ClassFormatError: CONSTANT_Dynamic "<clinit>" in class V has illegal signature "()V"
+dynamic, ()I of m: java.lang.ClassFormatError: CONSTANT_Dynamic "m" in class V has illegal signature "()I"
+dynamic, ()I of <init>: java.lang.ClassFormatError: CONSTANT_Dynamic "<init>" in class V has illegal signature "()I"
+dynamic, ()I of <clinit>: java.lang.ClassFormatError: CONSTANT_Dynamic "<clinit>" in class V has illegal signature "()I"
+dynamic, (I)V of m: java.lang.ClassFormatError: CONSTANT_Dynamic "m" in class V has illegal signature "(I)V"
+dynamic, (I)V of <init>: java.lang.ClassFormatError: CONSTANT_Dynamic "<init>" in class V has illegal signature "(I)V"
+dynamic, (I)V of <clinit>: java.lang.ClassFormatError: CONSTANT_Dynamic "<clinit>" in class V has illegal signature "(I)V"
+dynamic, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+dynamic, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+dynamic, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+dynamic, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+dynamic, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+dynamic, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+dynamic, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+dynamic, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+dynamic, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+dynamic, (La;[J)[La/b; of m: java.lang.ClassFormatError: CONSTANT_Dynamic "m" in class V has illegal signature "(La;[J)[La/b;"
+dynamic, (La;[J)[La/b; of <init>: java.lang.ClassFormatError: CONSTANT_Dynamic "<init>" in class V has illegal signature "(La;[J)[La/b;"
+dynamic, (La;[J)[La/b; of <clinit>: java.lang.ClassFormatError: CONSTANT_Dynamic "<clinit>" in class V has illegal signature "(La;[J)[La/b;"
+dynamic, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+dynamic, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+dynamic, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+dynamic, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+dynamic, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+dynamic, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+dynamic, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+dynamic, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+dynamic, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+dynamic, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+dynamic, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+dynamic, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+dynamic, (JJ...)V of m: java.lang.ClassFormatError: CONSTANT_Dynamic "m" in class V has illegal signature "(JJ...)V"
+dynamic, (JJ...)V of <init>: java.lang.ClassFormatError: CONSTANT_Dynamic "<init>" in class V has illegal signature "(JJ...)V"
+dynamic, (JJ...)V of <clinit>: java.lang.ClassFormatError: CONSTANT_Dynamic "<clinit>" in class V has illegal signature "(JJ...)V"
+dynamic, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+dynamic, a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic, 1 before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic, a b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic, a-b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic, a/b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic, a//b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic,  before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic, [La-b; before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+dynamic, <a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+method type, a: defined V
+method type, : defined V
+method type, a.b: defined V
+method type, a;b: defined V
+method type, a[b: defined V
+method type, a/b: defined V
+method type, /a: defined V
+method type, a/: defined V
+method type, a//b: defined V
+method type, <a: defined V
+method type, a>: defined V
+method type, <init>: defined V
+method type, <clinit>: defined V
+method type, a b: defined V
+method type, 1: defined V
+method type, e': defined V
+method type, [I: defined V
+method type, [: defined V
+method type, [Lb;: defined V
+method type, [Lb: defined V
+method type, [b: defined V
+method type, [V: defined V
+method type, [[...I: defined V
+method type, I of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "I"
+method type,  of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature ""
+method type, V of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "V"
+method type, Lb; of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "Lb;"
+method type, L; of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "L;"
+method type, Lb of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "Lb"
+method type, La.b; of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "La.b;"
+method type, La//b; of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "La//b;"
+method type, [I of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "[I"
+method type, [ of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "["
+method type, [V of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "[V"
+method type, II of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "II"
+method type, ()V of m: defined V
+method type, ()V of <init>: defined V
+method type, ()V of <clinit>: defined V
+method type, ()I of m: defined V
+method type, ()I of <init>: defined V
+method type, ()I of <clinit>: defined V
+method type, (I)V of m: defined V
+method type, (I)V of <init>: defined V
+method type, (I)V of <clinit>: defined V
+method type, ( of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "("
+method type, ( of <init>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "("
+method type, ( of <clinit>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "("
+method type, () of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "()"
+method type, () of <init>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "()"
+method type, () of <clinit>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "()"
+method type, (V)V of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "(V)V"
+method type, (V)V of <init>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "(V)V"
+method type, (V)V of <clinit>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "(V)V"
+method type, (La;[J)[La/b; of m: defined V
+method type, (La;[J)[La/b; of <init>: defined V
+method type, (La;[J)[La/b; of <clinit>: defined V
+method type, ()VV of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "()VV"
+method type, ()VV of <init>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "()VV"
+method type, ()VV of <clinit>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "()VV"
+method type, (I of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "(I"
+method type, (I of <init>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "(I"
+method type, (I of <clinit>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "(I"
+method type, ([)V of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "([)V"
+method type, ([)V of <init>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "([)V"
+method type, ([)V of <clinit>: java.lang.ClassFormatError: Method "type" in class V has illegal signature "([)V"
+method type, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+method type, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+method type, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+method type, (JJ...)V of m: defined V
+method type, (JJ...)V of <init>: defined V
+method type, (JJ...)V of <clinit>: defined V
+method type, [[...I of m: java.lang.ClassFormatError: Method "type" in class V has illegal signature "[[...I"
+method type, a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type, 1 before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type, a b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type, a-b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type, a/b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type, a//b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type,  before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type, [La-b; before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+method type, <a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+a field of its own, a: defined V
+a field of its own, : java.lang.ClassFormatError: Illegal field name "" in class V
+a field of its own, a.b: java.lang.ClassFormatError: Illegal field name "a.b" in class V
+a field of its own, a;b: java.lang.ClassFormatError: Illegal field name "a;b" in class V
+a field of its own, a[b: java.lang.ClassFormatError: Illegal field name "a[b" in class V
+a field of its own, a/b: java.lang.ClassFormatError: Illegal field name "a/b" in class V
+a field of its own, /a: java.lang.ClassFormatError: Illegal field name "/a" in class V
+a field of its own, a/: java.lang.ClassFormatError: Illegal field name "a/" in class V
+a field of its own, a//b: java.lang.ClassFormatError: Illegal field name "a//b" in class V
+a field of its own, <a: defined V
+a field of its own, a>: defined V
+a field of its own, <init>: defined V
+a field of its own, <clinit>: defined V
+a field of its own, a b: defined V
+a field of its own, 1: defined V
+a field of its own, e': defined V
+a field of its own, [I: java.lang.ClassFormatError: Illegal field name "[I" in class V
+a field of its own, [: java.lang.ClassFormatError: Illegal field name "[" in class V
+a field of its own, [Lb;: java.lang.ClassFormatError: Illegal field name "[Lb;" in class V
+a field of its own, [Lb: java.lang.ClassFormatError: Illegal field name "[Lb" in class V
+a field of its own, [b: java.lang.ClassFormatError: Illegal field name "[b" in class V
+a field of its own, [V: java.lang.ClassFormatError: Illegal field name "[V" in class V
+a field of its own, [[...I: java.lang.ClassFormatError: Illegal field name "[[...I" in class V
+a field of its own, I of m: defined V
+a field of its own,  of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature ""
+a field of its own, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+a field of its own, Lb; of m: defined V
+a field of its own, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+a field of its own, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+a field of its own, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+a field of its own, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+a field of its own, [I of m: defined V
+a field of its own, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+a field of its own, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+a field of its own, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+a field of its own, ()V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "()V"
+a field of its own, ()V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "()V"
+a field of its own, ()V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "()V"
+a field of its own, ()I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "()I"
+a field of its own, ()I of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "()I"
+a field of its own, ()I of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "()I"
+a field of its own, (I)V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(I)V"
+a field of its own, (I)V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(I)V"
+a field of its own, (I)V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(I)V"
+a field of its own, ( of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "("
+a field of its own, ( of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "("
+a field of its own, ( of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "("
+a field of its own, () of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "()"
+a field of its own, () of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "()"
+a field of its own, () of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "()"
+a field of its own, (V)V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(V)V"
+a field of its own, (V)V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(V)V"
+a field of its own, (V)V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(V)V"
+a field of its own, (La;[J)[La/b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(La;[J)[La/b;"
+a field of its own, (La;[J)[La/b; of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(La;[J)[La/b;"
+a field of its own, (La;[J)[La/b; of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(La;[J)[La/b;"
+a field of its own, ()VV of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "()VV"
+a field of its own, ()VV of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "()VV"
+a field of its own, ()VV of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "()VV"
+a field of its own, (I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(I"
+a field of its own, (I of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(I"
+a field of its own, (I of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(I"
+a field of its own, ([)V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "([)V"
+a field of its own, ([)V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "([)V"
+a field of its own, ([)V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "([)V"
+a field of its own, (La.b;)V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(La.b;)V"
+a field of its own, (La.b;)V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(La.b;)V"
+a field of its own, (La.b;)V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(La.b;)V"
+a field of its own, (JJ...)V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "(JJ...)V"
+a field of its own, (JJ...)V of <init>: java.lang.ClassFormatError: Field "<init>" in class V has illegal signature "(JJ...)V"
+a field of its own, (JJ...)V of <clinit>: java.lang.ClassFormatError: Field "<clinit>" in class V has illegal signature "(JJ...)V"
+a field of its own, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+a field of its own, a before 5: defined V
+a field of its own, 1 before 5: java.lang.ClassFormatError: Illegal field name "1" in class V
+a field of its own, a b before 5: java.lang.ClassFormatError: Illegal field name "a b" in class V
+a field of its own, a-b before 5: java.lang.ClassFormatError: Illegal field name "a-b" in class V
+a field of its own, a/b before 5: java.lang.ClassFormatError: Illegal field name "a/b" in class V
+a field of its own, a//b before 5: java.lang.ClassFormatError: Illegal field name "a//b" in class V
+a field of its own,  before 5: java.lang.ClassFormatError: Illegal field name "" in class V
+a field of its own, [La-b; before 5: java.lang.ClassFormatError: Illegal field name "[La-b;" in class V
+a field of its own, <a before 5: java.lang.ClassFormatError: Illegal field name "<a" in class V
+a method of its own, a: defined V
+a method of its own, : java.lang.ClassFormatError: Illegal method name "" in class V
+a method of its own, a.b: java.lang.ClassFormatError: Illegal method name "a.b" in class V
+a method of its own, a;b: java.lang.ClassFormatError: Illegal method name "a;b" in class V
+a method of its own, a[b: java.lang.ClassFormatError: Illegal method name "a[b" in class V
+a method of its own, a/b: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+a method of its own, /a: java.lang.ClassFormatError: Illegal method name "/a" in class V
+a method of its own, a/: java.lang.ClassFormatError: Illegal method name "a/" in class V
+a method of its own, a//b: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+a method of its own, <a: java.lang.ClassFormatError: Illegal method name "<a" in class V
+a method of its own, a>: java.lang.ClassFormatError: Illegal method name "a>" in class V
+a method of its own, <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, a b: defined V
+a method of its own, 1: defined V
+a method of its own, e': defined V
+a method of its own, [I: java.lang.ClassFormatError: Illegal method name "[I" in class V
+a method of its own, [: java.lang.ClassFormatError: Illegal method name "[" in class V
+a method of its own, [Lb;: java.lang.ClassFormatError: Illegal method name "[Lb;" in class V
+a method of its own, [Lb: java.lang.ClassFormatError: Illegal method name "[Lb" in class V
+a method of its own, [b: java.lang.ClassFormatError: Illegal method name "[b" in class V
+a method of its own, [V: java.lang.ClassFormatError: Illegal method name "[V" in class V
+a method of its own, [[...I: java.lang.ClassFormatError: Illegal method name "[[...I" in class V
+a method of its own, I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "I"
+a method of its own,  of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature ""
+a method of its own, V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "V"
+a method of its own, Lb; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "Lb;"
+a method of its own, L; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "L;"
+a method of its own, Lb of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "Lb"
+a method of its own, La.b; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "La.b;"
+a method of its own, La//b; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "La//b;"
+a method of its own, [I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[I"
+a method of its own, [ of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "["
+a method of its own, [V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[V"
+a method of its own, II of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "II"
+a method of its own, ()V of m: defined V
+a method of its own, ()V of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, ()V of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, ()I of m: defined V
+a method of its own, ()I of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, ()I of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, (I)V of m: defined V
+a method of its own, (I)V of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, (I)V of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+a method of its own, ( of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, ( of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+a method of its own, () of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, () of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+a method of its own, (V)V of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, (V)V of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, (La;[J)[La/b; of m: defined V
+a method of its own, (La;[J)[La/b; of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, (La;[J)[La/b; of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+a method of its own, ()VV of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, ()VV of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+a method of its own, (I of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, (I of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+a method of its own, ([)V of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, ([)V of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+a method of its own, (La.b;)V of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, (La.b;)V of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, (JJ...)V of m: java.lang.ClassFormatError: Too many arguments in method signature in class file V
+a method of its own, (JJ...)V of <init>: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+a method of its own, (JJ...)V of <clinit>: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+a method of its own, [[...I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[[...I"
+a method of its own, a before 5: java.lang.ClassFormatError: Method "a" in class V has illegal signature "(La-b;)V"
+a method of its own, 1 before 5: java.lang.ClassFormatError: Illegal method name "1" in class V
+a method of its own, a b before 5: java.lang.ClassFormatError: Illegal method name "a b" in class V
+a method of its own, a-b before 5: java.lang.ClassFormatError: Illegal method name "a-b" in class V
+a method of its own, a/b before 5: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+a method of its own, a//b before 5: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+a method of its own,  before 5: java.lang.ClassFormatError: Illegal method name "" in class V
+a method of its own, [La-b; before 5: java.lang.ClassFormatError: Illegal method name "[La-b;" in class V
+a method of its own, <a before 5: java.lang.ClassFormatError: Illegal method name "<a" in class V
+constructor handle, a: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+constructor handle, a.b: java.lang.ClassFormatError: Illegal method name "a.b" in class V
+constructor handle, a;b: java.lang.ClassFormatError: Illegal method name "a;b" in class V
+constructor handle, a[b: java.lang.ClassFormatError: Illegal method name "a[b" in class V
+constructor handle, a/b: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+constructor handle, /a: java.lang.ClassFormatError: Illegal method name "/a" in class V
+constructor handle, a/: java.lang.ClassFormatError: Illegal method name "a/" in class V
+constructor handle, a//b: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+constructor handle, <a: java.lang.ClassFormatError: Illegal method name "<a" in class V
+constructor handle, a>: java.lang.ClassFormatError: Illegal method name "a>" in class V
+constructor handle, <init>: defined V
+constructor handle, <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+constructor handle, a b: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, 1: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, e': java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, [I: java.lang.ClassFormatError: Illegal method name "[I" in class V
+constructor handle, [: java.lang.ClassFormatError: Illegal method name "[" in class V
+constructor handle, [Lb;: java.lang.ClassFormatError: Illegal method name "[Lb;" in class V
+constructor handle, [Lb: java.lang.ClassFormatError: Illegal method name "[Lb" in class V
+constructor handle, [b: java.lang.ClassFormatError: Illegal method name "[b" in class V
+constructor handle, [V: java.lang.ClassFormatError: Illegal method name "[V" in class V
+constructor handle, [[...I: java.lang.ClassFormatError: Illegal method name "[[...I" in class V
+constructor handle, I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "I"
+constructor handle,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+constructor handle, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+constructor handle, Lb; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "Lb;"
+constructor handle, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+constructor handle, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+constructor handle, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+constructor handle, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+constructor handle, [I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[I"
+constructor handle, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+constructor handle, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+constructor handle, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+constructor handle, ()V of m: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, ()V of <init>: defined V
+constructor handle, ()V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+constructor handle, ()I of m: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, ()I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()I"
+constructor handle, ()I of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+constructor handle, (I)V of m: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, (I)V of <init>: defined V
+constructor handle, (I)V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+constructor handle, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+constructor handle, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+constructor handle, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+constructor handle, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+constructor handle, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+constructor handle, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+constructor handle, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+constructor handle, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+constructor handle, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+constructor handle, (La;[J)[La/b; of m: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, (La;[J)[La/b; of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(La;[J)[La/b;"
+constructor handle, (La;[J)[La/b; of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+constructor handle, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+constructor handle, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+constructor handle, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+constructor handle, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+constructor handle, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+constructor handle, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+constructor handle, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+constructor handle, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+constructor handle, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+constructor handle, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+constructor handle, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+constructor handle, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+constructor handle, (JJ...)V of m: java.lang.ClassFormatError: Bad constructor name at constant pool index 7 in class file V
+constructor handle, (JJ...)V of <init>: defined V
+constructor handle, (JJ...)V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+constructor handle, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+constructor handle, a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle, 1 before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle, a b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle, a-b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle, a/b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle, a//b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle,  before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle, [La-b; before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+constructor handle, <a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, a: defined V
+static handle, : java.lang.ClassFormatError: Illegal zero length constant pool entry at 7 in class V
+static handle, a.b: java.lang.ClassFormatError: Illegal method name "a.b" in class V
+static handle, a;b: java.lang.ClassFormatError: Illegal method name "a;b" in class V
+static handle, a[b: java.lang.ClassFormatError: Illegal method name "a[b" in class V
+static handle, a/b: java.lang.ClassFormatError: Illegal method name "a/b" in class V
+static handle, /a: java.lang.ClassFormatError: Illegal method name "/a" in class V
+static handle, a/: java.lang.ClassFormatError: Illegal method name "a/" in class V
+static handle, a//b: java.lang.ClassFormatError: Illegal method name "a//b" in class V
+static handle, <a: java.lang.ClassFormatError: Illegal method name "<a" in class V
+static handle, a>: java.lang.ClassFormatError: Illegal method name "a>" in class V
+static handle, <init>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, a b: defined V
+static handle, 1: defined V
+static handle, e': defined V
+static handle, [I: java.lang.ClassFormatError: Illegal method name "[I" in class V
+static handle, [: java.lang.ClassFormatError: Illegal method name "[" in class V
+static handle, [Lb;: java.lang.ClassFormatError: Illegal method name "[Lb;" in class V
+static handle, [Lb: java.lang.ClassFormatError: Illegal method name "[Lb" in class V
+static handle, [b: java.lang.ClassFormatError: Illegal method name "[b" in class V
+static handle, [V: java.lang.ClassFormatError: Illegal method name "[V" in class V
+static handle, [[...I: java.lang.ClassFormatError: Illegal method name "[[...I" in class V
+static handle, I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "I"
+static handle,  of m: java.lang.ClassFormatError: Illegal zero length constant pool entry at 8 in class V
+static handle, V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "V"
+static handle, Lb; of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "Lb;"
+static handle, L; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "L;"
+static handle, Lb of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "Lb"
+static handle, La.b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La.b;"
+static handle, La//b; of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "La//b;"
+static handle, [I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "[I"
+static handle, [ of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "["
+static handle, [V of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[V"
+static handle, II of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "II"
+static handle, ()V of m: defined V
+static handle, ()V of <init>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, ()V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, ()I of m: defined V
+static handle, ()I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()I"
+static handle, ()I of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, (I)V of m: defined V
+static handle, (I)V of <init>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, (I)V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, ( of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "("
+static handle, ( of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "("
+static handle, ( of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "("
+static handle, () of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()"
+static handle, () of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()"
+static handle, () of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()"
+static handle, (V)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(V)V"
+static handle, (V)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(V)V"
+static handle, (V)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(V)V"
+static handle, (La;[J)[La/b; of m: defined V
+static handle, (La;[J)[La/b; of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(La;[J)[La/b;"
+static handle, (La;[J)[La/b; of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, ()VV of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "()VV"
+static handle, ()VV of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "()VV"
+static handle, ()VV of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "()VV"
+static handle, (I of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "(I"
+static handle, (I of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "(I"
+static handle, (I of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "(I"
+static handle, ([)V of m: java.lang.ClassFormatError: Method "m" in class V has illegal signature "([)V"
+static handle, ([)V of <init>: java.lang.ClassFormatError: Method "<init>" in class V has illegal signature "([)V"
+static handle, ([)V of <clinit>: java.lang.ClassFormatError: Method "<clinit>" in class V has illegal signature "([)V"
+static handle, (La.b;)V of m: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+static handle, (La.b;)V of <init>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+static handle, (La.b;)V of <clinit>: java.lang.ClassFormatError: Class name is empty or contains illegal character in descriptor in class file V
+static handle, (JJ...)V of m: defined V
+static handle, (JJ...)V of <init>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, (JJ...)V of <clinit>: java.lang.ClassFormatError: Bad method name at constant pool index 7 in class file V
+static handle, [[...I of m: java.lang.ClassFormatError: Field "m" in class V has illegal signature "[[...I"
+static handle, a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, 1 before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, a b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, a-b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, a/b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, a//b before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle,  before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, [La-b; before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+static handle, <a before 5: java.lang.ClassFormatError: Class file version does not support constant tag 15 in class file V
+a field of its own, twice, a: java.lang.ClassFormatError: Duplicate field name "a" with signature "I" in class file V
+a method of its own, twice, a: java.lang.ClassFormatError: Duplicate method name "a" with signature "()I" in class file V
+an interface, twice, a: java.lang.ClassFormatError: Duplicate interface name "java/lang/Runnable" in class file V
+a tag of a constant, 0 in version 48: java.lang.ClassFormatError: Unknown constant tag 0 in class file V
+a tag of a constant, 2 in version 48: java.lang.ClassFormatError: Unknown constant tag 2 in class file V
+a tag of a constant, 13 in version 48: java.lang.ClassFormatError: Unknown constant tag 13 in class file V
+a tag of a constant, 14 in version 48: java.lang.ClassFormatError: Unknown constant tag 14 in class file V
+a tag of a constant, 16 in version 48: java.lang.ClassFormatError: Class file version does not support constant tag 16 in class file V
+a tag of a constant, 17 in version 48: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+a tag of a constant, 18 in version 48: java.lang.ClassFormatError: Class file version does not support constant tag 18 in class file V
+a tag of a constant, 19 in version 48: java.lang.ClassFormatError: Unknown constant tag 19 in class file V
+a tag of a constant, 20 in version 48: java.lang.ClassFormatError: Unknown constant tag 20 in class file V
+a tag of a constant, 21 in version 48: java.lang.ClassFormatError: Unknown constant tag 21 in class file V
+a tag of a constant, 255 in version 48: java.lang.ClassFormatError: Unknown constant tag 255 in class file V
+a tag of a constant, 0 in version 51: java.lang.ClassFormatError: Unknown constant tag 0 in class file V
+a tag of a constant, 2 in version 51: java.lang.ClassFormatError: Unknown constant tag 2 in class file V
+a tag of a constant, 13 in version 51: java.lang.ClassFormatError: Unknown constant tag 13 in class file V
+a tag of a constant, 14 in version 51: java.lang.ClassFormatError: Unknown constant tag 14 in class file V
+a tag of a constant, 17 in version 51: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+a tag of a constant, 19 in version 51: java.lang.ClassFormatError: Unknown constant tag 19 in class file V
+a tag of a constant, 20 in version 51: java.lang.ClassFormatError: Unknown constant tag 20 in class file V
+a tag of a constant, 21 in version 51: java.lang.ClassFormatError: Unknown constant tag 21 in class file V
+a tag of a constant, 255 in version 51: java.lang.ClassFormatError: Unknown constant tag 255 in class file V
+a tag of a constant, 0 in version 53: java.lang.ClassFormatError: Unknown constant tag 0 in class file V
+a tag of a constant, 2 in version 53: java.lang.ClassFormatError: Unknown constant tag 2 in class file V
+a tag of a constant, 13 in version 53: java.lang.ClassFormatError: Unknown constant tag 13 in class file V
+a tag of a constant, 14 in version 53: java.lang.ClassFormatError: Unknown constant tag 14 in class file V
+a tag of a constant, 17 in version 53: java.lang.ClassFormatError: Class file version does not support constant tag 17 in class file V
+a tag of a constant, 21 in version 53: java.lang.ClassFormatError: Unknown constant tag 21 in class file V
+a tag of a constant, 255 in version 53: java.lang.ClassFormatError: Unknown constant tag 255 in class file V
+a tag of a constant, 0 in version 55: java.lang.ClassFormatError: Unknown constant tag 0 in class file V
+a tag of a constant, 2 in version 55: java.lang.ClassFormatError: Unknown constant tag 2 in class file V
+a tag of a constant, 13 in version 55: java.lang.ClassFormatError: Unknown constant tag 13 in class file V
+a tag of a constant, 14 in version 55: java.lang.ClassFormatError: Unknown constant tag 14 in class file V
+a tag of a constant, 21 in version 55: java.lang.ClassFormatError: Unknown constant tag 21 in class file V
+a tag of a constant, 255 in version 55: java.lang.ClassFormatError: Unknown constant tag 255 in class file V
+a tag of a constant, 0 in version 61: java.lang.ClassFormatError: Unknown constant tag 0 in class file V
+a tag of a constant, 2 in version 61: java.lang.ClassFormatError: Unknown constant tag 2 in class file V
+a tag of a constant, 13 in version 61: java.lang.ClassFormatError: Unknown constant tag 13 in class file V
+a tag of a constant, 14 in version 61: java.lang.ClassFormatError: Unknown constant tag 14 in class file V
+a tag of a constant, 21 in version 61: java.lang.ClassFormatError: Unknown constant tag 21 in class file V
+a tag of a constant, 255 in version 61: java.lang.ClassFormatError: Unknown constant tag 255 in class file V

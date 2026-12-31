@@ -1,0 +1,3 @@
+55 files, hash 10594560: [module-info.class, sun/util/logging/resources/logging.class, sun/util/logging/resources/logging_de.class]
+true
+java.io.IOException: ModuleReader is closed

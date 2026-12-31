@@ -127,6 +127,7 @@ class Points(unittest.TestCase):
         # Words of a console are no caller.
         self.assertEqual(as_point("outputs paid from the till"), as_point("says paid from the till"))
         for text, hint in (("read socket 7000", "expected `reads socket`"), ("enter Till.pay", "use the method name alone, \"Till.pay\""),
+                           ("call println", "with its class, such as \"PrintStream.println\""),
                            ("Till", "is not a method, a line or a step"), ("a word or two", "is not a method")):
             with self.assertRaisesRegex(ValueError, hint):
                 as_point(text)

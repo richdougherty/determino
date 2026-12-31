@@ -10,6 +10,7 @@ use crate::jvm::classfile::ClassFile;
 use crate::jvm::link::{call, class_in, descriptor_of, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::plain;
 use crate::jvm::native::files::{label, Code};
+use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
 use crate::jvm::{About, Do, Element, Flavour, Handler, If, Ins, Jvm, Ref, Ty};
 use Ins::*;
 
@@ -302,8 +303,24 @@ impl Jvm {
             _ if is_interface => INTERFACE,
             _ => VIRTUAL,
         };
+        // Those that take whatever they are given are only for calls in the code itself.
+        const UNSUPPORTED: &str = "java/lang/UnsupportedOperationException";
+        let calls = match (&*class, self.flavour) {
+            (HANDLE | VAR_HANDLE, _) if !self.takes_any(c, &target) => self.refer(call(how, &class, &target)),
+            (HANDLE | VAR_HANDLE, Flavour::OpenJ9) => Call(self.thrower(UNSUPPORTED, None)),
+            (HANDLE, _) => {
+                let says = format!("MethodHandle.{} cannot be invoked reflectively", m.name);
+                Call(self.thrower(UNSUPPORTED, Some(says)))
+            }
+            (VAR_HANDLE, _) if self.version.refuses_var_handles_by_reflection => {
+                let says = "VarHandle access mode methods cannot be invoked reflectively".into();
+                Call(self.thrower(UNSUPPORTED, Some(says)))
+            }
+            (VAR_HANDLE, _) => Call(self.native_missing(c, &target)),
+            _ => self.refer(call(how, &class, &target)),
+        };
         let from = code.len();
-        code.add(&[self.refer(call(how, &class, &target))]);
+        code.add(&[calls]);
         let to = code.len();
         match box_of(gives) {
             Some((holder, _)) => {
@@ -470,6 +487,10 @@ impl Jvm {
             }
             (About::Program, Some(f)) => vec![Const(f.program as i64)],
             (About::Program, None) => vec![Const(self.is_programs(&class) as i64)],
+            (About::Asserts, f) => {
+                let is_system = !f.as_ref().is_some_and(|f| f.program);
+                vec![Const(self.choices.asserts.has(&plain(&class), is_system) as i64)]
+            }
             (About::Loader, _) => vec![Const(self.loader_object(&class))],
             (About::Holds(inner), f) => {
                 const DISAGREE: &str = "java/lang/IncompatibleClassChangeError";

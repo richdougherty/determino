@@ -222,7 +222,7 @@ impl Thread {
 
     /// Its frames from there to there, the innermost last: the method, and which instruction it is in; and before that which frame.
     /// Those that compiled code stands for have one. Simple: what monitors it has are the outermost's.
-    fn told<'a>(
+    pub(crate) fn told<'a>(
         &'a self,
         jvm: &'a Jvm,
         from: usize,

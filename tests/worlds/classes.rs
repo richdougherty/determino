@@ -535,6 +535,11 @@ fn a_jdk_that_jlink_compressed_runs() {
     if !jlink.exists() || !Path::new(&home).join("jmods").exists() {
         return eprintln!("not run: no jlink with its modules at {home}");
     }
+    // The JDK can be one for another system or processor than this computer's. A Mac gives such a file to a shell, which fails.
+    let version = std::process::Command::new(&jlink).arg("--version").output();
+    if !version.is_ok_and(|v| v.status.success()) {
+        return println!("this computer can't start {}", jlink.display());
+    }
     let made = |way: &str| {
         let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("jdk-{way}-{}", std::process::id()));
         let way = format!("--compress={way}");
@@ -542,17 +547,16 @@ fn a_jdk_that_jlink_compressed_runs() {
             .args(["--add-modules", "java.base", &way, "--output"])
             .arg(&out)
             .output();
-        // The JDK can be one for another system or processor than this computer's.
-        let done = done.ok()?;
+        let done = done.unwrap();
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stdout));
-        Some(out)
+        out
     };
-    let Some(zip) = made("zip-6") else { return println!("this computer can't start {}", jlink.display()) };
+    let zip = made("zip-6");
     let mut w = World::default();
     w.add(determino::drive::started(new_with(&zip.to_string_lossy(), Memory::plain(), "Appends").unwrap()).unwrap());
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Appends.expected"));
-    let other = made("1").unwrap();
+    let other = made("1");
     let error = Image::of(&other).unwrap_err();
     assert!(
         error.ends_with("is compressed with compact-cp; determino reads jlink's --compress=zip-0 to zip-9"),

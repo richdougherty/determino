@@ -92,6 +92,8 @@ pub enum About {
     Loader,
     /// What it was defined with.
     Domain,
+    /// Whether the options of the JVM switch its assertions on.
+    Asserts,
     Hidden,
     /// Those of a record.
     Parts,
@@ -467,6 +469,16 @@ pub enum Ins {
     CallerAt,
     /// The classes of the methods on the stack, the innermost first, as an array: what a SecurityManager asks.
     ClassContext,
+    /// Whose code is on the stack, as an AccessControlContext or null: what HotSpot's `AccessController` asks.
+    AccessContext,
+    /// The same for OpenJ9's: of the context that the thread was given; how many frames are left out, and whether a
+    /// combiner asks.
+    AccessSnapshot(u32, bool),
+    /// The domain of the method that called, so many frames further out.
+    CallersDomain(u32),
+    /// Leaves the domain that all classes of the class path have: null if nobody asked yet.
+    ClassPathsDomain,
+    SetClassPathsDomain,
     /// How many frames an exception's trace has.
     TraceLength,
     /// What only OpenJ9's class library asks. See `jvm/native/semeru.rs`.

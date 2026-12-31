@@ -144,7 +144,7 @@ impl Jvm {
                 [&sizes[..], &hashes, &[Const(1), across], &end].concat()
             }
             ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled()Z") => {
-                vec![Const(self.previews as i64), ReturnValue]
+                vec![Const(self.choices.previews as i64), ReturnValue]
             }
             ("java/lang/ProcessImpl", "init()V") | ("java/net/DatagramPacket", "init()V") => vec![Return],
             ("java/lang/ProcessImpl", "forkAndExec(I[B[B[BI[BI[B[IZ)I") => self.forks(),
@@ -250,6 +250,7 @@ impl Jvm {
                 vec![ProgramCalls, If(self::If::Ne, 4), Const(0), ReturnValue, ProgramCalls, loader, ReturnValue]
             }
             ("jdk/internal/misc/VM", "initialize()V") => vec![Return],
+            ("jdk/internal/misc/VM", "getRuntimeArguments()[Ljava/lang/String;") => self.arguments_of_the_jvm(),
             ("jdk/internal/vm/vector/VectorSupport", "registerNatives()I") => vec![Const(0), ReturnValue],
             ("jdk/internal/vm/vector/VectorSupport", "getMaxLaneCount(Ljava/lang/Class;)I") => {
                 vec![Local(0), Lanes, ReturnValue]

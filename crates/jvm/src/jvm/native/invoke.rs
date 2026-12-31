@@ -660,7 +660,8 @@ impl Jvm {
     }
 
     /// Its bytes read, or the error of this JVM if they are no class file.
-    pub(crate) fn parsed(&self, bytes: &[u8], name: Option<&str>) -> Result<ClassFile, Trouble> {
+    /// The first loader's are taken to be right.
+    pub(crate) fn parsed(&self, bytes: &[u8], name: Option<&str>, loader: i64) -> Result<ClassFile, Trouble> {
         let unnamed = if self.flavour == Flavour::OpenJ9 { "" } else { "<Unknown>" };
         if let Some(magic) = bytes.first_chunk().map(|b| u32::from_be_bytes(*b)).filter(|m| *m != 0xcafe_babe) {
             let of = name.unwrap_or(unnamed);
@@ -669,6 +670,10 @@ impl Jvm {
                 Flavour::OpenJ9 => format!("JVMCFRE076 bad magic number; class={of}, offset=0"),
             };
             return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
+        }
+        let is_looked_at = loader != 0 && self.choices.verifies;
+        if is_looked_at {
+            self.has_known_constants(bytes, name.unwrap_or(unnamed))?;
         }
         match ClassFile::read(bytes) {
             Err(s) if s.0 == TOO_SHORT => {
@@ -689,8 +694,14 @@ impl Jvm {
             read => {
                 let file = read?;
                 // One that is too new, or has previews without leave, is told so first.
-                if file.version <= self.version.class_files() && (!file.is_preview || self.previews) {
+                if file.version <= self.version.class_files() && (!file.is_preview || self.choices.previews) {
+                    if is_looked_at {
+                        self.has_legal_constants(&file)?;
+                    }
                     self.has_legal_flags(&file, bytes)?;
+                    if is_looked_at {
+                        self.has_legal_members(&file)?;
+                    }
                 }
                 Ok(file)
             }
@@ -717,7 +728,7 @@ impl Jvm {
             return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
         }
         // Later ones don't know them any more.
-        if file.is_preview && (is < newest || !self.previews) {
+        if file.is_preview && (is < newest || !self.choices.previews) {
             let (openj9, of) = (self.flavour == Flavour::OpenJ9, name.unwrap_or(&file.name));
             let plain = plain(&file.name);
             let what = match (openj9, is < newest) {
@@ -761,7 +772,7 @@ impl Jvm {
         nest: u32,
         flags: i64,
     ) -> Result<ClassFile, Trouble> {
-        let mut file = self.parsed(bytes, name)?;
+        let mut file = self.parsed(bytes, name, loader)?;
         self.is_as_asked_for(&file, name)?;
         let number = self.number_of_loader(loader)?;
         if loader != 0 && flags & HEEDED == 0 {
@@ -775,6 +786,13 @@ impl Jvm {
             file.nest_host = Some(self.classes[self.host(nest) as usize].name.to_string());
         }
         if flags & HIDDEN != 0 {
+            let is_enum = file.flags & crate::jvm::flags::ENUM != 0
+                && file.super_name == "java/lang/Enum"
+                && !file.fields.is_empty();
+            if self.flavour == Flavour::OpenJ9 && (file.record || is_enum) {
+                let what = "Hidden Class cannot be a record or enum".into();
+                return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
+            }
             let n = self.unused(|n| seen_by(number, &hidden_name(&file.name, n)));
             file.hide(hidden_name(&file.name, n));
             file.strong = flags & STRONG != 0;

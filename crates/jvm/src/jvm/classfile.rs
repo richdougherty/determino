@@ -147,6 +147,7 @@ pub(crate) struct In<'a>(pub(crate) &'a [u8]);
 pub(crate) enum Part {
     Flags,
     /// Which one, counted from 0.
+    Interface(usize),
     Field(usize),
     Method(usize),
 }
@@ -170,13 +171,21 @@ impl<'a> In<'a> {
         Ok(self.take(4)?.iter().fold(0, |n, b| n << 8 | *b as u32))
     }
 
-    /// From the beginning of a class file: how many bytes there are from a part of it to the end.
-    pub(crate) fn goes_to(mut self, part: Part) -> Result<usize, Stop> {
+    /// From the beginning of a class file: the first constant whose tag is wrong, and how many bytes there are from it on.
+    pub(crate) fn first_tag(mut self, is_wrong: impl Fn(u8) -> bool) -> Result<Option<(u8, usize)>, Stop> {
         self.take(8)?;
+        self.goes_over_constants(is_wrong)
+    }
+
+    fn goes_over_constants(&mut self, is_wrong: impl Fn(u8) -> bool) -> Result<Option<(u8, usize)>, Stop> {
         let count = self.u2()?;
         let mut at = 1;
         while at < count {
+            let rest = self.0.len();
             let tag = self.u1()?;
+            if is_wrong(tag) {
+                return Ok(Some((tag, rest)));
+            }
             let size = match tag {
                 1 => self.u2()? as usize,
                 7 | 8 | 16 | 19 | 20 => 2,
@@ -187,8 +196,20 @@ impl<'a> In<'a> {
             self.take(size)?;
             at += 1 + matches!(tag, 5 | 6) as u16;
         }
+        Ok(None)
+    }
+
+    /// From the beginning of a class file: how many bytes there are from a part of it to the end.
+    pub(crate) fn goes_to(mut self, part: Part) -> Result<usize, Stop> {
+        self.take(8)?;
+        self.goes_over_constants(|_| false)?;
         let (fields, methods) = match part {
             Part::Flags => return Ok(self.0.len()),
+            Part::Interface(n) => {
+                // As OpenJ9 counts, which leaves out the class itself and how many interfaces there are.
+                self.take(4 + 2 * n)?;
+                return Ok(self.0.len());
+            }
             Part::Field(n) => (n, None),
             Part::Method(n) => (usize::MAX, Some(n)),
         };

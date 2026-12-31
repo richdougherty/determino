@@ -128,6 +128,8 @@ pub enum About {
     Answers(u32),
     /// The JVM itself says this on stderr.
     Says(u32),
+    /// The same on the standard output.
+    Prints(u32),
     /// The name of a class file in a jar and an array with its bytes: from now on the boot loader has it.
     ForBoot,
     /// So many classes; and of a number, its Class object, or null.
@@ -844,14 +846,7 @@ impl Jvm {
         let loader = self.refer(call(VIRTUAL, "java/lang/Class", "getClassLoader0()Ljava/lang/ClassLoader;"));
         let name = self.refer(call(VIRTUAL, "java/lang/Class", &format!("getName(){TEXT}")));
         let slashes = self.refer(call(VIRTUAL, "java/lang/String", &format!("replace(CC){TEXT}")));
-        const DOMAIN: &str = "a class's domain, or null if it is the boot loader's";
-        let domain = match self.method_names.get(DOMAIN) {
-            Some(m) => *m,
-            None => {
-                let code = self.native("java/lang/Class.getProtectionDomain0()Ljava/security/ProtectionDomain;");
-                self.made(DOMAIN, 1, 2, code.expect("in every version"))
-            }
-        };
+        let domain = self.domain_asked();
         let refused = self
             .throws_for("java/lang/instrument/UnmodifiableClassException", "throw that no agent may change a class");
         let mut code = Code::new(&[Agents(About::Forgets), Const(0), SetLocal(4)]);
@@ -1263,6 +1258,7 @@ impl Thread {
                 let c = jvm.mirrored(self.pop())?;
                 self.slots.push(jvm.can_change(c) as i64);
             }
+            About::Prints(text) => self.first = Some(crate::jvm::First::Say(1, jvm.texts[text as usize].clone())),
             About::Says(text) => self.first = Some(crate::jvm::First::Say(2, jvm.texts[text as usize].clone())),
             About::ForBoot => {
                 let (_, name) = (self.pop(), self.pop());

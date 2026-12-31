@@ -15,6 +15,16 @@ from determino.java import Command, main
 FILES = str(GUESTS / "debugged" / "files")
 
 
+@contextlib.contextmanager
+def in_directory(at):
+    before = os.getcwd()
+    os.chdir(at)
+    try:
+        yield
+    finally:
+        os.chdir(before)
+
+
 class Java(unittest.TestCase):
     def runs(self, *words):
         out, wrong = io.StringIO(), io.StringIO()
@@ -64,6 +74,52 @@ class Java(unittest.TestCase):
                 self.assertEqual(says(jvm="openj9", jdk=jdk), ("Launched", own, own + ":/usr/lib64:/usr/lib"))
                 path = says(jvm="openj9", jdk=jdk, environment={"LD_LIBRARY_PATH": "/opt/x"})[2]
                 self.assertEqual(path, own + ":/opt/x:/usr/lib64:/usr/lib")
+
+    def test_a_source_file_is_compiled_and_run(self):
+        with tempfile.TemporaryDirectory() as at, in_directory(at):
+            pathlib.Path("Hi.java").write_text("""public class Hi {
+    public static void main(String[] args) {
+        System.out.println("hi " + String.join(",", args));
+        throw new IllegalStateException("on purpose");
+    }
+}
+""")
+            # What javac needs for older versions isn't in every copy of a JDK.
+            has_older = (pathlib.Path(os.environ.get("JAVA_HOME", "/usr")) / "lib" / "ct.sym").exists()
+            older = [("-ea", "-cp", ".", "--source", "17", "Hi.java", "a", "b")] if has_older else []
+            for words in ("Hi.java", "a", "b"), *older:
+                status, out, _ = self.runs(*words)
+                self.assertEqual((status, out.splitlines()[0]), (1, "hi a,b"))
+                self.assertIn("at Hi.main(Hi.java:4)", out)
+            pathlib.Path("Wrong.java").write_text("class Wrong { int x = true; }")
+            status, out, _ = self.runs("Wrong.java")
+            self.assertEqual(status, 1)
+            self.assertIn("Wrong.java:1: error: incompatible types: boolean cannot be converted to int", out)
+
+    def test_words_that_ask_the_jvm_itself(self):
+        def says(*words):
+            c = Command(list(words))
+            return c.only_tells, c.options, c.main, c.arguments
+
+        self.assertEqual(says("-version", "Nope", "x"), (True, ["-version"], "", ["Nope", "x"]))
+        self.assertEqual(says("-d", "java.sql"), (True, ["--describe-module=java.sql"], "", []))
+        self.assertEqual(says("-showversion", "Main", "-version"), (False, ["-showversion"], "Main", ["-version"]))
+        self.assertEqual(says("Absent.java"), (False, [], "Absent.java", []))
+
+        def tells(*options, main=""):
+            w = determino.World()
+            machine = w.java(CLASSES, main, options=options)
+            w.run()
+            self.assertEqual(machine.status, 0)
+            return said(machine)
+
+        self.assertRegex(tells("-version"), r'^openjdk version "[0-9.]+".*\n.*\n.*mixed mode, sharing\)\n$')
+        self.assertIn("\njava.sql@", tells("--list-modules"))
+        self.assertIn("\nrequires java.logging transitive\n", tells("--describe-module=java.sql"))
+        self.assertIn("--describe-module <module name>", tells("-help"))
+        self.assertIn("-Xint", tells("-X"))
+        self.assertEqual(tells("--dry-run", main="Wider"), "")
+        self.assertRegex(tells("--show-version", main="Wider"), r"^openjdk [0-9]")
 
     def test_a_run_under_chaos(self):
         status, out, wrong = self.runs("--chaos", "3", "-cp", CLASSES, "Sound")

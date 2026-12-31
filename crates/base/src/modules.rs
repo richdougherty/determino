@@ -74,6 +74,23 @@ impl TryFrom<Name> for Image {
     }
 }
 
+/// The programs of a JDK that are a JVM's start.
+const TOOLS: [&str; 13] = [
+    "java",
+    "jar",
+    "jarsigner",
+    "javac",
+    "javadoc",
+    "javap",
+    "jdeprscan",
+    "jdeps",
+    "jimage",
+    "jlink",
+    "jmod",
+    "keytool",
+    "serialver",
+];
+
 impl Image {
     /// Of the JDK in JAVA_HOME, or else of the `java` on the path.
     pub fn of_this_computer() -> Result<Image, String> {
@@ -112,7 +129,10 @@ impl Image {
             of_lib.iter().filter(|n| !left_out(n)).for_each(|n| i.outside(home, n));
             i.outside(home, "release");
             i.outside(home, "conf");
-            ["bin/java", "bin/java.exe"].iter().for_each(|java| i.outside(home, java));
+            // A program may start these: each is a JVM with a main class of its own.
+            for tool in TOOLS {
+                [format!("bin/{tool}"), format!("bin/{tool}.exe")].iter().for_each(|t| i.outside(home, t));
+            }
         }
         let i = i.whole();
         open.push(i.clone());

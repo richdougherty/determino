@@ -17,13 +17,22 @@ impl Jvm {
             ("java/lang/Class", "getComponentType()Ljava/lang/Class;" | "componentType()Ljava/lang/Class;") => {
                 vec![Local(0), ComponentType, ReturnValue]
             }
-            ("java/lang/Class", "desiredAssertionStatus()Z") if self.asserts => {
-                // Not those of the JDK's core.
-                let loader = self.refer(call(VIRTUAL, class, "getClassLoader0()Ljava/lang/ClassLoader;"));
-                let mut code = Code::new(&[Local(0), loader, If(self::If::Eq, label(0)), Const(1), ReturnValue]);
-                code.mark(0).add(&[Const(0), ReturnValue]).end()
+            ("java/lang/Class", "desiredAssertionStatus0(Ljava/lang/Class;)Z") => {
+                vec![Local(0), AboutClass(About::Asserts), ReturnValue]
             }
-            ("java/lang/Class", "desiredAssertionStatus()Z") => vec![Const(0), ReturnValue],
+            // A JVM that is released tells no value of its own there.
+            ("java/lang/invoke/MethodHandleNatives", "getNamedCon(I[Ljava/lang/Object;)I") => {
+                vec![Const(0), ReturnValue]
+            }
+            ("jdk/internal/misc/VM", "getRuntimeArguments()[Ljava/lang/String;") => {
+                let all = self.given.clone();
+                let all: Vec<_> = (0..).zip(all.iter().map(String::as_str)).collect();
+                match all.len() {
+                    0 => vec![Const(0), ReturnValue],
+                    n => self.texts(n as i64, &all),
+                }
+            }
+            ("java/lang/ClassLoader", "retrieveDirectives()Ljava/lang/AssertionStatusDirectives;") => self.directives(),
             ("java/lang/Class", "initClassName()Ljava/lang/String;") => {
                 let name = self.put(class, "name", STRING);
                 vec![Local(0), Local(0), ClassName, Dup(1, 0), SetLocal(1), name, Local(1), ReturnValue]
@@ -76,7 +85,17 @@ impl Jvm {
                 let part = self.refer(call(VIRTUAL, "java/lang/String", "substring(II)Ljava/lang/String;"));
                 let length = self.refer(call(VIRTUAL, "java/lang/String", "length()I"));
                 code.mark(4).add(&[Local(0), intern, ElementFrom, SetLocal(5)]);
-                code.add(&[Local(5), If(self::If::Lt, label(7)), Local(5), If(self::If::Eq, label(5))]);
+                code.add(&[Local(5), Const(-2), IfTwo(self::If::Eq, label(8))]);
+                code.add(&[Local(5), If(self::If::Lt, label(7)), Local(5), If(self::If::Eq, label(5)), Goto(label(9))]);
+                code.mark(8).add(&[
+                    Local(0),
+                    Const('.' as i64),
+                    Const('/' as i64),
+                    replace,
+                    SetLocal(0),
+                    Goto(label(7)),
+                ]);
+                code.mark(9);
                 code.add(&[Local(0), Local(5), Local(0), length, Const(-1), Ins::Do(Ty::Int, Do::Add), part]);
                 code.add(&[SetLocal(0)]).mark(5);
                 let load = "loadClass(Ljava/lang/String;)Ljava/lang/Class;";
@@ -108,13 +127,16 @@ impl Jvm {
                 code.add(&[Local(0), AboutClass(About::Loader), If(self::If::Ne, label(2))]);
                 code.add(&[Local(0), AboutClass(About::Program), If(self::If::Ne, label(0))]).mark(2);
                 code.add(&[Const(0), ReturnValue]).mark(0);
+                code.add(&[ClassPathsDomain, Dup(1, 0), SetLocal(1), If(self::If::Eq, label(3))]);
+                code.add(&[Local(1), ReturnValue]).mark(3);
                 code.add(&[app, self.refer(Ref::New(source.into())), Dup(1, 0), self.refer(Ref::New(url.into()))]);
                 code.add(&[Dup(1, 0), self.refer(Ref::Text("file:/app/".into()))]);
                 code.add(&[self.refer(call(SPECIAL, url, "<init>(Ljava/lang/String;)V")), Const(0)]);
                 let init = "<init>(Ljava/net/URL;[Ljava/security/CodeSigner;)V";
                 let domain = "getProtectionDomain(Ljava/security/CodeSource;)Ljava/security/ProtectionDomain;";
                 code.add(&[self.refer(call(SPECIAL, source, init))]);
-                code.add(&[self.refer(call(SPECIAL, "java/security/SecureClassLoader", domain)), ReturnValue]).end()
+                code.add(&[self.refer(call(SPECIAL, "java/security/SecureClassLoader", domain)), SetLocal(1)]);
+                code.add(&[Local(1), SetClassPathsDomain, Local(1), ReturnValue]).end()
             }
             // It reads a field that the JVM would have filled.
             ("java/lang/Class", "getProtectionDomain()Ljava/security/ProtectionDomain;")
@@ -290,9 +312,15 @@ impl Jvm {
             }
             (
                 "java/security/AccessController",
-                "getStackAccessControlContext()Ljava/security/AccessControlContext;"
-                | "getInheritedAccessControlContext()Ljava/security/AccessControlContext;",
-            ) => vec![Const(0), ReturnValue],
+                "getStackAccessControlContext()Ljava/security/AccessControlContext;",
+            ) => vec![AccessContext, ReturnValue],
+            (
+                "java/security/AccessController",
+                "getInheritedAccessControlContext()Ljava/security/AccessControlContext;",
+            ) => {
+                let of = ("inheritedAccessControlContext", "Ljava/security/AccessControlContext;");
+                vec![CurrentCarrier, self.get("java/lang/Thread", of.0, of.1), ReturnValue]
+            }
             (
                 "java/security/AccessController",
                 "getProtectionDomain(Ljava/lang/Class;)Ljava/security/ProtectionDomain;",

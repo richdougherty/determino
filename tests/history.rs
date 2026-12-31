@@ -296,7 +296,7 @@ fn what_was_done_by_hand_is_undone_and_done_again() {
 #[test]
 fn a_history_is_the_same_after_a_file() {
     let mut h = buffers("x86");
-    h.run(&Run { most: 5000, turn: 7, ..Run::default() }).unwrap();
+    h.run(&Run { most: 20_000, turn: 7, ..Run::default() }).unwrap();
     let at = h.address_of_static((0, 0), "Buffers.y").unwrap();
     h.back_to(&stores("x")).unwrap();
     assert!(h.step(Step::Thread(0, 0, 1)).unwrap() && h.step(Step::Drain(0, 0, 1)).unwrap());

@@ -520,9 +520,9 @@ impl Machine {
         let Some(folder) = path.strip_suffix('*') else {
             let here = self.disk.here(&path)?;
             let place = self.disk.find_nofollow(&here)?;
-            // It is found by its name, though no list has it.
-            if let Place::Device(_) = place {
-                let name = here.rsplit('/').next().unwrap_or_default().to_string();
+            // It is found by its name, though no list has it. What is the JDK's has the name that it was asked by.
+            if let Place::Device(_) | Place::Jdk(_) = place {
+                let name = here.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string();
                 return Ok(Answer::Names(vec![name], vec![what(&place)]));
             }
             self.is_searched(here.trim_end_matches('/').rsplit_once('/').map_or("", |h| h.0))?;

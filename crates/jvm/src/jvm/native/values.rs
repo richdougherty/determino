@@ -31,7 +31,7 @@ impl ClassFile {
 impl Jvm {
     /// Whether classes can be of values.
     pub(crate) fn has_values(&self) -> bool {
-        self.previews && self.version.has_value_classes
+        self.choices.previews && self.version.has_value_classes
     }
 
     /// Of the class whose Class object is on top: leaves 0 if its objects have no identity.

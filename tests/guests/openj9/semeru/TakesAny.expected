@@ -1,0 +1,12 @@
+ITE java.lang.UnsupportedOperationException
+ITE java.lang.UnsupportedOperationException
+ITE java.lang.UnsupportedOperationException
+ITE java.lang.UnsupportedOperationException
+java.lang.UnsupportedOperationException: cannot reflectively invoke MethodHandle
+made
+java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int)int to (VarHandle)void
+java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int)int to (VarHandle)Object
+6
+5
+4
+5

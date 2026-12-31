@@ -1,0 +1,35 @@
+//! What the options of a JVM switch on and off, each with what it is without them.
+
+use super::assertions::Asserts;
+use super::flavour::Flavour;
+use super::version::Version;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub(crate) struct Choices {
+    /// Whether finalizers run at all: `--finalization`.
+    pub(crate) finalization: bool,
+    /// `-XX:-CompactStrings`: each char of a String takes two bytes.
+    pub(crate) compact_strings: bool,
+    /// Which classes' assertions the options switch on.
+    pub(crate) asserts: Asserts,
+    /// `--enable-preview`.
+    pub(crate) previews: bool,
+    /// Classes of the program are verified: not with `-XX:-BytecodeVerificationRemote`.
+    pub(crate) verifies: bool,
+    /// An object's class stands in the word that its monitor is in, and so its header has 8 bytes. HotSpot's.
+    pub(crate) compact_headers: bool,
+}
+
+impl Choices {
+    pub(crate) fn of(flavour: Flavour, version: Version) -> Choices {
+        Choices {
+            finalization: true,
+            compact_strings: true,
+            asserts: Asserts::default(),
+            previews: false,
+            verifies: true,
+            compact_headers: flavour == Flavour::HotSpot && version.compact_headers == Some(true),
+        }
+    }
+}
