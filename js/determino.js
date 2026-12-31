@@ -289,6 +289,29 @@ export class World {
   }
 
   /**
+   * The files, sockets, selectors and pipes that the program can no longer close, since nothing that a thread or a static field can reach
+   * has the object: `[{kind, name, thread, threadName, location, step, stack, machine, process, descriptor, hasEnded, isReachable,
+   * isJdk}]`, with who opened each. After a process has ended, what was open at its end. With `all`, everything that is open, also for
+   * the JDK itself. Needs `history = true`.
+   */
+  leakedFiles({ all = false } = {}) {
+    return this.#native.leakedFiles(all);
+  }
+
+  /**
+   * The history up to now, replayed in parts with `races`, `potentialRaces`, `staleLoads`, `leakedFiles` or the `accessLog` of these places recorded.
+   * So a page can show the progress, cancel, and use this world meanwhile, which does not change the result. Needs `history = true`.
+   *
+   *     const analysis = world.analyze({ races: true });
+   *     while (!analysis.advance(1_000_000)) console.log(analysis.steps / analysis.totalSteps);
+   *     console.log(analysis.world.conflicts());
+   */
+  analyze({ races = false, potentialRaces = false, staleLoads = false, leakedFiles = false, accessLog = [] } = {}) {
+    if (!races && !potentialRaces && !staleLoads && !leakedFiles && !list(accessLog).length) throw new Error("name what to analyze: races, potentialRaces, staleLoads, leakedFiles or accessLog");
+    return new Analysis(this.#native.analyze(races, potentialRaces, staleLoads, leakedFiles, list(accessLog)));
+  }
+
+  /**
    * What threads read from connections and wrote to them, the oldest first: `[{thread, name, location, step, local, remote, sent,
    * data}]`. Of the whole run up to now with a history, which is done again for it, without what servers of the script did; else since
    * `observe`.
@@ -1606,5 +1629,47 @@ export class Thread {
 
   toString() {
     return `${this.name} (${this.id})`;
+  }
+}
+
+/** A replay in parts of a world's history: see `World.analyze`. */
+export class Analysis {
+  #native;
+  #world = null;
+
+  constructor(native) {
+    this.#native = native;
+  }
+
+  /** Replays about so many more steps, to where all threads had a turn. True: the replay is complete. */
+  advance(steps = Number.MAX_SAFE_INTEGER) {
+    this.#world = null;
+    return this.#native.advance(steps);
+  }
+
+  /** How many steps have been replayed. */
+  get steps() {
+    return this.#native.steps;
+  }
+
+  get totalSteps() {
+    return this.#native.totalSteps;
+  }
+
+  get isDone() {
+    return this.#native.isDone;
+  }
+
+  /**
+   * The world as far as the replay is, without a history: its `conflicts`, `staleLoads` and `accessLog` (of the same places) have what
+   * was recorded.
+   */
+  get world() {
+    return (this.#world ??= new World(this.#native.world()));
+  }
+
+  /** Gives its memory back. */
+  free() {
+    this.#native.free();
   }
 }

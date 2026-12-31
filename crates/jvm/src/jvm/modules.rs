@@ -383,6 +383,11 @@ impl Jvm {
         })
     }
 
+    /// The object of the named module that a class is in, or 0.
+    pub fn module_told(&self, class: u32) -> i64 {
+        self.module_of(class).map_or(0, |m| m.object)
+    }
+
     /// The object of the loader that a class of the JDK's own has.
     pub(crate) fn loader_of_module(&self, c: u32) -> i64 {
         self.module_of(c).map_or(0, |m| m.loader)

@@ -48,6 +48,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Sockets](#sockets) ·
 [Fault](#fault) ·
 [Traffic](#traffic) ·
+[Schedule](#schedule) ·
 [LoggedAccess](#loggedaccess) ·
 [StaleLoad](#staleload) ·
 [Bookmark](#bookmark) ·
@@ -496,6 +497,23 @@ classes load for themselves is not listed, but the values of `AtomicInteger` and
 
 The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
 
+**`leaked_files(*, include_reachable=False, include_jdk=False)`**
+
+Lists the files, sockets, selectors, and pipes that the program can no longer close: they are open, and nothing that a thread or
+a static field can reach has the object. Each entry has the stack that opened it:
+
+    world.history = True
+    world.run()
+    print(*world.leaked_files(), sep="\n")
+
+After a process has ended, the entries are what was open at its end. A `Cleaner` of the JDK may close such a file at a later
+garbage collection, but until then it counts against the limit of open files.
+
+The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
+
+- `include_reachable`: also what the program could still close, such as a log file in a static field.
+- `include_jdk`: also what the JDK opened for itself, such as the jars of the class path.
+
 **`history_profile(every=1009)`**
 
 Returns the profile of everything that happened since the history began, including single steps:
@@ -522,6 +540,25 @@ a glance. The history is replayed, and the world stays as it is.
 - `width`: how many characters wide the chart is.
 
 In a long history, the time at which another thread changed a state is rounded, by at most 1/5000 of its steps.
+
+**`analyze(*, races=False, potential_races=False, stale_loads=False, leaked_files=False, access_log=())`**
+
+Starts a replay of the history up to now that records what is asked for, in parts. A long replay can then show its
+progress or be abandoned, and one replay serves several questions:
+
+    analysis = world.analyze(races=True, stale_loads=True)
+    while not analysis.advance(1_000_000):
+        print(f"{analysis.steps:,} of {analysis.total_steps:,} steps")
+    print(*analysis.world.races(), sep="\n")
+
+What happens to this world in the meantime does not change the result. The world needs a history (`world.history = True`
+before the first run).
+
+- `races`: for `races` and `lost_updates`, limited as in `detect_races` if that was called on this world.
+- `potential_races`: for `potential_races`, and all that `races` records.
+- `stale_loads`: for `stale_loads`.
+- `leaked_files`: for `leaked_files`.
+- `access_log`: the places for `access_log`.
 
 **`happens_before(first, second)`**
 
@@ -2344,6 +2381,58 @@ sent: whether the thread wrote the bytes; otherwise it read them.
 local: the address and port of the thread's end of the connection.
 remote: the address and port of the other end.
 data: the bytes.
+
+## Schedule
+
+A thread order, recorded step by step while it steers the world, that can be exported to a JVM without determino.
+
+`Schedule(world, "ann", "bob", main="shop.Till")` holds the threads named ann and bob from their beginning until a step moves them. All
+others run freely. `main` and `arguments` are what `World.java` was given. Each step runs in the world at once: `run_to`, `wait_for`, `run_until_blocked`, `finish`, and `release`. After `done()`, `to_jdi()` and `to_latches()` write the
+order as Java code. `print(schedule)` shows the steps.
+
+**`run_to(name, until)`**
+
+Waits until this thread comes to the point, and holds it there. The others that are held stand still meanwhile.
+
+**`wait_for(name, until)`**
+
+Waits until this thread, which isn't held, comes to the point. It goes on with the next step.
+
+**`run_to_end(name)`**
+
+Lets this thread, which is held, run to its end.
+
+**`run_until_blocked(name)`**
+
+Lets this thread, which is held, go on alone until it waits: for a lock, a notification, another thread, or the time. If another thread
+wakes it, it is held where it is until its next step.
+
+**`release(name)`**
+
+Lets this thread run freely from now on.
+
+**`complete()`**
+
+Lets all threads go on, and returns what the program has printed. If it can't end, `is_stuck` is true. If the order
+of the remaining threads matters, `run_to_end` them one by one first.
+
+**`to_jdi(expected=None, output_contains=None)`**
+
+Returns the source of `Replay.java`. It starts the unchanged program in a JVM of its own, and repeats this order with breakpoints,
+through the Java Debug Interface: `java Replay.java CLASSPATH`.
+
+- `expected`: what the program should have printed, if this order shows a bug.
+- `output_contains`: the part of the output that shows the bug, for a program that also prints what differs from run to run, such as the time of
+    day. Without it, the whole output is compared.
+
+**`to_latches(sources, expected=None)`**
+
+Returns three files by name: a class with a `CountDownLatch` for each stop, a patch that adds the calls to the program, and a JUnit
+test. Raises NotExportable if a latch before a line can't create this order.
+
+- `sources`: the folder of the program's Java files.
+- `expected`: what the program should have printed. The test fails until the bug is fixed. Without it, the test expects what the program
+    printed in this order.
 
 ## LoggedAccess
 

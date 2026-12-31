@@ -19,8 +19,8 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 20 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 15 | 3 | 2 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 22 | 1 | 4 |  |  |
+| [Debuggers](#debuggers) | 16 | 3 | 2 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
 
 ## What comes next
@@ -254,6 +254,8 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Calls that only one thread at a time may make | `world.detect_races(exclusive_calls=...)`. [How](guides/tests.md#list-calls-that-only-one-thread-at-a-time-may-make) |
 | ✅ | Races that the order of a lock hides | `world.potential_races()`. [How](guides/tests.md#list-races-that-a-lock-hides-by-chance) |
 | ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
+| ✅ | Analysis of a long run in parts, with its progress | `world.analyze(...)`. [How](guides/tests.md#show-the-progress-of-a-long-analysis) |
+| ✅ | Files, sockets, and selectors that a program can no longer close | `world.leaked_files()`, from the history of the world, each with the stack that opened it. [How](guides/tests.md#find-files-and-connections-that-are-never-closed) |
 | ✅ | Loads that returned an older value, and the store that each missed | `world.stale_loads()`, from the history of the world. [How](guides/memory-order.md#find-the-loads-that-were-stale) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
 | ✅ | What orders two accesses, so that they are no race | `world.happens_before(access, access)`. [How](guides/tests.md#find-out-what-orders-two-accesses) |
@@ -283,6 +285,7 @@ A single protocol is planned, so that every debugger supports the same features.
 |---|---|---|
 | ✅ | Built-in terminal debugger | [similar to jdb and gdb](guides/debugger.md) |
 | ✅ | Exporting interactive sessions as tests | [in Python or Java](guides/debugger.md#turn-a-session-into-a-test), with `export-test FILE` |
+| ✅ | Exporting a thread order to a real JVM | with breakpoints (JDI), or as a JUnit test with latches; `determino.Schedule`, in Python. [How](guides/export-schedule.md) |
 | 🟡 | Java Debug Wire Protocol (JDWP) | breakpoints, stepping, fields, exceptions, and calls. [More](reference/debugging-protocol.md) |
 | 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
 | ✅ | Full-screen terminal view (TUI) | a page each for source, threads, steps, memory, heap, compiler, OS, disk, network, and the whole state as a tree; keys to step forwards and backwards, run to the cursor, and undo. [How](guides/debugger.md#full-screen-terminal-view) |

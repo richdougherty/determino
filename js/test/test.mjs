@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -456,6 +456,41 @@ test("the data races of a run that was not watched", () => {
   other.run();
   assert.deepEqual(world.conflicts(), other.conflicts());
   assert.equal(machine.status, 0);
+});
+
+test("an analysis in parts has what the single calls have, whatever the world does meanwhile", () => {
+  const { world } = start("Till");
+  assert.throws(() => world.analyze({ races: true }), /history/);
+  world.history = true;
+  world.run();
+  assert.throws(() => world.analyze(), /name what to analyze/);
+  const analysis = world.analyze({ races: true, staleLoads: true, accessLog: ["Till.balance"] });
+  assert.ok(!analysis.advance(1) && !analysis.isDone && analysis.steps < analysis.totalSteps);
+  const all = [world.conflicts(), world.staleLoads(), world.accessLog(["Till.balance"])], { steps } = world;
+  world.history = false;
+  assert.ok(analysis.advance() && analysis.isDone);
+  assert.deepEqual([analysis.steps, analysis.totalSteps], [steps, steps]);
+  const found = analysis.world;
+  assert.deepEqual([found.conflicts(), found.staleLoads(), found.accessLog(["Till.balance"])], all);
+  assert.ok(all[0].races.length);
+  analysis.free();
+});
+
+test("files and connections that the program can no longer close", () => {
+  const { world } = start("LeftOpen", { arguments: ["leaks"] });
+  world.history = true;
+  world.run();
+  const found = world.leakedFiles();
+  assert.deepEqual(found.map((f) => [f.kind, f.name, f.threadName, f.location, f.hasEnded]), [
+    ["file", "/empty", "main", "LeftOpen.leaky:30", true],
+    ["socket", "127.0.0.1:32768 -> 127.0.0.1:7000", "main", "LeftOpen.leakyAsk:47", true],
+  ]);
+  assert.equal(found[0].stack.at(-1), "LeftOpen.main:21");
+  assert.ok(world.leakedFiles({ all: true }).some((f) => f.name === "/log" && f.isReachable));
+  const analysis = world.analyze({ leakedFiles: true });
+  analysis.advance();
+  assert.deepEqual(analysis.world.leakedFiles(), found);
+  analysis.free();
 });
 
 test("the data races of a run with a history, as they were asked for", () => {

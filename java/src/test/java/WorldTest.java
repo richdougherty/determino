@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import nz.rd.determino.world.Analysis;
+import nz.rd.determino.world.AnalysisOptions;
 import nz.rd.determino.world.Bookmark;
 import nz.rd.determino.world.Accesses;
 import nz.rd.determino.world.AlteredHit;
@@ -63,6 +65,7 @@ import nz.rd.determino.world.Timeline;
 import nz.rd.determino.world.Views;
 import nz.rd.determino.world.SocketState;
 import nz.rd.determino.world.Splits;
+import nz.rd.determino.world.LeakedFile;
 import nz.rd.determino.world.StaleLoad;
 import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
@@ -1626,6 +1629,30 @@ public class WorldTest {
         }
     }
 
+    static void anAnalysisInPartsHasWhatTheSingleCallsHave() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Buffers").memory("x86").start();
+            w.recordHistory(true);
+            List<EmulatedThread> both = jvm.beginAll("Thread-0", "Thread-1");
+            both.get(0).until(Point.store("Buffers.x")).step();
+            both.get(1).until(Point.load("Buffers.x")).step();
+            w.run().go();
+            AnalysisOptions all = new AnalysisOptions().races().potentialRaces().staleLoads().accessLog("Buffers.x");
+            try (Analysis analysis = w.analyze(all)) {
+                same(List.of(false, false), List.of(analysis.advance(1), analysis.isDone()));
+                String races = w.races().toString(), potential = w.potentialRaces().toString(), stale = w.staleLoads().toString();
+                String log = w.accessLog("Buffers.x").toString();
+                w.recordHistory(false);
+                same(List.of(true, true), List.of(analysis.advance(Long.MAX_VALUE), analysis.isDone()));
+                same(analysis.totalSteps(), analysis.steps());
+                World found = analysis.world();
+                same(List.of(races, potential, stale, log), List.of(found.races().toString(), found.potentialRaces().toString(),
+                        found.staleLoads().toString(), found.accessLog("Buffers.x").toString()));
+                same(true, stale.contains("Buffers.x"));
+            }
+        }
+    }
+
     static void theAccessesToAFieldAreListedWithTheirValues() {
         try (World w = new World()) {
             w.java(GUESTS, "Counter").start();
@@ -1801,6 +1828,27 @@ public class WorldTest {
             w.run().go();
             Set<String> names = w.leakedThreads().stream().map(t -> t.name().orElse("")).collect(Collectors.toSet());
             same(Set.of("main", "asks", "pool-1-thread-1"), names);
+        }
+    }
+
+    static void filesThatNothingCanCloseAreListedWithWhoOpenedThem() {
+        try (World w = new World()) {
+            w.recordHistory(true);
+            w.java(GUESTS, "LeftOpen").arguments("leaks").start();
+            w.run().go();
+            List<LeakedFile> found = w.leakedFiles();
+            // Which port a client gets depends on the operating system.
+            same(List.of("/empty", "127.0.0.1:PORT -> 127.0.0.1:7000"),
+                    found.stream().map(f -> f.name().replaceFirst(":\\d+ ->", ":PORT ->")).toList());
+            LeakedFile file = found.get(0);
+            same(List.of("file", "main", "LeftOpen.leaky:30", true, false, false), List.of(file.kind(), file.opened().threadName(),
+                    file.opened().location(), file.hasEnded(), file.isReachable(), file.isJdk()));
+            same("LeftOpen.main:21", file.stack().get(file.stack().size() - 1));
+            same(true, w.openFiles().stream().anyMatch(f -> f.name().equals("/log") && f.isReachable()));
+            try (Analysis analysis = w.analyze(new AnalysisOptions().leakedFiles())) {
+                analysis.advance(Long.MAX_VALUE);
+                same(found.toString(), analysis.world().leakedFiles().toString());
+            }
         }
     }
 

@@ -4,7 +4,8 @@ use super::{Body, Process, Program, Thread};
 use crate::guest::calls::Report;
 use crate::jvm::loaders::told;
 use crate::jvm::thread::Frame;
-use crate::jvm::{self, Element, Init, Jvm};
+use crate::jvm::{self, Element, Init, Jvm, Kind};
+use std::collections::BTreeSet;
 
 const THREAD: &str = "java/lang/Thread";
 const VIRTUAL: &str = "java/lang/VirtualThread";
@@ -374,6 +375,33 @@ impl Process {
                 return leaked;
             }
         }
+    }
+
+    /// The numbers of what is open whose `FileDescriptor` the program can still come to, so that it can close it. What a `Cleaner` would
+    /// do once a collection finds the object lost doesn't count.
+    pub(crate) fn descriptors_held(&self) -> BTreeSet<u32> {
+        const DESCRIPTOR: &str = "java/io/FileDescriptor";
+        const CLEANABLE: &str = "jdk/internal/ref/CleanerImpl$PhantomCleanableRef";
+        let mut p = self.clone();
+        p.settle();
+        let Program::Jvm(j) = &p.program else { return BTreeSet::new() };
+        let of = |name: &str| j.class_names.get(name).copied();
+        let (Some(descriptor), cleanable) = (of(DESCRIPTOR), of(CLEANABLE)) else { return BTreeSet::new() };
+        let all =
+            |class: Option<u32>| j.objects.iter().filter(move |o| Some(o.class) == class && o.kind == Kind::Instance);
+        let action = cleanable.and_then(|c| j.classes[c as usize].fields.iter().find(|f| f.name == "action"));
+        for (o, f) in all(cleanable).filter_map(|o| Some((o, action?))) {
+            p.memory.fill(o.at + f.at as u64, &vec![0; Element::of(&f.descriptor).size() as usize]);
+        }
+        let seen = j.strongly_reachable(&p.held_by_threads(), &p.away(), &p.memory);
+        let is_held = |at: u64| j.object_number(at as i64).is_some_and(|n| seen[n as usize]);
+        // On Windows a file has a handle, and a socket still a number.
+        let numbers = |at: u64| {
+            let fields = j.classes[descriptor as usize].fields.iter().filter(|f| ["fd", "handle"].contains(&&*f.name));
+            fields.map(move |f| (at + f.at as u64, Element::of(&f.descriptor).size()))
+        };
+        let held = all(Some(descriptor)).filter(|o| is_held(o.at)).flat_map(|o| numbers(o.at));
+        held.filter_map(|(at, size)| u32::try_from(p.memory.at(at, size)).ok()).collect()
     }
 
     /// For whoever looks at a world: of each platform thread its number, JVMTI's bits of what it does, the object that

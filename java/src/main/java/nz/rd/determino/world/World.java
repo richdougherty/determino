@@ -51,7 +51,7 @@ public final class World implements AutoCloseable {
         this(Native.answer(0, "new"));
     }
 
-    private World(List<String> made) {
+    World(List<String> made) {
         long number = Long.parseLong(made.get(0));
         this.number = number;
         this.cleanable = CLEANER.register(this, () -> Native.answer(number, "close"));
@@ -237,6 +237,39 @@ public final class World implements AutoCloseable {
                     access(words.subList(i + 7, i + 12)), words.get(i + 12), Long.parseLong(words.get(i + 13))));
         }
         return all;
+    }
+
+    /**
+     * Returns the files, sockets, selectors and pipes that the program can no longer close: they are open, and nothing that a thread or a
+     * static field can reach has the object. After a process has ended, these are what was open at its end. A {@code Cleaner} of the JDK
+     * may close such a file at a later garbage collection. The world needs a history ({@link #recordHistory} before the first run), which
+     * is replayed; the world stays as it is.
+     */
+    public List<LeakedFile> leakedFiles() {
+        return openFiles().stream().filter(f -> !f.isReachable() && !f.isJdk()).toList();
+    }
+
+    /**
+     * Returns everything that programs have open, or had open when they ended, with who opened it: as {@link #leakedFiles}, but also what
+     * the program could still close, and what the JDK opened for itself, such as the jars of the class path.
+     */
+    public List<LeakedFile> openFiles() {
+        List<String> words = ask("leaked files");
+        List<LeakedFile> all = new ArrayList<>();
+        for (int i = 0; i + 12 < words.size(); i += 13) {
+            all.add(new LeakedFile(words.get(i + 2), words.get(i + 3), access(words.subList(i + 4, i + 9)),
+                    words.get(i + 12).lines().toList(), words.get(i), Integer.parseInt(words.get(i + 1)),
+                    Boolean.parseBoolean(words.get(i + 9)), Boolean.parseBoolean(words.get(i + 10)), Boolean.parseBoolean(words.get(i + 11))));
+        }
+        return all;
+    }
+
+    /**
+     * Starts a replay of the history up to now that records what the options ask for, in parts: see {@link Analysis}. What happens to this
+     * world in the meantime does not change the result. The world needs a history ({@link #recordHistory} before the first run).
+     */
+    public Analysis analyze(AnalysisOptions options) {
+        return new Analysis(new World(ask("analyze", options.words())));
     }
 
     /**

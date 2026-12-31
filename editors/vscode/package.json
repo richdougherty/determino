@@ -2,7 +2,7 @@
   "name": "determino",
   "displayName": "determino",
   "description": "Debug a Java program and control its threads, memory, disk, and network",
-  "version": "0.116.0",
+  "version": "0.117.0",
   "publisher": "determino",
   "license": "Apache-2.0",
   "repository": "https://github.com/richdougherty/determino",

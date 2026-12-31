@@ -78,6 +78,12 @@ impl Debugger {
         self.known = self.jvm().classes.len() as u32;
     }
 
+    /// The objects of just this class.
+    pub(super) fn instances(&self, c: u32) -> impl Iterator<Item = i64> + '_ {
+        let objects = self.jvm().objects.iter();
+        objects.filter(move |x| x.class == c && x.at != 0 && x.kind != Kind::Statics).map(|x| x.at as i64)
+    }
+
     pub(super) fn method_of(&self, id: i64) -> Result<u32, Refused> {
         let there = |m: &u32| (*m as usize) < self.jvm().methods.len();
         u32::try_from(id - 1).ok().filter(there).ok_or(NO_METHOD)

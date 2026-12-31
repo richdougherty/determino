@@ -234,6 +234,7 @@ Each changed value is followed by the thread that stored it last, the method and
 | `accesses returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
 | `conflicts Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
 | `access-log Till.balance`, `access-log store Till.balance 5` | List the loads and stores of a field since the run began, each with the thread, the line, the value, and whether a load was stale: the last 20 or the given count |
+| `leaked-files`, `leaked-files all` | List the files and sockets that the program can no longer close, each with the line that opened it. `all` lists everything that is open, also what the JDK opened for itself. |
 | `stale-loads` | List the loads since the run began that returned an older value than another thread had stored, each with the store that it missed. Possible with every `--memory` but `plain` |
 | `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
 | `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
@@ -653,7 +654,7 @@ def test_till():
 - The test records the order of events, not whether the result is right. If it shows a bug, change the assertion to the correct value: the test then fails until the bug is fixed.
 - The command also works in the [VS Code](vs-code.md) debug console. It does not overwrite a file. A session with `set` on a local variable or an object's field cannot be written as a test, and in Java neither can one on a static field.
 
-To reproduce a thread order on a JVM without determino, see the [export-schedule example](../../examples/export-schedule).
+To reproduce a thread order on a JVM without determino, see [Export a schedule to a real JVM](export-schedule.md).
 
 Continue with [writing tests in Python](tests.md) or [in Java](java.md).
 

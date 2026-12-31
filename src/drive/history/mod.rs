@@ -10,9 +10,11 @@
 //!
 //! What a run comes past is found by doing it again and being told where ([`World::run_past`]).
 
+mod analysis;
 mod bookmarks;
 pub mod file;
 
+pub use analysis::{Analysis, Wanted};
 pub use bookmarks::Bookmark;
 
 use crate::drive::history::file::Line;
@@ -20,7 +22,7 @@ use crate::drive::profile::Profile;
 use crate::drive::run::Turns;
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
-use crate::drive::{Ended, Link, LoggedAccess, Point, Run, StaleLoad, StepScope, Tells, Told};
+use crate::drive::{Ended, LeakedFile, Link, LoggedAccess, Point, Run, StaleLoad, StepScope, Tells, Told};
 use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
@@ -108,7 +110,12 @@ impl Did {
 
 impl Did {
     /// All of it, and tells of each turn that a thread has, and in between after `each` steps.
-    fn by_turns(&self, world: &mut World, each: u64, mut tells: impl FnMut(&World, Who, u64)) -> Result<(), Stop> {
+    fn by_turns(
+        &self,
+        world: &mut World,
+        each: u64,
+        mut tells: impl FnMut(&World, Who, u64) + Send,
+    ) -> Result<(), Stop> {
         match &self.does {
             Does::Run(run) => {
                 world.is_told_until(Some(self.told));
@@ -513,7 +520,12 @@ impl History {
 
     /// The accesses to these places since the history began, the first first: the history is done again, and the world stays as
     /// it is. Not among them is what [`History::replay_with`] can't note.
+    ///
+    /// Without a history it has what was noted, as in the world of an [`Analysis`]: only the same places then.
     pub fn access_log(&mut self, places: &[Point]) -> Result<Vec<LoggedAccess>, Stop> {
+        if !self.keeps && self.now.is_logging(places) {
+            return Ok(self.now.logged_accesses().to_vec());
+        }
         let world = self.replay_with(|w| w.log_accesses(places.to_vec()))?;
         Ok(world.logged_accesses().to_vec())
     }
@@ -521,8 +533,22 @@ impl History {
     /// The loads since the history began that gave an older value than another thread's last store, as [`History::access_log`]
     /// has the accesses.
     pub fn stale_loads(&mut self) -> Result<Vec<StaleLoad>, Stop> {
+        if !self.keeps && self.now.outside.stale.is_some() {
+            return Ok(self.now.noted_stale_loads().to_vec());
+        }
         let world = self.replay_with(World::log_stale_loads)?;
         Ok(world.noted_stale_loads().to_vec())
+    }
+
+    /// What the program has left open, as [`World::open_files`] has it, noted since the history began. With `all` also what the program
+    /// can still close, and what the JDK has open for itself.
+    pub fn leaked_files(&mut self, all: bool) -> Result<Vec<LeakedFile>, Stop> {
+        let open = if !self.keeps && self.now.outside.files.is_some() {
+            self.now.open_files()
+        } else {
+            self.replay_with(World::log_open_files)?.open_files()
+        };
+        Ok(open.into_iter().filter(|f| all || !f.is_reachable && !f.is_jdks).collect())
     }
 
     /// What orders two accesses, each by its thread and the number of its step, in the history done again. None: nothing does.
@@ -608,7 +634,7 @@ impl History {
     fn back_where(
         &mut self,
         points: &Points,
-        is_it: impl Fn(&World, Who) -> bool,
+        is_it: impl Fn(&World, Who) -> bool + Send + Sync,
     ) -> Result<Option<(Who, usize)>, Stop> {
         self.has_changed();
         if self.now.is_live() {

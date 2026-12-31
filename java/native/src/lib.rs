@@ -6,7 +6,9 @@ use determino::drive::change::Given;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
-use determino::drive::{Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value};
+use determino::drive::{
+    Analysis, Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value, Wanted,
+};
 use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Stop;
 use determino::jvm::image::Image;
@@ -26,6 +28,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// The worlds by their numbers: a number that Java kept too long finds none, and nothing else goes wrong.
 /// Each by its number. A number is never given twice: whoever still has a closed world's is told so.
 static WORLDS: Mutex<BTreeMap<i64, Arc<Mutex<History>>>> = Mutex::new(BTreeMap::new());
+
+/// Histories that are done again in parts. Their numbers are none of a world's.
+static ANALYSES: Mutex<BTreeMap<i64, Arc<Mutex<Analysis>>>> = Mutex::new(BTreeMap::new());
 
 fn profile_words(profile: &Profile) -> Vec<String> {
     let words = |s: determino::drive::profile::Steps| {
@@ -442,6 +447,20 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         _ => (),
     }
     let found = |n: i64| locked(&WORLDS).get(&n).cloned().ok_or(Failure::Wrong("this world is closed".into()));
+    let analysis = locked(&ANALYSES).get(&world).cloned();
+    if let Some(a) = analysis {
+        let a = &mut *locked(&a);
+        return Ok(match (what, words) {
+            ("close", _) => {
+                locked(&ANALYSES).remove(&world);
+                vec![]
+            }
+            ("advance", [steps]) => vec![a.advance(number(steps)?)?.to_string()],
+            ("progress", _) => vec![a.steps().to_string(), a.total_steps().to_string()],
+            ("result", _) => keep(a.result()),
+            _ => return Err(Failure::Wrong(format!("an analysis has no {what}"))),
+        });
+    }
     let mine = found(world)?;
     match (what, words) {
         ("close", _) => {
@@ -669,6 +688,33 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
                 ]
             };
             w.access_log(&places)?.into_iter().flat_map(words).collect()
+        }
+        ("analyze", what) => {
+            let places = what.iter().filter_map(|w| w.strip_prefix("at "));
+            let wanted = Wanted {
+                races: what.contains(&"races"),
+                potential_races: what.contains(&"potential races"),
+                stale_loads: what.contains(&"stale loads"),
+                open_files: what.contains(&"leaked files"),
+                accesses: places.map(Point::of_place).collect(),
+                observe: false,
+            };
+            let analysis = w.analyze(&wanted)?;
+            let number = MADE.fetch_add(1, Ordering::Relaxed);
+            locked(&ANALYSES).insert(number, Arc::new(Mutex::new(analysis)));
+            vec![number.to_string()]
+        }
+        // Of all that is open: its process and number, what it is, who opened it as in "races", three flags, and the calls on a line each.
+        ("leaked files", _) => {
+            let words = |f: determino::drive::LeakedFile| {
+                let is = [f.has_ended, f.is_reachable, f.is_jdks].map(|is| is.to_string());
+                let step = f.opened.step.to_string();
+                let stack = f.stack().join("\n");
+                let of = format!("{}/{}", f.of.0, f.of.1);
+                let opened = [thread_id(f.opened.who), f.thread, "open".into(), f.location, step];
+                [of, f.descriptor.to_string(), f.kind.into(), f.name].into_iter().chain(opened).chain(is).chain([stack])
+            };
+            w.leaked_files(true)?.into_iter().flat_map(words).collect()
         }
         // Of each load that missed a store: the value, the load as in "races" and what it gave, the store and what it stored, and how often.
         ("stale loads", _) => {

@@ -91,16 +91,14 @@ public class Doors {
 """
 
 SCRIPT = """
-import sys
-sys.path.insert(0, {folder!r})
-import breakpoints, determino
-from schedule import Schedule
+import determino
+from determino import Schedule
 world = determino.World()
 world.java({at!r}, "Doors")
 {steps}
 print(schedule)
-schedule.done()
-open({at!r} + "/Replay.java", "w", encoding="utf-8").write(breakpoints.write(schedule))
+schedule.complete()
+open({at!r} + "/Replay.java", "w", encoding="utf-8").write(schedule.to_jdi())
 """
 
 
@@ -138,7 +136,7 @@ class ExportSchedule(unittest.TestCase):
         at.mkdir()
         (at / "Doors.java").write_text(program, encoding="utf-8")
         self.compiled(at, [at / "Doors.java"])
-        script = SCRIPT.format(folder=str(EXAMPLES / "export-schedule"), at=str(at), steps=steps)
+        script = SCRIPT.format(at=str(at), steps=steps)
         out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, env=environment())
         self.assertIn(step, out.stdout, out.stderr)
         status, said = self.tool("java", at / "Replay.java", at)
@@ -163,7 +161,7 @@ class ExportSchedule(unittest.TestCase):
         self.assertEqual(len(go), 2)
         at = self.at / "second"
         at.mkdir()
-        (at / "Replay.java").write_text(text.replace("\n".join([go[0], "        // 2. ann goes on to shop.Counter.visit:9, in the middle of the line (bytecode 12)", go[1]]),
+        (at / "Replay.java").write_text(text.replace("\n".join([go[0], "        // 2. ann runs to shop.Counter.visit:9, in the middle of the line (bytecode 12)", go[1]]),
                                                      go[0].replace(", 1)", ", 2)")), encoding="utf-8")
         status, said = self.tool("java", at / "Replay.java", self.at / "classes")
         self.assertEqual(((at / "Replay.java").read_text(encoding="utf-8").count("Kind.GO, "), status, "count 3" in said), (1, 0, True), said)
@@ -174,20 +172,20 @@ class ExportSchedule(unittest.TestCase):
             with self.subTest(point):
                 self.replayed(name, DOORS, f"""
 schedule = Schedule(world, "ann", "bob", main="Doors")
-schedule.go("ann", {point!r})
-schedule.finish("bob")
-schedule.finish("ann")""", place, "bob ann")
+schedule.run_to("ann", {point!r})
+schedule.run_to_end("bob")
+schedule.run_to_end("ann")""", place, "bob ann")
 
     def test_a_thread_that_is_woken_is_held_until_its_turn(self):
         self.replayed("woken", BAKERY, """
 schedule = Schedule(world, "ann", "bob", "baker", main="Doors")
-schedule.waits("ann")
+schedule.run_until_blocked("ann")
 for name in ("baker", "bob", "ann"):
-    schedule.finish(name)
-assert schedule.woken == {0}""", "ann goes on until it waits", "loaves -1")
+    schedule.run_to_end(name)
+assert schedule.woken == {0}""", "ann runs until it blocks", "loaves -1")
 
     def test_a_latch_within_a_line_is_refused(self):
-        self.assertIn("No latches: step 1, ann goes on to shop.Counter.visit:9, in the middle of the line", self.printed)
+        self.assertIn("No latches: step 1, ann runs to shop.Counter.visit:9, in the middle of the line", self.printed)
         self.assertFalse((self.at / "Counter" / "CounterOrder.java").exists())
 
     @unittest.skipUnless(os.environ.get("JUNIT_CONSOLE") and shutil.which("patch"), "no JUNIT_CONSOLE or no patch")

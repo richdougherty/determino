@@ -10,6 +10,7 @@
 //! before any of them has a class for it: whichever comes later and is another isn't let in.
 
 use crate::guest::Stop;
+use crate::jvm::heap::Kind;
 use crate::jvm::link::{call, class_in, descriptor_of, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::type_shown;
@@ -516,6 +517,20 @@ impl Jvm {
     pub(crate) fn is_app(&self, loader: i64) -> bool {
         const APP: &str = "jdk/internal/loader/ClassLoaders$AppClassLoader";
         self.object(loader).is_ok_and(|o| &*self.classes[o.class as usize].name == APP)
+    }
+
+    /// The object of the loader that defined this class, for whoever looks from outside. 0 for the boot loader.
+    pub fn loader_told(&self, class: u32) -> i64 {
+        let Some(k) = self.classes.get(class as usize) else { return 0 };
+        match &k.file {
+            Some(f) if f.loader > 0 => self.loaders[f.loader as usize - 1],
+            Some(f) if f.program => {
+                let app = self.objects.iter().find(|o| o.kind == Kind::Instance && self.is_app(o.at as i64));
+                app.map_or(0, |o| o.at as i64)
+            }
+            Some(_) => self.loader_of_module(class),
+            None => 0,
+        }
     }
 
     /// The number of a loader. Null and the JDK's own have none.

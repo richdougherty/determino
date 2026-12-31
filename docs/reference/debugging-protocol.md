@@ -24,7 +24,7 @@ The port is on this computer and cannot be reached from other computers. The pro
 |---|---|
 | Stops | Breakpoints, steps by line and by instruction, fields that are read or changed, exceptions, threads that begin and end, classes that are defined |
 | Conditions | A thread, an object, a class, class names to include or exclude, a count |
-| Inspect | Threads, groups, frames, locals, fields, arrays, monitors, classes, methods, modules, all objects of a class |
-| Change | Locals, fields, elements; calls of methods and constructors |
+| Inspect | Threads, groups, frames, locals, fields, arrays, monitors, classes, class loaders, methods, modules, all objects of a class, and all objects that refer to an object |
+| Change | Locals, fields, elements; calls of methods and constructors; new arrays and strings |
 
 Not supported: stops at method entry and exit or at monitors, `redefine`, `pop`, stopping or interrupting a thread, returning early, and frames of a virtual thread that no thread carries. The debugger is notified of this and reports it.

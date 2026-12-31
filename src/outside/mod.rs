@@ -46,6 +46,8 @@ pub struct Outside {
     pub(crate) accesses: Option<Box<crate::drive::AccessLog>>,
     /// The same of [`crate::drive::StaleLoads`].
     pub(crate) stale: Option<Box<crate::drive::StaleLoads>>,
+    /// The same of [`crate::drive::OpenFiles`].
+    pub(crate) files: Option<Box<crate::drive::OpenFiles>>,
 }
 
 impl Outside {
@@ -54,6 +56,7 @@ impl Outside {
         (self.ledgers, self.races) = (other.ledgers.take(), other.races.take());
         self.accesses = other.accesses.take();
         self.stale = other.stale.take();
+        self.files = other.files.take();
     }
 }
 
@@ -71,6 +74,7 @@ impl Clone for Outside {
             races: self.races.clone(),
             accesses: self.accesses.clone(),
             stale: self.stale.clone(),
+            files: self.files.clone(),
         }
     }
 }
@@ -95,6 +99,7 @@ impl<'d> Deserialize<'d> for Outside {
             races: None,
             accesses: None,
             stale: None,
+            files: None,
         })
     }
 }

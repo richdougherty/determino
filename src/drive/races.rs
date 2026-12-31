@@ -858,6 +858,11 @@ impl Process {
         self.method_name(method).starts_with("java/util/concurrent/atomic/")
     }
 
+    /// Whether a class, named with dots, is no part of the JDK.
+    pub(super) fn is_programs(&self, class: &str) -> bool {
+        !OF_THE_JDK.iter().any(|of| class.replace('.', "/").starts_with(of))
+    }
+
     /// Where a thread stands in the innermost method that isn't the JDK's own.
     pub(super) fn stands_in_own(&self, t: u32) -> Option<(u32, u32)> {
         self.own_below(t, 0)

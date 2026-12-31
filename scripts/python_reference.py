@@ -57,6 +57,7 @@ CLASSES = [
     "Sockets",
     "Fault",
     "Traffic",
+    "Schedule",
     "LoggedAccess",
     "StaleLoad",
     "Bookmark",

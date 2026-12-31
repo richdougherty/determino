@@ -74,6 +74,13 @@ impl Jvm {
         Some((array, self.bytes_of(array)))
     }
 
+    /// A new array of this class with so many elements. None: the class isn't an array's, or the heap has no room.
+    pub fn new_array(&mut self, class: u32, count: u32) -> Option<i64> {
+        self.classes.get(class as usize)?.element.as_ref()?;
+        self.room_for_array(class, count as i64).ok()?;
+        Some(self.make_array(class, count))
+    }
+
     /// Where the first element of this array is, how many bytes each has, and how many there are.
     pub fn array_at(&self, reference: i64) -> Option<(u64, u8, u32)> {
         let object = self.objects.get(self.object_number(reference)? as usize)?;

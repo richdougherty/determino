@@ -39,6 +39,7 @@ from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._client import Client
 from ._exchanges import Exchange, Exchanges
+from ._schedule import NotExportable, Schedule
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
 from ._happens_before import HappensBeforeChain, HappensBeforeStep
@@ -51,7 +52,8 @@ from ._clock_shifted import ClockShift, ClockShifts
 from ._altered import AlteredHit, AlteredHits
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit
 from ._virtual_thread import VirtualThread
-from ._world import Access, Bookmark, Ended, Fault, LoggedAccess, LostUpdate, Race, Rest, StaleLoad, Traffic, Waits, World
+from ._analysis import Analysis
+from ._world import Access, Bookmark, Ended, Fault, LeakedFile, LoggedAccess, LostUpdate, Race, Rest, StaleLoad, Traffic, Waits, World
 
 
 
@@ -75,6 +77,7 @@ __all__ = [
     "Access",
     "AccessSummary",
     "Accesses",
+    "Analysis",
     "Array",
     "CHOICES",
     "COMPONENTS",
@@ -147,6 +150,8 @@ __all__ = [
     "Replayed",
     "Reply",
     "Rest",
+    "NotExportable",
+    "Schedule",
     "ScriptedProcess",
     "Server",
     "SocketState",
@@ -157,6 +162,7 @@ __all__ = [
     "ThreadTimeline",
     "Timeline",
     "Traffic",
+    "LeakedFile",
     "LoggedAccess",
     "Bookmark",
     "StaleLoad",

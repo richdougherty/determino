@@ -190,6 +190,13 @@ impl World {
         Ok(at)
     }
 
+    /// A new array of this class, with zeros in it.
+    pub(crate) fn makes_array(&mut self, (m, p): (u32, u32), class: u32, length: u32) -> Result<i64, String> {
+        let process = &mut self.machines[m as usize].processes[p as usize];
+        let Program::Jvm(jvm) = &mut process.program else { return Err("there is no JVM".into()) };
+        jvm.new_array(class, length).ok_or_else(|| "not the class of an array, or no memory for one".into())
+    }
+
     /// A new array of bytes in a process's heap.
     pub(super) fn makes_bytes(&mut self, (m, p): (u32, u32), bytes: &[u8]) -> Result<i64, String> {
         let process = &mut self.machines[m as usize].processes[p as usize];

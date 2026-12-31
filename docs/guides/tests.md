@@ -536,6 +536,20 @@ Each line starts with the step number. Both threads loaded `10`, so one sale is 
 
 `world.history = True` records the steps of the run, and `access_log` replays them. This does not slow down the run itself. `"store Stock.left"` lists only stores. `"Till.balance"` lists that field in every object of the class. `"int[]"` lists the elements of all `int` arrays. A load is marked `stale` if it returned an older value than the last store wrote, for example because that store is still in another thread's [store buffer](memory-order.md).
 
+### Show the progress of a long analysis
+
+`access_log` and `stale_loads` replay the whole history, which can take minutes for a long run. `world.analyze` does the same replay in parts, so a program can show its progress or stop early. One replay can also answer several questions:
+
+```python
+analysis = world.analyze(races=True, stale_loads=True, access_log=["Stock.left"])
+while not analysis.advance(1_000_000):
+    print(f"{analysis.steps} of {analysis.total_steps} steps")
+analyzed = analysis.world
+print(len(analyzed.races()), len(analyzed.stale_loads()), len(analyzed.access_log("Stock.left")))
+```
+
+Because the history is replayed, the races are found even if the run was made without `detect_races`. The original world can be used meanwhile, and nothing done to it changes the analysis.
+
 ### Find out what orders two accesses
 
 `world.happens_before(first, second)` shows why two accesses are not a data race. It lists the locks, volatile accesses, compare-and-swaps, and thread starts that put the second access after the first. The accesses come from `access_log`, `races`, or `lost_updates`:
@@ -992,6 +1006,54 @@ idle main
 ```
 
 `print(ended)` and `print(world.stop_reason())` show the object that the thread waits for. A thread is not reported while another thread or a static field still refers to that object, even if nothing would use it. An interrupt can still wake a leaked thread, if the program kept its `Thread` object.
+
+### Find files and connections that are never closed
+
+`world.leaked_files` lists the files, sockets, selectors, and pipes that the program can no longer close, because it has lost the object:
+
+```java
+import java.io.*;
+
+public class Report {
+    static String title(String file) throws IOException {
+        BufferedReader in = new BufferedReader(new FileReader(file));
+        String line = in.readLine();
+        if (line == null) {
+            return "untitled";
+        }
+        in.close();
+        return line;
+    }
+
+    public static void main(String[] args) throws IOException {
+        try (Writer out = new FileWriter("/first")) {
+            out.write("Sales\n");
+        }
+        new File("/second").createNewFile();
+        System.out.println(title("/first") + ", " + title("/second"));
+    }
+}
+```
+
+```python
+world = determino.World()
+world.history = True
+world.java("classes", "Report")
+world.run()
+for file in world.leaked_files():
+    print(file)
+    print(*file.stack[-2:], sep="\n")
+```
+
+```text
+file /second, opened by main at Report.title:5, step 1
+Report.title:5
+Report.main:19
+```
+
+An empty file is never closed. Such a leak does not fail a test: the program works until it reaches the limit of open files, often days later. On a real JVM a garbage collection may close some of these files, which hides the leak.
+
+A file that a static field or a running thread still refers to is not listed, because the program could still close it. Neither is what the JDK opened for itself. `include_reachable=True` and `include_jdk=True` list these too. After a process has ended, the list shows what was open at its end.
 
 ## Test both the fault and its fix
 

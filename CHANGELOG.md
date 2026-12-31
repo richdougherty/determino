@@ -1,5 +1,14 @@
 # Changes
 
+## 0.117.0, 1 January 2027
+
+- **Leaked files:** `world.leaked_files()` (`leakedFiles()` in Java and JavaScript, `leaked-files` in the debugger) lists [the files, sockets, and selectors that the program can no longer close](docs/guides/tests.md#find-files-and-connections-that-are-never-closed), each with the stack that opened it.
+- `world.analyze(races=, potential_races=, stale_loads=, leaked_files=, access_log=)` (also in Java and JavaScript) replays the history [in parts](docs/guides/tests.md#show-the-progress-of-a-long-analysis), so callers can show progress, cancel early, and collect several analyses in one replay.
+- `determino.Schedule` scripts a thread order step by step and [exports it to run on a real JVM](docs/guides/export-schedule.md): as one Java file that steers the unchanged program with breakpoints (`to_jdi`), or as a JUnit test with latches (`to_latches`).
+- Expanded [JDWP support](docs/reference/debugging-protocol.md) for IntelliJ and `jdb`: class loaders and modules, objects that refer to an object, array allocation, breakpoints for one object, and monitor ownership. A test runs the same session on a real JVM and in determino (`python/tests/test_jdwp.py`).
+- **Fixed:** a debugger's instance count of a class was one too high.
+- `publish-pypi.yml` publishes the wheels of a specified release to PyPI.
+
 ## 0.116.0, 1 January 2027
 
 - [`scripts/library_programs.py`](docs/software.md) runs small programs of 127 libraries on a real JVM and in determino, and compares what they print. The nightly workflow does it on JDK 21 and 25 and on Semeru 21.

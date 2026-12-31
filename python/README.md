@@ -13,7 +13,11 @@ world.run()
 print(jvm.console)
 ```
 
-Run `pip install ./python` in the repository to install it. This requires Rust and a JDK 21 or 25. `python3 -m determino CLASSES MAIN` runs the debugger.
+```sh
+pip install determino
+```
+
+The programs run on the class library of a JDK 17, 21, or 25, which `JAVA_HOME` names. `python3 -m determino CLASSES MAIN` runs the debugger. PyPI has some of the versions; the [releases page](https://github.com/richdougherty/determino/releases) has the wheels of each. To build it from the sources, run `pip install ./python` in the repository, which requires Rust.
 
 The [tutorial](https://github.com/richdougherty/determino/blob/main/docs/tutorial.md) starts with this program. See [all documentation](https://github.com/richdougherty/determino/tree/main/docs).
 
