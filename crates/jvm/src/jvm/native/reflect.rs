@@ -533,7 +533,10 @@ impl Jvm {
                 };
                 let throws = Call(self.thrower(DISAGREE, Some(says)));
                 let own = self.classes[inner as usize].name.to_string();
-                let same = f.iter().flat_map(|f| &f.inner).find(|n| plain(n) == plain(&own));
+                let is_member = |f: &Arc<ClassFile>| f.outer.as_ref().is_some_and(|o| o.0.is_some());
+                let is_member = self.classes[inner as usize].file.as_ref().is_none_or(is_member);
+                let others = f.iter().filter(|_| !is_member).flat_map(|f| &f.other_inner);
+                let same = f.iter().flat_map(|f| &f.inner).chain(others).find(|n| plain(n) == plain(&own));
                 let mut code = Code::new(&[]);
                 if let Some(n) = same {
                     let there = if *n == own { Const(self.mirror(inner)) } else { mirror(self, n) };
@@ -618,10 +621,13 @@ impl Jvm {
                 }
                 code
             }
-            (About::DeclaredNames | About::PermittedNames, Some(f)) => {
-                let names =
-                    if what == About::DeclaredNames { &f.inner[..] } else { f.permitted.as_deref().unwrap_or(&[]) };
-                let all: Vec<String> = names.iter().map(|n| crate::jvm::loaders::shown(n)).collect();
+            (About::DeclaredNames | About::InnerNames | About::PermittedNames, Some(f)) => {
+                let names = match what {
+                    About::DeclaredNames => [&f.inner[..], &[]],
+                    About::InnerNames => [&f.inner[..], &f.other_inner[..]],
+                    _ => [f.permitted.as_deref().unwrap_or(&[]), &[]],
+                };
+                let all: Vec<String> = names.into_iter().flatten().map(|n| crate::jvm::loaders::shown(n)).collect();
                 let all: Vec<_> = (0..).zip(&all).map(|(i, n)| (i, n.as_str())).collect();
                 let mut code = self.texts(all.len() as i64, &all);
                 code.pop();
@@ -640,6 +646,11 @@ impl Jvm {
                     vec![mirror(self, outer), Dup(1, 0), AboutClass(About::Holds(c)), Pop(1)]
                 }
                 Some((Some(outer), _)) => vec![mirror(self, outer)],
+                // It has none, but HotSpot looks whether the class around its method lists it. OpenJ9's library asks for that itself.
+                Some((None, _)) if f.program && self.flavour == Flavour::HotSpot => match &f.enclosing {
+                    Some((of, _)) => vec![mirror(self, of), AboutClass(About::Holds(c)), Pop(1), Const(0)],
+                    None => vec![Const(0)],
+                },
                 _ => vec![Const(0)],
             },
             (About::SimpleName, Some(f)) => match &f.outer {

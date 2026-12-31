@@ -7,10 +7,11 @@ use crate::jvm::loaders::plain;
 use crate::jvm::modules::Told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
+use crate::jvm::resolve::{ABSTRACT, STATIC};
 use crate::jvm::{About, Collects, Do, Element, If, Ins, Jvm, Ref, Thread, Trouble, Ty};
 use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use Ins::*;
 
 const CLASS: &str = "java/lang/Class";
@@ -627,7 +628,8 @@ impl Jvm {
 
     /// Puts the public methods that the class in local 0 has or inherits, the static ones or the others, into the array in
     /// local 1 from the place in local 2 on, or only counts them if that is null. Gives how many there are. One that a class
-    /// below has as well is among them still: the library's code sorts those out.
+    /// below has as well is among them still: the library's code sorts those out. Those that it has by its interfaces alone
+    /// come last. Without them the library passes over these interfaces.
     fn public_methods(&mut self, are_static: bool) -> Ins {
         let which = if are_static { "static" } else { "virtual" };
         let name = format!("the JVM's {which} methods of a class and those above it");
@@ -637,7 +639,7 @@ impl Jvm {
         let flags = self.get(METHOD, "modifiers", "I");
         // Local 3: the class. 4: its methods. 5: which of them. 6: how many there were.
         let mut code = Code::new(&[Const(0), SetLocal(6), Local(0), SetLocal(3)]);
-        code.mark(0).add(&[Local(3), If(self::If::Eq, label(4)), Local(3), CheckClass, Const(1), MethodsOf(false)]);
+        code.mark(0).add(&[Local(3), If(self::If::Eq, label(6)), Local(3), CheckClass, Const(1), MethodsOf(false)]);
         code.add(&[SetLocal(4), Const(0), SetLocal(5)]).mark(1);
         code.add(&[Local(5), Local(4), Length, IfTwo(self::If::Ge, label(3))]);
         code.add(&[Local(4), Local(5), GetElement(Element::Reference), flags, Const(8), Do(Ty::Int, self::Do::And)]);
@@ -645,9 +647,62 @@ impl Jvm {
         code.add(&[If(other, label(2)), Local(1), If(self::If::Eq, label(5)), Local(1), Local(2), Local(6)]);
         code.add(&[Do(Ty::Int, self::Do::Add), Local(4), Local(5), GetElement(Element::Reference)]);
         code.add(&[PutElement(Element::Reference)]).mark(5).add(&[Inc(6, 1)]).mark(2);
-        code.add(&[Inc(5, 1), Goto(label(1))]).mark(3).add(&[Local(3), Superclass, SetLocal(3), Goto(label(0))]);
+        code.add(&[Inc(5, 1), Goto(label(1))]).mark(3).add(&[Local(3), If(self::If::Eq, label(4))]);
+        code.add(&[Local(3), Superclass, SetLocal(3), Goto(label(0))]).mark(6);
+        if !are_static {
+            code.add(&[Local(0), MethodsOfInterfaces, SetLocal(4), Const(0), SetLocal(5), Goto(label(1))]);
+        }
         let code = code.mark(4).add(&[Local(6), ReturnValue]).end();
         Call(self.made(&name, 3, 7, code))
+    }
+
+    /// The method for [`Ins::MethodsOfInterfaces`]: it gives an array of them. Where several interfaces have one that no other
+    /// has again, it is the only default method, or else the first.
+    pub(crate) fn methods_of_interfaces(&mut self, c: u32) -> u32 {
+        let name = format!("the methods of {} ({c}) by its interfaces", self.classes[c as usize].name);
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        // Each public method of a class that isn't static, with its place among the public ones.
+        let public = |k: u32| {
+            let all = self.classes[k as usize].file.iter().flat_map(|f| &f.methods);
+            let all = all.filter(|m| m.flags & 1 != 0 && !m.name.starts_with('<')).enumerate();
+            let all = all.filter(|(_, m)| m.flags & STATIC == 0);
+            all.map(|(i, m)| (i as i64, m.flags & ABSTRACT == 0, (m.name.clone(), m.descriptor.clone())))
+                .collect::<Vec<_>>()
+        };
+        let mut had = HashSet::new();
+        let mut next = Some(c);
+        while let Some(k) = next {
+            had.extend(public(k).into_iter().map(|m| m.2));
+            next = self.classes[k as usize].above;
+        }
+        let mut interfaces = vec![];
+        self.interfaces_of(c, &mut interfaces);
+        let all: Vec<_> = interfaces.iter().flat_map(|k| public(*k).into_iter().map(|m| (*k, m))).collect();
+        let is_last =
+            |(k, m): &&(u32, (i64, bool, _))| !all.iter().any(|(o, n)| o != k && n.2 == m.2 && self.is_a(*o, *k));
+        let mut found: Vec<(u32, i64)> = vec![];
+        for (_, (.., which)) in &all {
+            if had.insert(which.clone()) {
+                let these: Vec<_> = all.iter().filter(|(_, m)| m.2 == *which).filter(is_last).collect();
+                let mut defaults = these.iter().filter(|(_, m)| m.1);
+                let one = defaults.next().filter(|_| defaults.next().is_none()).unwrap_or(&these[0]);
+                found.push((one.0, one.1 .0));
+            }
+        }
+        let mut code = Code::new(&[Const(found.len() as i64), self.refer(Ref::NewArray(format!("[L{METHOD};")))]);
+        for k in interfaces {
+            if found.iter().any(|f| f.0 == k) {
+                code.add(&[Call(self.methods_of(k, false, true)), SetLocal(0)]);
+            }
+            for (at, (_, i)) in found.iter().enumerate().filter(|(_, f)| f.0 == k) {
+                code.add(&[Dup(1, 0), Const(at as i64), Local(0), Const(*i), GetElement(Element::Reference)]);
+                code.add(&[PutElement(Element::Reference)]);
+            }
+        }
+        let code = code.add(&[ReturnValue]).end();
+        self.made(&name, 0, 1, code)
     }
 
     fn or_no_such_field(&mut self, find: &[Ins]) -> Vec<Ins> {
@@ -746,13 +801,14 @@ impl Jvm {
                 vec![Local(0), Local(1), Local(2), Local(4), Local(3), self.next_method(), ReturnValue]
             }
             "getMethodImpl" => vec![Local(0), Local(1), Local(2), Local(3), self.inherited_method(), ReturnValue],
-            "isClassADeclaredClass" => {
+            "isClassADeclaredClass" | "isClassAnEnclosedClass" => {
                 // By name: whether the others that it names are there isn't looked at. All texts here are interned.
                 let intern = "intern()Ljava/lang/String;";
                 let intern = self.refer(call(VIRTUAL, "java/lang/String", intern));
                 let name = self.refer(call(VIRTUAL, CLASS, "getName()Ljava/lang/String;"));
                 let mut code = Code::new(&[Local(0), Local(1), name, intern, SetLocal(1)]);
-                code.add(&[AboutClass(About::DeclaredNames)]);
+                let names = if method == "isClassADeclaredClass" { About::DeclaredNames } else { About::InnerNames };
+                code.add(&[AboutClass(names)]);
                 self.is_among(&mut code)
             }
             "getEnclosingObject" => self.enclosing_object(),

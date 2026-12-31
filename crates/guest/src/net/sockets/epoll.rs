@@ -22,7 +22,7 @@ pub struct Interest {
 
 impl Interest {
     /// Errors are told unasked, unless it was told once and not asked again.
-    pub(super) fn wants(&self) -> u32 {
+    pub fn wants(&self) -> u32 {
         if self.events & !(events::ONCE | events::EDGE) == 0 && self.events & events::ONCE != 0 {
             0
         } else {

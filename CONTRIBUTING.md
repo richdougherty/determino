@@ -26,6 +26,12 @@ sh java/test.sh java/target/determino.jar callsLeadToObjects
 
 The last two use the library as `sh python/build.sh` or `sh java/build.sh` built it. Changes to the Python files need no new build.
 
+The small programs of the libraries in [docs/software.md](docs/software.md) are not among these tests, since they download the libraries. Run some of them, or all, after a change to class loading, reflection, or the verifier. This takes Maven and the Python library:
+
+```sh
+PYTHONPATH=python python3 scripts/library_programs.py --jdk JAVA_HOME Undertow Fory
+```
+
 The tests of the Python library are in `python/tests`, one file for each subject. `support.py` has what they share.
 
 | | |

@@ -1,0 +1,5 @@
+import net.bytebuddy.ByteBuddy; import net.bytebuddy.implementation.*; import net.bytebuddy.implementation.bind.annotation.*; import static net.bytebuddy.matcher.ElementMatchers.*; import java.util.concurrent.Callable;
+public class ByteBuddyMakes {
+    public static class Base { public String hi(String s) { return "hi " + s; } } public static class With { @RuntimeType public static Object call(@SuperCall Callable<?> c, @Argument(0) String s) throws Exception { return "<" + c.call() + "," + s.length() + ">"; } }
+    public static void main(String[] a) throws Exception { Class<?> k = new ByteBuddy().subclass(Object.class).name("made.Up").method(named("toString")).intercept(FixedValue.value("fixed")).make().load(ByteBuddyMakes.class.getClassLoader()).getLoaded(); System.out.println(k.getName() + " " + k.getDeclaredConstructor().newInstance()); System.out.println(new ByteBuddy().subclass(Base.class).method(named("hi")).intercept(MethodDelegation.to(With.class)).make().load(ByteBuddyMakes.class.getClassLoader()).getLoaded().getDeclaredConstructor().newInstance().hi("you")); }
+}

@@ -9,7 +9,7 @@
 | [Java versions](#java-versions) | 2 | 2 | 2 |  |  |
 | [Processors and memory models](#processors-and-memory-models) | 7 | 2 | 1 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
-| [Libraries and applications](software.md) | 126 |  |  |  |  |
+| [Libraries and applications](software.md) | 141 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
 | [Language and bytecode](#language-and-bytecode) | 9 | 1 |  |  |  |
 | [Threads](#threads) | 7 |  |  |  |  |

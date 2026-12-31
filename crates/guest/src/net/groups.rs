@@ -84,9 +84,15 @@ impl Sockets {
 
     /// One arrives, for all who are in the group. `is_back`: this machine sent it.
     pub fn datagram_to_group(&mut self, from: Address, to: Address, bytes: &[u8], is_back: bool) {
+        for n in self.receivers_in_group(from, to, is_back) {
+            self.keeps_datagram(n, from, bytes.to_vec());
+        }
+    }
+
+    pub fn receivers_in_group(&self, from: Address, to: Address, is_back: bool) -> Vec<u32> {
         let is_own = from.ip.is_loopback();
         let is_windows = self.system.is_windows();
-        let (Some(group), Some(sender)) = (to.ip.four(), from.ip.four()) else { return };
+        let (Some(group), Some(sender)) = (to.ip.four(), from.ip.four()) else { return vec![] };
         let hears = |s: &Socket| {
             let is_in =
                 |m: &Membership| (m.group, m.is_own) == (group, is_own) && m.senders.contains(&sender) == m.only;
@@ -94,9 +100,6 @@ impl Sockets {
             let mine = s.kind == Kind::Datagram && s.local.port == to.port && s.local.ip.covers(to.ip);
             mine && wants && s.remote.is_none_or(|r| r == from) && s.groups.iter().any(is_in)
         };
-        let all: Vec<_> = self.sockets.iter().filter(|(_, s)| hears(s)).map(|(n, _)| *n).collect();
-        for n in all {
-            self.keeps_datagram(n, from, bytes.to_vec());
-        }
+        self.sockets.iter().filter(|(_, s)| hears(s)).map(|(n, _)| *n).collect()
     }
 }

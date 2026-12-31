@@ -57,6 +57,9 @@ public class WrongFiles extends ClassLoader {
             tries(version + ", another class's constructor", file(version, 7, "<init>", "()V", 0x2a, 0xb7, 0, 13, 0xb1));
             tries(version + ", an int as an object", file(version, 7, "m", "()Ljava/lang/Object;", 0x04, 0xb0));
             tries(version + ", nothing on the stack", file(version, 7, "m", "()V", 0x57, 0xb1));
+            // Neither has a StackMapTable, which files of Java 6 may leave out.
+            tries(version + ", a branch without types", file(version, 7, "m", "()V", 0x03, 0x9a, 0, 4, 0xb1, 0xb1));
+            tries(version + ", code after a jump without types", file(version, 7, "m", "()V", 0xa7, 0, 3, 0xb1));
         }
     }
 }

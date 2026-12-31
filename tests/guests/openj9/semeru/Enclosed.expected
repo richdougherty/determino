@@ -1,0 +1,8 @@
+Enclosed$Around$Member: class Enclosed$Around
+Enclosed$Around$1Local: null
+Enclosed$Around$1Local$Deeper: class Enclosed$Around$1Local
+Enclosed$Around$1: null
+Enclosed$Around$Member: java.lang.IncompatibleClassChangeError: incompatible InnerClasses attribute between "Enclosed$Around$Member" and "Enclosed$Around"
+Enclosed$Around$1Local: java.lang.IncompatibleClassChangeError: incompatible InnerClasses attribute between "Enclosed$Around$1Local" and "Enclosed$Around"
+Enclosed$Around$1Local$Deeper: class Enclosed$Around$1Local
+Enclosed$Around$1: null

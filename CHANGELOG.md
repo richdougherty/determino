@@ -1,5 +1,14 @@
 # Changes
 
+## 0.116.0, 1 January 2027
+
+- [`scripts/library_programs.py`](docs/software.md) runs small programs of 127 libraries on a real JVM and in determino, and compares what they print. The nightly workflow does it on JDK 21 and 25 and on Semeru 21.
+- [Fifteen more libraries](docs/software.md) print what they print on a real JVM, among them ActiveMQ Artemis, Aeron, Helidon, Infinispan, JGroups, Nashorn, and Reactor Netty.
+- **Fixed:** a program that polls for datagrams without waiting (`receive` on a non-blocking channel, `selectNow`) receives them in [`world.run()`](docs/reference/emulated/network.md#delivery). It ran forever. A program that waits for its datagrams keeps its step numbers.
+- **Fixed:** a class file of version 50 (Java 6) that has branches and no `StackMapTable` runs again; 0.115.0 rejected it with a `VerifyError`.
+- On a Semeru JDK, `Class.getMethods` includes the methods that a class inherits from interfaces, and `Class.getDeclaringClass` works for a class declared in a method.
+- `Class.getDeclaringClass` throws an `IncompatibleClassChangeError` for a class declared in a method if the enclosing class doesn't list it, as on a real JVM.
+
 ## 0.115.0, 1 January 2027
 
 - **Stale loads:** `world.stale_loads()` (`staleLoads()` in Java and JavaScript, `stale-loads` in the debugger) lists [each load that returned an older value](docs/guides/memory-order.md#find-the-loads-that-were-stale) than another thread had already stored, along with the missed store.
