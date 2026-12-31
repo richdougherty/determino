@@ -1,6 +1,8 @@
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 /** Two threads each, for the compiler: what is behind a MethodHandle. Every one has run once before,
  * so that all is linked. */
@@ -146,5 +148,75 @@ public class Calling {
         }
         String end() { return s + " " + asked; }
         public static void main(String[] args) throws Exception { new Throws().run(new Throws()); }
+    }
+
+    /** The same by reflection. */
+    static final class ByField extends Call {
+        static final Field X = field("x"), Y = field("y");
+        static Field field(String name) {
+            try {
+                Field f = Shapes.Shape.class.getDeclaredField(name); f.setAccessible(true); return f;
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+        int b() {
+            try { int i = Y.getInt(this), j = X.getInt(this); return 10 * i + j; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new ByField().run(new ByField()); }
+    }
+
+    static final class ByReflectedMethod extends Call {
+        static final Method X = loads("loadsX"), Y = loads("loadsY");
+        static Method loads(String name) {
+            try {
+                Method m = Call.class.getDeclaredMethod(name, Shapes.Shape.class); m.setAccessible(true); return m;
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+        int b() {
+            try { int i = (Integer) Y.invoke(null, this), j = (Integer) X.invoke(null, this); return 10 * i + j; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new ByReflectedMethod().run(new ByReflectedMethod()); }
+    }
+    /** Which looks at who calls. */
+    static final class ByClosedField extends Call {
+        static final Field X = field("x"), Y = field("y");
+        static Field field(String name) {
+            try {
+                return Shapes.Shape.class.getDeclaredField(name);
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+        int b() {
+            try { int i = Y.getInt(this), j = X.getInt(this); return 10 * i + j; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new ByClosedField().run(new ByClosedField()); }
+    }
+
+    static final class WaitsByField extends Call {
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while (ByField.X.getInt(this) == 0) { } return 1; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new WaitsByField().run(new WaitsByField()); }
+    }
+
+    static final class WaitsByReflectedMethod extends Call {
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while ((Integer) ByReflectedMethod.X.invoke(null, this) == 0) { } return 1; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new WaitsByReflectedMethod().run(new WaitsByReflectedMethod()); }
+    }
+
+    static final class WaitsByClosedField extends Call {
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while (ByClosedField.X.getInt(this) == 0) { } return 1; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new WaitsByClosedField().run(new WaitsByClosedField()); }
     }
 }

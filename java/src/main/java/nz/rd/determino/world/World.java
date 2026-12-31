@@ -681,6 +681,51 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Runs a copy of this world once for each time a thread waits in {@code Object.wait} or {@code LockSupport.park}. In that run the
+     * wait ends at once for no reason; then {@code outcome} finishes the run. Java allows such a wake-up at any time, so every wait
+     * belongs in a loop that checks its condition and the time that is left. Waits inside the JDK count too when the program called
+     * it: for a lock, a condition, a queue, a future.
+     *
+     * @param outcome as for {@link #eachFailedSyscall(Function, String)}
+     */
+    public <O> AlteredHits<O> eachSpuriousWakeup(Function<? super World, ? extends O> outcome) {
+        return spuriousWakeups(outcome, c -> true, "", 100);
+    }
+
+    /** The same, only for the waits whose innermost method outside the JDK is in this package or class, and at most so many. */
+    public <O> AlteredHits<O> eachSpuriousWakeup(Function<? super World, ? extends O> outcome, String packageName, int most) {
+        Predicate<Call> in = c -> c.className().equals(packageName) || c.className().startsWith(packageName + ".");
+        return spuriousWakeups(outcome, in, " in " + packageName, most);
+    }
+
+    private <O> AlteredHits<O> spuriousWakeups(
+            Function<? super World, ? extends O> outcome, Predicate<Call> in, String where, int most) {
+        O baseline = onACopy(outcome);
+        List<AlteredHit<O>> runs = new ArrayList<>();
+        Predicate<EmulatedThread> waits = t -> waitsFor(t).filter(in).isPresent();
+        Hits hits = eachHit(Point.blocks(), waits, most, (copy, thread, number, location) -> {
+            Optional<String> name = thread.name();
+            String at = waitsFor(thread).map(Call::toString).orElse(location);
+            thread.spuriousWakeup();
+            FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", copy, outcome);
+            runs.add(new AlteredHit<>(number, name, at, came.outcome(), came.error()));
+        });
+        Optional<String> none = Optional.of("no thread waited" + where + " in Object.wait or LockSupport.park");
+        return new AlteredHits<>(baseline, List.copyOf(runs), hits.cut(), none.filter(n -> runs.isEmpty()));
+    }
+
+    /** The innermost call outside the JDK of a thread in a wait that can end for no reason. In JDK 17 the native method is wait. */
+    private static Optional<Call> waitsFor(EmulatedThread thread) {
+        List<Call> calls = thread.calls();
+        if (calls.isEmpty()) {
+            return Optional.empty();
+        }
+        String in = calls.get(0).className() + "." + calls.get(0).method();
+        boolean canEnd = Set.of("java.lang.Object.wait0", "java.lang.Object.wait", "jdk.internal.misc.Unsafe.park").contains(in);
+        return calls.stream().filter(c -> canEnd && !isOfTheJdk(c.className())).findFirst();
+    }
+
+    /**
      * Runs a copy of this world for each other order of the two accesses of a race, and lists what the program came to. It tells
      * whether an entry of {@link #races} does harm:
      *

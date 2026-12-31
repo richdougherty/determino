@@ -39,6 +39,30 @@ fn a_program_is_given_arguments_properties_options_and_processors() {
     assert_eq!(w.console(0), expected);
 }
 
+/// As HotSpot 21 and 25 and Semeru 21 and 25 do. The last one given counts.
+#[test]
+fn an_option_leaves_out_what_was_null() {
+    let [off, on] = ["-XX:-ShowCodeDetailsInExceptionMessages", "-XX:+ShowCodeDetailsInExceptionMessages"];
+    let says = "Cannot read the array length because \"numbers\" is null\n";
+    for jvm in ["hotspot", "openj9"] {
+        for (options, expected) in [(&[][..], says), (&[off], "null\n"), (&[on], says), (&[off, on], says)] {
+            let mut w = java("Unsaid", Memory::plain(), |m| {
+                m.set_jvm(jvm).unwrap();
+                options.iter().for_each(|o| m.add_option(o).unwrap());
+            });
+            w.run_cooperative(u64::MAX).unwrap();
+            assert_eq!(w.console(0), expected, "{jvm} {options:?}");
+        }
+    }
+    let mut w = java("Settings", Memory::plain(), |m| {
+        [off, "-XX:+HeapDumpOnOutOfMemoryError"].iter().for_each(|o| m.add_option(o).unwrap());
+    });
+    w.run_cooperative(u64::MAX).unwrap();
+    let console = w.console(0);
+    assert!(console.starts_with("HeapDumpOnOutOfMemoryError=true VM_CREATION true\n"), "{console}");
+    assert!(console.contains("does not exist\nnull\nHeapDumpOnOutOfMemoryError=true MANAGEMENT true\n"), "{console}");
+}
+
 #[test]
 fn a_property_that_a_real_jvm_ignores_is_refused() {
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");

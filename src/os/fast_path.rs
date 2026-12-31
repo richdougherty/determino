@@ -12,8 +12,9 @@
 //! [`Step::Thread`]: crate::world::Step::Thread
 
 use crate::guest::{Answer, Request, Stop};
+use crate::jvm::thread::AtOnce;
 use crate::jvm::Jvm;
-use crate::memory::Order;
+use crate::memory::{Memory, Order};
 use crate::os::{Body, Machine, Program};
 
 /// What a stretch may do, and where.
@@ -42,6 +43,31 @@ pub(crate) struct Noted {
     pub(crate) stored: Option<u64>,
     /// The objects it made: from which one on in the JVM's list, and up to which.
     pub(crate) made: (usize, usize),
+}
+
+/// The memory of a stretch's thread. What has to be noted is done as a step by itself.
+struct Own<'a> {
+    memory: &'a mut Memory,
+    thread: u32,
+    loads: bool,
+    stores: bool,
+    room: usize,
+}
+
+impl AtOnce for Own<'_> {
+    #[inline]
+    fn loads(&self, at: u64, size: u8) -> Option<i64> {
+        if self.loads {
+            self.memory.loaded_at_once(self.thread, at, size)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn stores(&mut self, at: u64, size: u8, value: i64) -> bool {
+        self.stores && self.memory.stored_at_once(self.thread, at, size, value, self.room)
+    }
 }
 
 impl Machine {
@@ -74,7 +100,8 @@ impl Machine {
                 last = method;
             }
             let objects = jvm.objects.len();
-            n += body.moves(jvm, of.most - n);
+            let (loads, stores) = (of.memory, of.memory && of.notes.is_none());
+            n += body.moves(jvm, of.most - n, Own { memory: &mut *memory, thread: t, loads, stores, room: of.room });
             let place = match body.frames.last() {
                 Some(f) if body.first.is_none() => Some((f.method, f.at)),
                 _ => None,
@@ -134,5 +161,32 @@ impl Machine {
         self.counter.goes_by(cycles);
         self.write_mapped_stores();
         done.map(|_| n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drive::{java_machine, started, Point, Run};
+    use crate::world::World;
+
+    /// A loop that fills an array, in the thread's inner loop: a load or store that ends it costs several times as much as one that
+    /// doesn't. Memory with more than one way for a load has each asked for.
+    #[test]
+    fn a_threads_inner_loop_goes_on_past_plain_loads_and_stores() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        for (memory, goes_on) in [("plain", true), ("x86", true), ("views", false), ("arm", false)] {
+            let mut w = World::default();
+            let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, "Loop").unwrap();
+            w.add(started(m).unwrap());
+            w.run(&Run { points: vec![(vec![], Point::Line("Loop".into(), 13))], ..Run::default() }).unwrap();
+            let process = &mut w.machines[0].processes[0];
+            let (Program::Jvm(jvm), Body::Jvm(body)) = (&process.program, &mut process.threads[0].body) else {
+                panic!()
+            };
+            let own = Own { memory: &mut process.memory, thread: 0, loads: true, stores: true, room: usize::MAX };
+            let steps = body.moves(jvm, 5000, own);
+            assert_eq!(steps == 5000, goes_on, "{memory}: {steps}");
+        }
     }
 }

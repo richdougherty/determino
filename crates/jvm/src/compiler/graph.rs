@@ -1227,7 +1227,17 @@ impl<'m> Graph<'m> {
                         push!(self.node(Op::Pure(Ins::CurrentThread), vec![], b, at));
                         continue;
                     }
-                    if is_leaf(jvm, ins) {
+                    // A cast to a class that the compiler knows is the same as one in bytecode.
+                    if jvm.methods[m as usize].name.starts_with("java/lang/Class.cast(") {
+                        let mirror = self.number(of[0]).filter(|c| *c != 0);
+                        if let Some(k) = mirror.and_then(|c| jvm.classes.iter().position(|k| k.mirror == c)) {
+                            b = self.check(b, Check::Is(k as u32), vec![of[1]], at, depth);
+                            depth -= given;
+                            push!(of[1]);
+                            continue;
+                        }
+                    }
+                    if self.is_passed(jvm, part, ins) {
                         if jvm.methods[m as usize].name.starts_with("java/lang/Class.isAssignableFrom(") {
                             b = self.check(b, Check::NotNull, vec![of[1]], at, depth);
                         }
@@ -1253,7 +1263,7 @@ impl<'m> Graph<'m> {
                     // Only what is behind a handle: a form with the object that its call has been linked to.
                     let mut with = of.clone();
                     let form = self.form_for(jvm, ins, &mut with);
-                    let is_sure = form.is_some() || self.is_sure(jvm, part, m);
+                    let is_sure = form.is_some() || self.is_sure(jvm, part, m) || self.is_reflection(jvm, m, &of);
                     let to = match (ins, form.or(self.only_method(jvm, ins))) {
                         (_, Some(m)) if is_sure && self.count_of(part, m) == 0 => self.fits_in(jvm, m, part)?,
                         (Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _), None) => {
@@ -1376,7 +1386,7 @@ impl<'m> Graph<'m> {
                         return Ok(vec![(b, if goes { to } else { i + 1 }, depth - n)]);
                     }
                     let never = match self.by_statements || self.parts[part].is_between {
-                        true => 0,
+                        true => self.goes_now(jvm, ins, &of).map_or(0, |goes| if goes { 2 } else { 1 }),
                         false => self.has_seen(draw, at, 3, || named(jvm)),
                     };
                     let (yes, no) = (self.after(b), self.after(b));
@@ -1454,7 +1464,10 @@ impl<'m> Graph<'m> {
                         return Ok(vec![]);
                     };
                     if let Ins::ReturnCut(e) = ins {
-                        of[0] = self.cut(e, of[0], at);
+                        of[0] = match self.number(of[0]).filter(|_| !self.by_statements) {
+                            Some(v) => self.constant(e.cut(v)),
+                            None => self.cut(e, of[0], at),
+                        };
                     }
                     if let Some(on) = self.parts[part].monitor {
                         self.lets_go(b, on, at);
@@ -1848,7 +1861,8 @@ pub(super) fn exchange(jvm: &mut Jvm, name: &str, is_unused: bool) -> Option<u32
 
 const CURRENT_THREAD: &str = "java/lang/Thread.currentThread()Ljava/lang/Thread;";
 
-/// A call of it is none in compiled code: that has instructions in its place, or, by a `VarHandle`, as a rule.
+/// A call of it is none in compiled code: that has instructions in its place, or, by a `VarHandle`, as a rule. Or it is a
+/// call that has to do with no memory.
 fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
     let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::LinkedOn(m, _)) = ins else { return false };
     let name = &*jvm.methods[m as usize].name;
@@ -1857,6 +1871,7 @@ fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
         _ => {
             let is_ordered = crate::compiler::access::is_ordered(name, jvm.flavour.compiles_statements());
             is_ordered
+                || is_leaf(jvm, ins)
                 || name == CURRENT_THREAD
                 || is_for_compilers(name)
                 || fence(name).is_some()

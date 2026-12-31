@@ -671,6 +671,18 @@ impl Memory {
         }
     }
 
+    /// What a plain load gives if there is one way to do it now, and doing it leaves nothing behind: so it is where a load can't
+    /// see an older value.
+    #[inline]
+    pub fn loaded_at_once(&self, thread: u32, a: u64, size: u8) -> Option<i64> {
+        let is_newest = matches!(self.backend, Backend::Plain | Backend::StoreBuffers(_));
+        let can = is_newest && self.space.is_there(a, size as u64);
+        can.then(|| match self.newest(thread, a, size) {
+            None => Some(self.at(a, size)),
+            Some(_) => self.can_load_unsplit(thread, a, size).then(|| self.latest_value(thread, a, size)),
+        })?
+    }
+
     /// The newest that the thread can see, changing nothing: what the kernel reads for it.
     pub fn latest_value(&self, thread: u32, a: u64, size: u8) -> i64 {
         if let Backend::Power { power, .. } = &self.backend {
@@ -700,8 +712,23 @@ impl Memory {
         all
     }
 
+    /// Does a plain store if there is one way to do it now, and it is into the process's own memory: what goes into a mapped file
+    /// has to go to the file too. `room`: so many stores of the thread may wait at most.
+    #[inline]
+    pub fn stored_at_once(&mut self, thread: u32, a: u64, size: u8, value: i64, room: usize) -> bool {
+        let has_one = match &self.backend {
+            Backend::Plain => true,
+            Backend::StoreBuffers(_) => self.waiting(thread).len() < room && !self.can_stream(thread, a),
+            _ => false,
+        };
+        let can = has_one && self.space.is_own(a) && self.space.is_there(a, size as u64);
+        if can {
+            self.store(thread, a, size, value, Order::Plain);
+        }
+        can
+    }
+
     pub fn store(&mut self, thread: u32, a: u64, size: u8, value: i64, order: Order) {
-        let was = self.at(a / 8 * 8, 8) as u64;
         match &mut self.backend {
             Backend::Plain => {}
             Backend::Arm { .. } | Backend::Power { .. } => unreachable!("they have `write`"),
@@ -713,7 +740,10 @@ impl Memory {
                 b[t].push(Waiting { at: a, size, value });
                 return;
             }
-            Backend::Views(views) => views.store(thread, Part::of(a, size), was, value, order),
+            Backend::Views(views) => {
+                let was = number(&self.space, a / 8 * 8, 8) as u64;
+                views.store(thread, Part::of(a, size), was, value, order)
+            }
         }
         self.put(a, size, value);
     }
@@ -976,10 +1006,11 @@ impl Memory {
             let on = OnPower { address, ..OnPower::load(a, size, code.of(thread).load_on_power(order)) };
             return self.goes_on_power(thread, &on, way);
         }
-        let last = self.cell(a / 8);
-        let Backend::Arm { arm, code } = &mut self.backend else {
+        if !matches!(self.backend, Backend::Arm { .. }) {
             return (self.load(thread, a, size, order, base, leads, way), Known::default());
-        };
+        }
+        let last = self.cell(a / 8);
+        let Backend::Arm { arm, code } = &mut self.backend else { unreachable!("it was looked at") };
         let (part, made) = (Bytes::of(a, size), code.of(thread).load(order));
         let r = arm.reads(thread, part, address, made.before, made.how, last)[way];
         made.before.iter().for_each(|b| arm.barrier(thread, *b));
@@ -1025,10 +1056,11 @@ impl Memory {
         if way == 1 && self.can_stream(thread, a) {
             return self.put(a, size, value);
         }
-        let last = self.cell(a / 8);
-        let Backend::Arm { arm, code } = &mut self.backend else {
+        if !matches!(self.backend, Backend::Arm { .. }) {
             return self.store(thread, a, size, value, order);
-        };
+        }
+        let last = self.cell(a / 8);
+        let Backend::Arm { arm, code } = &mut self.backend else { unreachable!("it was looked at") };
         let (part, made) = (Bytes::of(a, size), code.of(thread).store(order));
         made.before.iter().for_each(|b| arm.barrier(thread, *b));
         let after = arm.store(thread, part, value, known.and(address), made.how, None, last);

@@ -3,7 +3,8 @@
 //! handle gets to are fields that never change, so they are known, too. A handle that comes from anywhere else is called.
 
 use crate::compiler::access::field;
-use crate::compiler::graph::{Graph, Place, Slice, N};
+use crate::compiler::graph::{Graph, Op, Place, Slice, N};
+use crate::compiler::leaf::is_leaf;
 use crate::jvm::link::Found;
 use crate::jvm::link::ABSTRACT;
 use crate::jvm::{holds, Do, Element, Ins, Jvm, Ty};
@@ -29,7 +30,44 @@ impl Graph<'_> {
         let is_trusted = TRUSTED.iter().any(is_in)
             || !self.by_statements
                 && (class.is_hidden() || &*class.name != "java/lang/System" && TRUSTED_BY_C2.iter().any(is_in));
-        (s.fixed && is_trusted).then(|| e.cut(self.memory.at(object as u64 + at as u64, e.size())))
+        let value = || e.cut(self.memory.at(object as u64 + at as u64, e.size()));
+        if s.fixed && is_trusted {
+            return Some(value());
+        }
+        // C2 takes a `@Stable` one for a constant once it has a value.
+        let name = &class.fields.iter().find(|f| f.at == at)?.name;
+        let of = class.file.as_ref()?.fields.iter().find(|f| f.name == *name)?;
+        (of.stable && !self.by_statements).then(value).filter(|v| *v != 0)
+    }
+
+    /// Whether it is a call by a `Field` or a `Method` that the compiler knows, and that was made accessible and used
+    /// before. All that the JDK does for it is then taken in. One that wasn't made accessible stays a call: it looks at its
+    /// caller, and at a volatile field, which nothing crosses either. OpenJ9 calls all of them.
+    pub(super) fn is_reflection(&self, jvm: &Jvm, m: u32, of: &[N]) -> bool {
+        let name = &*jvm.methods[m as usize].name;
+        let accessor = match name.strip_prefix("java/lang/reflect/") {
+            Some(n) if n.starts_with("Field.get") || n.starts_with("Field.set") => "overrideFieldAccessor",
+            Some(n) if n.starts_with("Method.invoke(") => "methodAccessor",
+            _ => return false,
+        };
+        let is_public = jvm.member_of(&jvm.methods[m as usize]).is_some_and(|f| f.forced);
+        let Some(object) = of.first().and_then(|o| self.number(*o)).filter(|o| *o != 0) else { return false };
+        let get = |name| field(jvm, self.memory, object, name).unwrap_or(0);
+        let looks_at_caller = accessor == "methodAccessor" && get("callerSensitive") != -1;
+        !self.by_statements && is_public && get("override") != 0 && get(accessor) != 0 && !looks_at_caller
+    }
+
+    /// What a branch between reflection and its target asks for, as its field is now, if the compiler knows the object:
+    /// the other way has never been taken.
+    pub(super) fn goes_now(&self, jvm: &Jvm, ins: Ins, of: &[N]) -> Option<bool> {
+        let (Ins::If(how, _), [n]) = (ins, of) else { return None };
+        let node = &self.nodes[*n];
+        let Op::Load(Ins::GetField(_, _, e), Slice { place: Place::Field(k, at), .. }) = node.op else { return None };
+        let object = self.number(*node.of.first()?).filter(|o| *o != 0)?;
+        jvm.classes[k as usize]
+            .name
+            .starts_with("java/lang/reflect/")
+            .then(|| holds(how, e.cut(self.memory.at(object as u64 + at as u64, e.size())), 0))
     }
 
     /// Of a call by a site that has been linked: the form's code, whose arguments then have what the site is linked to. The
@@ -57,7 +95,16 @@ impl Graph<'_> {
         let is_forced = |m: u32| jvm.member_of(&jvm.methods[m as usize]).is_some_and(|f| f.of_form || f.forced);
         let is_jdks = |m: u32| jvm.is_jdks(jvm.methods[m as usize].class);
         let is_small = jvm.methods[m as usize].code.len() < 5;
-        self.parts[part].is_between && is_jdks(m) && (is_forced(m) || is_small)
+        let is_accessor = !self.by_statements && is_an_accessors(&jvm.methods[m as usize].name);
+        self.parts[part].is_between && is_jdks(m) && (is_forced(m) || is_small || is_accessor)
+    }
+
+    /// Whether loads pass the call: see `leaf.rs`. C2 also leaves out an object for a number that is made between a handle
+    /// or reflection and its target and that is then only asked for the number. Here it is made, and loads pass that.
+    pub(super) fn is_passed(&self, jvm: &Jvm, part: usize, ins: Ins) -> bool {
+        let boxes =
+            |m: u32| !self.by_statements && self.parts[part].is_between && is_box(&jvm.methods[m as usize].name);
+        is_leaf(jvm, ins) || matches!(ins, Ins::Call(m) if boxes(m))
     }
 
     /// In place of a call of the JVM's own that goes on to another method: the call of that, and what it is given. And in
@@ -121,6 +168,32 @@ impl Graph<'_> {
             (Ins::If(how, _), [a]) => Some(holds(how, *a, 0)),
             (Ins::IfTwo(how, _), [a, b]) => Some(holds(how, *a, *b)),
             _ => None,
+        }
+    }
+}
+
+/// Makes an object for a number.
+fn is_box(name: &str) -> bool {
+    const OF: [&str; 8] = ["Integer", "Long", "Boolean", "Byte", "Character", "Short", "Float", "Double"];
+    let of = name.strip_prefix("java/lang/").and_then(|n| n.split_once(".valueOf("));
+    of.is_some_and(|(class, given)| OF.contains(&class) && !given.starts_with('L'))
+}
+
+/// What a call by reflection comes through, once it has been made before.
+fn is_an_accessors(name: &str) -> bool {
+    let Some((class, method)) = name.split('(').next().and_then(|n| n.rsplit_once('.')) else { return false };
+    let is_access = |m: &str| m.starts_with("get") || m.starts_with("set");
+    match class {
+        "java/lang/reflect/Field" => method == "getOverrideFieldAccessor",
+        "java/lang/reflect/Method" => method == "isCallerSensitive",
+        "jdk/internal/reflect/DirectMethodHandleAccessor" => {
+            matches!(method, "invoke" | "invokeImpl" | "isStatic" | "checkReceiver")
+        }
+        "jdk/internal/reflect/AccessorUtils" => method == "checkArgumentCount",
+        _ => {
+            class.starts_with("jdk/internal/reflect/")
+                && class.ends_with("FieldAccessorImpl")
+                && (is_access(method) || matches!(method, "ensureObj" | "isStatic" | "isReadOnly" | "isFinal"))
         }
     }
 }

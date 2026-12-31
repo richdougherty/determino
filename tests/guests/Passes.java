@@ -39,4 +39,11 @@ public class Passes {
         int b() { long end = System.nanoTime() + 3_600_000_000_000L; while (System.nanoTime() < end) { if (x != 0) { return 1; } } return 2; }
         public static void main(String[] args) throws Exception { new Until().run(new Until()); }
     }
+
+    static final class Helped extends Two {
+        int a() { x = 1; return 0; }
+        static boolean isLate(long end) { return System.nanoTime() >= end; }
+        int b() { long end = System.nanoTime() + 3_600_000_000_000L; while (!isLate(end)) { if (x != 0) { return 1; } } return 2; }
+        public static void main(String[] args) throws Exception { new Helped().run(new Helped()); }
+    }
 }

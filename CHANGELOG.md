@@ -1,5 +1,12 @@
 # Changes
 
+## 0.106.0, 31 December 2026
+
+- Programs run faster with `memory="plain"` and `memory="x86"`: method calls, strings and maps take 35 to 40% less time. They take the same steps.
+- In Java, [`world.eachSpuriousWakeup(outcome)`](docs/guides/java.md) ends each wait once for no reason, as `each_spurious_wakeup` does in Python.
+- `options=["-XX:-ShowCodeDetailsInExceptionMessages"]` leaves out what was `null` from the message of a `NullPointerException`, with either JVM. `HotSpotDiagnosticMXBean.getVMOption` reports this option and `HeapDumpOnOutOfMemoryError` as they were given.
+- C2 inlines [reflection](docs/reference/emulated/compiler.md#what-it-does) through a `Field` or `Method` in a `static final` field on which `setAccessible(true)` was called: `X.getInt(o)` becomes the field's own load, and moves like one. `Field` now uses method handles for its accesses, as the JDK does, where it used `Unsafe` before. **Changed:** the first access by a `Field` takes more steps, so a step number or a schedule recorded with 0.105 may not fit a program that uses one.
+
 ## 0.105.0, 31 December 2026
 
 - `world.each_spurious_wakeup(outcome)` runs a program once for each time a thread waits in `Object.wait` or `LockSupport.park`, and [ends that wait for no reason](docs/guides/tests.md#wake-each-waiting-thread-for-no-reason), as Java allows. It finds a wait under an `if` where a loop belongs.

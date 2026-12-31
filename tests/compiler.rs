@@ -1531,8 +1531,9 @@ fn loads_pass_calls_that_have_to_do_with_no_memory() {
 /// `while (!done && System.nanoTime() < end)` loads `done` once in C2's code. Seen on HotSpot 21 and 25.
 #[test]
 fn a_loop_that_looks_at_the_clock_never_sees_a_plain_field_change() {
-    for jvm in ["hotspot", "openj9"] {
-        let name = "Passes$Until";
+    // The second asks in a method of its own, which is taken in.
+    let both = ["Passes$Until", "Passes$Helped"];
+    for (jvm, name) in both.iter().flat_map(|n| [("hotspot", *n), ("openj9", *n)]) {
         let mut w = two_threads_of(jvm, name, "plain");
         compile(&mut w, &format!("{name}.b()I"), 0, 0);
         while !w.describe(step(B)).contains(&format!("{name}.b")) {
@@ -1547,6 +1548,32 @@ fn a_loop_that_looks_at_the_clock_never_sees_a_plain_field_change() {
         }
         let is_in = (0..100).any(|_| w.step(step(B)).unwrap() && w.describe(step(B)).contains(&format!("{name}.b")));
         assert_eq!(is_in, jvm == "hotspot", "{}", w.describe(step(B)));
+    }
+}
+
+/// By a `Field` or a `Method` in a `static final` field that was made accessible, C2 finds the load. HotSpot 21 and 25 were
+/// seen to load once ahead of a loop that waits by one. If it wasn't made accessible, the call looks at who calls and at a
+/// volatile field. OpenJ9 calls it: loops there were seen to end.
+#[test]
+fn a_loop_that_waits_by_constant_reflection_never_ends_in_c2s_code() {
+    let all = ["WaitsByField", "WaitsByReflectedMethod", "WaitsByClosedField"];
+    for (jvm, name) in all.iter().flat_map(|n| [("hotspot", n), ("openj9", n)]) {
+        let never = jvm == "hotspot" && *name != "WaitsByClosedField";
+        let name = format!("Calling${name}");
+        let mut w = two_threads_of(jvm, &name, "plain");
+        compile(&mut w, &format!("{name}.b()I"), 0, 0);
+        while !w.describe(step(B)).contains(&format!("{name}.b")) {
+            w.must_step(step(B)).unwrap();
+        }
+        for _ in 0..300 {
+            w.must_step(step(B)).unwrap();
+        }
+        while w.step(step(A)).unwrap() {}
+        for _ in 0..30_000 {
+            w.step(step(B)).unwrap();
+        }
+        let is_in = (0..300).any(|_| w.step(step(B)).unwrap() && w.describe(step(B)).contains(&format!("{name}.b")));
+        assert_eq!(is_in, never, "{name} on {jvm}: {}", w.describe(step(B)));
     }
 }
 

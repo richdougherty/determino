@@ -162,6 +162,7 @@ The table below maps Python calls to their Java equivalents:
 | `world.each_skipped_call("Mailbox.offer", outcome, return_value=True)` | `world.eachAlteredHit(Point.method("Mailbox.offer"), t -> t.forceReturn(true), outcome)` |
 | `world.each_repeated_call("Orders.receive", outcome)` | `world.eachAlteredHit(Point.method("Orders.receive"), t -> t.repeatCall(), outcome)` |
 | `world.each_thrown_exception("Pool.execute", outcome, "java.lang.IllegalStateException", "full")` | `world.eachAlteredHit(Point.method("Pool.execute"), t -> t.throwException("java.lang.IllegalStateException", "full"), outcome)` |
+| `world.each_spurious_wakeup(outcome, package="org.example")` | `world.eachSpuriousWakeup(outcome, "org.example", 100)`, or without the last two: an `AlteredHits` |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
 | `world.detect_races(package="org.example", include_potential=True, exclusive_calls="Ring.poll")`, `world.potential_races()` | `world.detectRaces(new RaceOptions().packages("org.example").includePotential().exclusiveCalls("Ring.poll"))`, `world.potentialRaces()` |
