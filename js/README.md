@@ -29,6 +29,7 @@ console.log(machine.console);                 // left: -60
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
 | `world.monitors()`, `machine.heapUsage`, `machine.clock` | who owns, enters and waits on each monitor; heap usage by class; cycles and clocks |
 | `thread.throwException(name, message)` | throws an exception where the thread stands |
+| `thread.forceReturn(value)`, `.repeatCall()` | returns from the method at once; makes the call that the thread is about to begin twice |
 | `thread.evaluate(expression, {call, variables})` | `{type, value}` of a Java expression, such as `list.get(0).name`, in one of the thread's active calls. The methods it calls run in a copy of the world |
 | `machine.pendingViews()` | the same of every field and element that threads may see differently at this moment |
 | `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |

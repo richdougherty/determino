@@ -199,8 +199,8 @@ def as_points(until: Any) -> list[Point]:
     return [as_point(p) for p in until]
 
 
-def points_by_thread(until: Any) -> list[tuple[list[tuple[int, int, int]], Point]]:
-    """Each point after the threads that it is for. An empty list of threads means all of them."""
+def points_by_thread(until: Any) -> list[tuple[Any, Point]]:
+    """Each point after the threads that it is for, or after their name if a script gives one. An empty list of threads means all of them."""
     if isinstance(until, dict):
-        return [([t.who], p) for t, points in until.items() for p in as_points(points)]
+        return [(t if isinstance(t, str) else [t.who], p) for t, points in until.items() for p in as_points(points)]
     return [([], p) for p in as_points(until)]

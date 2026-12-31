@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional
 
 from ._compared import Compared, came_to
-from ._points import changes_file, points_by_thread
+from ._points import changes_file
 from ._thread import Thread
 
 if TYPE_CHECKING:
@@ -250,7 +250,7 @@ def each_power_cut(machine: Machine, directory: str, outcome: Callable[[World], 
             copy.machines[machine.number].fail_power(directory, files)
             runs.append(PowerCut(call, files, came_to(lambda: outcome(copy))))
 
-    ends = points_by_thread(until)
+    ends = world._by_thread(until)
     before: list[Thread] = []
     left = seconds
     while True:

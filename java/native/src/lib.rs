@@ -502,6 +502,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             vec![]
         }
         ("records history", _) => truth(w.is_kept()),
+        ("steps done", _) => vec![w.steps_done().to_string()],
         ("undo", _) => truth(w.undo()?),
         ("redo", _) => truth(w.redo()?),
         ("reverse steps", [n]) => {

@@ -38,6 +38,68 @@ public class Joined {
         public static void main(String[] args) throws Exception { new Elements().run(new Elements()); }
     }
 
+    /** By methods that branch, throw, go through arrays and call each other. */
+    static final class ByMethods extends Stores {
+        int get(boolean first) { if (first) { return x; } return y; }
+        static int of(Shapes.Shape s, boolean first) { return s == null ? -1 : first ? s.x : ((Stores) s).all.length + s.y - 2; }
+        static Object make(int n) { return n < 0 ? null : new Object(); }
+        int b() {
+            int i = get(true), j = of(this, false);
+            kept = make(j);
+            return 10 * j + of(this, true) + 100 * i;
+        }
+        static Object kept;
+        public static void main(String[] args) throws Exception { new ByMethods().run(new ByMethods()); }
+    }
+
+    /** Small methods that throw, within an expression, and what the trace says. */
+    static final class Throws extends Stores {
+        static int element(int[] of, int i) { return of[i]; }
+        static int divides(int a, int b) { return a / b; }
+        static long wide(long a, long b) { if (a > 5) { return a % b; } return a; }
+        static int field(Shapes.Shape s) { return s.x; }
+        static void puts(Object[] to, Object o) { to[0] = o; }
+        static String casts(Object o) { return (String) o; }
+        static int checks(int n) { if (n < 0) { throw new IllegalArgumentException("n is " + n); } return n; }
+        static int[] news(int n) { return new int[n]; }
+        static int adds(int[] of, int n) { return n < 0 ? 0 : of[n] + adds(of, n - 1); }
+        static int twice(int[] of, int i) { return 7 + element(of, i); }
+        static int nested(int n, int[] of, int i) { return n * 1000 + twice(of, i) * 2; }
+        static String does(int what, int[] of, Shapes.Shape s) {
+            long before = 12345678901L; int n = 0;
+            try {
+                switch (what) {
+                    case 0: n = 3 + element(of, 1); break;
+                    case 1: n = 3 + element(of, 2); break;
+                    case 2: n = 3 + element(null, 2); break;
+                    case 3: n = 4 * divides(9, of[0]); break;
+                    case 4: before += wide(7, of[0]); break;
+                    case 5: before += wide(3, of[0]); break;
+                    case 6: n = 5 - field(s); break;
+                    case 7: puts(new String[1], 5); break;
+                    case 8: n = casts(5).length(); break;
+                    case 9: n = checks(-3); break;
+                    case 10: n = 1 + nested(2, of, 5); break;
+                    case 11: n = 1 + nested(2, of, 1); break;
+                    case 12: n = 1 + news(-4).length; break;
+                    case 13: n = 5 + adds(new int[] {1, 2, 3}, 2); break;
+                    case 14: n = 5 + adds(new int[2], 2); break;
+                }
+                return n + " " + before;
+            } catch (RuntimeException e) {
+                StringBuilder all = new StringBuilder(n + " " + before + " " + e.getMessage());
+                for (StackTraceElement t : e.getStackTrace()) { all.append(' ').append(t.getMethodName()).append(':').append(t.getLineNumber()); }
+                return all.toString();
+            }
+        }
+        int b() { return 0; }
+        public static void main(String[] args) throws Exception {
+            for (int round = 0; round < 2; round++) {
+                for (int i = 0; i < 15; i++) { System.out.println(does(i, new int[2], null)); }
+            }
+        }
+    }
+
     /** Loaded before an exception and in its handler. */
     static final class Handler extends Stores {
         int b() {

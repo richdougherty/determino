@@ -680,6 +680,52 @@ public final class World implements AutoCloseable {
         return new AlteredHits<>(baseline, List.copyOf(runs), cut);
     }
 
+    /**
+     * Runs a copy of this world for each other order of the two accesses of a race, and lists what the program came to. It tells
+     * whether an entry of {@link #races} does harm:
+     *
+     * <pre>{@code
+     * world.recordHistory(true);
+     * world.detectRaces("org.example");
+     * world.run().go();
+     * for (Race race : world.races()) {
+     *     System.out.println(world.tryRace(race, w -> { w.run().go(); return w.machines().get(0).console(); }));
+     * }
+     * }</pre>
+     *
+     * In each run, one thread is held right before its access, and the others go on: until one has done the other access, or until
+     * they all wait. Then {@code outcome} runs the rest. On ARM and POWER, the store is also deferred, and the load returns an older
+     * value. A handful of runs, so no search: a race that does harm only together with a second one isn't shown.
+     *
+     * @param race an entry from a run of this world while it recorded its history, or from a plain {@code run().go()} of a copy of
+     *     this world. For another run, {@link TriedOrder#unreached} says so.
+     * @param outcome as for {@link #eachFailedSyscall(Function, String)}
+     */
+    public <O> TriedRace<O> tryRace(Race race, Function<? super World, ? extends O> outcome) {
+        if (race.first().op() == Race.Op.CALL) {
+            throw new IllegalArgumentException("tryRace takes races of fields and lost updates, not calls: try the entries of "
+                    + "lostUpdates(), or eachDelayedHit with a line within the method");
+        }
+        return new TriedRace<>(race, quietly(outcome), Orders.of(this, race, outcome));
+    }
+
+    /** The same for an update that can be lost: the thread is held between its load and its store. */
+    public <O> TriedRace<O> tryRace(LostUpdate update, Function<? super World, ? extends O> outcome) {
+        return new TriedRace<>(update, quietly(outcome), Orders.of(this, update, outcome));
+    }
+
+    private <O> O quietly(Function<? super World, ? extends O> outcome) {
+        return onACopy(copy -> {
+            copy.detectRaces(false);
+            return outcome.apply(copy);
+        });
+    }
+
+    /** The steps since the world began. */
+    long stepsDone() {
+        return Long.parseLong(ask("steps done").get(0));
+    }
+
     private <O> O onACopy(Function<? super World, ? extends O> outcome) {
         try (World copy = copy()) {
             return outcome.apply(copy);

@@ -438,6 +438,19 @@ impl World {
         self.0.change((m, p), at, given(&v)?).map_err(wrong)
     }
 
+    /// The thread returns from its method now: with this value, or if it is undefined with null, 0, false or nothing.
+    #[wasm_bindgen(js_name = forceReturn)]
+    pub fn force_return(&mut self, thread: &str, v: JsValue) -> Result<()> {
+        let v = if v.is_undefined() { None } else { Some(given(&v)?) };
+        self.0.force_return(who(thread)?, v).map_err(wrong)
+    }
+
+    /// The thread makes the call that it is at the beginning of twice.
+    #[wasm_bindgen(js_name = repeatCall)]
+    pub fn repeat_call(&mut self, thread: &str) -> Result<()> {
+        self.0.repeat_call(who(thread)?).map_err(wrong)
+    }
+
     /// Evaluates an expression of Java's in a thread's call; the innermost is 0. `names` has more that it can use. `{type, kind,
     /// value}`; what methods did for it stays.
     pub fn evaluate(&mut self, thread: &str, call: u32, text: &str, names: &JsValue) -> Result<JsValue> {

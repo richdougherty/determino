@@ -42,6 +42,21 @@ class Races(unittest.TestCase):
         self.assertEqual(found[()], {"byChance", "byChanceOfReentrant", "halfGuarded"})
         self.assertEqual(found["ThroughLocks"], found[()])
 
+    def test_a_final_field_races_if_the_object_was_out_before_its_constructor_was_over(self):
+        def races(constructor):
+            w = determino.World()
+            w.java(CLASSES, "Escapes")
+            w.detect_races(package="Escapes")
+            w.run(until="Escapes.pause", when=lambda t: str(t.calls[1].class_name).replace("/", ".") == constructor, hold=["reader*"])
+            w.run(hold=["main"])
+            self.assertEqual(w.run().reason, "idle")
+            found = [r for r in w.races() if r.name.endswith(".limit")]
+            return w.machines[0].console.splitlines(), [(r.name.split("@")[0], r.first.op, r.second.op) for r in found]
+
+        # Read before it was stored, and read after that but still within the constructor. `Done` is out by a race too, but whole.
+        self.assertEqual(races("Escapes$Early"), (["0 - 7"], [("Escapes$Early", "load", "store")]))
+        self.assertEqual(races("Escapes$Late"), (["7 7 7"], [("Escapes$Late", "store", "load")]))
+
     def test_calls_that_must_take_turns_race_though_every_field_is_volatile(self):
         def calls(*exclusive, on=True):
             w = determino.World()

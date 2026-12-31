@@ -10,20 +10,25 @@
 //! Small methods are taken in, constructors most of all, and are no calls then. Simple: only those that go straight on
 //! and can throw nothing. It also makes one of two equal loads: see `joins`.
 
-use crate::compiler::graph::only_one;
-use crate::compiler::joins::{joins, Line, Settled};
+use crate::compiler::graph::{gives, only_one};
+use crate::compiler::joins::{self, joins, Line, Settled};
 use crate::compiler::Compiled;
 use crate::guest::{stop, Stop};
-use crate::jvm::compiled::next;
+use crate::jvm::compiled::{live, next, From, Ready, ReadyFrame};
 use crate::jvm::link::{ABSTRACT, NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::{Check, Do, Element, Handler, Ins, Jvm, Method, Narrow, Thread, Ty};
 use crate::memory::Order;
 use crate::quirks::Quirk;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 /// HotSpot's `C1MaxInlineSize` in bytes, and `C1MaxInlineLevel`.
 const LARGEST: u16 = 35;
 const DEEPEST: usize = 9;
+/// `MaxForceInlineLevel`, of the JDK's methods with `@ForceInline`.
+const DEEPEST_FORCED: usize = 100;
+/// So small a method is never too large.
+const TRIVIAL: u16 = 6;
 
 /// Something that was calculated, by a number that nothing else has.
 type Value = u32;
@@ -224,10 +229,39 @@ fn cut(e: Element) -> &'static [Ins] {
     }
 }
 
+/// By what a jump's numbers are.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum To {
+    /// Instructions of the method itself.
+    Own,
+    /// To where a call is made after all: see [`Taken::calls`].
+    Call,
+    /// Instructions of a method that was taken in with its branches: see [`Taken::others`].
+    Other(usize),
+    /// One of [`Taken::exits`].
+    Exit,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Entry {
+    ins: Ins,
+    /// The instruction of the method that it is for.
+    own: u32,
+    /// The one that it is, in the method that was taken in.
+    of: (u32, u32),
+    to: To,
+}
+
 /// The method's instructions with those of others taken in.
 struct Taken {
-    /// Each with the instruction of the method that it is for, and the one that it is, in the method that was taken in.
-    all: Vec<(Ins, u32, (u32, u32))>,
+    all: Vec<Entry>,
+    /// Of each method that was taken in with its branches, where its instructions are, and what comes after it.
+    others: Vec<Vec<At>>,
+    /// Ways out of those methods, where they would throw: what is on the stack goes to these locals, and then the
+    /// interpreter goes on with this.
+    exits: Vec<(std::ops::Range<u32>, Ready, u32)>,
+    /// What the interpreter goes on with if a new object there finds no room.
+    thrown: Vec<(At, Ready)>,
     turns: BTreeMap<At, Turns>,
     known: Known,
     /// So many are used.
@@ -244,7 +278,7 @@ impl Taken {
 
     fn add_of(&mut self, ins: Ins, own: u32, of: (u32, u32)) {
         let at = self.all.len();
-        self.all.push((ins, own, of));
+        self.all.push(Entry { ins, own, of, to: if let Ins::Unless(..) = ins { To::Call } else { To::Own } });
         match self.known.after(at, ins) {
             Turns::Stays => {}
             t => _ = self.turns.insert(at, t),
@@ -279,7 +313,7 @@ impl Taken {
         }
         let base = self.locals;
         self.locals += of.locals;
-        let is_large = of.bytecode.last().is_some_and(|b| *b >= LARGEST) || self.locals > u16::MAX as u32;
+        let is_large = is_large(jvm, &of, callers.len()) || self.locals > u16::MAX as u32;
         if is_large || !of.handlers.is_empty() {
             return Ok(false);
         }
@@ -357,7 +391,431 @@ impl Taken {
     }
 }
 
+/// So many operands, and what must be so of which of them.
+type Needs = (usize, Vec<(Check, Vec<u32>)>);
+
+/// A method that calls one that is taken in.
+#[derive(Clone)]
+struct Caller {
+    method: u32,
+    /// The instruction after the call.
+    next: u32,
+    locals: std::ops::Range<u32>,
+    /// So many slots are on its stack below the arguments.
+    rest: usize,
+    /// Of a constructor, the class of the new object, if that is known.
+    makes: Option<u32>,
+    /// Which of the locals may still be read before each instruction.
+    live: Rc<Vec<Vec<bool>>>,
+}
+
+impl Caller {
+    /// The class of the object that is in this slot of the stack before the instruction, if it was made for it.
+    fn made(&self, code: &[Ins], depths: &[Option<usize>], at: u32, slot: usize) -> Option<u32> {
+        let mut slot = slot;
+        for i in (0..at as usize).rev() {
+            match code[i] {
+                Ins::Dup(1, 0) if depths[i] == Some(slot) => slot = slot.checked_sub(1)?,
+                Ins::New(c) if depths[i] == Some(slot) => return Some(c),
+                Ins::Local(0) if depths[i] == Some(slot) => return self.makes,
+                _ if depths[i] == Some(slot) => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+impl Taken {
+    /// Where each of the method's own instructions begins, and where all ends.
+    fn place(&self, instructions: usize) -> Vec<u32> {
+        let mut place = vec![];
+        for (at, e) in (0..).zip(&self.all) {
+            place.resize((e.own as usize + 1).max(place.len()), at);
+        }
+        place.resize(instructions + 1, self.all.len() as u32);
+        place
+    }
+
+    /// The same for a method that has branches, or could throw. Where it would throw, the interpreter goes on, with a frame
+    /// for each method. What is known of the method's own stores ends here, as at a call.
+    fn takes_in_with_branches(
+        &mut self,
+        jvm: &mut Jvm,
+        ins: Ins,
+        own: u32,
+        depth: usize,
+        callers: &mut Vec<Caller>,
+    ) -> Result<bool, Stop> {
+        let (all, others, exits, thrown, locals) =
+            (self.all.len(), self.others.len(), self.exits.len(), self.thrown.len(), self.locals);
+        let has_it = self.takes_in_whole(jvm, ins, own, depth, callers)?;
+        if !has_it {
+            self.all.truncate(all);
+            self.others.truncate(others);
+            self.exits.truncate(exits);
+            self.thrown.truncate(thrown);
+            self.locals = locals;
+        }
+        Ok(has_it)
+    }
+
+    fn takes_in_whole(
+        &mut self,
+        jvm: &mut Jvm,
+        ins: Ins,
+        own: u32,
+        depth: usize,
+        callers: &mut Vec<Caller>,
+    ) -> Result<bool, Stop> {
+        let m = match ins {
+            Ins::Call(m) | Ins::CallDirect(m) => m,
+            Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => match only_one(jvm, s, m) {
+                Some(m) => m,
+                None => return Ok(false),
+            },
+            _ => return Ok(false),
+        };
+        let of = &jvm.methods[m as usize];
+        let name = of.name.clone();
+        let makes = callers.last_mut().expect("somebody calls").makes.take();
+        if &*name == "java/lang/Object.<init>()V" && makes.is_some_and(|c| !jvm.classes[c as usize].finalizes) {
+            self.raw(Ins::Pop(1), own, (0, 0));
+            return Ok(true);
+        }
+        let throwable = jvm.class_names.get("java/lang/Throwable");
+        let throws = |m: &Method| throwable.is_some_and(|t| jvm.is_a(m.class, *t));
+        let never = of.member.is_none() || jvm.member_of(of).is_some_and(|m| m.reserved);
+        let never =
+            never || name.contains(".<init>(") && throws(of) && !throws(&jvm.methods[callers[0].method as usize]);
+        let never = never || of.flags & (NATIVE | ABSTRACT | SYNCHRONIZED) != 0 || of.arguments as usize > depth;
+        let deepest = if jvm.member_of(of).is_some_and(|m| m.forced) { DEEPEST_FORCED } else { DEEPEST };
+        // Once within itself.
+        let is_deep = callers.len() > deepest || callers.iter().filter(|c| c.method == m).count() > 1;
+        if never || is_deep || jvm.native(&name).is_some() || jvm.call_stays(m) || jvm.is_scoped(m) {
+            return Ok(false);
+        }
+        if jvm.methods[m as usize].code.is_empty() {
+            jvm.translate(m)?;
+        }
+        let of = jvm.methods[m as usize].clone();
+        let base = self.locals;
+        self.locals += of.locals;
+        // With room for what its ways out put away.
+        let is_large = is_large(jvm, &of, callers.len()) || self.locals > 1 << 14;
+        if is_large || !of.handlers.is_empty() {
+            return Ok(false);
+        }
+        let rest = depth - of.arguments as usize;
+        let caller = callers.last_mut().expect("somebody calls");
+        caller.rest = rest;
+        let call = (caller.method, caller.next - 1);
+        if of.flags & STATIC == 0 {
+            // As the call itself does it, on what is below the other arguments.
+            let arguments = self.puts_away(of.arguments as usize, own);
+            let has = match ins {
+                Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) => Some(Check::Has(s, m)),
+                _ => None,
+            };
+            let mut before = callers.clone();
+            let caller = before.pop().expect("somebody calls");
+            for check in [Some(Check::NotNull), has].into_iter().flatten() {
+                self.raw(Ins::Local(arguments.start as u16), own, call);
+                self.leaves_unless(check, own, call, &before, &caller, rest, arguments.clone());
+            }
+            for l in arguments {
+                self.raw(Ins::Local(l as u16), own, call);
+            }
+        }
+        for l in (base..base + of.arguments).rev() {
+            self.raw(Ins::SetLocal(l as u16), own, call);
+        }
+        let depths = jvm.depths(m);
+        let this = of.flags & STATIC == 0 && !of.code.contains(&Ins::SetLocal(0));
+        let other = self.others.len();
+        self.others.push(vec![]);
+        let mut places = vec![];
+        let come_to: BTreeSet<u32> = (0..)
+            .zip(&of.code)
+            .flat_map(|(at, i)| next(jvm, *i, at).into_iter().filter(move |to| *to != at + 1))
+            .collect();
+        let live = Rc::new(live(jvm, m));
+        let own_frame = |at: u32| {
+            let locals = base..base + of.locals;
+            Caller { method: m, next: at + 1, locals, rest: 0, makes: None, live: live.clone() }
+        };
+        let by = Caller { makes, ..own_frame(0) };
+        for (at, ins) in (0..).zip(of.code.clone()) {
+            places.push(self.all.len());
+            // Nobody comes there.
+            let Some(depth) = depths[at as usize] else { continue };
+            let is_this = |s: &Self| {
+                this && s.all.last().is_some_and(|e| e.of == (m, at - 1) && e.ins == Ins::Local(base as u16))
+            };
+            let l = |l: u16| (base + l as u32) as u16;
+            let ins = match ins {
+                Ins::Local(i) => Ins::Local(l(i)),
+                Ins::LocalWide(i) => Ins::LocalWide(l(i)),
+                Ins::SetLocal(i) => Ins::SetLocal(l(i)),
+                Ins::SetLocalWide(i) => Ins::SetLocalWide(l(i)),
+                Ins::Inc(i, by) => Ins::Inc(l(i), by),
+                ins => ins,
+            };
+            let gives = match ins {
+                Ins::Return => 0,
+                Ins::ReturnValue | Ins::ReturnCut(_) => 1,
+                Ins::ReturnWide => 2,
+                _ => usize::MAX,
+            };
+            if gives < usize::MAX {
+                if depth != gives {
+                    return Ok(false);
+                }
+                if let Ins::ReturnCut(e) = ins {
+                    cut(e).iter().for_each(|i| self.raw(*i, own, (m, at)));
+                }
+                if at as usize + 1 < of.code.len() {
+                    self.raw(Ins::Goto(of.code.len() as u32), own, (m, at));
+                    self.all.last_mut().expect("it was put there").to = To::Other(other);
+                }
+                continue;
+            }
+            match ins {
+                // They are there once somebody has been there.
+                Ins::Find(_) | Ins::Throw => {
+                    self.leaves_from(own, (m, at), callers, &own_frame(at), depth);
+                    continue;
+                }
+                Ins::Call(_) if joins::changes_nothing(jvm, ins) => {}
+                Ins::New(_)
+                | Ins::NewArray(_)
+                | Ins::Call(_)
+                | Ins::CallDirect(_)
+                | Ins::CallVirtual(..)
+                | Ins::CallInterface(..) => {
+                    let makes = jvm.is_made(&by, &of.code, &depths, at);
+                    callers.push(Caller { makes, ..own_frame(at) });
+                    let has_it = self.takes_in_with_branches(jvm, ins, own, depth, callers)?;
+                    callers.pop();
+                    if !has_it {
+                        // Whoever looks for frames, or unwinds them, finds those of all these methods there.
+                        let below = callers.iter().map(|c| c.rest).sum::<usize>();
+                        let slots = self.puts_away(below + depth, own);
+                        slots_back(self, slots.clone(), own, (m, at));
+                        self.raw(ins, own, (m, at));
+                        let mut frames = callers.clone();
+                        frames.push(own_frame(at));
+                        self.thrown.push((self.all.len() - 1, ready(&frames, slots, None)));
+                    }
+                    continue;
+                }
+                ins if !is_simple(ins) => return Ok(false),
+                _ => {}
+            }
+            let knows_it = matches!(ins, Ins::GetField(..)) && at > 0 && !come_to.contains(&at) && is_this(self);
+            let checks = if knows_it { None } else { needs(ins) };
+            if let Some((takes, checks)) = checks {
+                let slots = self.puts_away(takes, own);
+                for (check, of) in checks {
+                    of.iter().for_each(|i| self.raw(Ins::Local((slots.start + i) as u16), own, (m, at)));
+                    self.leaves_unless(check, own, (m, at), callers, &own_frame(at), depth - takes, slots.clone());
+                }
+                slots_back(self, slots, own, (m, at));
+            }
+            self.raw(ins, own, (m, at));
+            if let Ins::If(..) | Ins::IfTwo(..) | Ins::Goto(_) | Ins::Switch(_) = ins {
+                self.all.last_mut().expect("it was put there").to = To::Other(other);
+            }
+        }
+        places.push(self.all.len());
+        self.others[other] = places;
+        Ok(true)
+    }
+
+    fn raw(&mut self, ins: Ins, own: u32, of: (u32, u32)) {
+        self.all.push(Entry { ins, own, of, to: To::Own });
+    }
+
+    /// So many slots from the top go to locals that nothing else has.
+    fn puts_away(&mut self, slots: usize, own: u32) -> std::ops::Range<u32> {
+        let to = self.locals..self.locals + slots as u32;
+        self.locals = to.end;
+        to.clone().rev().for_each(|l| self.raw(Ins::SetLocal(l as u16), own, (0, 0)));
+        to
+    }
+
+    /// If what the check asks for isn't so, the interpreter goes on with this instruction, and will throw. On its stack
+    /// it has so many slots, and then what is in these locals.
+    #[allow(clippy::too_many_arguments)]
+    fn leaves_unless(
+        &mut self,
+        check: Check,
+        own: u32,
+        of: (u32, u32),
+        callers: &[Caller],
+        last: &Caller,
+        rest: usize,
+        then: std::ops::Range<u32>,
+    ) {
+        let exit = self.exits.len() as u32;
+        self.all.push(Entry { ins: Ins::Unless(check, exit), own, of, to: To::Exit });
+        self.way_out(own, of, callers, last, rest, then);
+    }
+
+    fn leaves_from(&mut self, own: u32, of: (u32, u32), callers: &[Caller], last: &Caller, depth: usize) {
+        let exit = self.exits.len() as u32;
+        self.all.push(Entry { ins: Ins::Goto(exit), own, of, to: To::Exit });
+        self.way_out(own, of, callers, last, depth, 0..0);
+    }
+
+    fn way_out(
+        &mut self,
+        own: u32,
+        of: (u32, u32),
+        callers: &[Caller],
+        last: &Caller,
+        rest: usize,
+        then: std::ops::Range<u32>,
+    ) {
+        let mut frames = callers.to_vec();
+        frames.push(Caller { next: of.1, rest, ..last.clone() });
+        let all: usize = frames.iter().map(|f| f.rest).sum();
+        let slots = self.locals..self.locals + all as u32;
+        self.locals = slots.end;
+        self.exits.push((slots.clone(), ready(&frames, slots, Some(then)), own));
+    }
+}
+
+/// The interpreter's frames, whose operands are in these locals, one after the other, and on top of the last one's these.
+fn ready(frames: &[Caller], slots: std::ops::Range<u32>, then: Option<std::ops::Range<u32>>) -> Ready {
+    let mut slots = slots;
+    let mut of = |c: &Caller| {
+        let rest = slots.by_ref().take(c.rest).collect::<Vec<_>>();
+        // Before the call, too: a handler there can read them.
+        let is_live = |l: &u32| {
+            let l = (l - c.locals.start) as usize;
+            [c.next, c.next.saturating_sub(1)].iter().any(|at| c.live.get(*at as usize).is_some_and(|live| live[l]))
+        };
+        let locals = c.locals.clone().map(|l| if is_live(&l) { From::Local(l) } else { From::Const(0) });
+        let values = locals.chain(rest.into_iter().map(From::Local)).collect();
+        ReadyFrame { method: c.method, at: c.next, values, monitor: None }
+    };
+    let mut all: Vec<_> = frames.iter().map(&mut of).collect();
+    all.last_mut().expect("one leaves").values.extend(then.into_iter().flatten().map(From::Local));
+    Ready(all)
+}
+
+/// What must be so for the instruction not to throw, of so many operands, by their numbers.
+fn needs(ins: Ins) -> Option<Needs> {
+    let not_null = (Check::NotNull, vec![0]);
+    let in_array = [not_null.clone(), (Check::Index, vec![0, 1])];
+    Some(match ins {
+        Ins::GetField(..) | Ins::Length => (1, vec![not_null]),
+        Ins::PutField(.., e) => (2 + e.wide(), vec![not_null]),
+        Ins::GetElement(_) => (2, in_array.into()),
+        Ins::PutElement(e) => {
+            let is_reference = matches!(e, Element::Reference | Element::Any);
+            let takes = is_reference.then(|| (Check::Takes, vec![0, 2]));
+            (3 + e.wide(), in_array.into_iter().chain(takes).collect())
+        }
+        Ins::Cast(k) => (1, vec![(Check::Is(k), vec![0])]),
+        Ins::Do(Ty::Int, Do::Div | Do::Rem) => (2, vec![(Check::NotZero(false), vec![1])]),
+        Ins::Do(Ty::Long, Do::Div | Do::Rem) => (4, vec![(Check::NotZero(true), vec![2, 3])]),
+        _ => return None,
+    })
+}
+
+/// Whether all that the instruction can do besides its work is to throw what [`needs`] knows of.
+fn is_simple(ins: Ins) -> bool {
+    needs(ins).is_some()
+        || Thread::calculates(ins).is_some()
+        || matches!(
+            ins,
+            Ins::Const(_)
+                | Ins::ConstWide(_)
+                | Ins::Pop(_)
+                | Ins::Dup(..)
+                | Ins::Swap
+                | Ins::Local(_)
+                | Ins::LocalWide(_)
+                | Ins::SetLocal(_)
+                | Ins::SetLocalWide(_)
+                | Ins::Inc(..)
+                | Ins::GetStatic(..)
+                | Ins::PutStatic(..)
+                | Ins::InstanceOf(_)
+                | Ins::StoreFence(_)
+                | Ins::Goto(_)
+                | Ins::If(..)
+                | Ins::IfTwo(..)
+                | Ins::Switch(_)
+        )
+}
+
+/// Whether the method's code is too large to be taken in so deep. The limit is a tenth lower at each level.
+fn is_large(jvm: &Jvm, of: &Method, deep: usize) -> bool {
+    let most = (1..deep).fold(LARGEST, |most, _| (most * 9 / 10).max(TRIVIAL));
+    let is_forced = jvm.member_of(of).is_some_and(|m| m.forced);
+    !is_forced && of.bytecode.last().is_some_and(|b| *b >= most)
+}
+
+fn slots_back(taken: &mut Taken, slots: impl Iterator<Item = u32>, own: u32, of: (u32, u32)) {
+    slots.for_each(|l| taken.raw(Ins::Local(l as u16), own, of));
+}
+
 impl Jvm {
+    /// How many slots are on the stack before each of the method's instructions, if one can come there as far as this can
+    /// tell: what comes after an instruction that hasn't been found yet isn't known.
+    fn depths(&self, method: u32) -> Vec<Option<usize>> {
+        let of = &self.methods[method as usize];
+        let mut depths = vec![None; of.code.len()];
+        let mut left: Vec<(u32, usize)> = of.handlers.iter().map(|h| (h.at, 1)).chain([(0, 0)]).collect();
+        while let Some((at, depth)) = left.pop() {
+            let Some(old) = depths.get_mut(at as usize).filter(|d| d.is_none()) else { continue };
+            *old = Some(depth);
+            let ins = of.code[at as usize];
+            let Some((takes, leaves)) = self.takes_and_leaves(ins) else { continue };
+            let Some(depth) = depth.checked_sub(takes) else { continue };
+            left.extend(next(self, ins, at).into_iter().map(|to| (to, depth + leaves)));
+        }
+        depths
+    }
+
+    /// Of a call of a constructor: see [`Caller::made`].
+    fn is_made(&self, by: &Caller, code: &[Ins], depths: &[Option<usize>], at: u32) -> Option<u32> {
+        let Ins::CallDirect(m) = code[at as usize] else { return None };
+        let slot = depths[at as usize]?.checked_sub(self.methods[m as usize].arguments as usize)?;
+        by.made(code, depths, at, slot)
+    }
+
+    /// Slots of the stack.
+    fn takes_and_leaves(&self, ins: Ins) -> Option<(usize, usize)> {
+        Some(match ins {
+            Ins::Const(_) | Ins::Local(_) | Ins::New(_) => (0, 1),
+            Ins::ConstWide(_) | Ins::LocalWide(_) => (0, 2),
+            Ins::SetLocal(_) | Ins::If(..) | Ins::Switch(_) | Ins::Enter | Ins::Leave => (1, 0),
+            Ins::SetLocalWide(_) | Ins::IfTwo(..) => (2, 0),
+            Ins::Inc(..) | Ins::StoreFence(_) | Ins::Goto(_) => (0, 0),
+            Ins::Pop(n) => (n as usize, 0),
+            Ins::Dup(n, under) => ((n + under) as usize, (2 * n + under) as usize),
+            Ins::Swap => (2, 2),
+            Ins::GetStatic(.., e) => (0, 1 + e.wide()),
+            Ins::PutStatic(.., e) => (1 + e.wide(), 0),
+            Ins::GetField(.., e) => (1, 1 + e.wide()),
+            Ins::PutField(.., e) => (2 + e.wide(), 0),
+            Ins::GetElement(e) => (2, 1 + e.wide()),
+            Ins::PutElement(e) => (3 + e.wide(), 0),
+            Ins::Length | Ins::Cast(_) | Ins::InstanceOf(_) | Ins::NewArray(_) => (1, 1),
+            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::CallInterface(_, m, _) => {
+                (self.methods[m as usize].arguments as usize, gives(self, m).ok()? as usize)
+            }
+            ins => {
+                let (takes, wide) = Thread::calculates(ins)?;
+                (takes, 1 + wide as usize)
+            }
+        })
+    }
+
     /// C1 compiles the method, from this instruction on: 0, or where a loop begins.
     pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
         self.can_compile(method, entry)?;
@@ -369,22 +827,23 @@ impl Jvm {
         for by in stores.chain(joined.values()) {
             if !kept.contains_key(by) {
                 kept.insert(*by, locals as u16);
-                locals += 1 + is_wide(taken.all[*by].0) as u32;
+                locals += 1 + is_wide(taken.all[*by].ins) as u32;
             }
         }
         if locals > u16::MAX as u32 {
             return stop("a compile with too many values");
         }
         let (mut code, mut bytecode) = (vec![], vec![]);
-        // Of each of the method's instructions, where it is now.
-        let mut place = vec![];
+        // Where each line is now, and then each of the method's instructions.
+        let mut lines = vec![];
+        let place = taken.place(own.code.len());
         if entry > 0 {
-            code.push(Ins::Goto(entry));
+            code.push(Ins::Goto(place[entry as usize]));
             bytecode.push(own.bytecode[entry as usize]);
         }
         let mut checks = vec![];
-        for (at, (ins, of, _)) in taken.all.iter().enumerate() {
-            place.resize((*of as usize + 1).max(place.len()), code.len() as u32);
+        for (at, Entry { ins, own: of, to, .. }) in taken.all.iter().enumerate() {
+            lines.push(code.len() as u32);
             let wide = is_wide(*ins);
             match taken.turns.get(&at) {
                 Some(Turns::Takes(store)) => {
@@ -408,7 +867,7 @@ impl Jvm {
                     });
                     let is_store = matches!(ins, Ins::PutField(..));
                     code.extend(keep.into_iter().flatten().filter(|_| is_store));
-                    if let Ins::Unless(..) = ins {
+                    if *to == To::Call {
                         checks.push(code.len());
                     }
                     code.push(*ins);
@@ -417,9 +876,15 @@ impl Jvm {
             }
             bytecode.resize(code.len(), own.bytecode[*of as usize]);
         }
-        place.resize(own.code.len() + 1, code.len() as u32);
+        lines.push(code.len() as u32);
         let mut handlers = vec![];
-        self.moves_ways(&mut code, &place);
+        self.moves_ways(&mut code, &lines);
+        for i in &mut code {
+            if let Ins::Unless(_, to) = i {
+                *to = lines[*to as usize];
+            }
+        }
+        let place: Vec<u32> = place.into_iter().map(|p| lines[p as usize]).collect();
         handlers.extend(own.handlers.iter().map(|h| moved(h, &place)));
         if !taken.calls.is_empty() {
             // Where another method is meant than the one that was taken in, all goes on in the method as it was.
@@ -439,6 +904,12 @@ impl Jvm {
                 bytecode.resize(code.len(), own.bytecode[call as usize]);
             }
         }
+        let mut exits: Vec<Ready> = taken.exits.into_iter().map(|e| e.1).collect();
+        let mut thrown = BTreeMap::new();
+        for (at, ready) in taken.thrown {
+            thrown.insert(lines[at + 1], exits.len() as u32);
+            exits.push(ready);
+        }
         let arguments = if entry == 0 { own.arguments } else { own.locals };
         let new = Method { code, bytecode, arguments, locals, handlers, ..own };
         Ok(self.is_compiled(
@@ -449,8 +920,8 @@ impl Jvm {
                 is_quick: true,
                 number: 0,
                 choices: vec![],
-                exits: vec![],
-                thrown: BTreeMap::new(),
+                exits,
+                thrown,
                 takes: BTreeMap::new(),
                 rethrows: BTreeSet::new(),
                 gone: false,
@@ -461,19 +932,12 @@ impl Jvm {
 
     /// Which loads take the value of an earlier one.
     fn joined(&mut self, taken: &Taken, own: &Method, entry: u32) -> Result<BTreeMap<At, At>, Stop> {
-        let mut place = vec![];
-        for (at, (_, of, _)) in taken.all.iter().enumerate() {
-            place.resize((*of as usize + 1).max(place.len()), at as u32);
-        }
-        place.resize(own.code.len() + 1, taken.all.len() as u32);
-        let mut code: Vec<Ins> = taken.all.iter().map(|a| a.0).collect();
-        self.moves_ways(&mut code, &place);
-        let of = taken.all.iter().map(|a| a.2);
-        let lines: Vec<Line> = code.into_iter().zip(of).map(|(ins, (method, at))| Line { ins, method, at }).collect();
+        let place = taken.place(own.code.len());
+        let lines: Vec<_> = taken.all.iter().map(|e| Line { ins: e.ins, method: e.of.0, at: e.of.1 }).collect();
         let handlers: Vec<_> = own.handlers.iter().map(|h| moved(h, &place)).collect();
         let settled = |at: usize| match taken.turns.get(&at)? {
             Turns::Takes(store) => {
-                let Ins::GetField(.., e) = taken.all[at].0 else { return None };
+                let Ins::GetField(.., e) = taken.all[at].ins else { return None };
                 Some(Settled::Takes(*store, cut(e).is_empty()))
             }
             Turns::Goes => Some(Settled::Goes),
@@ -498,8 +962,9 @@ impl Jvm {
         let keeps = self.quirks.contains(&Quirk::C1KeepsOwnStores);
         let has_this = own.flags & STATIC == 0 && !own.code.contains(&Ins::SetLocal(0));
         let known = Known { has_this, keeps, ..Known::default() };
-        let (all, turns, calls) = Default::default();
-        let mut taken = Taken { all, turns, known, locals: own.locals, calls };
+        let (all, turns, calls, others, exits, thrown) = Default::default();
+        let mut taken = Taken { all, others, exits, thrown, turns, known, locals: own.locals, calls };
+        let (depths, live) = (self.depths(method), Rc::new(live(self, method)));
         for (at, ins) in (0..).zip(&own.code) {
             if begins.contains(&at) {
                 taken.known.forget();
@@ -511,8 +976,41 @@ impl Jvm {
                 taken.calls.truncate(calls);
                 taken.turns.split_off(&all);
                 (taken.known, taken.locals) = (known, locals);
-                taken.add_of(*ins, at, (method, at));
+                let mut by =
+                    Caller { method, next: at + 1, locals: 0..own.locals, rest: 0, makes: None, live: live.clone() };
+                by.makes = self.is_made(&by, &own.code, &depths, at);
+                match depths[at as usize] {
+                    Some(depth) if taken.takes_in_with_branches(self, *ins, at, depth, &mut vec![by])? => {
+                        taken.known.forget();
+                    }
+                    _ => taken.add_of(*ins, at, (method, at)),
+                }
             }
+        }
+        // Behind all of it.
+        let last = own.code.len() as u32 - 1;
+        let mut exits = vec![];
+        for (locals, ..) in &taken.exits {
+            exits.push(taken.all.len() as u32);
+            let exit = |ins| Entry { ins, own: last, of: (method, last), to: To::Own };
+            taken.all.extend(locals.clone().rev().map(|l| exit(Ins::SetLocal(l as u16))));
+            taken.all.push(exit(Ins::Trap(exits.len() as u32 - 1)));
+        }
+        let place = taken.place(own.code.len());
+        for i in 0..taken.all.len() {
+            let Entry { ins, to, .. } = taken.all[i];
+            let place = match to {
+                To::Own => &place,
+                To::Call => continue,
+                To::Other(n) => &taken.others[n].iter().map(|a| *a as u32).collect(),
+                To::Exit => &exits,
+            };
+            let mut ins = [ins];
+            self.moves_ways(&mut ins, place);
+            if let Ins::Unless(_, to) = &mut ins[0] {
+                *to = place[*to as usize];
+            }
+            taken.all[i].ins = ins[0];
         }
         Ok(taken)
     }

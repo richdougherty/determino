@@ -165,6 +165,7 @@ The table below maps Python calls to their Java equivalents:
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
 | `world.detect_races(package="org.example", include_potential=True, exclusive_calls="Ring.poll")`, `world.potential_races()` | `world.detectRaces(new RaceOptions().packages("org.example").includePotential().exclusiveCalls("Ring.poll"))`, `world.potentialRaces()` |
+| `world.try_race(race, outcome)` | `world.tryRace(race, outcome)`, for a `Race` or a `LostUpdate`: a `TriedRace` of `TriedOrder`. Call `recordHistory(true)` before the run that finds the race |
 | `world.happens_before(first, second)` | `world.happensBefore(first, second)`: an `Optional<HappensBefore>` |
 | `world.lost_updates()` | `world.lostUpdates()`: a list of `LostUpdate` records |
 | `world.leaked_threads()` | `world.leakedThreads()`: a list of threads |

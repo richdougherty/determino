@@ -385,6 +385,12 @@ impl Arm {
         if held {
             return vec![];
         }
+        if c.put_off.is_empty() && !self.history.contains_key(&part.cell) {
+            // Most loads: nobody has stored there since all threads saw the same.
+            let read = Read { value: part.cut(last), moment: floor, from: [0; 8] };
+            debug_assert_eq!(self.ways(t, 0, part, how, floor, c.read(part), &[], last), [read]);
+            return vec![read];
+        }
         let read = c.read(part);
         self.ways(t, c.put_off.len(), part, how, floor, read, &[], last)
     }
@@ -421,47 +427,68 @@ impl Arm {
             })
             .collect();
         let place = c.places.get(&part.cell);
+        let own_known = |p: &Place, b: usize| if how == Loads::Acquires { p.own_acquired[b] } else { p.own[b].1 };
+        // Until its own last store went out, a load of the same bytes gives that store's value, whatever others stored by
+        // then. It can from the moment on at which the value was known. Whether loads of one place would go backwards is
+        // the same at all of these moments: only a store of another after that one, seen before, rules them out, and then it
+        // rules out all. So where nothing passed the load, the floor and the moments at which the value was known, which are
+        // looked at below, give all that the stores between can. A thread that stores to one place again and again would look
+        // at each of its stores otherwise.
+        let own = place.filter(|_| waits.is_empty() && passed.is_empty());
+        let own = own.and_then(|p| part.bytes().map(|b| p.own[b].0).min()).unwrap_or(0);
         // At moments between these nothing changes.
         let mut moments = vec![floor];
         let later = |m: &Moment| *m > floor;
         // Their moments rise. A cell that is stored to all the time has very many, and few are after the floor.
-        let after = &history[history.partition_point(|s| s.moment <= floor)..];
-        moments.extend(after.iter().filter(|s| s.mask & part.mask != 0).map(|s| s.moment));
+        let after = &history[history.partition_point(|s| s.moment <= floor || s.moment < own)..];
+        let to_it = |s: &&Store| s.mask & part.mask != 0;
+        moments.extend(after.iter().filter(to_it).map(|s| s.moment));
         moments.extend(waits.iter().filter(|w| w.3.open().is_none()).map(|w| w.3.moment()).filter(later));
-        let own_known = |p: &Place, b: usize| if how == Loads::Acquires { p.own_acquired[b] } else { p.own[b].1 };
         moments.extend(place.into_iter().flat_map(|p| part.bytes().map(|b| own_known(p, b))).filter(later));
         moments.sort_unstable();
         moments.dedup();
-        let mut out: Vec<Read> = Vec::new();
-        for m in moments {
-            let then = history.partition_point(|s| s.moment <= m).checked_sub(1);
-            let (mut cell, mut from, mut can) = (then.map_or(last, |i| history[i].cell), [0; 8], true);
-            for b in part.bytes() {
-                let to_it = |s: &&Store| s.mask >> b & 1 != 0;
-                let own = place.map(|p| ((p.own[b].0, own_known(p, b)), p.values[b])).filter(|o| o.0 .0 > m);
-                let mut set = |value: u8| cell = cell & !(0xff << (8 * b)) | (value as u64) << (8 * b);
-                if let Some((i, p, value, known)) = waits.iter().find(|w| w.1.has(b)) {
-                    can &= known.open().is_none() && known.moment() <= m;
-                    set((p.put(0, *value) >> (8 * b)) as u8);
-                    from[b] = OPEN | i;
-                } else if let Some(((out, known), value)) = own {
-                    can &= known <= m;
-                    set(value);
-                    from[b] = out;
-                } else if let Some(i) = then {
-                    from[b] = history[..=i].iter().rev().find(to_it).map_or(0, |s| s.moment);
+        let ways = |moments: &[Moment]| {
+            let mut out: Vec<Read> = Vec::new();
+            for &m in moments {
+                let then = history.partition_point(|s| s.moment <= m).checked_sub(1);
+                let (mut cell, mut from, mut can) = (then.map_or(last, |i| history[i].cell), [0; 8], true);
+                for b in part.bytes() {
+                    let to_it = |s: &&Store| s.mask >> b & 1 != 0;
+                    let own = place.map(|p| ((p.own[b].0, own_known(p, b)), p.values[b])).filter(|o| o.0 .0 > m);
+                    let mut set = |value: u8| cell = cell & !(0xff << (8 * b)) | (value as u64) << (8 * b);
+                    if let Some((i, p, value, known)) = waits.iter().find(|w| w.1.has(b)) {
+                        can &= known.open().is_none() && known.moment() <= m;
+                        set((p.put(0, *value) >> (8 * b)) as u8);
+                        from[b] = OPEN | i;
+                    } else if let Some(((out, known), value)) = own {
+                        can &= known <= m;
+                        set(value);
+                        from[b] = out;
+                    } else if let Some(i) = then {
+                        from[b] = history[..=i].iter().rev().find(to_it).map_or(0, |s| s.moment);
+                    }
+                }
+                // Loads of one place don't go backwards: one before it that took a later moment has seen nothing newer, and
+                // none after it that took an earlier one has seen something older.
+                can &= m >= read || !self.newer(t, part, &from, read);
+                can &= passed.iter().all(|(p, from, at)| *at > m || !self.newer(t, *p, from, m));
+                if can && !out.iter().any(|r| r.from == from) {
+                    out.push(Read { value: part.cut(cell), moment: m, from });
                 }
             }
-            // Loads of one place don't go backwards: one before it that took a later moment has seen nothing newer, and
-            // none after it that took an earlier one has seen something older.
-            can &= m >= read || !self.newer(t, part, &from, read);
-            can &= passed.iter().all(|(p, from, at)| *at > m || !self.newer(t, *p, from, m));
-            if can && !out.iter().any(|r| r.from == from) {
-                out.push(Read { value: part.cut(cell), moment: m, from });
-            }
+            out.reverse();
+            out
+        };
+        #[cfg(debug_assertions)]
+        if history.len() < 100 {
+            let mut all: Vec<Moment> = history.iter().map(|s| s.moment).filter(later).chain(moments.clone()).collect();
+            all.sort_unstable();
+            all.dedup();
+            debug_assert_eq!(ways(&moments), ways(&all));
         }
-        out.reverse();
-        out
+        #[cfg(test)]
+        tests::LOOKED_AT.set(tests::LOOKED_AT.get() + moments.len());
+        ways(&moments)
     }
 
     /// Whether others had stored to these bytes by then, after what was read of them.
@@ -1171,6 +1198,28 @@ mod tests {
 
     type Code = Vec<Vec<Does>>;
 
+    thread_local! {
+        /// How many moments the loads of a test looked at.
+        pub(super) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// As a stream does with its position, before anything holds the thread's loads back. Each load looked at all the stores.
+    #[test]
+    fn a_load_doesnt_look_at_each_store_that_its_own_thread_did_there_before() {
+        let (mut arm, part) = (Arm::default(), Part::of(0, 4));
+        (0..2).for_each(|t| arm.begin(0, t));
+        let mut cell = 0;
+        for n in 1..=1000 {
+            cell = arm.store(0, part, n, Known::at(0), false, None, cell);
+            let ways = arm.reads(0, part, Known::at(0), &[], Loads::Plain, cell);
+            assert_eq!(ways.iter().map(|r| r.value).collect::<Vec<_>>(), [n]);
+            arm.load(0, part, Loads::Plain, ways[0]);
+        }
+        assert!(LOOKED_AT.get() < 4000, "{}", LOOKED_AT.get());
+        // Another thread can still take each of them.
+        assert_eq!(arm.reads(1, part, Known::at(0), &[], Loads::Plain, cell).len(), 1001);
+    }
+
     /// Added to what a weak compare-and-swap found, where it failed; what is stored from that is without it.
     const FAILED: i64 = 1 << 40;
 
@@ -1363,6 +1412,57 @@ mod tests {
         }
         assert_eq!(wrong, 0, "of {} programs, {states} states\n{said}", all.lines().count());
         println!("{} programs, {states} states", all.lines().count());
+    }
+
+    /// Threads that go one way through long programs of accesses of all sizes to two cells. With debug assertions, each load holds
+    /// the moments it looks at against all there are.
+    #[test]
+    fn a_load_that_skips_moments_gives_the_same_ways_in_the_same_order() {
+        let mut seed = 1u64;
+        let mut any = |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let (mut several, mut stuck) = (0, 0);
+        for program in 0..3000 {
+            let mut code: Code = vec![vec![], vec![]];
+            for n in 0..80 {
+                let size = if program % 2 == 0 { 4 } else { 1 << any(4) };
+                let at = any(16) & !(size as u64 - 1);
+                let how = Atomic { acquires: any(2) == 0, releases: any(2) == 0, single: any(2) == 0, weak: false };
+                let loads = if any(4) == 0 { Loads::Acquires } else { Loads::Plain };
+                code[n % 2].push(match any(20) {
+                    0 => Does::Barrier([Barrier::Full, Barrier::Loads, Barrier::Stores][any(3) as usize]),
+                    1..=2 => {
+                        Does::Swap { at, size, address: None, old: any(2) as i64, from: None, new: any(3) as i64, how }
+                    }
+                    3..=10 => Does::Load { at, size, how: loads, address: None },
+                    _ => {
+                        let value = any(100) as i64;
+                        Does::Store { at, size, releases: any(6) == 0, address: None, from: None, value }
+                    }
+                });
+            }
+            let mut arm = Arm::default();
+            (0..2).for_each(|t| arm.begin(t, t));
+            let mut s = State { arm, cells: vec![0; 2], got: vec![vec![]; 2], failed: BTreeSet::new() };
+            loop {
+                let mut all = next(&code, &s);
+                if all.is_empty() {
+                    break;
+                }
+                several += (all.len() > 4) as usize;
+                s = all.swap_remove(any(all.len() as u64) as usize);
+            }
+            // Simple: a load that was put off can be left without a way, if smaller ones before and after it took halves of it that no
+            // moment has together. A processor would load again. With one size it doesn't happen.
+            if s.got.iter().any(|g| g.len() < 40) || (0..2).any(|t| !s.arm.put_off(t).is_empty()) {
+                assert!(program % 2 == 1);
+                stuck += 1;
+            }
+        }
+        println!("{several} times more than four ways, {stuck} programs stood still");
+        assert!(several > 10_000 && stuck < 300, "{several} {stuck}");
     }
 
     /// In `arm-programs.txt`, a line each: the name, how many places of how many bytes, the threads, the outcomes. They

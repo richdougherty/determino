@@ -190,7 +190,7 @@ impl Blocks {
     fn of(jvm: &Jvm, lines: &[Line], entry: usize, handlers: &[Handler]) -> Self {
         let goes = |at: usize| -> Vec<usize> {
             match lines[at].ins {
-                // Then the method as it was goes on.
+                // If the check fails, code goes on that takes nothing from here.
                 Ins::Unless(..) => vec![at + 1],
                 ins => next(jvm, ins, at as u32).into_iter().map(|t| t as usize).filter(|t| *t < lines.len()).collect(),
             }
@@ -426,7 +426,7 @@ impl Joins<'_> {
     }
 }
 
-fn changes_nothing(jvm: &Jvm, ins: Ins) -> bool {
+pub(super) fn changes_nothing(jvm: &Jvm, ins: Ins) -> bool {
     match ins {
         Ins::NewArray(_) | Ins::CurrentThread | Ins::Lambda(..) => true,
         Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) => {
