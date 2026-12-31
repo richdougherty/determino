@@ -2,9 +2,7 @@
 
 use super::inspect::calls_in;
 use super::{Call, ThreadState, Value, Who};
-use crate::jvm::thread::Frame;
-use crate::jvm::{self, Jvm};
-use crate::os::{Body, Process, Thread};
+use crate::os::Process;
 use crate::world::World;
 
 const CLASS: &str = "java/lang/VirtualThread";
@@ -56,16 +54,6 @@ impl World {
     }
 }
 
-/// Where a virtual thread's frames are.
-struct Stands<'a> {
-    frames: &'a [Frame],
-    slots: &'a [i64],
-    /// So many of the frames, from the innermost out, are its own.
-    own: usize,
-    /// What it enters or waits on, or null.
-    monitor: i64,
-}
-
 impl Process {
     fn virtual_thread<'a>(&self, (m, p): (u32, u32), at: i64, state: impl Fn(i64) -> &'a str) -> Option<VirtualThread> {
         /// It may also be suspended, by a debugger.
@@ -95,24 +83,5 @@ impl Process {
             on: (on != 0).then(|| self.place(on as u64)),
             carrier: carrier.map(|(t, _)| (m, p, t)),
         })
-    }
-
-    /// Who carries it now, and its frames: the carrier's innermost, or those that were put away.
-    fn stands<'a>(&'a self, jvm: &'a Jvm, at: i64) -> (Option<(u32, &'a jvm::Thread)>, Option<Stands<'a>>) {
-        let continuation = self.word(jvm, at, CLASS, "cont");
-        let mut bodies = (0..).zip(&self.threads).filter_map(|(n, t)| match t {
-            Thread { gone: false, body: Body::Jvm(o), .. } => Some((n, o)),
-            _ => None,
-        });
-        let own = |o: &jvm::Thread| o.carries(continuation).filter(|n| *n > 0);
-        let carrier = bodies.find(|(_, o)| o.current == at || own(o).is_some());
-        if let Some((o, own)) = carrier.and_then(|(_, o)| Some((o, own(o)?))) {
-            let monitor = o.monitor_ahead(jvm);
-            return (carrier, Some(Stands { frames: &o.frames, slots: &o.slots, own, monitor }));
-        }
-        // HotSpot keeps the frames of one that waits by a chunk of its stack, and OpenJ9 by the continuation itself.
-        let chunk = self.word(jvm, continuation, "jdk/internal/vm/Continuation", "tail");
-        let away = jvm.put_away(chunk).or_else(|| jvm.put_away(continuation));
-        (carrier, away.map(|(frames, slots, monitor)| Stands { frames, slots, own: frames.len(), monitor }))
     }
 }

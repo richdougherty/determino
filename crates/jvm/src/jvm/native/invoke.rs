@@ -661,8 +661,9 @@ impl Jvm {
 
     /// Its bytes read, or the error of this JVM if they are no class file.
     pub(crate) fn parsed(&self, bytes: &[u8], name: Option<&str>) -> Result<ClassFile, Trouble> {
+        let unnamed = if self.flavour == Flavour::OpenJ9 { "" } else { "<Unknown>" };
         if let Some(magic) = bytes.first_chunk().map(|b| u32::from_be_bytes(*b)).filter(|m| *m != 0xcafe_babe) {
-            let of = name.unwrap_or("<Unknown>");
+            let of = name.unwrap_or(unnamed);
             let what = match self.flavour {
                 Flavour::HotSpot => format!("Incompatible magic value {magic} in class file {of}"),
                 Flavour::OpenJ9 => format!("JVMCFRE076 bad magic number; class={of}, offset=0"),
@@ -674,7 +675,7 @@ impl Jvm {
                 let what = match self.flavour {
                     Flavour::HotSpot => "Truncated class file".into(),
                     Flavour::OpenJ9 => {
-                        let (of, at) = (name.unwrap_or("<Unknown>"), bytes.len());
+                        let (of, at) = (name.unwrap_or(unnamed), bytes.len());
                         format!("JVMCFRE113 unexpected EOF; class={of}, offset={at}")
                     }
                 };
@@ -682,7 +683,7 @@ impl Jvm {
             }
             Err(s) if s.0.starts_with(NO_TEXT) => {
                 let i = s.0.trim_start_matches(NO_TEXT);
-                let what = format!("Invalid constant pool index {i} in class file {}", name.unwrap_or("<Unknown>"));
+                let what = format!("Invalid constant pool index {i} in class file {}", name.unwrap_or(unnamed));
                 Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)))
             }
             read => Ok(read?),

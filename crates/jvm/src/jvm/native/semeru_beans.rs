@@ -2,6 +2,7 @@
 //! behind them: those of this machine.
 
 use crate::jvm::collectors::{Manager, Pool};
+use crate::jvm::limits::RAM;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::semeru::Asks;
@@ -17,6 +18,9 @@ const LOCK: &str = "openj9/management/internal/LockInfoBase";
 const MONITOR: &str = "openj9/management/internal/MonitorInfoBase";
 const HOTSPOTS: &str = "sun/management/VMManagementImpl";
 const SYSTEM: &str = "com/sun/management/internal/OperatingSystemImpl";
+/// Now, a long.
+const MICROSECONDS: [Ins; 4] =
+    [Now(crate::jvm::Now::Nanos), Const(0), ConstWide(1000), Do(Ty::Long, crate::jvm::Do::Div)];
 /// Whether it is the heap or what is beside it that is asked for.
 const HEAP: i64 = 1;
 const CLASSES: i64 = 0;
@@ -32,7 +36,7 @@ impl Jvm {
             return Some(code);
         }
         match name {
-            "MemoryMXBeanImpl" => self.semeru_memory(class, short),
+            "MemoryMXBeanImpl" | "ExtendedMemoryMXBeanImpl" => self.semeru_memory(class, short),
             "MemoryPoolMXBeanImpl" => self.semeru_pool(short),
             "MemoryManagerMXBeanImpl" | "GarbageCollectorMXBeanImpl" => self.semeru_manager(short),
             "ThreadMXBeanImpl" | "ExtendedThreadMXBeanImpl" => self.semeru_threads(short),
@@ -46,11 +50,23 @@ impl Jvm {
     fn semeru_bean_else(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         let hotspots = |method: &str| (HOTSPOTS, method.to_string());
         let (class, method) = match (class, method) {
-            // This computer is no guest of another.
+            // This computer is no guest of another. Simple: a real one has a number of its own before such a message.
             ("HypervisorMXBeanImpl", _) => return Some(vec![Const(0), ReturnValue]),
+            ("GuestOS", "retrieveMemoryUsageImpl" | "retrieveProcessorUsageImpl") => {
+                let error = "com/ibm/virtualization/management/GuestOSInfoRetrievalException";
+                return Some(vec![Call(self.thrower(error, Some("Not running on a Hypervisor.".into())))]);
+            }
+            ("JvmCpuMonitor", _) => return self.semeru_categories(method),
+            // It never sleeps because there is nothing to do.
+            ("ExtendedRuntimeMXBeanImpl", "getVMIdleStateImpl") => return Some(vec![Const(1), ReturnValue]),
             ("IDCacheInitializer", "initIDCache") => return Some(vec![Return]),
-            // Nothing says here how long a compiler has worked, so there is no bean of it, as without one.
-            ("CompilationMXBeanImpl", "isJITEnabled") => return Some(vec![Const(0), ReturnValue]),
+            ("CompilationMXBeanImpl", "isJITEnabled") => {
+                return Some(vec![Const(!self.is_all_interpreted as i64), ReturnValue]);
+            }
+            ("CompilationMXBeanImpl", "isCompilationTimeMonitoringSupportedImpl") => {
+                return Some(vec![Const(1), ReturnValue]);
+            }
+            ("CompilationMXBeanImpl", "getTotalCompilationTimeImpl") => hotspots("getTotalCompileTime()J"),
             ("RuntimeMXBeanImpl", "isBootClassPathSupportedImpl") => return Some(vec![Const(0), ReturnValue]),
             ("RuntimeMXBeanImpl", "getNameImpl") => {
                 const STRING: &str = "java/lang/String";
@@ -69,6 +85,7 @@ impl Jvm {
             ("ClassLoaderInfoBaseImpl", "getLoadedClassCountImpl") => {
                 return Some(vec![ClassesLoaded(false), ClassesLoaded(true), Do(Ty::Long, self::Do::Sub), ReturnWide]);
             }
+            ("ClassLoadingMXBeanImpl", "setVerboseImpl") => return Some(self.sets_verbose(1)),
             ("ClassLoadingMXBeanImpl", "isVerboseImpl") => return Some(vec![Const(0), ReturnValue]),
             _ => return None,
         };
@@ -101,8 +118,20 @@ impl Jvm {
             "getHeapMemoryUsageImpl" => self.memory_usage(&[Const(HEAP), SetLocal(1)], Used),
             "getNonHeapMemoryUsageImpl" => self.memory_usage(&[Const(CLASSES), SetLocal(1)], Used),
             "getObjectPendingFinalizationCountImpl" | "isVerboseImpl" => vec![Const(0), ReturnValue],
+            "setVerboseImpl" => self.sets_verbose(1),
             "getMaxHeapSizeLimitImpl" | "getMaxHeapSizeImpl" => vec![ConstWide(most), ReturnWide],
             "getMinHeapSizeImpl" => vec![ConstWide(0), ReturnWide],
+            // One thread does it, and its time isn't told of the program's. No classes are shared with other JVMs.
+            "getMaximumGCThreadsImpl" | "getCurrentGCThreadsImpl" => vec![Const(1), ReturnValue],
+            "getGCModeImpl" => {
+                let mode = format!("-Xgcpolicy:{}", self.collector().option);
+                vec![self.refer(Ref::Text(mode)), ReturnValue]
+            }
+            "getGCMainThreadCpuUsedImpl"
+            | "getGCWorkerThreadsCpuUsedImpl"
+            | "getSharedClassCacheSoftmxUnstoredBytesImpl"
+            | "getSharedClassCacheMaxAotUnstoredBytesImpl"
+            | "getSharedClassCacheMaxJitDataUnstoredBytesImpl" => vec![ConstWide(0), ReturnWide],
             // The size stays what it was at the start.
             "isSetMaxHeapSizeSupportedImpl" => vec![Const(0), ReturnValue],
             _ => return None,
@@ -129,7 +158,6 @@ impl Jvm {
                 Some(_) => jvm.pool_usage(pool, Left),
                 None => vec![Const(0), ReturnValue],
             }),
-            "getPreCollectionUsageImpl" => vec![Const(0), ReturnValue],
             "isUsageThresholdSupportedImpl" => {
                 self.by_number(&pools, |_, pool| vec![Const(pool.watched.0 as i64), ReturnValue])
             }
@@ -190,12 +218,173 @@ impl Jvm {
                 let time = [ConstWide(-1), Spent { bytes: false }, ConstWide(HUNDREDS), Do(Ty::Long, self::Do::Div)];
                 return Some([&time[..], &[ReturnWide]].concat());
             }
+            // The whole of its processors, in hundredths of one.
+            "getProcessingCapacityImpl" => {
+                let processors = self.native("java/lang/Runtime.availableProcessors()I")?;
+                let count = Call(self.made("how many processors there are, for OpenJ9's library", 1, 1, processors));
+                return Some(vec![Const(0), count, Const(100), Do(Ty::Int, self::Do::Mul), ReturnValue]);
+            }
+            "getProcessPhysicalMemorySizeImpl" | "getProcessPrivateMemorySizeImpl" => {
+                return Some(vec![Used, ReturnWide])
+            }
+            "getHardwareModelImpl" => {
+                return Some(vec![Call(self.thrower("java/lang/UnsupportedOperationException", None))]);
+            }
+            "getMemoryUsageImpl" => return self.semeru_memory_of_system(),
+            "getTotalProcessorUsageImpl" => {
+                let mut code = vec![Local(1)];
+                code.extend(self.processor_time(None));
+                code.extend([Local(1), ReturnValue]);
+                return Some(code);
+            }
+            "getProcessorUsageImpl" => return Some(self.each_processors_time()),
             "getSystemLoadAverageImpl" => return Some(vec![ConstWide((-1f64).to_bits() as i64), ReturnWide]),
             "isDLPAREnabled" | "hasCpuLoadCompatibilityFlag" => return Some(vec![Const(0), ReturnValue]),
             "getOnlineProcessorsImpl" => return self.native_of("java/lang/Runtime", "availableProcessors()I"),
             _ => return None,
         };
         self.management_native(SYSTEM, elsewhere)
+    }
+
+    /// Memory in bytes, and when, in microseconds. The machine's kernel keeps no files in it, and it has no swap space.
+    fn semeru_memory_of_system(&mut self) -> Option<Vec<Ins>> {
+        const USAGE: &str = "com/ibm/lang/management/MemoryUsage";
+        let update = self.refer(call(VIRTUAL, USAGE, "updateValues(JJJJJJJ)V"));
+        let mut code = vec![Local(1), ConstWide(RAM as i64), ConstWide(RAM as i64), Used, Do(Ty::Long, self::Do::Sub)];
+        code.extend([ConstWide(0); 4]);
+        code.extend(MICROSECONDS);
+        code.extend([update, Local(1), ReturnValue]);
+        Some(code)
+    }
+
+    /// Sets the usage on the stack: of the processor whose number is in that local, or of all together, whose number is -1.
+    /// Simple: nothing says which processor a thread ran on, so each has had the same share, and all of it in the program.
+    fn processor_time(&mut self, number: Option<u16>) -> Vec<Ins> {
+        const USAGE: &str = "com/ibm/lang/management/ProcessorUsage";
+        // In locals of its own: how long it was busy, and how long there was, of one or all.
+        const BUSY: u16 = 4;
+        const ALL: u16 = 6;
+        let update = self.refer(call(VIRTUAL, USAGE, "updateValues(JJJJJIIJ)V"));
+        let processors = self.native("java/lang/Runtime.availableProcessors()I").expect("each JDK has it");
+        let count = Call(self.made("how many processors there are, for OpenJ9's library", 1, 1, processors));
+        let count = [Const(0), count, Convert(Ty::Int, Ty::Long)];
+        let mut code = vec![ConstWide(-1), Spent { bytes: false }, ConstWide(1000), Do(Ty::Long, self::Do::Div)];
+        if number.is_some() {
+            code.extend(count);
+            code.push(Do(Ty::Long, self::Do::Div));
+        }
+        code.extend([SetLocal(BUSY + 1), SetLocal(BUSY)]);
+        code.extend(MICROSECONDS);
+        if number.is_none() {
+            code.extend(count);
+            code.push(Do(Ty::Long, self::Do::Mul));
+        }
+        code.extend([SetLocal(ALL + 1), SetLocal(ALL), LocalWide(BUSY), ConstWide(0), LocalWide(ALL), LocalWide(BUSY)]);
+        code.extend([Do(Ty::Long, self::Do::Sub), ConstWide(0), LocalWide(BUSY), number.map_or(Const(-1), Local)]);
+        code.push(Const(1));
+        code.extend(MICROSECONDS);
+        code.push(update);
+        code
+    }
+
+    /// In the array in local 1, which has to have room; or in a new one, if that is null.
+    fn each_processors_time(&mut self) -> Vec<Ins> {
+        const USAGE: &str = "com/ibm/lang/management/ProcessorUsage";
+        let processors = self.native("java/lang/Runtime.availableProcessors()I").expect("each JDK has it");
+        let count = Call(self.made("how many processors there are, for OpenJ9's library", 1, 1, processors));
+        let few = "Insufficient sized processor array received";
+        let few = Call(self.thrower("java/lang/IllegalArgumentException", Some(few.into())));
+        let array = self.refer(Ref::NewArray(format!("[L{USAGE};")));
+        let (new, init) = (self.refer(Ref::New(USAGE.into())), self.refer(call(SPECIAL, USAGE, "<init>()V")));
+        // Locals 2: how many; 3: which one.
+        let mut code = Code::new(&[Const(0), count, SetLocal(2), Const(0), SetLocal(3)]);
+        code.add(&[
+            Local(1),
+            If(self::If::Eq, label(0)),
+            Local(1),
+            Length,
+            Local(2),
+            IfTwo(self::If::Ge, label(2)),
+            few,
+        ]);
+        code.mark(0).add(&[Local(2), array, SetLocal(1)]);
+        code.mark(1).add(&[
+            Local(3),
+            Local(2),
+            IfTwo(self::If::Ge, label(5)),
+            Local(1),
+            Local(3),
+            new,
+            Dup(1, 0),
+            init,
+        ]);
+        code.add(&[PutElement(Element::Reference), Inc(3, 1), Goto(label(1))]);
+        code.mark(5).add(&[Const(0), SetLocal(3)]);
+        code.mark(2).add(&[Local(3), Local(2), IfTwo(self::If::Ge, label(3)), Local(1), Local(3)]);
+        code.add(&[GetElement(Element::Reference)])
+            .add(&self.processor_time(Some(3)))
+            .add(&[Inc(3, 1), Goto(label(2))]);
+        code.mark(3).add(&[Local(1), ReturnValue]).end()
+    }
+
+    /// Which kind of thread each is, by the number that the library has for it, and the time of each kind together.
+    fn semeru_categories(&mut self, method: &str) -> Option<Vec<Ins>> {
+        const MONITOR: &str = "com/ibm/lang/management/JvmCpuMonitorInfo";
+        const RESOURCE_MONITOR: i64 = 10;
+        // The kernel tells no time of a thread that isn't there.
+        let is_there = [LocalWide(1), Spent { bytes: false }, ConstWide(0), Compare(Ty::Long, 0)];
+        Some(match method {
+            "getThreadCategoryImpl" => {
+                let mut code = Code::new(&is_there);
+                code.add(&[If(self::If::Ge, label(0)), Const(-1), ReturnValue]);
+                code.mark(0).add(&[LocalWide(1), Semeru(Asks::Category), ReturnValue]).end()
+            }
+            "setThreadCategoryImpl" => {
+                let fixed = "Cannot modify Resource-Monitor thread category";
+                let fixed = Call(self.thrower("java/lang/IllegalArgumentException", Some(fixed.into())));
+                let mut code = Code::new(&is_there);
+                code.add(&[If(self::If::Ge, label(0)), Const(-1), ReturnValue]);
+                code.mark(0).add(&[LocalWide(1), Semeru(Asks::Category), Const(RESOURCE_MONITOR)]);
+                code.add(&[IfTwo(self::If::Ne, label(1)), fixed]).mark(1);
+                code.add(&[LocalWide(1), Local(3), Semeru(Asks::Categorize), Const(0), ReturnValue]).end()
+            }
+            // In microseconds. The JVM's own work takes none here. Simple: a program's own kinds are of the threads that are
+            // still there.
+            "getThreadsCpuUsageImpl" => {
+                let update = self.refer(call(VIRTUAL, MONITOR, "updateValues(JJJJJJ[J)V"));
+                let microseconds = [Spent { bytes: false }, ConstWide(1000), Do(Ty::Long, self::Do::Div)];
+                let tid = self.get(THREAD, "tid", "J");
+                // Locals 2: the threads; 3: which; 4: each kind of the program's; 5: its time; 7: which kind; 8: monitors'.
+                let mut code = Code::new(&[self.all_threads(), SetLocal(2), Const(0), SetLocal(3), Const(5)]);
+                code.add(&[
+                    self.refer(Ref::NewArray("[J".into())),
+                    SetLocal(4),
+                    ConstWide(0),
+                    SetLocal(9),
+                    SetLocal(8),
+                ]);
+                code.mark(0).add(&[Local(3), Local(2), Length, IfTwo(self::If::Ge, label(3)), Local(2), Local(3)]);
+                code.add(&[GetElement(Element::Reference), tid]).add(&microseconds).add(&[SetLocal(6), SetLocal(5)]);
+                code.add(&[
+                    Local(2),
+                    Local(3),
+                    GetElement(Element::Reference),
+                    tid,
+                    Semeru(Asks::Category),
+                    SetLocal(7),
+                ]);
+                code.add(&[Local(7), Const(RESOURCE_MONITOR), IfTwo(self::If::Ne, label(1)), LocalWide(8)]);
+                code.add(&[LocalWide(5), Do(Ty::Long, self::Do::Add), SetLocal(9), SetLocal(8)]).mark(1);
+                code.add(&[Local(7), Const(semeru::APPLICATION), IfTwo(self::If::Le, label(2)), Local(4), Local(7)]);
+                code.add(&[Const(semeru::APPLICATION + 1), Do(Ty::Int, self::Do::Sub), Dup(2, 0)]);
+                code.add(&[GetElement(Element::Wide), LocalWide(5), Do(Ty::Long, self::Do::Add)]);
+                code.add(&[PutElement(Element::Wide)]).mark(2).add(&[Inc(3, 1), Goto(label(0))]);
+                code.mark(3).add(&[Local(1)]).add(&MICROSECONDS).add(&[ConstWide(-1)]).add(&microseconds);
+                code.add(&[LocalWide(8), Do(Ty::Long, self::Do::Sub), LocalWide(8), ConstWide(0), ConstWide(0)]);
+                code.add(&[ConstWide(0), Local(4), update, Local(1), ReturnValue]).end()
+            }
+            _ => return None,
+        })
     }
 
     fn semeru_threads(&mut self, method: &str) -> Option<Vec<Ins>> {
@@ -219,6 +408,15 @@ impl Jvm {
                 return Some(vec![LocalWide(1), Spent { bytes: false }, ReturnWide]);
             }
             "getThreadAllocatedBytesImpl" => return Some(vec![LocalWide(0), Spent { bytes: true }, ReturnWide]),
+            "findNativeThreadIDImpl" => return Some(vec![LocalWide(0), self.number_of_kernel(), ReturnWide]),
+            // Of each number in local 1, into local 2.
+            "getNativeThreadIdsImpl" => {
+                let number = self.number_of_kernel();
+                let mut code = Code::new(&[Const(0), SetLocal(3)]);
+                code.mark(0).add(&[Local(3), Local(1), Length, IfTwo(self::If::Ge, label(1)), Local(2), Local(3)]);
+                code.add(&[Local(1), Local(3), GetElement(Element::Wide), number, PutElement(Element::Wide)]);
+                return Some(code.add(&[Inc(3, 1), Goto(label(0))]).mark(1).add(&[Return]).end());
+            }
             "getAllThreadIdsImpl" => {
                 let all = self.all_threads();
                 return Some(self.numbers_of_threads(all));
@@ -244,6 +442,16 @@ impl Jvm {
             _ => return None,
         };
         self.management_native(HOTSPOTS, elsewhere)
+    }
+
+    /// Calls the method that gives the kernel's number of the thread with this number, or -1 if there is none. Simple: they
+    /// follow that of the process as the threads were made, whatever else runs on the machine.
+    fn number_of_kernel(&mut self) -> Ins {
+        let mut code = Code::new(&[LocalWide(0), Spent { bytes: false }, ConstWide(0), Compare(Ty::Long, 0)]);
+        code.add(&[If(self::If::Ge, label(0)), ConstWide(-1), ReturnWide]).mark(0);
+        code.add(&[LocalWide(0), Sys(Kernel::Me), Convert(Ty::Int, Ty::Long), Do(Ty::Long, self::Do::Add)]);
+        code.add(&[ConstWide(1), Do(Ty::Long, self::Do::Sub), ReturnWide]);
+        Call(self.made("the kernel's number of a thread", 2, 2, code.end()))
     }
 
     /// Returns the numbers of the threads in the array that this gives, or null for null.

@@ -92,6 +92,9 @@ impl Finalizing {
     }
 }
 
+/// The library's number for a program's own threads, of which it can have five kinds with the numbers after this one.
+pub(super) const APPLICATION: i64 = 100;
+
 /// What the code here asks of the JVM, with its operands on the stack.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Asks {
@@ -109,6 +112,9 @@ pub enum Asks {
     Collects,
     /// Whether the JVM measures how long its threads wait.
     TimesWaits,
+    /// A thread's number: which kind of thread it counts as for its processor time. And with a kind, to say so.
+    Category,
+    Categorize,
     /// A pool's number, and here whether it is after a collection: its limit, whether that is passed, how many times it was,
     /// and, with the bytes behind the number, to set it.
     Limit(bool),
@@ -140,6 +146,17 @@ impl Thread {
             Asks::Collects => self.slots.push((jvm.collects == Collects::Always) as i64),
             Asks::IsBusy => self.slots.push(jvm.finalizing.is_busy as i64),
             Asks::TimesWaits => self.slots.push(jvm.times_waits as i64),
+            Asks::Category => {
+                self.pop();
+                let id = self.pop();
+                self.slots.push(jvm.categories.get(&id).copied().unwrap_or(APPLICATION));
+            }
+            Asks::Categorize => {
+                let kind = self.pop();
+                self.pop();
+                let id = self.pop();
+                jvm.categories.insert(id, kind);
+            }
             Asks::Limit(after) => {
                 let pool = self.pop() as u32;
                 self.push_of(true, jvm.limit(pool, after).bytes as i64);
@@ -722,7 +739,12 @@ impl Jvm {
             }
             "getMethodImpl" => vec![Local(0), Local(1), Local(2), Local(3), self.inherited_method(), ReturnValue],
             "isClassADeclaredClass" => {
-                let mut code = Code::new(&[Local(0), AboutClass(About::Declared)]);
+                // By name: whether the others that it names are there isn't looked at. All texts here are interned.
+                let intern = "intern()Ljava/lang/String;";
+                let intern = self.refer(call(VIRTUAL, "java/lang/String", intern));
+                let name = self.refer(call(VIRTUAL, CLASS, "getName()Ljava/lang/String;"));
+                let mut code = Code::new(&[Local(0), Local(1), name, intern, SetLocal(1)]);
+                code.add(&[AboutClass(About::DeclaredNames)]);
                 self.is_among(&mut code)
             }
             "getEnclosingObject" => self.enclosing_object(),
@@ -976,6 +998,8 @@ impl Jvm {
     fn semeru_other(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         let short = method.split_once('(')?.0;
         Some(match (class, short) {
+            // It writes no dumps, as with `-Xdump:none`.
+            ("com/ibm/jvm/Dump", "queryDumpOptionsImpl") => vec![self.refer(Ref::Text(String::new())), ReturnValue],
             ("java/lang/Object", "waitImpl") => {
                 // Simple: what is less than a millisecond counts as one.
                 let wait = self.as_elsewhere(class, "wait0(J)V", 3);
@@ -1025,8 +1049,17 @@ impl Jvm {
             ("java/lang/reflect/Array", "newArrayImpl") => {
                 self.classes_native(class, "newArray(Ljava/lang/Class;I)Ljava/lang/Object;")?
             }
-            // Simple: the whole of the one with several lengths, whose native method is `multiNewArrayImpl`.
-            ("java/lang/reflect/Array", "newInstance") if method.contains("[I)") => self.nested_arrays(),
+            // The class, how many lengths there are, and those with the last one first.
+            ("java/lang/reflect/Array", "multiNewArrayImpl") => {
+                let nested = self.nested_arrays();
+                let nested = Call(self.made("the JVM's array of arrays, for OpenJ9's library", 2, 3, nested));
+                let lengths = self.refer(Ref::NewArray("[I".into()));
+                let mut code = Code::new(&[Local(1), lengths, SetLocal(3), Const(0), SetLocal(4)]);
+                code.mark(0).add(&[Local(4), Local(1), IfTwo(self::If::Ge, label(1)), Local(3), Local(4), Local(2)]);
+                code.add(&[Local(1), Local(4), Do(Ty::Int, self::Do::Sub), Const(-1), Do(Ty::Int, self::Do::Add)]);
+                code.add(&[GetElement(Element::Int), PutElement(Element::Int), Inc(4, 1), Goto(label(0))]).mark(1);
+                code.add(&[Local(0), Local(3), nested, ReturnValue]).end()
+            }
             ("java/security/AccessController", "initializeInternal") => vec![Return],
             // That is AIX's.
             ("sun/nio/ch/PollsetSelectorFeature", "isNativePollsetAvailable") => vec![Const(0), ReturnValue],
@@ -1105,6 +1138,13 @@ impl Jvm {
             // No checkpoint is made here of a process, and none restored: as without the options for it.
             ("openj9/internal/criu/InternalCRIUSupport", name) if name.starts_with("is") && name.ends_with("Impl") => {
                 vec![Const(0), ReturnValue]
+            }
+            (
+                "openj9/internal/criu/InternalCRIUSupport",
+                "getProcessRestoreStartTimeImpl" | "getLastRestoreTimeImpl",
+            ) => {
+                // It was never kept in a file, to go on from there.
+                vec![ConstWide(-1), ReturnWide]
             }
             ("openj9/internal/criu/InternalCRIUSupport", "getCheckpointRestoreNanoTimeDeltaImpl") => {
                 vec![Const(0), ReturnWide]

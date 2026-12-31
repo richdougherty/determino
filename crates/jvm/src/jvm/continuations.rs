@@ -10,6 +10,7 @@ use crate::jvm::compiled::{From, Ready, ReadyFrame};
 use crate::jvm::instructions::Check;
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, INITIALIZATION, SPECIAL, STATICALLY};
+use crate::jvm::loaders::is_lambda;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
 use crate::jvm::resolve::OVERPASS;
@@ -102,6 +103,26 @@ fn ahead(jvm: &Jvm, frames: &[Frame], slots: &[i64]) -> i64 {
         Ok(o) if !matches!(o.kind, Kind::Statics) => what,
         _ => 0,
     }
+}
+
+/// See `Thread::told`. Whether the innermost frame stands before what it does.
+fn told<'a>(
+    jvm: &'a Jvm,
+    frames: &'a [Frame],
+    is_before: bool,
+    from: usize,
+    to: usize,
+) -> impl DoubleEndedIterator<Item = (Option<u32>, (u32, u32))> + 'a {
+    // A frame's next instruction comes after its call; but the innermost stands before what it does.
+    let stands = if is_before { frames.len() } else { 0 };
+    let at = move |(i, f): (usize, &Frame)| match i + 1 == stands {
+        true => vec![(Some(i as u32), (f.method, f.at))],
+        false => {
+            let all = jvm.frames_in(f.method, f.at.saturating_sub(1)).enumerate();
+            all.map(|(n, of)| ((n == 0).then_some(i as u32), of)).collect()
+        }
+    };
+    frames[from..to].iter().enumerate().flat_map(move |(i, f)| at((i + from, f)))
 }
 
 /// Each continuation that has yielded, and where it goes on.
@@ -208,16 +229,7 @@ impl Thread {
         from: usize,
         to: usize,
     ) -> impl DoubleEndedIterator<Item = (Option<u32>, (u32, u32))> + 'a {
-        // A frame's next instruction comes after its call; but the innermost stands before what it does.
-        let stands = if self.first.is_none() { self.frames.len() } else { 0 };
-        let at = move |(i, f): (usize, &Frame)| match i + 1 == stands {
-            true => vec![(Some(i as u32), (f.method, f.at))],
-            false => {
-                let all = jvm.frames_in(f.method, f.at.saturating_sub(1)).enumerate();
-                all.map(|(n, of)| ((n == 0).then_some(i as u32), of)).collect()
-            }
-        };
-        self.frames[from..to].iter().enumerate().flat_map(move |(i, f)| at((i + from, f)))
+        told(jvm, &self.frames, self.first.is_none(), from, to)
     }
 
     /// For another thread that asks: what it is in, from the inside out, without the virtual thread that it carries;
@@ -233,11 +245,18 @@ impl Thread {
         self.told(jvm, from, to).rev().flat_map(|(_, (m, at))| [m as i64, at as i64]).collect()
     }
 
+    /// How many of its frames, from the outermost in, aren't those of a virtual thread that it carries.
+    pub fn own_frames(&self) -> usize {
+        self.entries.iter().find(|e| e.is_virtual).map_or(self.frames.len(), |e| e.frame as usize + 1)
+    }
+
     /// Those of its own that a dump has, the innermost first: which it is, its method and the instruction. What a virtual
     /// thread does that it carries isn't its own.
     pub fn frames_told(&self, jvm: &Jvm) -> Vec<(u32, u32, u32)> {
-        let to = self.entries.iter().find(|e| e.is_virtual).map_or(self.frames.len(), |e| e.frame as usize + 1);
-        let all = self.told(jvm, 0, to).filter(|(_, (m, _))| jvm.is_told(*m, jvm.flavour == Flavour::HotSpot));
+        let to = self.own_frames();
+        let hidden = jvm.flavour == Flavour::HotSpot;
+        let is_told = |m: u32| jvm.is_told(m, hidden) || hidden && jvm.is_lambdas(m);
+        let all = self.told(jvm, 0, to).filter(|(_, (m, _))| is_told(*m));
         let mut all: Vec<_> = all.map(|(n, (m, at))| (n.unwrap_or(u32::MAX), m, at)).collect();
         all.reverse();
         all
@@ -367,7 +386,8 @@ impl Thread {
         let ends = |e: &&Entry| e.is_virtual || scope != 0 && e.scope == scope;
         let from = self.entries.iter().rev().find(ends).map_or(0, |e| e.frame as usize + 1);
         let left = self.told(jvm, from, self.frames.len()).map(|f| f.1);
-        let mut left: Vec<_> = left.filter(|f| jvm.is_told(f.0, all)).collect();
+        let is_told = |f: &(u32, u32)| jvm.is_told(f.0, all) || all && jvm.is_lambdas(f.0);
+        let mut left: Vec<_> = left.filter(is_told).collect();
         let walks = |f: &(u32, u32)| {
             let c = &jvm.classes[jvm.methods[f.0 as usize].class as usize];
             let above = c.above.map_or("", |a| &jvm.classes[a as usize].name);
@@ -425,9 +445,16 @@ impl Jvm {
         !jumps.iter().any(|j| m.name.starts_with(j)) && (m.flags & OVERPASS != 0 || real())
     }
 
+    /// The method of a lambda's own object, which calls the lambda. The JDK would have made a hidden class for it.
+    pub(crate) fn is_lambdas(&self, method: u32) -> bool {
+        let m = &self.methods[method as usize];
+        m.member.is_none() && is_lambda(&m.name)
+    }
+
     /// Keeps the trace that another thread has told, by this object. Answers its length.
     pub(crate) fn keep_trace(&mut self, key: i64, told: &[i64], all: bool) -> i64 {
-        let trace = told.chunks(2).map(|f| (f[0] as u32, f[1] as u32)).filter(|f| self.is_told(f.0, all));
+        let trace = told.chunks(2).map(|f| (f[0] as u32, f[1] as u32));
+        let trace = trace.filter(|f| self.is_told(f.0, all) || all && self.is_lambdas(f.0));
         // A thread that asks for its own on OpenJ9 17 does that in a native method, which isn't among them.
         let asks = |f: &(u32, u32)| self.methods[f.0 as usize].name.starts_with("java/lang/Thread.getStackTraceImpl(");
         let trace = trace.skip_while(asks);
@@ -445,11 +472,27 @@ impl Jvm {
         Some((&f.frames, &f.slots, n.map_or(0, |n| ahead(self, &f.frames[..=n], &f.slots))))
     }
 
+    /// The monitors that it has, by the frames.
+    pub fn locked_away(&self, chunk: i64) -> &[(u32, i64)] {
+        self.frozen.get(&chunk).map_or(&[], |f| &f.locked)
+    }
+
+    /// Of some of these frames, without the hidden ones and the innermost first: each one's number, its method and the
+    /// instruction. One that is in a frame of compiled code has none. `is_before`: see `told`.
+    pub fn frames_seen(
+        &self,
+        frames: &[Frame],
+        is_before: bool,
+        (from, to): (usize, usize),
+    ) -> Vec<(Option<u32>, (u32, u32))> {
+        told(self, frames, is_before, from, to).rev().filter(|(_, (m, _))| self.is_told(*m, false)).collect()
+    }
+
     /// A continuation's that has yielded. None are left of one that hasn't begun or is done.
     pub(crate) fn walk_of(&self, chunk: i64, all: bool) -> Walk {
         let frames = self.frozen.get(&chunk).map_or(&[][..], |f| &f.frames);
         let told = frames.iter().flat_map(|f| self.frames_in(f.method, f.at.saturating_sub(1)));
-        Walk { left: told.filter(|f| self.is_told(f.0, all)).collect(), all }
+        Walk { left: told.filter(|f| self.is_told(f.0, all) || all && self.is_lambdas(f.0)).collect(), all }
     }
 
     pub(crate) fn walk_next(&mut self, walker: i64, key: i64) -> Vec<i64> {

@@ -3,11 +3,12 @@
 //! from the beginning. Simple: here it begins when the program first wants to be told. A Semeru's library starts its own.
 
 use crate::jvm::collect::LIST;
-use crate::jvm::collectors::{Kind, Size, Told};
+use crate::jvm::collectors::{Holds, Kind, Size, Told};
 use crate::jvm::heap::Kind as Kinds;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::{Element, Handler, If, Ins, Jvm, Ref};
+use crate::jvm::native::sys::Sys as Kernel;
+use crate::jvm::{Do, Element, Handler, If, Ins, Jvm, Ref, Ty};
 use Ins::*;
 
 const THREAD: &str = "java/lang/Thread";
@@ -234,15 +235,56 @@ impl Jvm {
             ("ExtendedGarbageCollectorMXBeanImpl", "getLastGcInfoImpl") => {
                 let of = "com/ibm/lang/management/internal/ExtendedGarbageCollectorMXBeanImpl";
                 let builds = self.refer(call(STATICALLY, of, &format!("buildGcInfo{BUILDS}")));
-                let managers = self.managers();
-                let numbers: Vec<_> = (0..managers.len() as u32).collect();
-                let looks = self.by_number(&numbers, |_, n| vec![Notice(Told::Looks(*n)), ReturnValue]);
-                let looks = self.once("the JVM's look for the last collection", 2, 2, |_| looks);
+                let looks = self.semerus_look();
                 let mut code = Code::new(&[Local(0), Local(1), looks, If(self::If::Eq, label(0))]);
                 code.add(&[Told::Count, Told::When, Told::When].map(Notice)).add(&self.semerus_sizes());
                 code.add(&[builds, ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
             }
+            ("MemoryPoolMXBeanImpl", "getPreCollectionUsageImpl") => {
+                let who = self.managers().iter().position(|m| m.counts.is_some_and(|n| n > 0));
+                let looks = [Notice(Told::Looks(who.unwrap_or(0) as u32)), If(self::If::Eq, label(0))];
+                let pools: Vec<_> = (0..).zip(self.pools()).collect();
+                self.by_number(&pools, |jvm, (n, pool)| match pool.holds {
+                    Some(_) => {
+                        let usage = |jvm: &mut Jvm| {
+                            let mut code = Code::new(&looks);
+                            code.add(&jvm.told_usage(Some(*n), false)).add(&[ReturnValue]).mark(0);
+                            code.add(&jvm.pool_usage(pool, Left)).end()
+                        };
+                        vec![
+                            jvm.once(&format!("what pool {n} had before the last collection"), 0, 8, usage),
+                            ReturnValue,
+                        ]
+                    }
+                    None => vec![Const(0), ReturnValue],
+                })
+            }
+            // One collection is one step here. Before the first, the time is that of the JVM's start.
+            ("GarbageCollectorMXBeanImpl", "getLastCollectionStartTimeImpl" | "getLastCollectionEndTimeImpl") => {
+                let begun = [Sys(Kernel::Me), Sys(Kernel::Since), Const(0)];
+                let mut code = Code::new(&[Local(0), Local(1), self.semerus_look(), If(self::If::Eq, label(0))]);
+                code.add(&[Notice(Told::When)]).add(&begun).add(&[Do(Ty::Long, self::Do::Add), ReturnWide]);
+                code.mark(0).add(&begun).add(&[ReturnWide]).end()
+            }
+            ("GarbageCollectorMXBeanImpl", "getMemoryUsedImpl") => self.of_who_collects(&[Left(Holds::All)]),
+            ("GarbageCollectorMXBeanImpl", "getTotalMemoryFreedImpl") => self.of_who_collects(&[Notice(Told::Freed)]),
+            // Nothing is moved.
+            ("GarbageCollectorMXBeanImpl", "getTotalCompactsImpl") => vec![ConstWide(0), ReturnWide],
             _ => return None,
         })
+    }
+
+    /// Takes the last collection of the manager with this number: 0 if there was none.
+    fn semerus_look(&mut self) -> Ins {
+        let managers = self.managers();
+        let numbers: Vec<_> = (0..managers.len() as u32).collect();
+        let looks = self.by_number(&numbers, |_, n| vec![Notice(Told::Looks(*n)), ReturnValue]);
+        self.once("the JVM's look for the last collection", 2, 2, |_| looks)
+    }
+
+    /// This long of the managers whose number in local 1 is that of one that has collected, and 0 of the others.
+    fn of_who_collects(&mut self, what: &[Ins]) -> Vec<Ins> {
+        let mut code = Code::new(&[Local(0), Local(1), self.semerus_look(), If(self::If::Eq, label(0))]);
+        code.add(what).add(&[ReturnWide]).mark(0).add(&[ConstWide(0), ReturnWide]).end()
     }
 }

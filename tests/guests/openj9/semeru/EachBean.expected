@@ -1,0 +1,17 @@
+OperatingSystem.HardwareEmulated: java.lang.UnsupportedOperationException
+OperatingSystem.HardwareModel: java.lang.UnsupportedOperationException
+Runtime.BootClassPath: java.lang.UnsupportedOperationException: VM does not support boot classpath.
+true
+false
+false
+false
+j9jit29
+true
+-1
+true
+awt.toolkit=sun.awt.X11.XToolkit
+com.ibm.jcl.checkClassPath=
+java.awt.graphicsenv=sun.awt.X11GraphicsEnvironment
+java.awt.printerjob=sun.print.PSPrinterJob
+jdk.extensions.name=Extensions for OpenJDK for Eclipse OpenJ9
+sun.management.compiler=null

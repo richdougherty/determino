@@ -99,6 +99,9 @@ pub struct Jvm {
     pub ipv6: bool,
     /// Its JDK's whole version, and who made that.
     pub build: [String; 2],
+    /// What its file `release` says, by name.
+    #[serde(default)]
+    pub released: BTreeMap<String, String>,
     /// What C2 makes of full barriers for it.
     pub full_barriers: FullBarriers,
     /// See [`crate::memory::Memory::interpreter_fences_returns`].
@@ -257,6 +260,10 @@ pub struct Jvm {
     pub waits: BTreeMap<i64, [Waited; 2]>,
     /// The program wants to know how long, too.
     pub times_waits: bool,
+    /// What a Semeru's thread counts as in the processor time of `JvmCpuMonitorMXBean`, by its number: only those that a
+    /// program has said something of.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub categories: BTreeMap<i64, i64>,
     /// What the program has set options of the JVM to: a number, the bits of one, or an interned String.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) settings: BTreeMap<u32, i64>,
@@ -513,6 +520,7 @@ impl Jvm {
             architecture: "amd64".into(),
             ipv6: false,
             build: Default::default(),
+            released: Default::default(),
             full_barriers: FullBarriers::default(),
             returns_behind_stores: false,
             is_all_interpreted: false,
@@ -593,6 +601,7 @@ impl Jvm {
             reports: BTreeMap::new(),
             waits: BTreeMap::new(),
             times_waits: false,
+            categories: BTreeMap::new(),
             settings: BTreeMap::new(),
             peak: 0,
             hidden_tops: BTreeSet::new(),
@@ -630,6 +639,7 @@ impl Jvm {
         self.architecture = other.architecture.clone();
         self.ipv6 = other.ipv6;
         self.build = other.build.clone();
+        self.released = other.released.clone();
         self.full_barriers = other.full_barriers;
         self.returns_behind_stores = other.returns_behind_stores;
         self.is_all_interpreted = other.is_all_interpreted;

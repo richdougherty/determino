@@ -106,6 +106,13 @@ fn machine_with_files(
     machine_for(jdk, memory, jvm_for(main, class_path, version), m)
 }
 
+/// Of a JDK's file `release`, whose lines are as `JAVA_VERSION="21.0.9"`: without the list of its modules.
+fn released(file: &str) -> BTreeMap<String, String> {
+    let all = file.lines().filter_map(|l| l.split_once('='));
+    let all = all.map(|(name, value)| (name.trim().into(), value.trim().trim_matches('"').into()));
+    all.filter(|(name, _): &(String, String)| name != "MODULES").collect()
+}
+
 /// The machine with this JVM, whose version is the JDK's.
 fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> Result<Machine, String> {
     let version = jvm.version;
@@ -115,6 +122,7 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     let (system, release) = (jdk.system(), jdk.release());
     let says = |name| jdk.says(name).unwrap_or_default();
     let build = [says("java_runtime_version"), says("VENDOR")];
+    let released = jdk.file("release").map(|f| released(&String::from_utf8_lossy(f))).unwrap_or_default();
     let is_semeru = jdk.is_semeru();
     if is_semeru && !matches!(version, version::Version(17 | 21) | version::Version(25)) {
         return Err(format!("OpenJ9 class library requires JDK 17, 21 or 25, got {version}"));
@@ -126,6 +134,7 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
     jvm.build = build;
+    jvm.released = released;
     jvm.full_barriers = memory.full_barriers();
     jvm.returns_behind_stores = memory.interpreter_fences_returns();
     jvm.is_all_interpreted = memory.is_all_interpreted();

@@ -307,7 +307,11 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 - macOS, Windows, and 32-bit platforms.
 - With a JDK that is not a Semeru: OpenJ9's own Java classes. Line numbers in stack traces and messages when a library is not found can differ.
 - Lines after the first in a `VerifyError` message.
-- OpenJ9's own threads other than the Finalizer thread. Its management beans report no native thread IDs.
+- OpenJ9's own threads other than the Finalizer thread, such as those of its compiler and collector. `JvmCpuMonitorMXBean` therefore reports no time for them.
+- The maximum heap size cannot be changed during a run: `isSetMaxHeapSizeSupported()` returns false.
+- The machine reports no hypervisor, so there is no `HypervisorMXBean`, and `GuestOSMXBean` throws a `GuestOSInfoRetrievalException`.
+- Native thread IDs are the process ID plus the order of the threads, not the kernel's numbers.
+- The build date in `java.vm.info` and `java.fullversion`.
 - The order in which the verifier loads classes, and constraints between class loaders after one of them was collected.
 - IBM Semeru calls OpenSSL for digests, ciphers, RSA, and elliptic curves. Here, the JDK's Java classes do that work [block by block](#its-intrinsics), with the same results. A garbage collection can occur between two blocks. AES in ECB and CTR mode runs in Java on Semeru; here it takes the same steps as the other modes.
 - The vector instructions of OpenJ9's intrinsics. Each load is one array element, or up to 8 bytes where two arrays are compared. The order in which its code loads was not compared with a real OpenJ9.

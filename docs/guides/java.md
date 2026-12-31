@@ -1,6 +1,6 @@
 # Write tests in Java
 
-Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. `attach` is in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
+Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
 
 ## Write a test
 
@@ -165,6 +165,7 @@ The table below maps Python calls to their Java equivalents:
 | `c.unread`, then `c.unread = c.unread[4:]` | `c.unread()`, then `c.consume(4)` |
 | `client.on(copy)`, `client.each_exchange([b"a\n", b"b\n"], depth=2)` | `client.on(copy)`, `client.eachExchange(List.of("a\n", "b\n"), 2)`: an `Exchanges` |
 | `p = jvm.scripted_process("backup")`, `f = p.open("/tmp/x", "w")` | `p = jvm.scriptedProcess("backup")`, `f = p.act(Act.open("/tmp/x", "w"))` |
+| `w = p.watcher()`, `w.watch(f)`, `p.wait_on(w)`, `world.attach(p, act)` | `w = p.watcher()`, `p.act(Act.watch(w, f))`, `p.waitOn(w)`, `world.attach(p, act)` |
 | `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
 | `jvm.virtual_threads` | `jvm.virtualThreads()` |
 | `world.copy()` | `world.copy()`; close each |

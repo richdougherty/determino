@@ -79,15 +79,16 @@ impl Jvm {
                 code.add(&[Local(5), If(self::If::Lt, label(7)), Local(5), If(self::If::Eq, label(5))]);
                 code.add(&[Local(0), Local(5), Local(0), length, Const(-1), Ins::Do(Ty::Int, Do::Add), part]);
                 code.add(&[SetLocal(0)]).mark(5);
-                if self.is_semeru {
+                let load = "loadClass(Ljava/lang/String;)Ljava/lang/Class;";
+                let load = self.refer(call(VIRTUAL, "java/lang/ClassLoader", load));
+                if !self.is_semeru {
+                    // One of the JDK's says that itself. One of the program's was asked above.
+                    code.add(&[Local(2), If(self::If::Eq, label(7)), Local(2), LoaderNumber]);
+                    code.add(&[If(self::If::Ne, label(7)), Local(2), Local(0), load, Pop(1)]);
+                } else {
                     // Its loader says that itself, also that of the JVM.
                     let boot =
                         self.field_of(0xb2, "java/lang/ClassLoader", "bootstrapClassLoader", "Ljava/lang/ClassLoader;");
-                    let load = self.refer(call(
-                        VIRTUAL,
-                        "java/lang/ClassLoader",
-                        "loadClass(Ljava/lang/String;)Ljava/lang/Class;",
-                    ));
                     code.add(&[Local(2), If(self::If::Ne, label(6)), boot, SetLocal(2)]).mark(6);
                     code.add(&[Local(2), Local(0), load, Pop(1)]);
                 }

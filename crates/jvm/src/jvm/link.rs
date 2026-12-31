@@ -1615,14 +1615,18 @@ impl Jvm {
         let k = &self.classes[m.class as usize];
         let loader = self.loader_object(&k.name);
         let (module, version) = self.module_names(m.class);
+        // A lambda's class is the JVM's own here, and is as the one that has the lambda.
+        let host = k.name.split_once("$$Lambda").and_then(|(host, _)| self.class_names.get(host));
+        let host = host.filter(|_| k.file.is_none()).map_or(k, |c| &self.classes[*c as usize]);
         FrameTold {
-            class: shown(&k.name),
+            // A hidden class has a number in its name, which is told after a slash.
+            class: if k.is_hidden() { shown(&k.name).replace('+', "/") } else { shown(&k.name) },
             method: m.name[k.name.len() + 1..].split('(').next().unwrap_or("").to_string(),
             source: k.file.as_ref().and_then(|f| f.source.clone()),
             line: if m.flags & NATIVE != 0 { -2 } else { self.line(m, at as usize).map_or(-1, |l| l as i64) },
             module,
             version,
-            app: k.file.as_ref().is_some_and(|f| f.program) && loader == 0,
+            app: host.file.as_ref().is_some_and(|f| f.program) && loader == 0,
             loader: if loader == 0 { self.loader_of_module(m.class) } else { loader },
         }
     }

@@ -253,6 +253,9 @@ pub(crate) struct Collected {
     /// The most there were, since the program last asked to begin anew.
     pub most_old: u64,
     pub most_new: u64,
+    /// The bytes that all of them together made free.
+    #[serde(default)]
+    pub freed: u64,
     /// By the number of a pool, and whether it is compared after a collection.
     pub limits: BTreeMap<(u32, bool), Limit>,
     last: Option<Notice>,
@@ -349,6 +352,8 @@ pub enum Told {
     },
     /// Takes the last collection of this manager. Gives 0 if there was none.
     Looks(u32),
+    /// The bytes that all collections made free.
+    Freed,
     Subject,
     Count,
     Order,
@@ -537,6 +542,7 @@ impl Jvm {
         if is_openj9 {
             self.compares(&pools, false, &notice(Kind::Passed, before.iter().map(|b| (*b, *b)).collect()));
         }
+        self.collected.freed += self.used.saturating_sub(used);
         self.used = used;
         let c = &mut self.collected;
         (c.times, c.old, c.most_old) = (c.times + 1, used, c.most_old.max(used));
@@ -720,6 +726,7 @@ impl Thread {
                     .map(|last| Box::new(Notice { subject: manager, count, ..last }));
                 self.push_of(false, self.notice.is_some() as i64);
             }
+            Told::Freed => self.push_of(true, c.freed as i64),
             _ => self.reads_notice(jvm, told)?,
         }
         Ok(())
