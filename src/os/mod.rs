@@ -114,7 +114,7 @@ fn is_of_the_jvm(p: &Place) -> bool {
 
 /// How many calls the kernel has done, for who wants to know whether anything of its could have changed. It is no part of
 /// what the machine is: two machines that differ in nothing else are the same. And of which open thing the last one asked
-/// that found nothing and didn't wait: [`crate::Run`] takes that away.
+/// that found nothing and didn't wait: [`crate::drive::Run`] takes that away.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Served(pub u64, pub Option<u32>);
 
