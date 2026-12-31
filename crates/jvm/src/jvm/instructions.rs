@@ -64,6 +64,8 @@ pub enum Asked {
 pub enum About {
     Interfaces,
     Declared,
+    /// Their names alone.
+    DeclaredNames,
     Declaring,
     /// It names this one as its member, and its loader has the same class by that name. Otherwise it throws.
     Holds(u32),
@@ -406,6 +408,8 @@ pub enum Ins {
     /// Of an object that what is told is kept by, an array of threads' numbers or null, how many frames, and whether with
     /// their monitors and with their locks: see [`Report::Some`](crate::guest::calls::Report::Some). Then [`Ins::NextTold`] has the words.
     Report,
+    /// Of such an object, and the object of a thread: see [`Report::Snapshot`](crate::guest::calls::Report::Snapshot).
+    Snapshot,
     /// Of such an object, and whether locks count as well: see [`Report::Circles`](crate::guest::calls::Report::Circles).
     Circles,
     /// The next word that is kept by this object.

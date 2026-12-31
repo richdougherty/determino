@@ -1,0 +1,14 @@
+Runtime.BootClassPath: java.lang.UnsupportedOperationException: Boot class path mechanism is not supported
+com.ibm.lang.management.ThreadMXBean
+false
+false
+HotSpot 64-Bit Tiered Compilers
+true
+-1
+true
+awt.toolkit=null
+com.ibm.jcl.checkClassPath=null
+java.awt.graphicsenv=null
+java.awt.printerjob=null
+jdk.extensions.name=null
+sun.management.compiler=HotSpot 64-Bit Tiered Compilers

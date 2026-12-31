@@ -624,13 +624,23 @@ impl Jvm {
         m
     }
 
-    /// Throws that there is no file of such a class. Simple: the cause has the same trace, without the loaders.
+    /// Throws that there is no file of such a class. The JDK's loader of the program says so itself, with its methods in
+    /// the trace of the cause.
     pub(crate) fn not_there(&mut self, name: &str) -> u32 {
-        let init = self.refer(call(SPECIAL, ABSENT, &format!("<init>({TEXT})V")));
-        let says = self.refer(Ref::Text(shown(name)));
-        let mut code = vec![self.refer(Ref::New(ABSENT.into())), Dup(1, 0), says, init];
-        code.extend([Call(self.absent(name)), Return]);
-        self.made(&format!("throw that there is no file of {name}"), 0, 0, code)
+        let app = "appClassLoader()Ljava/lang/ClassLoader;";
+        let app = self.refer(call(STATICALLY, "jdk/internal/loader/ClassLoaders", app));
+        let load = self.refer(call(VIRTUAL, LOADER, &format!("loadClass({TEXT})Ljava/lang/Class;")));
+        let mut code = Code::new(&[app, self.refer(Ref::Text(shown(name))), load, Pop(1), Return]);
+        let at = code.len();
+        code.add(&[SetLocal(0), Local(0), self.refer(Ref::InstanceOf(ABSENT.into()))]);
+        code.add(&[If(crate::jvm::If::Ne, label(0)), Local(0), Throw]);
+        code.mark(0).add(&[Local(0), Call(self.absent(name)), Return]);
+        let m = self.made(&format!("throw that there is no file of {name}"), 0, 1, code.end());
+        let handler = crate::jvm::Handler { from: 0, to: at, at, class: None };
+        if self.methods[m as usize].handlers.is_empty() {
+            self.methods[m as usize].handlers.push(handler);
+        }
+        m
     }
 
     /// Throws that there is no such class, by the cause that it is given.

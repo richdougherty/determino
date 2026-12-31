@@ -64,6 +64,14 @@ fn a_jvm_has_its_own_quirks_only() {
     assert!(m.set_jvm("openj9").unwrap_err().contains("has begun"));
 }
 
+/// A dump into a file has the names of a Semeru 25's threads and no more, without that of the thread that asks.
+#[test]
+fn a_dump_of_threads_into_a_file_on_a_semeru_25_is_a_real_ones() {
+    let Ok(home) = std::env::var("SEMERU25") else { return eprintln!("not run: no SEMERU25") };
+    let m = new_on(Image::of(Path::new(&home)).unwrap(), "tests/guests/classes", "ThreadDumps", &[]);
+    assert_eq!(printed(m), include_str!("guests/on25/ThreadDumps.semeru.expected"));
+}
+
 /// Without the JDK, `None`.
 fn on_25(main: &str) -> Option<Machine> {
     let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());

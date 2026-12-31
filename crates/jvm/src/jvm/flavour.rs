@@ -11,6 +11,7 @@ use crate::jvm::Trouble;
 use crate::memory::width::ByteOrder;
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Flavour {
@@ -206,18 +207,33 @@ impl Flavour {
     }
 
     /// What a JVM says of itself, where it isn't as HotSpot. The version is the JDK's whole one.
-    pub(crate) fn properties(self, version: &str, architecture: &str, is_semeru: bool) -> Vec<(&'static str, String)> {
+    pub(crate) fn properties(
+        self,
+        version: &str,
+        released: &BTreeMap<String, String>,
+        architecture: &str,
+        is_semeru: bool,
+    ) -> Vec<(&'static str, String)> {
         if self == HotSpot {
             return vec![];
         }
         let jdk = version.split(['.', '+']).next().unwrap_or("21");
         let is_17 = jdk == "17";
-        // Simple: a real one has numbers and dates of its own build there.
-        let info = format!(
-            "JRE {jdk} Linux {architecture}-64-Bit Compressed References (JIT enabled, AOT enabled)\nOpenJ9   - 0.63.1"
-        );
         // Without what stands after the build's number.
         let build = version.find('+').and_then(|at| Some(at + version[at..].find('-')?)).unwrap_or(version.len());
+        // Its file `release` has from which sources it was built: `OpenJDK:158b0d9a086 OpenJ9:08323841f4c`.
+        let sources = released.get("SOURCE").map_or("", |s| s);
+        let source = |of: &str| sources.split(' ').find_map(|s| s.strip_prefix(of)?.strip_prefix(':'));
+        let parts = match (source("OpenJ9"), source("OMR"), source("OpenJDK")) {
+            (Some(own), Some(omr), Some(library)) => {
+                let of = &version[..build];
+                format!("OpenJ9   - {own}\nOMR      - {omr}\nJCL      - {library} based on jdk-{of}")
+            }
+            _ => "OpenJ9   - 0.63.1".into(),
+        };
+        // Simple: a real one has the date and the number of its build before the brackets.
+        let info =
+            format!("JRE {jdk} Linux {architecture}-64-Bit Compressed References (JIT enabled, AOT enabled)\n{parts}");
         let is_big = ByteOrder::of(architecture).is_big();
         let mut all = vec![
             ("java.vm.name", "Eclipse OpenJ9 VM".into()),
@@ -243,6 +259,23 @@ impl Flavour {
             ("sun.nio.PageAlignDirectMemory", "false"),
         ];
         all.extend(others.map(|(name, value)| (name, value.into())));
+        all.push(("com.ibm.jcl.checkClassPath", "".into()));
+        all.push(("com.ibm.oti.vm.bootstrap.library.path", OF_OPENJ9.into()));
+        all.push(("com.ibm.system.agent.path", "/jdk/lib".into()));
+        if is_semeru {
+            // Those of a Linux with X11, which its library sets without a look at whether there is a screen.
+            let of_awt = [
+                ("awt.toolkit", "sun.awt.X11.XToolkit"),
+                ("java.awt.fonts", ""),
+                ("java.awt.graphicsenv", "sun.awt.X11GraphicsEnvironment"),
+                ("java.awt.printerjob", "sun.print.PSPrinterJob"),
+            ];
+            all.extend(of_awt.map(|(name, value)| (name, value.into())));
+            if let Some(version) = released.get("IMPLEMENTOR_VERSION") {
+                all.push(("jdk.extensions.name", "Extensions for OpenJDK for Eclipse OpenJ9".into()));
+                all.push(("jdk.extensions.version", version.clone()));
+            }
+        }
         all
     }
 }

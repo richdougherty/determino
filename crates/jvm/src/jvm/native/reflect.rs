@@ -553,8 +553,10 @@ impl Jvm {
                 let all: Vec<_> = f.inner.iter().map(|n| format!("L{n};")).collect();
                 self.mirrors(all.iter().map(|n| n.as_str()))
             }
-            (About::PermittedNames, Some(f)) => {
-                let all: Vec<String> = f.permitted.iter().flatten().map(|n| crate::jvm::loaders::shown(n)).collect();
+            (About::DeclaredNames | About::PermittedNames, Some(f)) => {
+                let names =
+                    if what == About::DeclaredNames { &f.inner[..] } else { f.permitted.as_deref().unwrap_or(&[]) };
+                let all: Vec<String> = names.iter().map(|n| crate::jvm::loaders::shown(n)).collect();
                 let all: Vec<_> = (0..).zip(&all).map(|(i, n)| (i, n.as_str())).collect();
                 let mut code = self.texts(all.len() as i64, &all);
                 code.pop();

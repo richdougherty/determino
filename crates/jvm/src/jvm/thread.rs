@@ -42,7 +42,7 @@ pub struct Thread {
     pub(crate) entries: Vec<Entry>,
     /// How many times it has a monitor, counting one as often as it was entered.
     pub(crate) held: u32,
-    /// Which those are, and in which frame it entered them. Not where virtual threads have monitors of their own.
+    /// Which those are, and in which frame it entered them, those of a virtual thread that it carries too.
     pub locked: Vec<(u32, i64)>,
     /// What it is about to run, not begun yet.
     pub(crate) begins: bool,
@@ -352,9 +352,7 @@ impl Thread {
 
     fn has_entered(&mut self, frame: usize, monitor: i64) {
         self.held += 1;
-        if !self.lends {
-            self.locked.push((frame as u32, monitor));
-        }
+        self.locked.push((frame as u32, monitor));
     }
 
     fn has_left(&mut self, monitor: i64) {
@@ -729,6 +727,7 @@ impl Thread {
                 Request::Report(Report::Some { ids, depth: top(2), monitors: top(1) != 0, locks: top(0) != 0 })
             }
             Ins::Circles => Request::Report(Report::Circles { locks: top(0) != 0 }),
+            Ins::Snapshot => Request::Report(Report::Snapshot { thread: top(0) }),
             Ins::OpenNumbers => Request::OpenNumbers,
             Ins::MostOpen => Request::MostOpen,
             Ins::Spent { bytes } => Request::Spent { of: top(1), bytes },
@@ -2197,7 +2196,7 @@ impl Thread {
                 let count = jvm.keep_trace(key, &found, all);
                 self.slots.push(count);
             }
-            Ins::Report | Ins::Circles => {
+            Ins::Report | Ins::Circles | Ins::Snapshot => {
                 self.drop(if ins == Ins::Report { 4 } else { 1 });
                 let key = self.pop();
                 let Answer::Words(told) = answer else { return stop("a report without an answer")? };
@@ -3087,7 +3086,11 @@ impl Thread {
             Ins::Exhausted => {
                 let message = self.top(0);
                 let (e, is_new) = jvm.error(message)?;
-                let depth = if is_new { self.keep_trace(jvm, e, None)? } else { 0 };
+                let depth = match (is_new, jvm.flavour) {
+                    (false, _) => 0,
+                    (true, Flavour::HotSpot) => self.keep_prepared_trace(jvm, e),
+                    (true, Flavour::OpenJ9) => self.keep_trace(jvm, e, None)?,
+                };
                 self.drop(1);
                 self.slots.extend([e, depth]);
             }

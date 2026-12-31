@@ -246,6 +246,32 @@ fn the_jdks_logging_gives_a_real_jvms_output() {
     assert_eq!(w.console(0), include_str!("../guests/Logs.expected"));
 }
 
+/// The frames of the class loader in an error of a class that isn't there, that of a lambda in a dump of all threads and in
+/// a walk with hidden frames, and the 32 that there is room for in HotSpot's error of no memory. On a Semeru, whose are
+/// different, they are compared with the other programs in `openj9.rs`.
+#[test]
+fn a_trace_has_the_frames_that_a_real_jvm_shows() {
+    let mut w = java("Framed", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Framed.expected"));
+    on_25("Framed", include_str!("../guests/Framed.expected"));
+}
+
+/// Threads that wait in each way, platform and virtual ones, with the monitors that they have, as text and as JSON.
+#[test]
+fn a_dump_of_threads_into_a_file_on_25_is_that_of_a_real_jvm() {
+    on_25("ThreadDumps", include_str!("../guests/on25/ThreadDumps.expected"));
+}
+
+/// Nothing that a management bean has stops the run, and what gives an error is as with a real JVM.
+#[test]
+fn a_program_reads_all_that_the_management_beans_have() {
+    let mut w = java("EachBean", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/EachBean.expected"));
+    on_25("EachBean", include_str!("../guests/EachBean.expected"));
+}
+
 #[test]
 fn a_jdk_25_beside_a_21_each_lays_out_objects_as_its_own_jvm_does() {
     let mut w = java("Layout", Memory::plain());

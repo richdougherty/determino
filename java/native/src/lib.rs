@@ -985,10 +985,18 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             w.scripted_waits(m, p, Some(number(watcher)?))?;
             vec![]
         }
-        // What woke it is taken, and it waits again.
+        ("waits on", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            w.scripted_waits(m, p, None)?;
+            vec![]
+        }
+        // What woke it is taken, and it waits again. The answer begins with a word, since there can be no files.
         ("woken", [p]) => {
             let (m, p) = of_process(w, p)?;
-            truth(w.scripted_woken(m, p).is_some())
+            match w.scripted_woken(m, p) {
+                Some(files) => std::iter::once("woken".into()).chain(files.iter().map(|f| f.0.to_string())).collect(),
+                None => vec![],
+            }
         }
         ("processes", [m]) => vec![w.machines[of_machine(w, m)? as usize].processes.len().to_string()],
         ("java on", [m, words @ ..]) => {

@@ -267,7 +267,7 @@ Compared from 21.0.13 to 25.0.5. Each version keeps its own behaviour here, exce
 
 Also new in JDK 25 and implemented: `FileInputStream.isRegularFile0`, `UnixFileDispatcherImpl.available0` and `isOther0`, and a separate `PhantomReference.clear0` with the same behaviour; `FileKey.init` writes an array rather than two fields. `Class.isArray`, `isInterface`, `isPrimitive`, `getModifiers`, and `getProtectionDomain` read fields in JDK 25; here they query the JVM on both versions, and those fields stay empty, which `Unsafe` shows.
 
-Not implemented for JDK 25: `ThreadSnapshot.create`. See also [memory.md](memory.md) for barrier differences.
+See also [memory.md](memory.md) for barrier differences.
 
 ## JDK 17
 
@@ -364,7 +364,6 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 - Class files before version 50 are not verified, and an invalid version 50 class file is accepted: HotSpot uses an older verifier for these.
 - A class's methods are verified in class file order. HotSpot orders them by where their names sit in memory, so which of two classes a loader is asked for first can differ.
 - When a class is not permitted by a sealed class, the error messages for another package or module are omitted.
-- When the JDK's own loaders do not find a class, the `ClassNotFoundException` causing `NoClassDefFoundError` omits their frames from its stack trace.
 - If a bootstrap method throws a `LinkageError` that is a class of the program's own, the call is linked again next time.
 
 **Modules, reflection and messages**
@@ -382,10 +381,13 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 - Native code via JNI cannot be loaded (`UnsatisfiedLinkError`), but [a script can supply a library's methods](../../guides/native-libraries.md). `java.awt` images work as long as nothing is drawn on them.
 - Programs can call C functions via `java.lang.foreign` if they are in the built-in part of the C library or [a script supplies them](../../guides/native-libraries.md#supply-c-functions-for-javalangforeign).
 - `ProcessBuilder` and `Runtime.exec` start only [`java` and scripted programs](#processes-and-signals).
-- Management beans report a JVM's uptime, threads, classes, free machine memory, and open file count. Processor and process busyness are not measured: the beans return -1, as allowed.
+- A program can read every attribute of the platform's management beans, and an unsupported attribute gives the error of a real JVM. The beans report the JVM's uptime, threads, classes, free machine memory, and open file count. Processor and process busyness are not measured: the beans return -1, as allowed. The compilation bean reports no time, and the committed virtual memory is the size of the heap limit.
+- HotSpot's `DiagnosticCommand` bean has no operations, so `jcmd` commands cannot be called through it.
+- The JVM's own threads, such as `Signal Dispatcher`, are not in thread dumps or thread counts.
+- `HotSpotDiagnosticMXBean.dumpHeap` and a bean's `setVerbose(true)` stop by name. `dumpThreads` works; on Semeru 25 it writes only the threads' names, as a real one does.
 - There is [no flight recorder](../limits.md#differences-from-a-real-jvm), matching a JVM built without it.
 - A thread's CPU time (`getThreadCpuTime`) is the time elapsed in its own steps, so it increases only with a [pace](time.md#layers); timer ticks belong to no thread. All of it counts as user time. Thread allocation is counted to the byte, without HotSpot's per-thread buffers, and counts only heap allocations.
-- `ThreadMXBean` reports what each thread waits for, who holds it, and what locks the thread holds itself, all at one instant; `findDeadlockedThreads` detects cycles. As in HotSpot, a thread merely waiting on a lock held by a deadlocked thread may be reported with them, while a thread that was notified and wants its monitor back is excluded. The program `Dumps` was compared against real JDKs 21 and 25. A lambda has no stack frame of its own in a trace, whereas HotSpot shows its hidden class.
+- `ThreadMXBean` reports what each thread waits for, who holds it, and what locks the thread holds itself, all at one instant; `findDeadlockedThreads` detects cycles. As in HotSpot, a thread merely waiting on a lock held by a deadlocked thread may be reported with them, while a thread that was notified and wants its monitor back is excluded. The program `Dumps` was compared against real JDKs 21 and 25. As in HotSpot, a dump includes the hidden frame of a lambda's class.
 
 **Collection**
 

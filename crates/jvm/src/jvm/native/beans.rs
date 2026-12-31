@@ -90,7 +90,9 @@ impl Jvm {
         };
         let most = self.heap_limit() as i64;
         code.add(&[SetLocal(5), SetLocal(4), new, Dup(1, 0), ConstWide(0), LocalWide(2), LocalWide(4)]);
-        code.add(&[ConstWide(most), init, ReturnValue]).end()
+        // There is no limit to what is beside the heap.
+        code.add(&[Local(1), If(self::If::Eq, label(1)), ConstWide(most), Goto(label(2))]);
+        code.mark(1).add(&[ConstWide(-1)]).mark(2).add(&[init, ReturnValue]).end()
     }
 
     /// The same of one pool. Simple: a part that isn't the whole heap or what is old in it has no most, though some
@@ -230,6 +232,7 @@ impl Jvm {
         options.extend([
             ("CompactStrings", Yes(self.strings_are_compact()), given(true)),
             ("MaxDirectMemorySize", Long(self.direct as i64), given(self.direct == 0)),
+            ("ThreadStackSize", Long(self.usual_stack() as i64 / 1024), given(self.stack_size == 0)),
             ("MaxHeapSize", Long(most), Ok(if self.heap == 0 { "ERGONOMIC" } else { "VM_CREATION" })),
         ]);
         options.extend(self.collector_options().into_iter().map(|(name, is, origin)| (name, Yes(is), Ok(origin))));
@@ -380,6 +383,60 @@ impl Jvm {
             "setThreadCpuTimeEnabled0" | "setThreadAllocatedMemoryEnabled0" => vec![Return],
             _ => return None,
         })
+    }
+
+    /// Whether the JVM prints what it loads or collects, by the argument in this local. It never does, so only no can be said.
+    pub(super) fn sets_verbose(&mut self, at: u16) -> Vec<Ins> {
+        let stop = self.refuse("a management bean's setVerbose(true)".into());
+        Code::new(&[Local(at), If(self::If::Eq, label(0)), stop]).mark(0).add(&[Return]).end()
+    }
+
+    /// What `ThreadSnapshot` has of the thread in local 0, all at one time, or null if it isn't there.
+    pub(crate) fn thread_snapshot(&mut self) -> Vec<Ins> {
+        const SNAPSHOT: &str = "jdk/internal/vm/ThreadSnapshot";
+        const LOCK: &str = "jdk/internal/vm/ThreadSnapshot$ThreadLock";
+        let object = "Ljava/lang/Object;";
+        let thread = format!("L{THREAD};");
+        let name = self.refer(call(VIRTUAL, THREAD, "getName()Ljava/lang/String;"));
+        let made = self.refer(call(SPECIAL, SNAPSHOT, "<init>()V"));
+        let mut code = Code::new(&[]);
+        let new = [self.refer(Ref::New(SNAPSHOT.into())), Dup(1, 0), made, SetLocal(1)];
+        if self.is_semeru {
+            // Its JVM leaves out the thread that asks, and has only the name of the others.
+            code.add(&[Local(0), CurrentThread, IfTwo(self::If::Ne, label(0)), Const(0), ReturnValue]).mark(0);
+            code.add(&new).add(&[Local(1), Local(0), name, self.put(SNAPSHOT, "name", "Ljava/lang/String;")]);
+            return code.add(&[Local(1), ReturnValue]).end();
+        }
+        let key = self.refer(Ref::New(object[1..object.len() - 1].into()));
+        code.add(&[key, SetLocal(2), Local(2), Local(0), Snapshot, Local(2), NextTold, If(self::If::Ne, label(0))]);
+        code.add(&[Const(0), ReturnValue]).mark(0).add(&new);
+        code.add(&[Local(1), Local(0), name, self.put(SNAPSHOT, "name", "Ljava/lang/String;")]);
+        code.add(&[Local(2), NextTold, SetLocal(3), Local(1), Local(3), self.put(SNAPSHOT, "threadStatus", "I")]);
+        code.add(&[Local(1), Local(2), NextTold, self.put(SNAPSHOT, "blockerObject", object)]);
+        code.add(&[Local(1), Local(2), NextTold, self.put(SNAPSHOT, "parkBlockerOwner", &thread)]);
+        code.add(&[Local(1), Local(2), NextTold, self.put(SNAPSHOT, "carrierThread", &thread)]);
+        // How it waits: 0 is parked, 1 enters a monitor, 2 waits for a word.
+        for (bit, how) in [(0x400, 1), (0x100, 2)] {
+            let next = label(how + 4);
+            code.add(&[Local(3), Const(bit), Do(Ty::Int, self::Do::And), If(self::If::Eq, next)]);
+            code.add(&[Local(1), Const(how as i64), self.put(SNAPSHOT, "blockerTypeOrdinal", "I")]).mark(how + 4);
+        }
+        let trace = Call(self.trace_of_thread());
+        code.add(&[key, SetLocal(4), Local(1), Local(4), Local(2), Local(4), TraceTold, Const(-1), trace]);
+        // It has the JDK go over them, for what isn't worth showing.
+        let elements = "[Ljava/lang/StackTraceElement;";
+        let of = self.refer(call(STATICALLY, "java/lang/StackTraceElement", &format!("of({elements}){elements}")));
+        code.add(&[SetLocal(5), Local(5), If(self::If::Eq, label(7)), Local(5), of, Pop(1)]).mark(7);
+        code.add(&[Local(5), self.put(SNAPSHOT, "stackTrace", elements)]);
+        let locks = format!("[L{LOCK};");
+        code.add(&[Local(2), NextTold, SetLocal(5), Local(5), self.refer(Ref::NewArray(locks.clone())), SetLocal(6)]);
+        code.add(&[Const(0), SetLocal(7)]).mark(1).add(&[Local(7), Local(5), IfTwo(self::If::Ge, label(2))]);
+        code.add(&[self.refer(Ref::New(LOCK.into())), Dup(1, 0), self.refer(call(SPECIAL, LOCK, "<init>()V"))]);
+        code.add(&[SetLocal(8), Local(8), Local(2), NextTold, self.put(LOCK, "obj", object)]);
+        code.add(&[Local(8), Local(2), NextTold, self.put(LOCK, "depth", "I")]);
+        code.add(&[Local(6), Local(7), Local(8), PutElement(Element::Reference), Inc(7, 1), Goto(label(1))]).mark(2);
+        code.add(&[Local(5), If(self::If::Eq, label(3)), Local(1), Local(6), self.put(SNAPSHOT, "locks", &locks)]);
+        code.mark(3).add(&[Local(1), ReturnValue]).end()
     }
 
     /// Fills the arrays with the numbers of all processes, whose they are (nobody's) and when each began, as far as they

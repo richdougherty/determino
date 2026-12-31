@@ -572,6 +572,69 @@ public class WorldTest {
         }
     }
 
+    /** Attaches a server that sends back what it reads. {@code log} gets what it read. */
+    private static void echo(World w, ScriptedProcess p, OpenFile listener, OpenFile watcher, List<String> log) {
+        w.attach(p, () -> {
+            for (OpenFile file : p.woken()) {
+                if (file.equals(listener)) {
+                    p.act(Act.watch(watcher, p.act(Act.accept(listener))));
+                    continue;
+                }
+                byte[] data = p.act(Act.read(file, 100));
+                log.add(text(data));
+                if (data.length > 0) {
+                    p.act(Act.write(file, data));
+                } else {
+                    p.act(Act.close(file));
+                }
+            }
+        }, copy -> {
+            Machine there = copy.machines().get(p.machine().number());
+            ScriptedProcess twin = (ScriptedProcess) there.processes().get(0);
+            echo(copy, twin, new OpenFile(twin, listener.number()), new OpenFile(twin, watcher.number()), new ArrayList<>(log));
+        });
+    }
+
+    static void aRunCallsWhatIsAttachedToAScriptedProcess() {
+        try (World w = new World()) {
+            Machine machine = w.machine("echo");
+            ScriptedProcess p = machine.scriptedProcess("echo");
+            OpenFile listener = p.listen(7000);
+            OpenFile watcher = p.watcher();
+            p.act(Act.watch(watcher, listener));
+            p.waitOn(watcher);
+            List<String> log = new ArrayList<>();
+            ScriptedProcess client = w.machine("client").scriptedProcess("client");
+            Act<OpenFile> connect = client.connect(machine, 7000);
+            same(true, message(() -> w.run().go()).contains("nothing is attached to its process"));
+            echo(w, p, listener, watcher, log);
+            w.run().go();
+            OpenFile socket = client.answer(connect);
+            client.act(Act.write(socket, "one".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            try (World copy = w.copy()) {
+                copy.run().go();
+                ScriptedProcess there = (ScriptedProcess) copy.machines().get(1).processes().get(0);
+                same("one", text(there.act(Act.read(new OpenFile(there, socket.number()), 100))));
+            }
+            same(List.of(), log);
+            w.run().go();
+            same(List.of("one"), log);
+            same("one", text(client.act(Act.read(socket, 100))));
+            // No longer waiting, it is not woken.
+            p.stopWaiting();
+            client.act(Act.write(socket, "two".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            w.run().go();
+            same(List.of("one"), log);
+            // Nor by a file that isn't watched any more.
+            p.act(Act.unwatch(watcher, listener));
+            p.waitOn(watcher);
+            w.run().go();
+            same(List.of("one", "two"), log);
+            w.recordHistory(true);
+            same(true, message(w::undo).contains("a process that the test plays"));
+        }
+    }
+
     static void aClientTriesEverySequenceOfSomeMessages() {
         try (World w = new World()) {
             w.java(GUESTS, "Talks").start();

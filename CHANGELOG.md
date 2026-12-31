@@ -1,5 +1,15 @@
 # Changes
 
+## 0.111.0, 31 December 2026
+
+- **Management beans:** a program can read every attribute of the platform's beans on HotSpot and Semeru, for JDK 21 and 25, including committed virtual memory, OpenJ9's collection times and counts, and OpenJ9's processor usage. The compilation bean is present.
+- `HotSpotDiagnosticMXBean.dumpThreads` works on JDK 25 for platform and virtual threads, with their monitors, as text and as JSON.
+- **Stack traces** include the frames of a real JVM for the class loader in a `ClassNotFoundException` that causes a `NoClassDefFoundError` or comes from `Class.forName`. They also include the frame of a lambda's class in HotSpot thread dumps and in a `StackWalker` with hidden frames. On HotSpot, `OutOfMemoryError` stack traces have at most 32 frames.
+- **System properties:** HotSpot provides `sun.management.compiler`. Semeru provides `jdk.extensions.name`, `jdk.extensions.version`, `com.ibm.system.agent.path`, and the AWT properties. On Semeru, `java.vm.info` includes the versions of its parts.
+- On Semeru, `Class.getDeclaringClass` and `getCanonicalName` work when another class nested in the same class is missing. `Array.newInstance` with several lengths has its line in a trace.
+- `MemoryMXBean.getNonHeapMemoryUsage` has no maximum (-1), as on a real JVM.
+- Java tests can play any scripted process: `ScriptedProcess.watcher`, `waitOn` and `woken`, and `World.attach`.
+
 ## 0.110.0, 31 December 2026
 
 - **RISC-V:** `memory="riscv"` is a [64-bit RISC-V processor](docs/reference/emulated/memory.md#riscv) with HotSpot's instructions of JDK 21 and 25; `riscv-interpreted` and `riscv-mixed` work as for `arm`. OpenJ9 is not modelled there and stops with an error. The quirk [`riscv-full-fence`](docs/reference/emulated/quirks.md) is off unless switched on.

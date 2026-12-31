@@ -147,10 +147,19 @@ impl Jvm {
         Stacks { size, least, kept, each, page }
     }
 
+    /// The bytes of stack that a thread has if nobody says otherwise.
+    pub(crate) fn usual_stack(&self) -> u32 {
+        if self.stack_size > 0 {
+            self.stack_size
+        } else {
+            self.stacks().size
+        }
+    }
+
     /// That of a thread that begins now, by what it was made with.
     pub(crate) fn stack_of(&self, asked: Stack) -> Stack {
         let s = self.stacks();
-        let usual = if self.stack_size > 0 { self.stack_size } else { s.size };
+        let usual = self.usual_stack();
         let size = match asked.room {
             0 => usual,
             // It hands on the default.
@@ -453,16 +462,32 @@ impl Thread {
         is
     }
 
+    /// Its frames for a trace, the innermost first; in a virtual thread, not its carrier's.
+    fn frames_of_trace<'a>(&'a self, jvm: &'a Jvm) -> impl Iterator<Item = (u32, u32)> + 'a {
+        let carriers = self.entries.iter().rev().find(|e| e.is_virtual).map_or(0, |e| e.frame as usize + 1);
+        let all = self.frames[carriers..].iter().rev();
+        // Where a frame's call is: before the next instruction.
+        all.flat_map(|f| jvm.frames_in(f.method, f.at.saturating_sub(1)).rev())
+    }
+
+    /// The same for an OutOfMemoryError that HotSpot has kept ready: the room for its trace is there too, for so many
+    /// frames, and nobody looks which are hidden.
+    pub(crate) fn keep_prepared_trace(&self, jvm: &mut Jvm, e: i64) -> i64 {
+        const ROOM: usize = 32;
+        let all = self.frames_of_trace(jvm).filter(|f| jvm.is_told(f.0, true) || jvm.is_lambdas(f.0));
+        let trace: Vec<_> = all.take(ROOM).collect();
+        let depth = trace.len() as i64;
+        jvm.traces.insert(e, trace);
+        jvm.hidden_tops.remove(&e);
+        depth
+    }
+
     /// Keeps where the thread is, for this exception; first a method that it was about to enter. Answers the length.
     pub(crate) fn keep_trace(&self, jvm: &mut Jvm, e: i64, first: Option<u32>) -> Result<i64, Trouble> {
         let above = jvm.class_of(e)?.all.clone();
         // Not the JVM's own frames, nor the exception's own making.
-        // Where a frame's call is: before the next instruction.
-        // In a virtual thread, not its carrier's.
-        let carriers = self.entries.iter().rev().find(|e| e.is_virtual).map_or(0, |e| e.frame as usize + 1);
-        let all = self.frames[carriers..].iter().rev();
         let own: &Jvm = jvm;
-        let all = all.flat_map(|f| own.frames_in(f.method, f.at.saturating_sub(1)).rev());
+        let all = self.frames_of_trace(own);
         // OpenJ9 looks for a native method before it has a frame. That of the start of a thread isn't told either.
         let without = ["java/lang/UnsatisfiedLinkError", "java/lang/IllegalThreadStateException"];
         let of_them = |n: &str| own.class_names.get(n).is_some_and(|c| above.contains(c));
@@ -481,12 +506,8 @@ impl Thread {
             };
             fills && of(".fillInStackTrace(") || of(".<init>(") || in_no_library && m.flags & NATIVE != 0
         };
-        // The JDK would have made a hidden class for it.
-        let is_lambda = |f: &(u32, u32)| {
-            let m = &jvm.methods[f.0 as usize];
-            m.member.is_none() && is_lambda(&m.name)
-        };
-        let real = first.map(|m| (m, 0)).into_iter().chain(all).filter(|f| jvm.is_told(f.0, true) || is_lambda(f));
+        let is_real = |f: &(u32, u32)| jvm.is_told(f.0, true) || jvm.is_lambdas(f.0);
+        let real = first.map(|m| (m, 0)).into_iter().chain(all).filter(is_real);
         let mut trace = real.skip_while(|f| made(&jvm.methods[f.0 as usize])).peekable();
         let is_hidden = trace.peek().is_some_and(|f| !jvm.is_told(f.0, false));
         let trace = trace.filter(|f| jvm.is_told(f.0, false));

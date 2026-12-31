@@ -39,6 +39,9 @@ public final class World implements AutoCloseable {
     private final Map<String, Deque<JavaCall>> waiting = new HashMap<>();
     /** The servers that the test plays, by the ids of their processes. */
     final Map<String, Server> servers = new LinkedHashMap<>();
+    /** What {@link #attach} was given, by the ids of the processes. */
+    private final Map<String, Runnable> attached = new LinkedHashMap<>();
+    private final Map<String, Consumer<? super World>> follows = new LinkedHashMap<>();
     /** While a {@link FaultSweep} is made: the system calls of the runs. */
     FaultSweeps.Watch watch;
     /** Of a copy: for each thread how many of those the original had. */
@@ -690,9 +693,10 @@ public final class World implements AutoCloseable {
     }
 
     void requireHistory() {
-        if (!libraries.isEmpty() || !servers.isEmpty()) {
-            throw new IllegalStateException(
-                    "a world with a " + (servers.isEmpty() ? "native library" : "server that the test plays") + " cannot rewind: copy the world (World.copy) and continue from the copy");
+        if (!libraries.isEmpty() || !servers.isEmpty() || !attached.isEmpty()) {
+            String played = !servers.isEmpty() ? "server" : "process";
+            throw new IllegalStateException("a world with a "
+                    + (servers.isEmpty() && attached.isEmpty() ? "native library" : played + " that the test plays") + " cannot rewind: copy the world (World.copy) and continue from the copy");
         }
         if (!recordsHistory()) {
             throw new IllegalStateException("this world records no history: call world.recordHistory(true) first");
@@ -1062,7 +1066,59 @@ public final class World implements AutoCloseable {
         copy.watch = watch == null ? null : watch.copy();
         waiting.forEach((thread, all) -> copy.left.merge(thread, all.size(), Integer::sum));
         servers.values().forEach(s -> s.follow(copy));
+        follows.values().forEach(f -> f.accept(copy));
         return copy;
+    }
+
+    /**
+     * The test plays this scripted process: every run calls {@code act} when the process has been woken from its wait
+     * ({@link ScriptedProcess#waitOn}), and then goes on. The process wakes by a step of its own, as soon as what it waits for is
+     * there and before any time goes by, so an answer that is due comes before a timeout that would give up on it. {@code act}
+     * has to take what woke the process (accept the connection, read the bytes), or the process is woken for the same again at
+     * once:
+     *
+     * <pre>{@code
+     * ScriptedProcess echo = world.machine("echo").scriptedProcess("echo");
+     * OpenFile listener = echo.listen(7000);
+     * OpenFile watcher = echo.watcher();
+     * echo.act(Act.watch(watcher, listener));
+     * echo.waitOn(watcher);
+     * world.attach(echo, () -> {
+     *     for (OpenFile file : echo.woken()) {
+     *         if (file.equals(listener)) {
+     *             echo.act(Act.watch(watcher, echo.act(Act.accept(listener))));
+     *             continue;
+     *         }
+     *         byte[] data = echo.act(Act.read(file, 1000));
+     *         if (data.length > 0) {
+     *             echo.act(Act.write(file, data));
+     *         } else {
+     *             echo.act(Act.close(file));
+     *         }
+     *     }
+     * });
+     * }</pre>
+     *
+     * <p>{@link #server} does this for a TCP server. Each run also calls {@code act} once when it begins, for what single steps
+     * woke. A copy of the world has the process with nothing attached; see
+     * {@link #attach(ScriptedProcess, Runnable, Consumer)}. A world with something attached cannot rewind ({@link #undo},
+     * {@link #reverseContinue}): keep a copy and go on from that.
+     */
+    public void attach(ScriptedProcess process, Runnable act) {
+        if (servers.containsKey(process.id)) {
+            throw new IllegalArgumentException(process + " is a server that the test plays already");
+        }
+        attached.put(process.id, act);
+        follows.remove(process.id);
+    }
+
+    /**
+     * The same for a world that is copied: {@code follow} is called with each copy ({@link #copy}), to attach to the copy's
+     * process whatever plays it there, with a copy of the test's own state.
+     */
+    public void attach(ScriptedProcess process, Runnable act, Consumer<? super World> follow) {
+        attach(process, act);
+        follows.put(process.id, follow);
     }
 
     void add(String process, NativeLibrary library) {
@@ -1250,9 +1306,9 @@ public final class World implements AutoCloseable {
     }
 
     void requireNoCode() {
-        if (!servers.isEmpty() || !libraries.isEmpty()) {
-            throw new IllegalStateException("cannot keep a world with a server or a native library of the test: a file does not hold"
-                    + " their code. Add them to the world that `kept` returns");
+        if (!servers.isEmpty() || !attached.isEmpty() || !libraries.isEmpty()) {
+            throw new IllegalStateException("cannot keep a world with a server, an attached process or a native library of the test: a file does not hold"
+                    + " their code. Add them to the world that `cached` returns");
         }
     }
 
@@ -1462,6 +1518,7 @@ public final class World implements AutoCloseable {
             Map<EmulatedThread, Long> byThread = new LinkedHashMap<>();
             // What single steps brought.
             List.copyOf(servers.values()).forEach(Server::serve);
+            List.copyOf(attached.values()).forEach(Runnable::run);
             while (true) {
                 long left = time == Long.MAX_VALUE ? time : Math.max(time - gone, 0);
                 String past = numbers(passes.toArray(EmulatedThread[]::new));
@@ -1493,11 +1550,16 @@ public final class World implements AutoCloseable {
                 Optional<EmulatedThread> thread =
                         Optional.of(ended.get(3)).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(World.this, t));
                 if (isServed) {
-                    Server server = servers.get(thread.orElseThrow().process().id);
-                    if (server == null) {
-                        throw new IllegalStateException(thread.get() + " waits, but no test plays it");
+                    String woken = thread.orElseThrow().process().id;
+                    Server server = servers.get(woken);
+                    if (server != null) {
+                        server.serve();
+                    } else if (attached.containsKey(woken)) {
+                        attached.get(woken).run();
+                    } else {
+                        throw new IllegalStateException(thread.get() + " was woken from its wait, but nothing is attached to its process:"
+                                + " call world.attach(process, act), in a copy of a world too");
                     }
-                    server.serve();
                     if (steps < maxSteps) {
                         continue;
                     }

@@ -6,7 +6,7 @@ use crate::guest::calls::flags;
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
 use crate::jvm::native::foreign::Foreign::Opens;
 use crate::jvm::native::sys::{Sys, What};
-use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
+use crate::jvm::{Do, Element, Flavour, If, Ins, Jvm, Ref, Ty};
 use crate::memory::Order;
 use crate::net::sockets::events;
 use crate::net::sockets::HEAD;
@@ -318,7 +318,12 @@ impl Jvm {
                 ("java/lang/System", "mapLibraryName(Ljava/lang/String;)Ljava/lang/String;") => {
                     let concat = call(VIRTUAL, "java/lang/String", "concat(Ljava/lang/String;)Ljava/lang/String;");
                     let (concat, end) = (self.refer(concat), self.refer(Ref::Text(self.system.library_ends().into())));
+                    let says = (self.flavour == Flavour::OpenJ9).then(String::new);
+                    let null = Call(self.thrower("java/lang/NullPointerException", says));
                     vec![
+                        Local(0),
+                        If(self::If::Ne, 3),
+                        null,
                         self.refer(Ref::Text(self.system.library_begins().into())),
                         Local(0),
                         concat,

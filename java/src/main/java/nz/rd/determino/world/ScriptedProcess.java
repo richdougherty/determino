@@ -127,9 +127,17 @@ public final class ScriptedProcess extends EmulatedProcess {
             return new Act<>(NOTHING, "close", file.number());
         }
 
-        /** What becomes ready in a watcher wakes the process that waits on it. */
-        static Act<Void> watch(OpenFile watcher, OpenFile file) {
+        /**
+         * The watcher ({@link ScriptedProcess#watcher}) tells from now on when this file has something to read: a connection to
+         * accept on a listener, bytes on a connection, or the other end's close.
+         */
+        public static Act<Void> watch(OpenFile watcher, OpenFile file) {
             return new Act<>(NOTHING, "watch", watcher.number(), file.number());
+        }
+
+        /** The watcher no longer watches this file. */
+        public static Act<Void> unwatch(OpenFile watcher, OpenFile file) {
+            return new Act<>(NOTHING, "unwatch", watcher.number(), file.number());
         }
 
         private static Boolean truth(ScriptedProcess p, List<String> words) {
@@ -154,24 +162,34 @@ public final class ScriptedProcess extends EmulatedProcess {
         return read(act, result);
     }
 
-    /** The same for an act with a result. Empty if it would have to wait, and nothing has happened. */
-    <T> Optional<T> tryAct(Act<T> act) {
+    /** The same for an act with a result. Empty if it would have to wait; then nothing has happened. */
+    public <T> Optional<T> tryAct(Act<T> act) {
         List<String> result = world.ask("act", all(act));
         return result.isEmpty() ? Optional.empty() : Optional.of(read(act, result));
     }
 
-    OpenFile watcher() {
+    /** Opens a watcher, which tells which of its files have something to read. {@link Act#watch} adds a file. */
+    public OpenFile watcher() {
         return act(new Act<>(Act.OPEN, "watcher"));
     }
 
-    /** Between its acts the process waits from now on until this watcher has something. A run ends then. */
-    void waitOn(OpenFile watcher) {
+    /**
+     * Between its acts, the process waits from now on for what this watcher has to tell. When a file that the watcher watches
+     * has something, the process wakes as a step of its own in a run, before any time goes by, and the run calls what
+     * {@link World#attach} gave for the process.
+     */
+    public void waitOn(OpenFile watcher) {
         world.ask("waits on", id, watcher.number());
     }
 
-    /** Takes what woke the process, so that it waits again. */
-    void woken() {
-        world.ask("woken", id);
+    /** Between its acts, the process no longer waits for a watcher. */
+    public void stopWaiting() {
+        world.ask("waits on", id);
+    }
+
+    /** The files that woke the process from its wait, once: the process then waits again. Empty if nothing woke it. */
+    public List<OpenFile> woken() {
+        return world.ask("woken", id).stream().skip(1).map(n -> new OpenFile(this, Integer.parseInt(n))).toList();
     }
 
     /** Leaves the process before this act; it performs it when it can while the world goes on. */

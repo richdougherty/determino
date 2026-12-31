@@ -106,6 +106,8 @@ pub enum Report {
     Some { ids: Option<(u64, u32)>, depth: i64, monitors: bool, locks: bool },
     /// Those who wait for one another in a circle: for monitors, or for locks as well.
     Circles { locks: bool },
+    /// Of the thread with this object, a virtual one too: its frames without the hidden ones, and all monitors that it has.
+    Snapshot { thread: i64 },
 }
 
 impl Report {

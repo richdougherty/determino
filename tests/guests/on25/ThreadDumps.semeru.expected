@@ -1,0 +1,80 @@
+#N "enters" NEW 
+#N "entersMethod" NEW 
+#N "locks" NEW 
+#N "parks" NEW 
+#N "parksOn" NEW 
+#N "sleeps" NEW 
+#N "virtual-0" virtual NEW 
+#N "virtual-1" virtual NEW 
+#N "virtual-2" virtual NEW 
+#N "virtual-3" virtual NEW 
+#N "virtual-4" virtual NEW 
+#N "virtual-5" virtual NEW 
+#N "virtual-6" virtual NEW 
+#N "virtual-7" virtual NEW 
+#N "waits" NEW 
+#N "waitsShort" NEW 
+            "name": "enters",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "entersMethod",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "locks",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "parks",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "parksOn",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "sleeps",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-0",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-1",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-2",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-3",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-4",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-5",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-6",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "virtual-7",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "waits",
+            "state": "NEW",
+            "stack": [
+            ]
+            "name": "waitsShort",
+            "state": "NEW",
+            "stack": [
+            ]

@@ -15,6 +15,10 @@ impl Jvm {
         Some(match (class, method) {
             // The machine has this much; nothing here fills it.
             ("com/sun/management/internal/OperatingSystemImpl", "initialize0()V") => vec![Return],
+            // Its heap may grow to its limit, and has addresses for all of it from the start; what is beside that is small.
+            ("com/sun/management/internal/OperatingSystemImpl", "getCommittedVirtualMemorySize0()J") => {
+                vec![ConstWide(self.heap_limit() as i64), ReturnWide]
+            }
             ("com/sun/management/internal/OperatingSystemImpl", "getTotalMemorySize0()J") => {
                 vec![ConstWide(RAM as i64), ReturnWide]
             }
@@ -90,6 +94,9 @@ impl Jvm {
             ("sun/management/ThreadImpl", "getThreads()[Ljava/lang/Thread;") => {
                 self.native("java/lang/Thread.getThreads()[Ljava/lang/Thread;")?
             }
+            ("jdk/internal/vm/ThreadSnapshot", m) if m.starts_with("create(") => self.thread_snapshot(),
+            ("sun/management/ClassLoadingImpl", "setVerboseClass(Z)V") => self.sets_verbose(0),
+            ("sun/management/MemoryImpl", "setVerboseGC(Z)V") => self.sets_verbose(1),
             ("sun/management/ThreadImpl", m) => return self.thread_native(m),
             // Those that the kernel lets a process have, and what it has.
             ("com/sun/management/internal/OperatingSystemImpl", "getMaxFileDescriptorCount0()J") => {
@@ -134,6 +141,8 @@ impl Jvm {
                         code
                     }
                     "isThreadCpuTimeEnabled()Z" | "isThreadAllocatedMemoryEnabled()Z" => yes(true),
+                    // It keeps no record of a run for the next one.
+                    "endAOTRecording()Z" => yes(false),
                     "isThreadContentionMonitoringEnabled()Z" | "getVerboseClass()Z" | "getVerboseGC()Z" => yes(false),
                     "getProcessId()I" => vec![Sys(Kernel::Me), ReturnValue],
                     "getStartupTime()J" => vec![Sys(Kernel::Me), Sys(Kernel::Since), Const(0), ReturnWide],
@@ -141,6 +150,8 @@ impl Jvm {
                         let since = [Sys(Kernel::Me), Sys(Kernel::Since), Const(0), Do(Ty::Long, self::Do::Sub)];
                         [&[Now(self::Now::Millis), Const(0)][..], &since, &[ReturnWide]].concat()
                     }
+                    // A compiler's work takes no time of its own here.
+                    "getTotalCompileTime()J" => vec![ConstWide(0), ReturnWide],
                     "getTotalClassCount()J" => vec![ClassesLoaded(false), ReturnWide],
                     "getUnloadedClassCount()J" => vec![ClassesLoaded(true), ReturnWide],
                     // Those of the program and of the JDK's; HotSpot has some more of its own.
