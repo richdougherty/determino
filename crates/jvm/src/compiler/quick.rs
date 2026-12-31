@@ -8,10 +8,10 @@
 //! is a static field. Then others can have written to it by the time of that store.
 //!
 //! Small methods are taken in, constructors most of all, and are no calls then. Simple: only those that go straight on
-//! and can throw nothing. What C1 joins besides, two equal loads with nothing between them, stays as it is, since that
-//! gives others nothing new to see.
+//! and can throw nothing. It also makes one of two equal loads: see `joins`.
 
 use crate::compiler::graph::only_one;
+use crate::compiler::joins::{joins, Line, Settled};
 use crate::compiler::Compiled;
 use crate::guest::{stop, Stop};
 use crate::jvm::compiled::next;
@@ -206,6 +206,13 @@ impl Known {
     }
 }
 
+fn is_wide(ins: Ins) -> bool {
+    match ins {
+        Ins::GetField(.., e) | Ins::PutField(.., e) | Ins::GetStatic(.., e) | Ins::GetElement(e) => e.wide() > 0,
+        _ => false,
+    }
+}
+
 /// Makes of the int that was stored what a load of the field gives.
 fn cut(e: Element) -> &'static [Ins] {
     match e {
@@ -219,8 +226,8 @@ fn cut(e: Element) -> &'static [Ins] {
 
 /// The method's instructions with those of others taken in.
 struct Taken {
-    /// Each with the instruction of the method that it is for.
-    all: Vec<(Ins, u32)>,
+    /// Each with the instruction of the method that it is for, and the one that it is, in the method that was taken in.
+    all: Vec<(Ins, u32, (u32, u32))>,
     turns: BTreeMap<At, Turns>,
     known: Known,
     /// So many are used.
@@ -232,8 +239,12 @@ struct Taken {
 
 impl Taken {
     fn add(&mut self, ins: Ins, own: u32) {
+        self.add_of(ins, own, (0, 0));
+    }
+
+    fn add_of(&mut self, ins: Ins, own: u32, of: (u32, u32)) {
         let at = self.all.len();
-        self.all.push((ins, own));
+        self.all.push((ins, own, of));
         match self.known.after(at, ins) {
             Turns::Stays => {}
             t => _ = self.turns.insert(at, t),
@@ -291,7 +302,7 @@ impl Taken {
         }
         let deep = self.known.slots.len();
         callers.push(m);
-        for ins in of.code.clone() {
+        for (at, ins) in (0..).zip(of.code.clone()) {
             let l = |l: u16| (base + l as u32) as u16;
             let is_object = |k: &Known, under: usize| {
                 k.slots.len().checked_sub(under + 1).is_some_and(|i| k.objects.contains(&k.slots[i]))
@@ -334,7 +345,7 @@ impl Taken {
                     1
                 }
                 ins => {
-                    self.add(ins, own);
+                    self.add_of(ins, own, (m, at));
                     continue;
                 }
             };
@@ -352,13 +363,13 @@ impl Jvm {
         self.can_compile(method, entry)?;
         let own = self.methods[method as usize].clone();
         let taken = self.takes_all_in(method, &own, entry)?;
+        let joined = self.joined(&taken, &own, entry)?;
         let (mut kept, mut locals) = (BTreeMap::new(), taken.locals);
-        for t in taken.turns.values() {
-            let Turns::Takes(store) = t else { continue };
-            let Ins::PutField(.., e) = taken.all[*store].0 else { return stop("a value that no store has") };
-            if !kept.contains_key(store) {
-                kept.insert(*store, locals as u16);
-                locals += 1 + e.wide() as u32;
+        let stores = taken.turns.values().filter_map(|t| if let Turns::Takes(store) = t { Some(store) } else { None });
+        for by in stores.chain(joined.values()) {
+            if !kept.contains_key(by) {
+                kept.insert(*by, locals as u16);
+                locals += 1 + is_wide(taken.all[*by].0) as u32;
             }
         }
         if locals > u16::MAX as u32 {
@@ -372,9 +383,9 @@ impl Jvm {
             bytecode.push(own.bytecode[entry as usize]);
         }
         let mut checks = vec![];
-        for (at, (ins, of)) in taken.all.iter().enumerate() {
+        for (at, (ins, of, _)) in taken.all.iter().enumerate() {
             place.resize((*of as usize + 1).max(place.len()), code.len() as u32);
-            let wide = matches!(ins, Ins::GetField(.., Element::Wide) | Ins::PutField(.., Element::Wide));
+            let wide = is_wide(*ins);
             match taken.turns.get(&at) {
                 Some(Turns::Takes(store)) => {
                     let (Ins::GetField(.., e), l) = (ins, kept[store]) else { return stop("no load takes a value") };
@@ -382,15 +393,26 @@ impl Jvm {
                     code.extend(cut(*e));
                 }
                 Some(Turns::Goes) => code.push(Ins::Pop(2 + wide as u8)),
-                _ => {
-                    if let Some(&l) = kept.get(&at) {
-                        let keep = if wide { Ins::SetLocalWide(l) } else { Ins::SetLocal(l) };
-                        code.extend([Ins::Dup(1 + wide as u8, 0), keep]);
+                _ if joined.contains_key(&at) => {
+                    let l = kept[&joined[&at]];
+                    match ins {
+                        Ins::GetField(..) => code.push(Ins::Pop(1)),
+                        Ins::GetElement(_) => code.push(Ins::Pop(2)),
+                        _ => {}
                     }
+                    code.push(if wide { Ins::LocalWide(l) } else { Ins::Local(l) });
+                }
+                _ => {
+                    let keep = kept.get(&at).map(|&l| {
+                        [Ins::Dup(1 + wide as u8, 0), if wide { Ins::SetLocalWide(l) } else { Ins::SetLocal(l) }]
+                    });
+                    let is_store = matches!(ins, Ins::PutField(..));
+                    code.extend(keep.into_iter().flatten().filter(|_| is_store));
                     if let Ins::Unless(..) = ins {
                         checks.push(code.len());
                     }
                     code.push(*ins);
+                    code.extend(keep.into_iter().flatten().filter(|_| !is_store));
                 }
             }
             bytecode.resize(code.len(), own.bytecode[*of as usize]);
@@ -437,6 +459,29 @@ impl Jvm {
         ))
     }
 
+    /// Which loads take the value of an earlier one.
+    fn joined(&mut self, taken: &Taken, own: &Method, entry: u32) -> Result<BTreeMap<At, At>, Stop> {
+        let mut place = vec![];
+        for (at, (_, of, _)) in taken.all.iter().enumerate() {
+            place.resize((*of as usize + 1).max(place.len()), at as u32);
+        }
+        place.resize(own.code.len() + 1, taken.all.len() as u32);
+        let mut code: Vec<Ins> = taken.all.iter().map(|a| a.0).collect();
+        self.moves_ways(&mut code, &place);
+        let of = taken.all.iter().map(|a| a.2);
+        let lines: Vec<Line> = code.into_iter().zip(of).map(|(ins, (method, at))| Line { ins, method, at }).collect();
+        let handlers: Vec<_> = own.handlers.iter().map(|h| moved(h, &place)).collect();
+        let settled = |at: usize| match taken.turns.get(&at)? {
+            Turns::Takes(store) => {
+                let Ins::GetField(.., e) = taken.all[at].0 else { return None };
+                Some(Settled::Takes(*store, cut(e).is_empty()))
+            }
+            Turns::Goes => Some(Settled::Goes),
+            Turns::Stays => None,
+        };
+        joins(self, &lines, taken.locals as usize, place[entry as usize] as usize, &handlers, &settled)
+    }
+
     fn takes_all_in(&mut self, method: u32, own: &Method, entry: u32) -> Result<Taken, Stop> {
         // Where it doesn't go straight on: all that can be come to in another way than from the instruction before.
         let mut begins: BTreeSet<u32> = own.handlers.iter().map(|h| h.at).chain([entry]).collect();
@@ -466,7 +511,7 @@ impl Jvm {
                 taken.calls.truncate(calls);
                 taken.turns.split_off(&all);
                 (taken.known, taken.locals) = (known, locals);
-                taken.add(*ins, at);
+                taken.add_of(*ins, at, (method, at));
             }
         }
         Ok(taken)

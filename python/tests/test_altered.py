@@ -80,6 +80,41 @@ class Altered(unittest.TestCase):
             thread.repeat_call()
         self.assertEqual(said(w), [PLAIN])
 
+    def test_a_call_is_made_by_another_thread_while_the_first_goes_on(self):
+        w, _ = world("Letters")
+        main = w.run_to("Letters.send")
+        late = main.detach_call(return_value=True)
+        self.assertEqual((late.name, late.next_step.split(" ")[0]), ("detached call", "own"))
+        # The other letters overtake the first, and the last one ends the reading: it is still in the queue then.
+        w.run(hold=[late])
+        self.assertEqual(w.machines[0].console.splitlines(), [PLAIN.replace("111", "110")])
+        w, _ = world("Letters")
+        reader = w.run_to("Letters.read", when=lambda t: t.calls[0].locals[0] == 10)
+        late = reader.detach_call()
+        w.run()
+        self.assertEqual(w.machines[0].console.splitlines(), [PLAIN])
+
+    def test_each_hit_has_any_change(self):
+        w, _ = world("Letters")
+
+        def loses_ten(t):
+            return t.force_return() if t.calls[0].locals[0] == 10 else t.repeat_call()
+        letters = w.each_altered_hit("Letters.read", loses_ten, lambda w: said(w)[0].split(",")[0])
+        self.assertEqual((letters.baseline, [r.outcome for r in letters.runs]), ("sum 111", ["sum 112", "sum 101", "sum 211"]))
+        self.assertRegex(str(letters), r"^3 runs with one hit altered, 3 differ from the baseline 'sum 111'\n  hit 1, reader at Letters.read:")
+
+    def test_what_can_not_be_detached_changes_nothing(self):
+        w, _ = world("Letters")
+        thread = w.run_to("Letters.title")
+        before = [t.who for t in w.threads]
+        with self.assertRaisesRegex(ValueError, "cannot be 3$"):
+            thread.detach_call(return_value=3)
+        thread.until("returns Letters.title")
+        with self.assertRaisesRegex(ValueError, "not at the beginning of a method"):
+            thread.detach_call()
+        self.assertEqual([t.who for t in w.threads], before)
+        self.assertEqual(said(w), [PLAIN])
+
     def test_a_history_goes_back_over_both(self):
         w, _ = world("Letters")
         w.history = True
@@ -101,6 +136,15 @@ class Altered(unittest.TestCase):
         # The last letter is the end: without it the reader waits for ever, unless the sender hears of it.
         lost = start.each_skipped_call("Letters.send", lambda w: (said(w), len(w.threads))[1], return_value=True)
         self.assertEqual([r.number for r in lost.different], [4])
+
+    def test_each_call_is_late_without_its_thread(self):
+        start, _ = world("Letters")
+        # Held with its thread, each letter still comes before the next: nothing differs.
+        held = start.each_delayed_hit("Letters.send", lambda w: said(w)[0].split(",")[0])
+        self.assertEqual(held.different, [])
+        late = start.each_delayed_hit("Letters.send", lambda w: said(w)[0].split(",")[0], detach=True, return_value=True)
+        self.assertEqual([(r.number, r.thread, r.outcome) for r in late.different],
+                         [(1, "main", "sum 110"), (2, "main", "sum 101"), (3, "main", "sum 11")])
 
     def test_each_call_is_made_twice_in_a_run_of_its_own(self):
         start, _ = world("Letters")

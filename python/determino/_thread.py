@@ -385,6 +385,33 @@ class Thread(Renamed):
         A constructor cannot be repeated. `world.each_repeated_call` tries it at each call of a method."""
         self._world._native.repeat_call(self.who)
 
+    def detach_call(self, return_value: object = None) -> Thread:
+        """At the start of a method: a new thread makes this call, and this one returns from it at once, as if the call were done. Returns
+        the new thread, which stands before the call. So a message can arrive late while its sender goes on:
+
+            late = world.run_to("Mailbox.offer").detach_call(return_value=True)
+            world.run(hold=[late])
+
+        return_value: what this thread's call returns, as `force_return` takes it.
+
+        The new thread is a daemon thread of the JVM, named `detached call`. If the call throws an exception, that is the new thread's,
+        and nobody catches it. A constructor cannot be detached. `world.each_delayed_hit(..., detach=True)` tries it at each call of
+        a method."""
+        # What can't be done is found out in a copy, before anything has changed.
+        Thread(self._world.copy(), self.who).repeat_call()
+        Thread(self._world.copy(), self.who).force_return(return_value)
+        native = self._world._native
+        # Not by `evaluate`, which changes nothing here.
+        new = [("it", *native.evaluate(self.who, 0, 'new java.lang.Thread("detached call")', []))]
+        native.evaluate(self.who, 0, "it.setDaemon(true)", new)
+        there = {t.who for t in self._world.threads}
+        native.evaluate(self.who, 0, "it.start()", new)
+        [other] = [t for t in self._world.threads if t.who not in there]
+        other.until("Thread.run")
+        native.give_call(self.who, other.who)
+        self.force_return(return_value)
+        return other
+
     def throw_exception(self, exception: str, message: Optional[str] = None) -> None:
         """Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a
         debugger does: at the start of a method, the method throws it and does nothing.

@@ -234,10 +234,13 @@ class ThrownExceptions(Compared[ThrownException]):
         return "\n".join(lines + [f"  {run}" for run in self.different])
 
 
-def each_delayed_hit(world: World, sweep: Sweep, outcome: Callable[[World], object], seconds: Optional[float]) -> DelayedHits:
+def each_delayed_hit(world: World, sweep: Sweep, outcome: Callable[[World], object], seconds: Optional[float], detach: bool,
+                     return_value: object) -> DelayedHits:
     def delayed(late: World, thread: Thread, shown: object, *where: Any) -> DelayedHit:
         steps: list[int] = []
         blocked: list[str] = []
+        if detach:
+            thread = thread.detach_call(return_value)
 
         def run() -> object:
             steps.append(late.run(hold=[thread], seconds=seconds, max_steps=sweep.max_steps).steps)

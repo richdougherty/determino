@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -286,6 +287,11 @@ public final class World implements AutoCloseable {
         ask("detect races in", (Object[]) packages);
     }
 
+    /** The same with options, such as {@code new RaceOptions().packages("org.example").exclusiveCalls("org.example.Ring.poll")}. */
+    public void detectRaces(RaceOptions options) {
+        ask("detect races with", options.words());
+    }
+
     /**
      * Returns the data races of the runs since {@link #detectRaces}: pairs of accesses to one field or array element, from two
      * threads, at least one of them a store and at least one of them plain, that the Java memory model leaves unordered. Only
@@ -294,13 +300,51 @@ public final class World implements AutoCloseable {
      * out.
      */
     public List<Race> races() {
-        List<String> words = ask("races");
+        return racesOf(ask("races"));
+    }
+
+    /**
+     * Returns the pairs of accesses that are no data race in this run only because one thread took a lock after the other had
+     * released it, though the lock guards at most one of the two accesses. In another order of the threads they can race. Needs
+     * {@link RaceOptions#includePotential}, or a history ({@code recordHistory(true)}).
+     */
+    public List<Race> potentialRaces() {
+        return racesOf(ask("races through locks"));
+    }
+
+    private List<Race> racesOf(List<String> words) {
         List<Race> all = new ArrayList<>();
         for (int i = 0; i + 11 < words.size(); i += 12) {
             all.add(new Race(words.get(i), access(words.subList(i + 2, i + 7)), access(words.subList(i + 7, i + 12)),
                     Long.parseLong(words.get(i + 1))));
         }
         return all;
+    }
+
+    /**
+     * Returns what orders two accesses of the runs so far: the locks, volatile accesses, compare-and-swaps and thread starts by which
+     * the second thread came after the first access. It explains why {@link #races} does not list the two. Empty if nothing orders
+     * them: then they can be a data race. Needs {@code recordHistory(true)} before the first run; the history is replayed.
+     *
+     * @param one an access of this world, from {@link #accessLog}, {@link #races} or {@link #lostUpdates}
+     * @param other another one, in either order; it can be an access to another value
+     */
+    public Optional<HappensBefore> happensBefore(Race.Access one, Race.Access other) {
+        if (one.op() == Race.Op.CALL || other.op() == Race.Op.CALL) {
+            throw new IllegalArgumentException("happensBefore takes accesses, not calls: races() lists two calls only if nothing orders them");
+        }
+        Race.Access first = other.step() < one.step() ? other : one;
+        Race.Access second = first == one ? other : one;
+        List<String> words = ask("happens before", first.thread().id(), first.step(), second.thread().id(), second.step());
+        if (words.isEmpty()) {
+            return Optional.empty();
+        }
+        List<HappensBefore.Step> steps = new ArrayList<>();
+        for (int i = 1; i + 4 < words.size(); i += 5) {
+            steps.add(new HappensBefore.Step(new EmulatedThread(this, words.get(i)), words.get(i + 1), words.get(i + 2),
+                    words.get(i + 3), Long.parseLong(words.get(i + 4))));
+        }
+        return Optional.of(new HappensBefore(first, second, List.copyOf(steps)));
     }
 
     /**
@@ -594,29 +638,78 @@ public final class World implements AutoCloseable {
      */
     public <O> DelayedHits<O> eachDelayedHit(
             Point point, Function<? super World, ? extends O> outcome, Predicate<EmulatedThread> when, int most) {
-        O baseline;
-        try (World copy = copy()) {
-            baseline = outcome.apply(copy);
-        }
+        O baseline = onACopy(outcome);
         List<DelayedHit<O>> runs = new ArrayList<>();
+        boolean cut = eachHit(point, when, most, (late, thread, number, location) -> {
+            long steps = late.run().hold(thread).go().steps();
+            FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", late, outcome);
+            runs.add(new DelayedHit<>(number, thread.name(), location, came.outcome(), came.error(), steps));
+        });
+        return new DelayedHits<>(baseline, List.copyOf(runs), cut);
+    }
+
+    /**
+     * Runs a copy of this world once for each time that a thread reaches the point. In that run, {@code change} does something to the
+     * thread there; then {@code outcome} finishes the run. It answers what the program does if one message is lost or arrives twice,
+     * or if one call fails:
+     *
+     * <pre>{@code
+     * world.eachAlteredHit(Point.method("Mailbox.offer"), t -> t.forceReturn(true), outcome);
+     * world.eachAlteredHit(Point.method("Orders.receive"), t -> t.repeatCall(), outcome);
+     * world.eachAlteredHit(Point.method("Pool.execute"), t -> t.throwException("java.lang.IllegalStateException", null), outcome);
+     * }</pre>
+     *
+     * @param outcome as for {@link #eachFailedSyscall(Function, String)}
+     */
+    public <O> AlteredHits<O> eachAlteredHit(
+            Point point, Consumer<? super EmulatedThread> change, Function<? super World, ? extends O> outcome) {
+        return eachAlteredHit(point, change, outcome, t -> true, 100);
+    }
+
+    /** The same, only for the times when the thread at the point passes the test, and at most so many. */
+    public <O> AlteredHits<O> eachAlteredHit(Point point, Consumer<? super EmulatedThread> change,
+            Function<? super World, ? extends O> outcome, Predicate<EmulatedThread> when, int most) {
+        O baseline = onACopy(outcome);
+        List<AlteredHit<O>> runs = new ArrayList<>();
+        boolean cut = eachHit(point, when, most, (copy, thread, number, location) -> {
+            Optional<String> name = thread.name();
+            change.accept(thread);
+            FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", copy, outcome);
+            runs.add(new AlteredHit<>(number, name, location, came.outcome(), came.error()));
+        });
+        return new AlteredHits<>(baseline, List.copyOf(runs), cut);
+    }
+
+    private <O> O onACopy(Function<? super World, ? extends O> outcome) {
+        try (World copy = copy()) {
+            return outcome.apply(copy);
+        }
+    }
+
+    private interface OneHit {
+        /** The world is a copy of its own, and the thread is that copy's. */
+        void happens(World copy, EmulatedThread thread, int number, String location);
+    }
+
+    /** Returns whether there were more hits than so many. */
+    private boolean eachHit(Point point, Predicate<EmulatedThread> when, int most, OneHit hit) {
+        int runs = 0;
         try (World walks = copy()) {
             for (int number = 1; ; number++) {
                 Run run = walks.run().until(point);
                 Ended ended = (number == 1 ? run : run.nextHit()).go();
                 if (ended.thread().isEmpty()) {
-                    return new DelayedHits<>(baseline, List.copyOf(runs), false);
+                    return false;
                 }
                 EmulatedThread at = ended.at();
                 if (!when.test(at)) {
                     continue;
                 }
-                if (runs.size() == most) {
-                    return new DelayedHits<>(baseline, List.copyOf(runs), true);
+                if (runs++ == most) {
+                    return true;
                 }
-                try (World late = walks.copy()) {
-                    long steps = late.run().hold(new EmulatedThread(late, at.id())).go().steps();
-                    FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", late, outcome);
-                    runs.add(new DelayedHit<>(number, at.name(), standsAt(at), came.outcome(), came.error(), steps));
+                try (World copy = walks.copy()) {
+                    hit.happens(copy, new EmulatedThread(copy, at.id()), number, standsAt(at));
                 }
             }
         }

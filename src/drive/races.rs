@@ -16,6 +16,7 @@
 //! that readers come after writers, and writers after readers.
 
 use super::ledgers::Origin;
+use super::notes::{Few, Note, Shared};
 use super::Who;
 use crate::guest::Request;
 use crate::memory::{Order, Swaps};
@@ -50,7 +51,7 @@ pub struct Access {
     /// What is before it whatever the schedule, by who started or joined whom.
     pub(super) family: Arc<Clock>,
     /// What was before it without the locks, if that is asked for: see [`World::detect_races_through_locks`].
-    without_locks: Arc<Clock>,
+    pub(super) without_locks: Arc<Clock>,
 }
 
 /// A lock that a thread has: a monitor by its object's address, or a lock of `java.util.concurrent` by that of its owner.
@@ -98,19 +99,32 @@ struct Thread {
     without_locks: Arc<Clock>,
 }
 
+/// What is known of the values in eight bytes.
+#[derive(Clone, Debug, Default)]
+struct Word {
+    /// The number of the object that they are in: another one can come to be at its address.
+    object: i64,
+    cells: Few<Cell>,
+}
+
 /// What is known of one value. Two of different sizes can overlap.
 #[derive(Clone, Debug)]
 struct Cell {
-    /// The number of the object that it is in: another one can come to be at its address.
-    object: i64,
-    at: u64,
+    /// Its place in the eight bytes.
+    offset: u8,
     size: u8,
-    store: Option<Access>,
+    store: Option<Note>,
     /// The last of each thread since then.
-    loads: Vec<Access>,
+    loads: Few<Note>,
 }
 
-/// So many are kept before any is thrown away: some 300 MB.
+impl Cell {
+    fn overlaps(&self, offset: u8, size: u8) -> bool {
+        self.offset < offset + size && offset < self.offset + self.size
+    }
+}
+
+/// So many are kept before any is thrown away: some 200 MB.
 const CELLS: usize = 1 << 20;
 
 /// Two places in the code, and whether each stores.
@@ -125,7 +139,12 @@ pub struct Races {
     /// The same of a lock's state, by those that let go what they had to read: only one that takes it to write knows that.
     read: HashMap<At, Clock>,
     /// By the eight bytes that a value is in.
-    cells: HashMap<At, Vec<Cell>>,
+    words: HashMap<At, Word>,
+    /// How many cells they have.
+    cells: usize,
+    shared: Shared,
+    /// Where nobody asks what is known without the locks.
+    nothing: Arc<Clock>,
     found: Vec<Race>,
     /// Which of them it is. None: one that nobody is told of.
     known: HashMap<((u32, u32), Places), Option<usize>>,
@@ -345,10 +364,11 @@ impl Races {
 
     /// What two sections of one lock do to the same value orders them without the clock of the lock.
     fn is_left_something(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &mut Access) {
-        let Some(cells) = self.cells.get(&(of, at / 8)).filter(|_| !a.held.is_empty()) else { return };
+        let word = self.words.get(&(of, at / 8)).filter(|w| w.object == object && !a.held.is_empty());
+        let Some(word) = word else { return };
         let mine = &mut self.threads[a.thread].without_locks;
-        let shares = |e: &&Access| e.thread != a.thread && e.held.iter().any(|h| a.held.iter().any(|o| o.at == h.at));
-        for c in cells.iter().filter(|c| c.object == object && c.at < at + size as u64 && at < c.at + c.size as u64) {
+        let shares = |e: &&Note| e.thread != a.thread && e.held.iter().any(|h| a.held.iter().any(|o| o.at == h.at));
+        for c in word.cells.iter().filter(|c| c.overlaps((at % 8) as u8, size)) {
             let loads = if a.stores { &c.loads[..] } else { &[] };
             for e in c.store.iter().chain(loads).filter(shares) {
                 joins(Arc::make_mut(mine), &e.without_locks);
@@ -358,16 +378,20 @@ impl Races {
     }
 
     /// The earlier accesses that this one races with, and those that only a lock put before it; and it is kept.
-    fn access(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &Access) -> (Vec<Access>, Vec<Access>) {
+    fn access(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &Note) -> (Vec<Access>, Vec<Access>) {
         let clock = &self.threads[a.thread].clock;
-        let races = |e: &&Access| {
+        let races = |e: &&Note| {
             let is_before = clock.get(e.thread).is_some_and(|n| e.clock <= *n);
             !is_before && !e.initializes && (e.is_plain || a.is_plain)
         };
-        let cells = self.cells.entry((of, at / 8)).or_default();
-        cells.retain(|c| c.object == object);
+        let word = self.words.entry((of, at / 8)).or_default();
+        if word.object != object {
+            self.cells -= word.cells.len();
+            *word = Word { object, cells: Few::None };
+        }
+        let (cells, offset) = (&mut word.cells, (at % 8) as u8);
         let through_locks = self.through_locks.is_some();
-        let by_chance = |e: &&Access| {
+        let by_chance = |e: &&Note| {
             let is_before = a.without_locks.get(e.thread).is_some_and(|n| e.clock <= *n);
             let guards = |h: &Held| a.held.iter().any(|o| o.at == h.at);
             through_locks
@@ -379,27 +403,36 @@ impl Races {
                 && !e.held.iter().any(guards)
         };
         let (mut found, mut chance) = (vec![], vec![]);
-        for c in cells.iter().filter(|c| c.at < at + size as u64 && at < c.at + c.size as u64) {
+        for c in cells.iter().filter(|c| c.overlaps(offset, size)) {
             let loads = if a.stores { &c.loads[..] } else { &[] };
-            found.extend(c.store.iter().chain(loads).filter(races).cloned());
-            chance.extend(c.store.iter().chain(loads).filter(by_chance).cloned());
+            found.extend(c.store.iter().chain(loads).filter(races).map(Note::access));
+            chance.extend(c.store.iter().chain(loads).filter(by_chance).map(Note::access));
         }
-        let n = cells.iter().position(|c| (c.at, c.size) == (at, size)).unwrap_or_else(|| {
-            // Nearly always it is the only one, and there is one for each value that a program ever touched.
-            cells.reserve_exact(1);
-            cells.push(Cell { object, at, size, store: None, loads: vec![] });
+        let n = cells.iter().position(|c| (c.offset, c.size) == (offset, size)).unwrap_or_else(|| {
+            self.cells += 1;
+            cells.push(Cell { offset, size, store: None, loads: Few::None });
             cells.len() - 1
         });
-        let cell = &mut cells[n];
+        let cell = &mut cells.as_mut_slice()[n];
         if a.stores {
-            cell.loads.clear();
+            cell.loads = Few::None;
             cell.store = Some(a.clone());
         } else {
-            cell.loads.retain(|l| l.thread != a.thread);
-            cell.loads.reserve_exact(1);
+            // The last one comes last, as it was found so.
+            drop(cell.loads.take(|l| l.thread == a.thread));
             cell.loads.push(a.clone());
         }
         (found, chance)
+    }
+}
+
+impl Races {
+    /// One that looks for the same, and hasn't seen anything yet.
+    pub(super) fn afresh(&self) -> Races {
+        let mut races = Races { packages: self.packages.clone(), ..Races::default() };
+        races.through_locks = self.through_locks.as_ref().map(|_| ThroughLocks::default());
+        races.exclusive = self.exclusive.as_ref().map(|e| e.afresh());
+        races
     }
 }
 
@@ -608,7 +641,8 @@ impl World {
                 let counts = races.counts(process, of, &l);
                 let object = process.thread_object(t);
                 let through_locks = races.through_locks.is_some();
-                let without_locks = if through_locks { races.knows_without_locks(thread) } else { Arc::default() };
+                let without_locks =
+                    if through_locks { races.knows_without_locks(thread) } else { races.nothing.clone() };
                 let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
                 let known = &races.threads[thread];
                 let (clock, initializes) = (known.clock[thread], known.initializes > 0);
@@ -632,19 +666,20 @@ impl World {
                 if through_locks && !l.is_chance {
                     races.is_left_something(of, l.object, at, size, &mut a);
                 }
+                let note = races.shared.note(&a);
                 if through_locks && !counts && is_guarded && !l.is_chance {
                     // A queue of the JDK's within a lock hands things over, too.
-                    races.access(of, l.object, at, size, &a);
+                    races.access(of, l.object, at, size, &note);
                 }
                 if counts {
-                    let (found, chance) = races.access(of, l.object, at, size, &a);
+                    let (found, chance) = races.access(of, l.object, at, size, &note);
                     for first in found {
                         races.finds(process, of, at, first, a.clone(), false);
                     }
                     for first in chance.into_iter().filter(|_| !l.is_chance) {
                         races.finds(process, of, at, first, a.clone(), true);
                     }
-                    races.updates.note((of, at), size, l.object, &a);
+                    races.updates.note((of, at), size, l.object, note);
                 }
                 if tells && !l.links {
                     if !l.is_chance {
@@ -658,7 +693,7 @@ impl World {
                 }
             }
         }
-        if races.cells.len() >= races.sweeps_at.max(CELLS) {
+        if races.cells >= races.sweeps_at.max(CELLS) {
             self.sweep_races();
         }
     }
@@ -680,12 +715,10 @@ impl World {
         let is_live = |of: &(u32, u32), object: i64| {
             object == 0 || live.get(of).is_some_and(|all| all.get(object as usize - 1) == Some(&true))
         };
-        let before = races.cells.len();
-        races.cells.retain(|(of, _), cells| {
-            cells.retain(|c| is_live(of, c.object));
-            !cells.is_empty()
-        });
-        races.cells.shrink_to_fit();
+        let before = races.cells;
+        races.words.retain(|(of, _), w| is_live(of, w.object));
+        races.words.shrink_to_fit();
+        races.cells = races.words.values().map(|w| w.cells.len()).sum();
         let machines = &self.machines;
         let is_there = |(of, at): &At| {
             let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
@@ -700,8 +733,8 @@ impl World {
             e.retain(is_live);
         }
         races.updates.forgets(|of, object| !is_live(of, object));
-        races.sweeps_at = CELLS.max(2 * races.cells.len());
-        (before, races.cells.len())
+        races.sweeps_at = CELLS.max(2 * races.cells);
+        (before, races.cells)
     }
 }
 
@@ -912,9 +945,10 @@ const JVM_LOADS_OR_LINKS: [&str; 4] =
 mod tests {
     use super::*;
 
-    /// There is one for each value that a program ever touched: room for four was 900 bytes.
+    /// There is one for each value that a program ever touched. They were 450 bytes with two pieces of memory of their own, and 2 KB
+    /// for the lost updates.
     #[test]
-    fn a_value_has_room_for_one_note_until_there_are_more() {
+    fn a_value_takes_little_memory_and_a_loop_s_accesses_share_what_is_the_same() {
         let mut races = Races::default();
         let thread = races.number((0, 0, 0));
         let origin = Origin { who: (0, 0, 0), step: 1, place: None, thread: 0 };
@@ -933,9 +967,15 @@ mod tests {
             family,
             without_locks,
         };
-        races.access((0, 0), 8, 64, 4, &load);
-        let cells = &races.cells[&((0, 0), 8)];
-        assert_eq!((cells.capacity(), cells[0].loads.capacity()), (1, 1));
+        let (first, mut later) = (races.shared.note(&load), load.clone());
+        later.origin.step = 9;
+        let later = races.shared.note(&later);
+        assert!(std::ptr::eq(&*first, &*later));
+        assert_eq!((first.access().origin.step, later.access().origin.step), (1, 9));
+        races.access((0, 0), 8, 64, 4, &first);
+        let word = &races.words[&((0, 0), 8)];
+        assert!(matches!(&word.cells, Few::One(Cell { loads: Few::One(_), .. })));
+        assert!(size_of::<Word>() <= 72 && super::super::lost_updates::VALUE <= 88);
     }
 
     #[test]

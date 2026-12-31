@@ -17,6 +17,7 @@ mod invoke;
 mod ledgers;
 mod lost_updates;
 mod native_calls;
+mod notes;
 mod order;
 mod point;
 pub mod profile;

@@ -76,6 +76,21 @@ impl World {
         }
     }
 
+    /// At the beginning of a method: another thread of the process, which is at the beginning of `Thread.run`, makes this call in
+    /// place of that. The first one stays where it is.
+    pub fn give_call(&mut self, from: Who, to: Who) -> Result<(), String> {
+        let call = self.with_thread(from, |jvm, thread| thread.whole_call(jvm))?;
+        let (method, arguments) =
+            call.ok_or("the thread is not at the beginning of a method other than a constructor")?;
+        if (from.0, from.1) != (to.0, to.1) {
+            return Err("the two threads are not of one process".into());
+        }
+        match self.with_thread(to, |jvm, thread| thread.takes_call(jvm, method, &arguments))? {
+            true => Ok(()),
+            false => Err("the other thread is not at the beginning of Thread.run".into()),
+        }
+    }
+
     fn with_thread<T>(
         &mut self,
         (m, p, t): Who,

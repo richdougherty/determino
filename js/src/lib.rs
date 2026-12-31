@@ -6,8 +6,8 @@ use determino::disk::PageState;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::{
-    empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Run, Settings, StepScope, Told,
-    Value, Who,
+    empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Race, Run, Settings, StepScope,
+    Told, Value, Who,
 };
 use determino::guest::scripted;
 use determino::jvm::classfile::ClassFile;
@@ -626,11 +626,11 @@ impl World {
         self.0.origin((m, p), at).map(|o| self.0.origin_shown(o))
     }
 
-    /// The data races and the updates that can be lost: `{races, lostUpdates}`. With a history they are those of all of it up to
+    /// The data races and the updates that can be lost: `{races, potentialRaces, lostUpdates}`. With a history they are those of all of it up to
     /// now, for which it is done again; else those since `detectRaces`.
-    pub fn conflicts(&mut self) -> Result<JsValue> {
+    pub fn conflicts(&mut self, through_locks: bool) -> Result<JsValue> {
         let again = match self.0.is_kept() {
-            true => Some(self.0.replay_with(|w| w.detect_races(true)).map_err(stopped)?),
+            true => Some(self.0.with_races(through_locks).map_err(stopped)?),
             false => None,
         };
         let world: &Machines = again.as_ref().unwrap_or(&self.0);
@@ -644,14 +644,16 @@ impl World {
                 ("step", (a.origin.step as f64).into()),
             ])
         };
-        let races = world.races().iter().map(|r| {
+        let race = |r: &Race| {
             object([
                 ("name", r.name.as_str().into()),
                 ("times", (r.times as f64).into()),
                 ("first", access(r.of, &r.first)),
                 ("second", access(r.of, &r.second)),
             ])
-        });
+        };
+        let races = list(world.races().iter().map(race));
+        let through_locks = list(world.races_through_locks().into_iter().map(race));
         let lost = world.lost_updates();
         let lost = lost.iter().map(|u| {
             object([
@@ -661,7 +663,25 @@ impl World {
                 ("other", access(u.of, &u.other)),
             ])
         });
-        Ok(object([("races", list(races)), ("lostUpdates", list(lost))]))
+        Ok(object([("races", races), ("potentialRaces", through_locks), ("lostUpdates", list(lost))]))
+    }
+
+    /// What orders two accesses of the history, each by its thread and the number of its step: `[{thread, name, event, location,
+    /// step}]`, or null if nothing does.
+    #[wasm_bindgen(js_name = happensBefore)]
+    pub fn happens_before(&mut self, first: &str, first_step: f64, second: &str, second_step: f64) -> Result<JsValue> {
+        let (first, second) = ((who(first)?, first_step as u64), (who(second)?, second_step as u64));
+        let links = self.0.happens_before(first, second).map_err(stopped)?.map_err(|e| JsError::new(&e))?;
+        let link = |l: determino::drive::Link| {
+            object([
+                ("thread", id(l.who)),
+                ("name", l.name.into()),
+                ("event", l.what.into()),
+                ("location", l.location.into()),
+                ("step", (l.step as f64).into()),
+            ])
+        };
+        Ok(links.map_or(JsValue::NULL, |all| list(all.into_iter().map(link))))
     }
 
     /// What threads read from connections and wrote to them, the oldest first: `[{thread, name, location, step, local, remote, sent,
@@ -784,11 +804,21 @@ impl World {
 
     /// Notes from now on what `conflicts` tells, for a world without a history.
     #[wasm_bindgen(js_name = detectRaces)]
-    pub fn detect_races(&mut self, on: bool, packages: Vec<String>) {
+    pub fn detect_races(&mut self, on: bool, packages: Vec<String>, through_locks: bool) {
         match on && !packages.is_empty() {
             true => self.0.detect_races_in(&packages),
             false => self.0.detect_races(on),
         }
+        if through_locks {
+            self.0.detect_races_through_locks();
+        }
+    }
+
+    /// Calls count as well that only one thread at a time may make on an object: those of one group.
+    #[wasm_bindgen(js_name = addExclusiveCalls)]
+    pub fn add_exclusive_calls(&mut self, methods: Vec<String>) {
+        let groups = [self.0.exclusive_groups(), vec![methods]].concat();
+        self.0.detect_races_of_calls(groups);
     }
 
     /// Whether what is done from now on can be gone back over.

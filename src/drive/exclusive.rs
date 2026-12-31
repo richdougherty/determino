@@ -83,6 +83,12 @@ pub(super) fn is_the_class(name: &str, wanted: &str) -> bool {
     is_class(class, &wanted) || is_class(&class.replace('$', "."), &wanted)
 }
 
+impl Exclusive {
+    pub(super) fn afresh(&self) -> Exclusive {
+        Exclusive::new(self.groups.clone())
+    }
+}
+
 impl World {
     /// Also calls count from now on that only one thread at a time may make on an object: those of the methods of one group, each as
     /// `shop.Till.pay`, or as `shop.Till` for all methods of the class. After [`World::detect_races`], whose list they join.
@@ -92,10 +98,15 @@ impl World {
         }
     }
 
+    /// The groups given to [`World::detect_races_of_calls`].
+    pub fn exclusive_groups(&self) -> Vec<Vec<String>> {
+        let all = self.outside.races.as_ref().and_then(|r| r.exclusive.as_ref());
+        all.map_or(vec![], |e| e.groups.clone())
+    }
+
     /// The methods and classes whose calls count.
     pub(super) fn exclusive_calls(&self) -> Vec<String> {
-        let all = self.outside.races.as_ref().and_then(|r| r.exclusive.as_ref());
-        all.map_or(vec![], |e| e.groups.concat())
+        self.exclusive_groups().concat()
     }
 
     pub(crate) fn counts_calls(&self) -> bool {

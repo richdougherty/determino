@@ -1,4 +1,4 @@
-"""A run for each call of a method, in which that one call does nothing, or is made twice."""
+"""A run for each time a thread reaches a point, with something done to the thread there: its call does nothing, or is made twice."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional
@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from ._world import World
 
 
-class AlteredCall(NamedTuple):
-    """A run in which one call was skipped or made twice, and its outcome: an entry of `AlteredCalls.runs`.
+class AlteredHit(NamedTuple):
+    """A run in which something was done to a thread at a point, such as one call skipped, and its outcome: an entry of `AlteredHits.runs`.
 
     number: which time the point was reached in the run without a change, from 1, as `World.trace` counts.
     thread: the name of the thread, if it has one.
@@ -30,27 +30,27 @@ class AlteredCall(NamedTuple):
         return f"hit {self.number}, {self.thread or 'a thread'} at {self.location}{_in_brackets(self.shown)}: {self.outcome!r}"
 
 
-class AlteredCalls(Compared[AlteredCall]):
-    """The results of `World.each_skipped_call` and `World.each_repeated_call`: `baseline`, the outcome without a change; `runs`, one for
-    each call; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones."""
+class AlteredHits(Compared[AlteredHit]):
+    """The results of `World.each_altered_hit`, `World.each_skipped_call` and `World.each_repeated_call`: `baseline`, the outcome without a change; `runs`, one for
+    each hit; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones."""
 
-    def __init__(self, baseline: object, runs: list[AlteredCall], cut: bool, how: str):
+    def __init__(self, baseline: object, runs: list[AlteredHit], cut: bool, how: str):
         super().__init__(baseline, runs)
         #: Whether the point was reached more often than `most`, so that later times were not tried.
         self.cut = cut
         self._how = how
 
     def __str__(self) -> str:
-        lines = [f"{len(self.runs)} run{'s' * (len(self.runs) != 1)} with one call {self._how}, {self._differ()}"
+        lines = [f"{len(self.runs)} run{'s' * (len(self.runs) != 1)} with one {self._how}, {self._differ()}"
                  + (", and the point was reached more often than was tried (most)" if self.cut else "")]
         return "\n".join(lines + [f"  {run}" for run in self.different])
 
 
-def each_altered_call(world: World, sweep: Sweep, outcome: Callable[[World], object], how: str,
-                      alters: Callable[[Thread], None]) -> AlteredCalls:
-    def altered(copy: World, thread: Thread, shown: object, *where: Any) -> AlteredCall:
+def each_altered_hit(world: World, sweep: Sweep, outcome: Callable[[World], object], how: str,
+                     alters: Callable[[Thread], object]) -> AlteredHits:
+    def altered(copy: World, thread: Thread, shown: object, *where: Any) -> AlteredHit:
         alters(thread)
-        return AlteredCall(*where, came_to(lambda: outcome(copy)), shown)
+        return AlteredHit(*where, came_to(lambda: outcome(copy)), shown)
 
     baseline = came_to(lambda: outcome(world.copy()))
-    return AlteredCalls(baseline, *_each_hit(world, sweep, altered), how)
+    return AlteredHits(baseline, *_each_hit(world, sweep, altered), how)

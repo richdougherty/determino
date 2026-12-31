@@ -5,9 +5,10 @@
 //! It is looked for where a value is meant for several threads: where all its accesses are volatile or under one lock. What the
 //! store has to do with the load isn't looked at; a thread that loads again before it stores counts from there.
 
+use super::notes::{Few, Note};
 use super::races::{Access, At, Clock};
 use crate::world::World;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 /// Two accesses of one thread, and a store of another that can come between them.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -29,11 +30,16 @@ struct Value {
     /// The number of the object that it is in: another one can come to be at its address.
     object: i64,
     /// The last load of each thread that has not stored since.
-    loaded: HashMap<usize, Access>,
-    /// The last of each place in the code: a load, and the store after it.
-    updates: BTreeMap<(By, By), (Access, Access)>,
-    stores: BTreeMap<By, Access>,
+    loaded: Few<Note>,
+    /// The last of each place in the code: a load, and the store after it. In the order of the places.
+    updates: Vec<(Note, Note)>,
+    /// The last of each place in the code.
+    stores: Few<Note>,
 }
+
+/// There is one for each value that was ever under a lock.
+#[cfg(test)]
+pub(super) const VALUE: usize = size_of::<Value>();
 
 #[derive(Clone, Debug, Default)]
 pub struct Updates(BTreeMap<(At, u8), Value>);
@@ -48,7 +54,7 @@ fn is_before(a: &Access, b: &Access) -> bool {
 }
 
 impl Updates {
-    pub(super) fn note(&mut self, at: At, size: u8, object: i64, a: &Access) {
+    pub(super) fn note(&mut self, at: At, size: u8, object: i64, a: Note) {
         // A value that is neither volatile nor under a lock races, if anything.
         if a.is_plain && a.held.is_empty() || a.initializes {
             return;
@@ -58,14 +64,23 @@ impl Updates {
             *value = Value { object, ..Default::default() };
         }
         if !a.stores {
-            value.loaded.insert(a.thread, a.clone());
+            let thread = a.thread;
+            value.loaded.replace(a, |l| l.thread == thread);
             return;
         }
         // A compare-and-swap looks once more by itself.
-        if let Some(load) = value.loaded.remove(&a.thread).filter(|_| !a.loads) {
-            value.updates.insert((by(&load), by(a)), (load, a.clone()));
+        if let Some(load) = value.loaded.take(|l| l.thread == a.thread).filter(|_| !a.loads) {
+            let new = (load, a.clone());
+            match value.updates.binary_search_by_key(&(by(&new.0), by(&new.1)), |u| (by(&u.0), by(&u.1))) {
+                Ok(n) => value.updates[n] = new,
+                Err(n) => {
+                    value.updates.reserve_exact(1);
+                    value.updates.insert(n, new);
+                }
+            }
         }
-        value.stores.insert(by(a), a.clone());
+        let place = by(&a);
+        value.stores.replace(a, |s| by(s) == place);
     }
 
     /// Drops the values of objects that are gone, but for those that have an update to tell of.
@@ -98,16 +113,16 @@ impl World {
                 let place = a.origin.place;
                 a.own.is_none() || place.is_none_or(|p| process.races_on_purpose(p.0) && !process.is_atomic(p.0))
             };
-            for (load, store) in value.updates.values().filter(|u| !quiet(&u.0) && !quiet(&u.1)) {
-                let others = value.stores.values().filter(|o| !quiet(o) && can_be_lost(load, store, o));
-                let Some(other) = others.min_by_key(|o| o.origin.step) else { continue };
+            for (load, store) in value.updates.iter().filter(|u| !quiet(&u.0) && !quiet(&u.1)) {
+                let others = value.stores.iter().filter(|o| !quiet(o) && can_be_lost(load, store, o));
+                let Some(other) = others.min_by_key(|o| o.step) else { continue };
                 let places = |u: &LostUpdate| (u.load.own, u.store.own);
                 let new = LostUpdate {
                     of: at.0,
                     name: process.place(at.1),
-                    load: load.clone(),
-                    store: store.clone(),
-                    other: other.clone(),
+                    load: load.access(),
+                    store: store.access(),
+                    other: other.access(),
                 };
                 if !found.iter().any(|u| u.of == new.of && places(u) == places(&new)) {
                     found.push(new);
