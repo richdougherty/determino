@@ -78,10 +78,17 @@ pub(crate) fn types_seen_by(loader: u32, descriptor: &str) -> String {
 }
 
 /// The name of the class for a lambda that stands in this one: as other hidden ones have it, with a number for HotSpot's
-/// address.
-pub(crate) fn lambda_in(class: &str, number: usize) -> String {
+/// address. `which`: the one that JDK 17 counts, `$3`, or nothing.
+pub(crate) fn lambda_in(class: &str, which: &str, number: usize) -> String {
     let (name, loader) = class.split_at(class.find("//").unwrap_or(class.len()));
-    format!("{}{loader}", hidden_name(&format!("{name}$$Lambda"), number))
+    format!("{}{loader}", hidden_name(&format!("{name}$$Lambda{which}"), number))
+}
+
+/// What is before and after the mark of a lambda in the name of its class.
+fn around_lambda(name: &str) -> Option<(&str, &str)> {
+    let (class, rest) = name.split_once("$$Lambda")?;
+    let which = rest.strip_prefix('$').map_or(rest, |r| r.trim_start_matches(|c: char| c.is_ascii_digit()));
+    which.strip_prefix('+').map(|rest| (class, rest))
 }
 
 /// HotSpot has an address there.
@@ -90,12 +97,12 @@ pub(crate) fn hidden_name(class: &str, number: usize) -> String {
 }
 
 pub fn is_lambda(name: &str) -> bool {
-    name.contains("$$Lambda+")
+    around_lambda(name).is_some()
 }
 
 /// The class that a lambda's stands in; of any other class itself.
 pub(crate) fn stands_in(name: &str) -> String {
-    let Some((class, rest)) = name.split_once("$$Lambda+") else { return name.into() };
+    let Some((class, rest)) = around_lambda(name) else { return name.into() };
     format!("{class}{}", rest.find("//").map_or("", |at| &rest[at..]))
 }
 
@@ -1058,8 +1065,9 @@ mod tests {
     #[test]
     fn a_lambda_stands_in_a_class_of_the_same_loader() {
         for class in ["jdk/internal/util/Own//1", "Main"] {
-            assert_eq!(stands_in(&lambda_in(class, 7)), class);
-            assert_eq!(package(&lambda_in(class, 7)), package(class));
+            assert_eq!(stands_in(&lambda_in(class, "", 7)), class);
+            assert_eq!(package(&lambda_in(class, "$12", 7)), package(class));
+            assert_eq!(stands_in(&lambda_in(class, "$12", 7)), class);
         }
     }
 }

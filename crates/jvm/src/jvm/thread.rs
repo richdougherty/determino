@@ -16,6 +16,7 @@ use crate::jvm::mains::MainOf;
 use crate::jvm::modules::Told;
 use crate::jvm::native::beans::SAYS_WHAT_WAS_NULL;
 use crate::jvm::native::sys::Left;
+use crate::jvm::native::values::IDENTITY;
 use crate::jvm::native_memory::Site;
 use crate::jvm::slots::Slots;
 use crate::jvm::*;
@@ -188,8 +189,15 @@ pub enum Stage {
 /// A name that is still to be told, and on Windows what `Stat` would say of it.
 pub(crate) type Listed = (String, Vec<i64>);
 
-/// The JDK's before the program's.
-const PLACES: [&str; 2] = ["/jdk/", "/app/"];
+/// The JDK's before the program's, and before all, where there are value classes, the JDK's that are such.
+const PLACES: [&str; 3] = ["/jdk/META-INF/preview/", "/jdk/", "/app/"];
+const THE_PROGRAMS: usize = 2;
+
+impl Loading {
+    fn place(&self, jvm: &Jvm) -> usize {
+        self.place.max(!jvm.has_values() as usize)
+    }
+}
 
 /// Plain loads and stores that a thread does between its own instructions, where there is but one way to do them.
 pub trait AtOnce {
@@ -268,7 +276,7 @@ pub(super) fn null<T>() -> Result<T, Trouble> {
 /// An access past the end of a mapped file.
 fn fault(jvm: &Jvm, stores: bool) -> Trouble {
     let text = match jvm.flavour {
-        Flavour::HotSpot => Some(jvm.version.fault()),
+        Flavour::HotSpot => Some(jvm.version.fault),
         Flavour::OpenJ9 => (!stores).then_some("SIGBUS"),
     };
     Trouble::Throw("java/lang/InternalError", text.map(Into::into))
@@ -489,7 +497,7 @@ impl Thread {
                 return Ok(match stage {
                     Stage::Open => {
                         let l = classes.last().expect("one to load");
-                        let path = format!("{}{}.class", PLACES[l.place], l.name);
+                        let path = format!("{}{}.class", PLACES[l.place(jvm)], l.name);
                         Request::Open { path: Bytes::Own(path.into_bytes()), flags: 0, mode: 0 }
                     }
                     Stage::Read(fd) => Request::Read { fd: *fd, max: 1 << 24, at: None },
@@ -959,7 +967,7 @@ impl Thread {
     }
 
     fn fences_returns(&self, jvm: &Jvm) -> bool {
-        jvm.returns_behind_stores && self.runs(jvm) == crate::memory::hotspot::Runs::Interpreter
+        jvm.returns_behind_stores && self.runs(jvm) != crate::memory::hotspot::Runs::Compiled
     }
 
     fn load(&mut self, name: String) {
@@ -1630,7 +1638,7 @@ impl Thread {
         const LARGE: i64 = 2_621_440;
         let size = each.size() as i64;
         let streams = by > 0
-            && jvm.version.0 >= 25
+            && jvm.version.streams_large_copies
             && n * size >= LARGE
             && first * size >= 64
             && (n - last - 1) * size >= 320
@@ -2167,7 +2175,7 @@ impl Thread {
             }
             Ins::CarriesThread => {
                 self.current = self.pop();
-                self.lends = jvm.version.threads_own_monitors() && self.current != self.object;
+                self.lends = jvm.version.threads_own_monitors && self.current != self.object;
             }
             Ins::Refusal => {
                 let why = self.refusal(jvm);
@@ -2368,8 +2376,17 @@ impl Thread {
             }
             Ins::Modifiers => {
                 let c = &jvm.classes[jvm.mirrored(self.pop())? as usize];
-                let of = c.file.as_ref().map(|f| f.inner_flags.unwrap_or(f.flags));
-                let is_hidden = c.is_hidden();
+                // With values among the classes this flag says that the objects have identity.
+                let identity = if jvm.has_values() { IDENTITY } else { 0 };
+                let of = c.file.as_ref().map(|f| {
+                    let flags = f.inner_flags.unwrap_or(f.flags) & !IDENTITY;
+                    if f.is_of_values() || f.flags & 0x200 != 0 {
+                        flags
+                    } else {
+                        flags | identity
+                    }
+                });
+                let (is_hidden, is_array) = (c.is_hidden(), c.name.starts_with('['));
                 // An array's is as open as the class of what it holds in the end.
                 let holds = match c.name.trim_start_matches('[') {
                     of if of.len() > 1 && of.len() < c.name.len() => Some(class_in(of).to_string()),
@@ -2383,7 +2400,8 @@ impl Thread {
                 };
                 // A lambda's is final and synthetic. Final and abstract, for arrays and primitives.
                 let none = if is_hidden { 0x1010 } else { 0x410 | open.unwrap_or(1) };
-                self.slots.push((of.unwrap_or(none) & !0x20) as i64);
+                let none = if is_array || is_hidden { none | identity } else { none };
+                self.slots.push(of.unwrap_or(none) as i64);
             }
             Ins::EnumConstants => {
                 let c = jvm.mirrored(self.pop())?;
@@ -3342,8 +3360,8 @@ impl Thread {
         let l = classes.last_mut().expect("one to load");
         let stage = match stage {
             Stage::Open => match answer {
-                Answer::Error(_) if l.place + 1 < PLACES.len() && !jvm.java_loads => {
-                    l.place += 1;
+                Answer::Error(_) if l.place(jvm) + 1 < if jvm.java_loads { THE_PROGRAMS } else { PLACES.len() } => {
+                    l.place = l.place(jvm) + 1;
                     Stage::Open
                 }
                 Answer::Error(_) if jvm.for_boot.contains_key(&l.name) => {
@@ -3383,7 +3401,7 @@ impl Thread {
                     }
                 };
                 jvm.keeps_original(&file.name, 0, bytes);
-                if l.place > 0 {
+                if l.place == THE_PROGRAMS {
                     file.not_the_jdks();
                 }
                 l.file = Some(Arc::new(file));
@@ -3429,7 +3447,7 @@ impl Thread {
     /// Agents may change a class before it is defined. If they are to be asked first, all comes again after that.
     fn asks_about(&mut self, jvm: &mut Jvm, t: u32, l: &mut Loading) -> Result<(), Trouble> {
         let file = l.file.clone().expect("read");
-        if l.place > 0 || jvm.agents.is_empty() {
+        if l.place == THE_PROGRAMS || jvm.agents.is_empty() {
             return Ok(());
         }
         match jvm.answered_for(t, &l.name, file) {

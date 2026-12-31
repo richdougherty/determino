@@ -75,7 +75,7 @@ what = "Packages: PyPI, Maven Central, crates.io"
 "17" = "part: for Linux, where 112 programs with libraries print the same as on a real one; memory models and compilers as in 21. [More](reference/emulated/jvm.md#jdk-17)"
 "21" = "done"
 "25" = "done"
-"26 and later" = "todo"
+"28 (early access)" = "part: the build 28-ea+29 on Linux, with value classes in interpreted code. [More](reference/emulated/jvm.md#jdk-28-early-access)"
 
 [areas."Processors and memory models"]
 about = "See [memory](reference/emulated/memory.md)."
@@ -115,7 +115,7 @@ about = "JVM implementations whose behaviour is emulated where Java leaves it op
 "Custom class loaders" = "done"
 "Reflection, method handles, VarHandle, proxies" = "done"
 "Helpful NullPointerException messages" = "done"
-"Preview features (`--enable-preview`)" = "part: compared with a real JVM: on JDK 21, string templates, unnamed variables, structured concurrency, and scoped values; on JDK 25, structured concurrency, stable values, and primitive types in patterns"
+"Preview features (`--enable-preview`)" = "part: compared with a real JVM: on JDK 21, string templates, unnamed variables, structured concurrency, and scoped values; on JDK 25, structured concurrency, stable values, primitive types in patterns; on JDK 28, value classes in interpreted code"
 
 [areas."Threads"]
 about = "See [the JVM](reference/emulated/jvm.md)."

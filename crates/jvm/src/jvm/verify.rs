@@ -94,6 +94,12 @@ enum Wants {
     Reference,
 }
 
+/// The flag of a field that is set before the constructor above is called, in a class file that may have such.
+const STRICT: u16 = 0x800;
+/// The kind of a frame that lists strict fields.
+const EARLY: u8 = 246;
+const AFTER_EARLY: &str = "Early larval frame must be followed by a base frame";
+
 #[derive(Clone, PartialEq, Eq)]
 struct Frame {
     locals: Vec<V>,
@@ -102,6 +108,9 @@ struct Frame {
     stack: Vec<V>,
     /// `this` isn't made yet.
     unmade: bool,
+    /// The strict fields of `this`, as `name:descriptor`, that the constructor hasn't set, and has to before it calls the
+    /// one above.
+    unset: Vec<String>,
 }
 
 impl V {
@@ -369,6 +378,8 @@ impl Checker<'_> {
             // An unmade one is only itself.
             self.fits(*v, *t, false, says)
         }) && (to.unmade || !f.unmade)
+            // More fields may be left to set there, and none forgotten.
+            && f.unset.iter().all(|n| to.unset.contains(n))
     }
 
     fn jumps(&mut self, f: &Frame, by: i32) -> Goes {
@@ -405,11 +416,14 @@ impl Checker<'_> {
     }
 
     fn first(&mut self, m: &Member, code: &Code) -> Goes<Frame> {
-        let mut f = Frame { locals: vec![], count: 0, stack: vec![], unmade: false };
+        let mut f = Frame { locals: vec![], count: 0, stack: vec![], unmade: false, unset: vec![] };
         if m.flags & 8 == 0 {
             f.unmade = m.name == INIT && self.this != OBJECT;
             let this = self.itself();
             f.locals.push(if f.unmade { V::This } else { this });
+            if f.unmade {
+                f.unset = self.strict_fields();
+            }
         }
         for d in types(&m.descriptor).0 {
             let v = self.typed(d);
@@ -439,7 +453,17 @@ impl Checker<'_> {
         let mut f = first.clone();
         let mut next = 0;
         for _ in 0..r.u2().map_err(short)? {
-            let kind = r.take(1).map_err(short)?[0];
+            let mut kind = r.take(1).map_err(short)?[0];
+            // One before the call of the constructor above, with the strict fields that aren't set yet, holds another. One
+            // without such a list has that of the frame before it.
+            let lists = kind == EARLY && self.file.has_strict_fields();
+            if lists {
+                f.unset = self.reads_unset(first, r)?;
+                kind = r.take(1).map_err(|_| AFTER_EARLY.to_string())?[0];
+                if kind == EARLY {
+                    return wrong(AFTER_EARLY);
+                }
+            }
             let delta = match kind {
                 0..=127 => kind & 63,
                 128..=246 => return wrong(""),
@@ -475,6 +499,12 @@ impl Checker<'_> {
             if kind >= 252 {
                 f.count = f.locals.len();
             }
+            if !f.unmade {
+                if lists {
+                    return wrong("Cannot have uninitialized strict fields without an uninitializedThis");
+                }
+                f.unset.clear();
+            }
             if f.count > code.locals as usize || f.stack.len() > self.stack {
                 return wrong("StackMapTable error: too many");
             }
@@ -491,6 +521,33 @@ impl Checker<'_> {
         } else {
             wrong("StackMapTable error: wrong attribute size")
         }
+    }
+
+    fn reads_unset(&mut self, first: &Frame, r: &mut In) -> Goes<Vec<String>> {
+        let short = |_| String::new();
+        let mut out = Vec::new();
+        for _ in 0..r.u2().map_err(short)? {
+            let i = r.u2().map_err(short)?;
+            let named = self.file.pair(i).and_then(|(name, d)| Ok((self.file.text(name)?, self.file.text(d)?)));
+            let Ok((name, d)) = named else {
+                return wrong(format!("Invalid constant pool index in early larval frame: {i}"));
+            };
+            let field = format!("{name}:{d}");
+            if !first.unset.contains(&field) {
+                return wrong(format!("Strict fields not a subset of initial strict instance fields: {field}"));
+            }
+            out.push(field);
+        }
+        Ok(out)
+    }
+
+    /// The fields that an object has to have before the constructor above is called.
+    fn strict_fields(&self) -> Vec<String> {
+        if !self.file.has_strict_fields() {
+            return vec![];
+        }
+        let strict = |m: &&Member| m.flags & (STRICT | 8) == STRICT;
+        self.file.fields.iter().filter(strict).map(|m| format!("{}:{}", m.name, m.descriptor)).collect()
     }
 
     fn reads_types(&mut self, r: &mut In, n: usize) -> Goes<Vec<V>> {
@@ -909,9 +966,16 @@ impl Checker<'_> {
                 let Some(mut on) = f.stack.pop() else { return wrong(UNDERFLOW) };
                 let this = self.itself();
                 let own = |m: &Member| m.name == name && plain(&m.descriptor) == plain(d);
-                if on == V::This && class == this && file.fields.iter().any(own) {
+                let field = file.fields.iter().find(|m| own(m)).filter(|_| class == this);
+                let is_strict = field.is_some_and(|m| m.flags & STRICT != 0) && file.has_strict_fields();
+                if on == V::This && field.is_some() {
                     // A constructor may set its own before it calls the one above.
                     on = this;
+                    if is_strict {
+                        f.unset.retain(|n| *n != format!("{name}:{d}"));
+                    }
+                } else if is_strict && field.is_some_and(|m| m.flags & 0x10 != 0) {
+                    return wrong("Illegal use of putfield on a strict field");
                 }
                 const SAYS: &str = "Bad type on operand stack in putfield";
                 if !self.fits(on, class, false, SAYS) {
@@ -1016,9 +1080,16 @@ impl Checker<'_> {
                 if class != this && self.name(class) != plain(&self.file.super_name) {
                     return wrong("Bad <init> method call");
                 }
+                if class != this && !f.unset.is_empty() {
+                    let (n, of) = (f.unset.len(), plain(&self.file.name));
+                    return wrong(format!(
+                        "All strict fields must be initialized before super(): {n} field(s) in {of}"
+                    ));
+                }
                 // For who catches what it throws it is not made.
                 self.throws(f, code, true)?;
                 f.unmade = false;
+                f.unset.clear();
                 this
             }
             V::New(at) => {

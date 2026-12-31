@@ -253,7 +253,7 @@ impl Jvm {
         // How many there are: local 2.
         code.add(&[Const(0), SetLocal(2), Local(1), If(self::If::Eq, label(2)), Local(1), Length, SetLocal(2)]).mark(2);
         code.add(&[Local(2), Const(takes.len() as i64), IfTwo(self::If::Eq, label(3))]);
-        if self.version.is_earlier() {
+        if !self.version.counts_wrong_arguments {
             code.add(&[Call(self.thrower(ILLEGAL, Some("wrong number of arguments".into())))]);
         }
         code.add(&[
@@ -537,6 +537,7 @@ impl Jvm {
                 }
                 code
             }
+            (About::FieldMap, _) => self.field_map(c),
             (About::HasInitializer, f) => {
                 let has = f.as_ref().is_some_and(|f| f.methods.iter().any(|m| m.name == "<clinit>"));
                 vec![Const(has as i64)]

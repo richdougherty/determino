@@ -99,6 +99,15 @@ fn objects_kept_in_a_stream_give_a_real_jvms_output() {
     assert_eq!(w.console(0), include_str!("../guests/Kept.expected"));
 }
 
+/// Of classes, fields and methods, in class files of several versions.
+#[test]
+fn a_class_file_whose_flags_contradict_each_other_is_refused_as_by_hotspot() {
+    let mut w = java("ClassFlags", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/ClassFlags.expected"));
+    on_25("ClassFlags", include_str!("../guests/ClassFlags.expected"));
+}
+
 #[test]
 fn hashes_orders_and_random_bytes_are_the_same_for_a_seed_and_others_for_another() {
     let run = |seed| {
@@ -283,6 +292,21 @@ fn a_jdk_25_beside_a_21_each_lays_out_objects_as_its_own_jvm_does() {
 }
 
 #[test]
+fn an_object_has_a_header_of_8_bytes_on_a_jdk_25_that_is_asked_for_compact_ones() {
+    const OPTION: &str = "-XX:+UseCompactObjectHeaders";
+    let Some(mut m) = new_25(Memory::plain(), "Layout") else { return };
+    m.add_option(OPTION).unwrap();
+    let mut w = World::default();
+    w.add(started(m).unwrap());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/on25/Layout.compact.expected"));
+    // A JDK 21 has no such option.
+    let home = std::env::var("JAVA_HOME").unwrap();
+    let Some(mut m) = new_with(&home, Memory::plain(), "Layout") else { return };
+    assert!(m.add_option(OPTION).is_err());
+}
+
+#[test]
 fn a_jdk_25s_files_stack_walks_and_references_give_a_real_jvms_output() {
     on_25("Odd", include_str!("../guests/Odd.expected"));
     on_25("Edges", include_str!("../guests/on25/Edges.expected"));
@@ -361,6 +385,16 @@ fn what_libraries_ask_of_class_files_and_of_the_process_is_answered_as_a_real_jv
     let all = w.console(0);
     let without: Vec<_> = all.lines().filter(|l| !l.is_empty() && !l.starts_with("WARNING: ")).collect();
     assert_eq!(without.join("\n") + "\n", EXPECTED);
+}
+
+/// The parallel collector sizes the heap by the time that it takes, and has no usual share to keep free.
+#[test]
+fn options_are_told_by_version_and_collector() {
+    let mut w = java("Ratios", Memory::plain());
+    w.machines[0].add_option("-XX:+UseParallelGC").unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Ratios.expected"));
+    on_25("Ratios", include_str!("../guests/on25/Ratios.expected"));
 }
 
 /// The expected lines are a real JVM's, of 21 and of 25, started with `-Djfr.unsupported.vm=true`: what the JDK does itself

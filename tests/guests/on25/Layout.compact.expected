@@ -1,0 +1,24 @@
+Layout$A a=8
+Layout$B b=16 c=10
+Layout$C o=28 i=12 z=9 ch=24
+Layout$D d=32 q=26 r=27 f=48 alone=40
+java.lang.String value=16 coder=12 hash=8 hashIsZero=13
+java.lang.Class classRedefinedCount=24 cachedConstructor=40 classValueMap=100
+java.lang.ClassLoader parent=20 defaultAssertionStatus=16
+java.lang.Thread eetop=8 tid=16 name=56 interrupted=54 threadLocalRandomSeed=24 threadLocalRandomProbe=40
+java.util.TimerThread newTasksMayBeScheduled=112 queue=108
+java.util.concurrent.atomic.Striped64$Cell value=136
+java.util.concurrent.ForkJoinPool runState=8 container=64 ctl=216 parallelism=224
+java.util.concurrent.SubmissionPublisher$BufferedSubscription timeout=136 head=144 nextRetry=188 demand=320 waiting=328
+java.util.concurrent.ConcurrentHashMap table=16 baseCount=40 sizeCtl=48 keySet=28
+java.lang.VirtualThread state=152 parkPermit=156 carrierThread=128
+[Z from 12 by 1
+[B from 12 by 1
+[C from 12 by 2
+[S from 12 by 2
+[I from 12 by 4
+[F from 12 by 4
+[J from 16 by 8
+[D from 16 by 8
+[Ljava.lang.Object; from 12 by 4
+[[I from 12 by 4

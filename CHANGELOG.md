@@ -1,5 +1,13 @@
 # Changes
 
+## 0.112.0, 1 January 2027
+
+- **JDK 28, early access:** build 28-ea+29 [runs](docs/reference/emulated/jvm.md#jdk-28-early-access), with its object layouts and memory access instructions. With `--enable-preview`, it supports [value classes](docs/reference/emulated/jvm.md#jdk-28-early-access) in interpreted code.
+- A class file whose flags contradict each other, such as an abstract final class or a private abstract method, is rejected with the `ClassFormatError` of the chosen JVM. Such a class was defined.
+- `-XX:+UseCompactObjectHeaders` works from JDK 24 onwards: an object header takes 8 bytes instead of 12.
+- `HotSpotDiagnosticMXBean.getVMOption` returns 0 and 100 for `MinHeapFreeRatio` and `MaxHeapFreeRatio` with the parallel collector, as on a real JVM.
+- **JDK 17:** lambda classes have a number, as in `Main$$Lambda$1/0x...`, and `StringCoding.hasNegatives` is an intrinsic. The [differences between JDK 17 and 21](docs/reference/emulated/jvm.md#jdk-17) in HotSpot's barriers and monitors were checked against its sources, and `determino versions` lists them.
+
 ## 0.111.0, 31 December 2026
 
 - **Management beans:** a program can read every attribute of the platform's beans on HotSpot and Semeru, for JDK 21 and 25, including committed virtual memory, OpenJ9's collection times and counts, and OpenJ9's processor usage. The compilation bean is present.

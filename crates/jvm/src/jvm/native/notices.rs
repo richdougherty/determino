@@ -28,7 +28,7 @@ impl Jvm {
     fn runnable_of(&mut self, m: u32) -> i64 {
         const PUBLIC: u16 = 1;
         let [object, runnable] = ["java/lang/Object", "java/lang/Runnable"].map(|c| self.class_names[c]);
-        let name = crate::jvm::loaders::lambda_in("sun/management/MemoryImpl", 0);
+        let name = crate::jvm::loaders::lambda_in("sun/management/MemoryImpl", "", 0);
         let k = self.class(&name, 0, Some(object), vec![runnable], vec![], vec![], None);
         (self.methods[m as usize].class, self.methods[m as usize].flags) = (k, PUBLIC);
         let s = self.selector("run()V");

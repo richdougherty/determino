@@ -230,7 +230,7 @@ pub struct Codes {
 impl Codes {
     fn of(&self, thread: u32) -> Code {
         let own = self.by_thread.as_ref().and_then(|b| b.get(thread as usize));
-        Code { runs: own.copied().unwrap_or(self.all.runs), ..self.all }
+        self.all.when(own.copied().unwrap_or(self.all.runs))
     }
 }
 

@@ -1,0 +1,25 @@
+an empty one: defined true, made true
+without previews: defined false, made true
+with identity: defined false, made true
+neither final nor abstract: java.lang.ClassFormatError: [Illegal class modifiers in class V: 0x1]
+abstract: java.lang.InstantiationException: [null]
+over one with identity: java.lang.IncompatibleClassChangeError: [Value type V has an identity type as supertype]
+over an abstract one with identity: java.lang.IncompatibleClassChangeError: [Value type V has an identity type as supertype]
+over an abstract one: defined true, made true
+field strict and final: defined true, made true
+field not strict: java.lang.ClassFormatError: [Illegal field modifiers (value class fields must be either non-static final and strict, or static) in class V: 0x10]
+field not final: java.lang.ClassFormatError: [Illegal field modifiers (value class fields must be either non-static final and strict, or static) in class V: 0x800]
+field strict in one with identity: defined false, made true
+field strict without previews: defined false, made true
+strict and not final: defined false, made true
+strict and volatile: defined false, made true
+static: defined true, made true
+never set: java.lang.VerifyError: [All strict fields must be initialized before super(): 1 field(s) in V]
+set after: java.lang.VerifyError: [All strict fields must be initialized before super(): 1 field(s) in V]
+set twice: java.lang.VerifyError: [Illegal use of putfield on a strict field]
+synchronized: java.lang.ClassFormatError: [Method m in class V (not an identity class) has illegal modifiers: 0x21]
+synchronized and static: defined true, made true
+synchronized, abstract: java.lang.ClassFormatError: [Method m in class V (not an identity class) has illegal modifiers: 0x21]
+interface with identity: java.lang.ClassFormatError: [Illegal class modifiers in class V: 0x621]
+interface: java.lang.NoSuchMethodException: [V.<init>()]
+holds itself: defined true, made true

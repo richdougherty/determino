@@ -1,0 +1,6 @@
+MinHeapFreeRatio=0, DEFAULT, can be set
+MaxHeapFreeRatio=100, DEFAULT, can be set
+VM option "FullGCHeapDumpLimit" does not exist
+VM option "ZGCIntensity" does not exist
+UseCompressedClassPointers=true, DEFAULT, fixed
+VM option "UseCompactObjectHeaders" does not exist

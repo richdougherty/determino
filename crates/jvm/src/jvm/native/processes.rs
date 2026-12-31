@@ -74,7 +74,7 @@ impl Jvm {
 
     /// Throws an IOException with these words, the error's number and what it is called.
     fn throw_start(&mut self, words: &str) -> u32 {
-        if self.version.is_earlier() {
+        if self.version.tells_a_failed_start_in_short {
             return self.throw_told("error=", ", ", "");
         }
         self.throw_told(&format!("{words}, error: "), " (", ") ")
@@ -126,7 +126,7 @@ impl Jvm {
             }
             "isProcessAlive(J)Z" => {
                 begun(&mut code, label(0));
-                if !self.version.is_later() {
+                if self.version.asks_whether_a_process_runs {
                     code.add(&number).add(&status).add(&[Const(RUNS), IfTwo(self::If::Eq, label(0))]);
                 }
                 code.add(&[Const(0), ReturnValue]).mark(0).add(&[Const(1), ReturnValue]).end()

@@ -6,7 +6,7 @@
 
 | | ✅ done | 🟡 in part | ⬜ not started | ❔ not tried | ➖ out of scope |
 |---|---|---|---|---|---|
-| [Java versions](#java-versions) | 2 | 1 | 3 |  |  |
+| [Java versions](#java-versions) | 2 | 2 | 2 |  |  |
 | [Processors and memory models](#processors-and-memory-models) | 7 | 2 | 1 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 126 |  |  |  |  |
@@ -57,7 +57,7 @@ In this order, as planned today.
 | 🟡 | 17 | for Linux, where 112 programs with libraries print the same as on a real one; memory models and compilers as in 21. [More](reference/emulated/jvm.md#jdk-17) |
 | ✅ | 21 |  |
 | ✅ | 25 |  |
-| ⬜ | 26 and later |  |
+| 🟡 | 28 (early access) | the build 28-ea+29 on Linux, with value classes in interpreted code. [More](reference/emulated/jvm.md#jdk-28-early-access) |
 
 ## Processors and memory models
 
@@ -112,7 +112,7 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | ✅ | Custom class loaders |  |
 | ✅ | Reflection, method handles, VarHandle, proxies |  |
 | ✅ | Helpful NullPointerException messages |  |
-| 🟡 | Preview features (`--enable-preview`) | compared with a real JVM: on JDK 21, string templates, unnamed variables, structured concurrency, and scoped values; on JDK 25, structured concurrency, stable values, and primitive types in patterns |
+| 🟡 | Preview features (`--enable-preview`) | compared with a real JVM: on JDK 21, string templates, unnamed variables, structured concurrency, and scoped values; on JDK 25, structured concurrency, stable values, primitive types in patterns; on JDK 28, value classes in interpreted code |
 
 ## Threads
 

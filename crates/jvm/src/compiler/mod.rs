@@ -906,6 +906,11 @@ impl Jvm {
 
     /// Whether there is anything to compile, whose instructions are then there.
     fn can_compile(&mut self, method: u32, entry: u32) -> Result<(), Stop> {
+        if self.has_values() {
+            return stop(
+                "compiled code on this JDK with --enable-preview, where classes may be of values, isn't modelled",
+            );
+        }
         let Some(m) = self.methods.get(method as usize) else { return stop("a compile of a method that isn't there") };
         // One without a library has an instruction all the same, which throws.
         let is_native = m.flags & NATIVE != 0;
@@ -1180,10 +1185,10 @@ impl Thread {
             let is_within = is_openj9 && within.iter().any(|w| m.name.starts_with(w));
             m.member.is_some() && !m.bytecode.is_empty() && !is_within
         };
-        match self.frames.iter().rev().find(is_own) {
-            // C1 puts its barriers where the interpreter has them.
-            Some(f) if jvm.compiled.get(&f.method).is_some_and(|c| !c.is_quick) => Runs::Compiled,
-            _ => Runs::Interpreter,
+        match self.frames.iter().rev().find(is_own).and_then(|f| jvm.compiled.get(&f.method)) {
+            Some(c) if c.is_quick => Runs::Quick,
+            Some(_) => Runs::Compiled,
+            None => Runs::Interpreter,
         }
     }
 

@@ -29,6 +29,18 @@ for version in 17 21 25; do
     esac
   done
 done
+# The next JDK, in the one build that the tests know. It can be downloaded for some months only; without it they are left out.
+at=$1/linux-28
+if [ ! -d "$at" ] && curl -fsSL --retry 5 -o "$at.archive" \
+  "https://download.java.net/java/early_access/jdk28/29/GPL/openjdk-28-ea+29_linux-x64_bin.tar.gz"; then
+  mkdir "$at"
+  tar xz --exclude '*/legal' -C "$at" < "$at.archive"
+  rm "$at.archive"
+fi
+if [ -d "$at" ]; then
+  modules=$(find "$at" -path '*/lib/modules')
+  echo "JDK28=${modules%/lib/modules}"
+fi
 # Adoptium has none for 32 bits. BellSoft's stay where they are.
 at=$1/linux32-21
 if [ ! -d "$at" ]; then

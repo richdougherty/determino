@@ -169,7 +169,7 @@ impl Thread {
         let own = &self.frames[e.frame as usize + 1..self.frames.len() - 1];
         if e.pins > 0 {
             2
-        } else if self.held > e.held && !jvm.version.threads_own_monitors() {
+        } else if self.held > e.held && !jvm.version.threads_own_monitors {
             4
         } else if own.iter().any(|f| is_native(&jvm.methods[f.method as usize])) {
             3
@@ -181,7 +181,7 @@ impl Thread {
     /// The virtual thread that it carries can leave it, for a monitor's sake.
     pub(crate) fn may_leave(&self, jvm: &Jvm) -> bool {
         let is_virtual = self.entries.last().is_some_and(|e| e.is_virtual);
-        is_virtual && jvm.version.threads_own_monitors() && self.refusal(jvm) == 0
+        is_virtual && jvm.version.threads_own_monitors && self.refusal(jvm) == 0
     }
 
     pub(crate) fn pin(&mut self, more: bool) -> Result<(), Trouble> {
@@ -515,7 +515,7 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
-        if self.version.frames_are_objects() {
+        if self.version.frames_are_objects {
             let code = self.tells_objects();
             return self.made(name, 5, 12, code);
         }
@@ -568,7 +568,8 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
-        let told = if self.version.is_earlier() { "Ljava/lang/Throwable;" } else { "Ljava/lang/Object;I" };
+        let told =
+            if self.version.fills_traces_from_the_exception { "Ljava/lang/Throwable;" } else { "Ljava/lang/Object;I" };
         let fill = format!("initStackTraceElements([L{ELEMENT};{told})V");
         let fill = match self.is_semeru {
             true => vec![TraceElements],
@@ -583,7 +584,7 @@ impl Jvm {
         code.add(&[Local(4), self.refer(Ref::NewArray(format!("[L{ELEMENT};"))), SetLocal(5), Local(4), SetLocal(6)]);
         code.mark(0).add(&[Local(6), If(Is::Le, label(1)), Inc(6, -1), Local(5), Local(6), new, Dup(1, 0), init]);
         code.add(&[PutElement(Element::Reference), Goto(label(0))]).mark(1);
-        code.add(&[Local(5), Local(3)]).add(if self.version.is_earlier() || self.is_semeru {
+        code.add(&[Local(5), Local(3)]).add(if self.version.fills_traces_from_the_exception || self.is_semeru {
             &[]
         } else {
             &[Local(4)]
@@ -681,6 +682,19 @@ impl Jvm {
                 let mut code = vec![Const(1), array, SetLocal(2), Local(2), Const(0), Local(0)];
                 code.extend([PutElement(Element::Reference), Local(2), Local(1), TraceElements, Return]);
                 code
+            }
+            // From 26 on the JVM answers for a virtual thread too, whatever it does, of one moment.
+            (THREAD, "getStackTrace0") if method.ends_with(")[Ljava/lang/StackTraceElement;") => {
+                let key = self.refer(Ref::New("java/lang/Object".into()));
+                let trace = Call(self.trace_of_thread());
+                let mut code = Code::new(&[key, SetLocal(1), Local(1), Local(0), Snapshot]);
+                code.add(&[Local(1), NextTold, If(Is::Ne, label(0)), Const(0), ReturnValue]).mark(0);
+                // Its status and three objects come first.
+                for _ in 0..4 {
+                    code.add(&[Local(1), NextTold, Pop(1)]);
+                }
+                code.add(&[key, SetLocal(2), Local(2), Local(1), Local(2), TraceTold, Const(-1), trace]);
+                code.add(&[ReturnValue]).end()
             }
             (THREAD, "getStackTrace0") => {
                 // Of a virtual thread: what its carrier is in for it. Null if it has none; then the JDK asks again.

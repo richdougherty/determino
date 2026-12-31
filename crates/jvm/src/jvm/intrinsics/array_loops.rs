@@ -316,6 +316,13 @@ impl Jvm {
         code.mark(0).add(&[Local(2), ReturnValue]).end()
     }
 
+    /// `hasNegatives(bytes, from, length)`, which JDK 17 has for it.
+    pub(crate) fn has_negatives(&mut self) -> Vec<Ins> {
+        let mut code = Code::new(&[Const(0), Local(0), Local(1), Local(1), Local(2), Do(Ty::Int, self::Do::Add)]);
+        code.add(&[Const(NONE), Scan(Scan::Negative), If(self::If::Lt, label(0)), Const(1), ReturnValue]);
+        code.mark(0).add(&[Const(0), ReturnValue]).end()
+    }
+
     /// `indexOfChar(bytes, char, from, to)`, and `indexOf(bytes, length, others, their length, from)`.
     pub(crate) fn index_of(&mut self, method: &str) -> Vec<Ins> {
         if method.contains("indexOfChar") {
@@ -323,7 +330,12 @@ impl Jvm {
             return code.add(&[Const(NONE), Scan(Scan::Find), ReturnValue]).end();
         }
         let (first, end) = (5, 6);
-        let mut code = Code::new(&[Local(2), Const(0), GetElement(Element::Byte), SetLocal(first)]);
+        let mut code = Code::new(&[]);
+        if self.version.searches_for_empty_texts {
+            code.add(&[Local(3), If(self::If::Ne, label(3)), Const(0), ReturnValue]).mark(3);
+            code.add(&[Local(1), Local(4), Do(Ty::Int, self::Do::Sub), Local(3), IfTwo(self::If::Lt, label(1))]);
+        }
+        code.add(&[Local(2), Const(0), GetElement(Element::Byte), SetLocal(first)]);
         code.add(&[Local(1), Local(3), Do(Ty::Int, self::Do::Sub), SetLocal(end), Inc(end, 1)]);
         code.mark(0).add(&[Local(first), Local(0), Local(4), Local(end), Const(NONE), Scan(Scan::Find)]);
         code.add(&[Dup(1, 0), SetLocal(4), If(self::If::Lt, label(1))]);

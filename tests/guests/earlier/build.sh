@@ -7,8 +7,8 @@ java=${JDK17:-/usr/lib/jvm/java-17-openjdk-amd64}
 guests="Digests Formats Handles Hello Kept Lambdas Loaders Locks Owners Paths Reflects States Streams Vars Zips"
 rm -rf classes told
 for g in $guests; do "$java/bin/javac" -nowarn -encoding UTF-8 -g:lines -sourcepath .. -d classes "../$g.java"; done
-"$java/bin/javac" -g:lines -d classes StrictSums.java Naps.java
-for g in $guests StrictSums Naps; do "$java/bin/java" -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp classes "$g" < /dev/null > "$g.expected" 2>&1; done
+"$java/bin/javac" -g:lines -d classes StrictSums.java Naps.java Numbered.java
+for g in $guests StrictSums Naps Numbered; do "$java/bin/java" -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp classes "$g" < /dev/null > "$g.expected" 2>&1; done
 # What a Semeru 17 prints otherwise.
 if [ -n "$SEMERU17" ]; then
   for g in Naps Owners Reflects Vars; do "$SEMERU17/bin/java" -Xdump:none -Dstdout.encoding=UTF-8 -cp classes $g > on-openj9/$g.expected 2>&1; done

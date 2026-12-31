@@ -124,7 +124,7 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     let build = [says("java_runtime_version"), says("VENDOR")];
     let released = jdk.file("release").map(|f| released(&String::from_utf8_lossy(f))).unwrap_or_default();
     let is_semeru = jdk.is_semeru();
-    if is_semeru && !matches!(version, version::Version(17 | 21) | version::Version(25)) {
+    if is_semeru && !version.knows_semerus {
         return Err(format!("OpenJ9 class library requires JDK 17, 21 or 25, got {version}"));
     }
     jvm.is_semeru = is_semeru;

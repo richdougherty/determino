@@ -2,7 +2,7 @@
 //! stand with the others.
 
 /// The class and the method that 21 has for one of 17's.
-pub(super) fn name_in_21(class: &str, method: &str) -> Option<(String, String)> {
+pub(crate) fn name_in_21(class: &str, method: &str) -> Option<(String, String)> {
     let (name, types) = method.split_once('(')?;
     let numbered = || Some((class.into(), format!("{name}0({types}")));
     let of = |other: &str| Some((other.into(), method.into()));

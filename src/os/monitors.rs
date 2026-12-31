@@ -289,7 +289,7 @@ impl Process {
             Flavour::HotSpot => {
                 let compiled =
                     self.jvm_thread(t).is_some_and(|(j, t)| t.runs(j) == crate::memory::hotspot::Runs::Compiled);
-                (inflated || maybe) && j.version.0 < 25 && compiled
+                (inflated || maybe) && !j.version.lists_held_monitors && compiled
             }
         }
     }
@@ -303,7 +303,7 @@ impl Process {
         let Program::Jvm(j) = &self.program else { return false };
         !self.monitors.waiting.contains_key(&a)
             && match j.flavour {
-                Flavour::HotSpot => j.version.0 >= 25,
+                Flavour::HotSpot => j.version.lists_held_monitors,
                 Flavour::OpenJ9 => self.memory.has_store_buffers() && self.runs(t) == Runs::Compiled,
             }
     }
@@ -318,7 +318,7 @@ impl Process {
     /// interpreter from JDK 24 on, on x86 and POWER. Otherwise a plain store does it, with no barrier.
     fn leaves_a_kept_one_by_a_swap(&self, t: u32) -> bool {
         let is_openj9_24 = matches!(&self.program, Program::Jvm(j)
-            if j.version.0 >= 24 && reservations::has(j, &self.memory).is_some());
+            if j.version.leaves_kept_monitors_by_a_swap && reservations::has(j, &self.memory).is_some());
         is_openj9_24 && self.runs(t) == Runs::Interpreter
     }
 

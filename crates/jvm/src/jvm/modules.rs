@@ -149,7 +149,6 @@ const OPTIONS: [(&str, &str); 5] = [
 
 /// What happens when a module without that access calls native code: from JDK 24 on, whose code reads the property.
 const ILLEGAL_NATIVE: (&str, &str) = ("--illegal-native-access=", "jdk.module.illegal.native.access");
-const HAS_ILLEGAL_NATIVE: u16 = 24;
 
 /// Where a program's modules are, and which of them has the main class: `--module=NAME/CLASS`.
 const MODULE_PATH: &str = "--module-path=";
@@ -169,6 +168,8 @@ const PLAIN: [&str; 3] = [
     "-XX:-ShowCodeDetailsInExceptionMessages",
 ];
 
+const COMPACT: [&str; 2] = ["-XX:-UseCompactObjectHeaders", "-XX:+UseCompactObjectHeaders"];
+
 /// Whether the assertions of the program's classes are on, all of them.
 const ASSERTS: [&str; 4] = ["-ea", "-enableassertions", "-da", "-disableassertions"];
 
@@ -181,6 +182,7 @@ pub fn is_option(text: &str) -> bool {
         || text.starts_with("-javaagent:")
         || text == PREVIEW
         || PLAIN.contains(&text)
+        || COMPACT.contains(&text)
         || is_of_memory(text)
         || crate::jvm::vectors::is_of_vectors(text)
         || [MODULE_PATH, MAIN_MODULE, ILLEGAL_NATIVE.0].iter().any(|o| text.starts_with(o))
@@ -219,6 +221,14 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
+        if COMPACT.contains(&text) {
+            if self.flavour != Flavour::HotSpot || self.version.compact_headers.is_none() {
+                return Err(format!("not an option that this JVM has: {text}"));
+            }
+            self.compact_headers = text == COMPACT[1];
+            self.given.push(text.into());
+            return Ok(());
+        }
         if let Some(agent) = text.strip_prefix("-javaagent:") {
             self.has_agent(agent);
             self.given.push(text.into());
@@ -233,7 +243,7 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
-        if let Some(way) = text.strip_prefix(ILLEGAL_NATIVE.0).filter(|_| self.version.0 >= HAS_ILLEGAL_NATIVE) {
+        if let Some(way) = text.strip_prefix(ILLEGAL_NATIVE.0).filter(|_| self.version.has_illegal_native_access) {
             self.options.push((ILLEGAL_NATIVE.1.into(), way.into()));
             self.given.push(text.into());
             return Ok(());
@@ -638,7 +648,7 @@ impl Jvm {
                 code.add(&[self.refer(Ref::New(URL.into())), Dup(1, 0), begins, Local(0), concat]);
                 code.add(&[self.refer(slash), concat, self.refer(call(SPECIAL, URL, &format!("<init>({TEXT})V")))]);
                 code.add(&[self.refer(call(SPECIAL, FILES, "<init>(Ljava/net/URL;)V")), Local(1)]);
-                let checks = if self.version.may_check_resources() { "Z" } else { "" };
+                let checks = if self.version.has_a_security_manager { "Z" } else { "" };
                 if !checks.is_empty() {
                     code.add(&[Const(0)]);
                 }

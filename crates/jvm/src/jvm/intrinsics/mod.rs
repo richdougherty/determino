@@ -48,6 +48,8 @@ pub enum Intrinsic {
     ArrayMismatch,
     ArrayEquals,
     CountPositives,
+    /// What JDK 17 has for it.
+    HasNegatives,
     StringEquals,
     StringIndexOf,
     Aes,
@@ -149,7 +151,7 @@ pub struct About {
 /// The name of the one that is ours: its method's.
 const EQUALS: &str = "java.lang.String.equals";
 
-pub const INTRINSICS: [About; 45] = [
+pub const INTRINSICS: [About; 46] = [
     About {
         intrinsic: Intrinsic::Md5,
         name: "UseMD5Intrinsics",
@@ -233,6 +235,13 @@ pub const INTRINSICS: [About; 45] = [
         methods: &["java/lang/StringCoding.countPositives([BII)I"],
         more: &[],
         code: Some(|jvm, _| jvm.count_positives()),
+    },
+    About {
+        intrinsic: Intrinsic::HasNegatives,
+        name: "_hasNegatives",
+        methods: &["java/lang/StringCoding.hasNegatives([BII)Z"],
+        more: &[],
+        code: Some(|jvm, _| jvm.has_negatives()),
     },
     About {
         intrinsic: Intrinsic::StringEquals,
@@ -660,17 +669,17 @@ impl Jvm {
     /// says of it that a JVM may have one.
     pub(crate) fn own_code_for(&mut self, id: u32, marked: bool) {
         let m = &self.methods[id as usize];
+        let name = (self.version.intrinsics)(&m.name).map_or(m.name.clone(), Into::into);
         let is_openj9 = self.flavour == Flavour::OpenJ9;
-        let more = openj9::MORE.iter().find(|a| is_openj9 && a.0 == &*m.name).map(|a| a.1);
+        let more = openj9::MORE.iter().find(|a| is_openj9 && a.0 == &*name).map(|a| a.1);
         // Those that are ours are no methods that a JVM may have code for, and the others are.
         let is_ours = |i: Intrinsic| matches!(i, Intrinsic::WholeStringEquals | Intrinsic::Arithmetic);
-        let found = || all().find(|a| marked != is_ours(a.0) && a.2.contains(&&*m.name)).map(|a| a.0);
+        let found = || all().find(|a| marked != is_ours(a.0) && a.2.contains(&&*name)).map(|a| a.0);
         let Some(which) = more.or_else(found) else { return };
         if !self.is_jdks(m.class) || which == Intrinsic::Arithmetic && self.width == Width::Bits32 {
             return;
         }
         let is_static = m.flags & STATIC != 0;
-        let name = m.name.clone();
         let (way, stays) = match (openj9::of(&name, &self.architecture), which) {
             (_, Intrinsic::Arithmetic) => (Way::Java, false),
             _ if !is_openj9 || which.is_everywhere() => (Way::default(), true),

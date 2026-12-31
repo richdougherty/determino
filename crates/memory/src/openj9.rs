@@ -63,7 +63,7 @@ impl OpenJ9 {
         match (self.runs, self.pairs) {
             (Runs::Compiled, false) => Made { before: &[], how, after: None },
             (Runs::Compiled, true) => Made { before: &[], how, after: Some(Barrier::Full) },
-            (Runs::Interpreter, _) => Made { before: STORES, how, after: Some(Barrier::Full) },
+            (Runs::Interpreter | Runs::Quick, _) => Made { before: STORES, how, after: Some(Barrier::Full) },
         }
     }
 

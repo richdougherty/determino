@@ -1,0 +1,24 @@
+HeapDumpOnOutOfMemoryError=false DEFAULT true
+HeapDumpPath= DEFAULT true
+MinHeapFreeRatio=0 DEFAULT true
+G1PeriodicGCSystemLoadThreshold=0.0 DEFAULT true
+OnOutOfMemoryError= DEFAULT false
+NativeMemoryTracking=off DEFAULT false
+MaxMetaspaceSize=-1 DEFAULT false
+TieredCompilation=true DEFAULT false
+VM option "EnableNothing" does not exist
+Cannot invoke "String.length()" because "Settings.none" is null
+HeapDumpOnOutOfMemoryError=true MANAGEMENT true
+HeapDumpPath=/tmp/dumpdump MANAGEMENT true
+HeapDumpPath=/tmp/dumpdump MANAGEMENT true
+MinHeapFreeRatio=30 MANAGEMENT true
+Invalid value: VM Option "MinHeapFreeRatio" expects numeric value
+MinHeapFreeRatio=30 MANAGEMENT true
+G1PeriodicGCSystemLoadThreshold=1.5 MANAGEMENT true
+VM Option "TieredCompilation" is not writeable
+TieredCompilation=true DEFAULT false
+VM option "EnableNothing" does not exist
+VM option "EnableNothing" does not exist
+ShowCodeDetailsInExceptionMessages=false MANAGEMENT true
+null
+[G1PeriodicGCSystemLoadThreshold, HeapDumpOnOutOfMemoryError, HeapDumpPath, MinHeapFreeRatio, ShowCodeDetailsInExceptionMessages]

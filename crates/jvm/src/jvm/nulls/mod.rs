@@ -419,7 +419,7 @@ impl Jvm {
             stacks: Vec::new(),
         };
         if is_openj9 {
-            return openj9::Way::new(&r, member).says(at, self.version.is_earlier());
+            return openj9::Way::new(&r, member).says(at, self.version.tells_nulls_as_before);
         }
         let (mut says, slot) = r.failed(at)?;
         r.follow(at);
@@ -427,7 +427,13 @@ impl Jvm {
         let value = r.value(at, slot, DEEPEST);
         says += if matches!(r.byte(source), 0xb6..=0xb9) { " because the return value of \"" } else { " because \"" };
         // HotSpot has begun the second half before it finds that it has no words for it, and leaves it so.
-        says += &value.map_or(String::new(), |v| v + "\" is null");
+        let is = match r.byte(at) {
+            0x53 if self.version.speaks_of_null_free_arrays => {
+                "\" is null or is a null-free array and there's an attempt to store null in it"
+            }
+            _ => "\" is null",
+        };
+        says += &value.map_or(String::new(), |v| v + is);
         Some(says)
     }
 }

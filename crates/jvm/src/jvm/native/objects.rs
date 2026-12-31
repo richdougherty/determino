@@ -13,7 +13,7 @@ impl Jvm {
     pub(super) fn objects_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         Some(match (class, method) {
             ("java/lang/Object", "getClass()Ljava/lang/Class;") => vec![Local(0), ClassOf, ReturnValue],
-            ("java/lang/Object", "hashCode()I") => vec![Local(0), IdentityHash, ReturnValue],
+            ("java/lang/Object", "hashCode()I") => self.hash_of_any(),
             ("java/lang/Object", "clone()Ljava/lang/Object;") => {
                 let copy = "arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V";
                 let copy = self.refer(call(STATICALLY, "java/lang/System", copy));
@@ -39,7 +39,7 @@ impl Jvm {
                 let mut code = Code::new(&[Local(1), If(self::If::Ge, label(10)), negative]);
                 code.mark(10).add(&self.owner(label(11))).mark(11);
                 let interrupted = self.get(THREAD, "interrupted", "Z");
-                if self.version.threads_own_monitors() {
+                if self.version.threads_own_monitors {
                     code.add(&[CurrentCarrier, interrupted, If(self::If::Ne, label(1))]);
                     self.waits_and_leaves(&mut code, interrupted);
                 }
@@ -105,7 +105,7 @@ impl Jvm {
                 vec![Local(0), Local(0), value, Local(0), coder, Intern, ReturnValue]
             }
             // Of 17; those after it have Java code for all of them.
-            ("java/lang/StrictMath", name) if self.version.is_earlier() => {
+            ("java/lang/StrictMath", name) if self.version.computes_strictly_outside_java => {
                 let f = Function::named(name)?;
                 let first: &[Ins] = &[LocalWide(0), LocalWide(2)];
                 [&first[..f.takes()], &[Exact(f), ReturnWide]].concat()
@@ -147,8 +147,24 @@ impl Jvm {
             "staticFieldBase0" => {
                 return Some(vec![Local(1), self.get(FIELD, "clazz", "Ljava/lang/Class;"), StaticBase, ReturnValue]);
             }
-            "arrayBaseOffset0" => return Some(vec![Local(1), Scale { first: true }, ReturnValue]),
-            "arrayIndexScale0" => return Some(vec![Local(1), Scale { first: false }, ReturnValue]),
+            "arrayBaseOffset0" | "arrayIndexScale0" => {
+                let mut code = Code::new(&[]);
+                if self.version.refuses_arrays_of_arrays {
+                    let text = "Arrays of a concrete value class don't have a single base and offset".to_string();
+                    let refused = Call(self.thrower("java/lang/IllegalArgumentException", Some(text)));
+                    code.add(&[Local(1), ComponentType, Dup(1, 0), SetLocal(2), If(self::If::Eq, label(0))]);
+                    code.add(&[Local(2), IsArray, If(self::If::Eq, label(0)), refused]).mark(0);
+                }
+                return Some(code.add(&[Local(1), Scale { first: name == "arrayBaseOffset0" }, ReturnValue]).end());
+            }
+            // No field holds a value itself without previews, but always a reference to one.
+            "fieldLayout0" | "arrayLayout0" | "isFlatField0" | "hasNullMarker0" => {
+                return Some(vec![Const(0), ReturnValue]);
+            }
+            // An array of value classes would have its own, but there are none.
+            "arrayInstanceBaseOffset0" => return Some(vec![Local(1), ClassOf, Scale { first: true }, ReturnValue]),
+            "arrayInstanceIndexScale0" => return Some(vec![Local(1), ClassOf, Scale { first: false }, ReturnValue]),
+            "getFieldMap0" => return Some(vec![Local(1), AboutClass(About::FieldMap), ReturnValue]),
             "shouldBeInitialized0" => return Some(vec![Local(1), NeedsInit, ReturnValue]),
             "allocateInstance" => return Some(vec![Local(1), InitClass, Local(1), NewOfClass, ReturnValue]),
             // This, and then as a loader's own.

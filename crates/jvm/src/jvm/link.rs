@@ -379,7 +379,7 @@ impl Jvm {
         code.add(&[Ins::Local(2), Ins::Local(0), trace, set_trace, Ins::Local(2), Ins::ReturnValue]);
         let to = code.len();
         code.add(&[Ins::Pop(1)]);
-        if self.version.keeps_what_there_was_no_room_to_tell() {
+        if self.version.keeps_what_there_was_no_room_to_tell {
             self.shares_error(&mut code, label(1));
         }
         code.mark(1).add(&[Ins::Const(0), Ins::ReturnValue]);
@@ -448,9 +448,17 @@ impl Jvm {
             wanted.extend(hidden.iter().map(|&(size, reference)| Wanted { size, reference, contended: None }));
             // The last field above; those that Java doesn't see are never references where a class can be below.
             let last = above.iter().max().map(|l| l.0);
-            let joins = self.version.joins_references()
+            let joins = self.version.joins_references
                 && all.iter().any(|f| Some(f.at) == last && Element::of(&f.descriptor) == Element::Reference);
-            let out = layout::place(&above, from, &wanted, apart, above_apart, joins && !s);
+            let out = layout::place(
+                &above,
+                from,
+                &wanted,
+                apart,
+                above_apart,
+                joins && !s,
+                self.version.fills_behind_padding,
+            );
             let hidden = out.at[these.len()..].iter().zip(&hidden).map(|(at, h)| (*at, h.0)).collect::<Vec<_>>();
             let fields = these.iter().zip(out.at).map(|(f, at)| Field::at(f, at));
             (fields.collect::<Vec<_>>(), hidden, out.size)
@@ -462,7 +470,7 @@ impl Jvm {
                 let own = file.fields.iter().filter(|f| is(f, false)).zip(&p.at).map(|(f, at)| Field::at(f, *at));
                 (own.collect(), p.hidden.iter().map(|at| (*at, 4)).collect(), p.size)
             }
-            None => placed(false, &all, self.width.header(), file.contended, above_apart),
+            None => placed(false, &all, self.header(), file.contended, above_apart),
         };
         let (statics, ..) = placed(true, &[], OUTSIDE, false, false);
         let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
@@ -490,6 +498,10 @@ impl Jvm {
             // As long as an address.
             let d = if self.width == Width::Bits32 { "I" } else { "J" };
             all.push(Field { name: name.into(), descriptor: d.into(), flags: 0, at: hidden[0].0 });
+        }
+        if self.version.hides_a_pools_class && file.name == "jdk/internal/reflect/ConstantPool" {
+            let descriptor = "Ljava/lang/Object;".into();
+            all.push(Field { name: "constantPoolOop".into(), descriptor, flags: 0, at: hidden[0].0 });
         }
         let c = self.class(&file.name, file.flags, above, interfaces, all, statics, Some(file.clone()));
         hidden_above.extend(hidden);
@@ -1067,7 +1079,9 @@ impl Jvm {
             return None;
         }
         let object = self.class_names["java/lang/Object"];
-        let named = |n| lambda_in(&self.classes[caller as usize].name, n);
+        self.lambdas += 1;
+        let which = if self.version.numbers_lambdas { format!("${}", self.lambdas) } else { String::new() };
+        let named = |n| lambda_in(&self.classes[caller as usize].name, &which, n);
         let name = named(self.unused(named));
         let k = self.class(&name, 0, Some(object), vec![interface], vec![], vec![], None);
         const PUBLIC: u16 = 1;
@@ -1205,6 +1219,14 @@ impl Jvm {
             // Long and double are the second and the fourth of the five kinds of local.
             let get = |k: u8, i: u16| if k == 1 || k == 3 { Ins::LocalWide(i) } else { Ins::Local(i) };
             let set = |k: u8, i: u16| if k == 1 || k == 3 { Ins::SetLocalWide(i) } else { Ins::SetLocal(i) };
+            // Each is one instruction, but for what value classes add to it.
+            if self.has_values() && matches!(op, 0xa5 | 0xa6 | 0xc2) {
+                code.extend(match op {
+                    0xc2 => vec![Ins::Dup(1, 0), Ins::Call(self.has_a_monitor())],
+                    _ => vec![Ins::Call(self.same_values())],
+                });
+                from.resize(code.len(), at as u16);
+            }
             let (ins, size) = match op {
                 0x00 => (Ins::Pop(0), 1),
                 0x01 => (Ins::Const(0), 1),
@@ -1255,6 +1277,7 @@ impl Jvm {
                 0x97 | 0x98 => (Ins::Compare(Ty::Double, if op == 0x97 { -1 } else { 1 }), 1),
                 0x99..=0x9e => (Ins::If(IFS[op as usize - 0x99], to()), 3),
                 0x9f..=0xa4 => (Ins::IfTwo(IFS[op as usize - 0x9f], to()), 3),
+                0xa5 | 0xa6 if self.has_values() => (Ins::If(IFS[0xa6 - op as usize], to()), 3),
                 0xa5 | 0xa6 => (Ins::IfTwo(IFS[op as usize - 0xa5], to()), 3),
                 0xa7 => (Ins::Goto(to()), 3),
                 0xa8 => (Ins::Jsr(to()), 3),

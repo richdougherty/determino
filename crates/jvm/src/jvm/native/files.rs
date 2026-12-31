@@ -363,10 +363,9 @@ impl Jvm {
                 ("jdk/internal/jimage/NativeImageBuffer", "getNativeMap(Ljava/lang/String;)Ljava/nio/ByteBuffer;") => {
                     let buffer = "java/nio/DirectByteBuffer";
                     let new = [self.refer(Ref::New(buffer.into())), Dup(1, 0)];
-                    let is_earlier = self.version.is_earlier();
-                    let begin =
-                        self.refer(call(SPECIAL, buffer, if is_earlier { "<init>(JI)V" } else { "<init>(JJ)V" }));
-                    let count = if is_earlier { Local(3) } else { LocalWide(3) };
+                    let is_short = self.version.has_short_buffers;
+                    let begin = self.refer(call(SPECIAL, buffer, if is_short { "<init>(JI)V" } else { "<init>(JJ)V" }));
+                    let count = if is_short { Local(3) } else { LocalWide(3) };
                     let mut code = Code::new(&[Sys(Sys::MapJdk), Dup(1, 0), If(self::If::Ge, label(0)), Const(0)]);
                     code.add(&[ReturnValue]).mark(0).add(&[SetLocalWide(3), SetLocalWide(1)]).add(&new);
                     code.add(&[LocalWide(1), count, begin, ReturnValue]).end()
@@ -909,6 +908,16 @@ impl Jvm {
                 code.add(&[Local(0), Sys(Sys::Stat { path: true }), SetLocal(3), Local(3)]);
                 code.add(&[If(self::If::Lt, label(0))]).add(&self.attributes(2)).add(&[Const(0), ReturnValue]).mark(0);
                 code.add(&self.number_for_java(3)).add(&[ReturnValue]).end()
+            }
+            // The same, or of a link itself. Only from the process's own directory.
+            "fstatat0(IJILsun/nio/fs/UnixFileAttributes;)I" => {
+                const HERE: i64 = -100;
+                let other = self.refuse("a file by the number of the directory that it is in".into());
+                code.add(&[Local(0), Const(HERE), IfTwo(self::If::Eq, label(1)), other]).mark(1);
+                code.add(&[Local(3), If(self::If::Ne, label(2)), Local(1), Sys(Sys::Stat { path: true })]);
+                code.add(&[Goto(label(3))]).mark(2).add(&[Local(1), Sys(Sys::StatItself)]).mark(3);
+                code.add(&[SetLocal(5), Local(5), If(self::If::Lt, label(0))]).add(&self.attributes(4));
+                code.add(&[Const(0), ReturnValue]).mark(0).add(&self.number_for_java(5)).add(&[ReturnValue]).end()
             }
             // Of 17, which throws, or says no more than yes or no.
             "access0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::May)]),

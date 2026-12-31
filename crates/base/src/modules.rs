@@ -244,8 +244,8 @@ fn read(path: &str, bytes: Vec<u8>) -> Option<Inner> {
     let mut names: Vec<String> = vec![];
     for i in 0..table {
         let mut at = attributes + number(offsets + i)? as usize;
-        // Module, parent, base, extension, offset, compressed size, size.
-        let mut a = [0u64; 8];
+        // Module, parent, base, extension, offset, compressed size, size, and from version 1.1 on, what previews change.
+        let mut a = [0u64; 9];
         loop {
             let head = *bytes.get(at)?;
             let (kind, n) = ((head >> 3) as usize, (head & 7) as usize + 1);

@@ -249,7 +249,7 @@ impl Jvm {
             code.add(&self.only_ipv4(local)).add(&[Const(0), Const(0), Const(0xffff)]).add(&self.ip(local));
             return;
         }
-        let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6().into()));
+        let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6.into()));
         code.add(&self.family(local)).add(&[Const(2), IfTwo(self::If::Eq, label(90)), Const(0), Const(0)]);
         code.add(&[Local(six), If(self::If::Eq, label(91))]).add(&self.ip(local)).add(&[If(self::If::Ne, label(91))]);
         code.add(&[Const(0), Const(0), Goto(label(92))]).mark(91).add(&[Const(0xffff)]).add(&self.ip(local));
@@ -381,7 +381,7 @@ impl Jvm {
     fn only_ipv4(&mut self, local: u16) -> [Ins; 2] {
         let name = "that an address is one of IPv4";
         let checks = self.method_names.get(name).copied().unwrap_or_else(|| {
-            let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6().into()));
+            let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6.into()));
             let (holder, family) = (self.get(INET, "holder", &format!("L{HOLDER};")), self.get(HOLDER, "family", "I"));
             let mut code = Code::new(&[Local(0), holder, family, Const(2), IfTwo(self::If::Ne, label(0)), Call(throw)]);
             self.made(name, 1, 1, code.mark(0).add(&[Return]).end())
@@ -526,7 +526,7 @@ impl Jvm {
                 code.or(io, &[]).add(&[Pop(1)]).add(&fd).add(&option(options::ERROR)).add(&[Sys(Sys::Option)]);
                 code.or(net, &[]).add(&[Pop(1), SetLocal(4), Local(4), If(self::If::Eq, label(1))]);
                 // JDK 17 says no more than the error.
-                let is_plain = !is_windows && self.version.is_earlier();
+                let is_plain = !is_windows && self.version.tells_only_the_systems_error;
                 let failed = match is_plain {
                     true => net,
                     false => self.throw_net_with(if is_windows { ": getsockopt" } else { " (connect failed)" }),
@@ -628,6 +628,9 @@ impl Jvm {
         let net = if self.system.is_windows() { self.throw_net_for("ioctlsocket") } else { io };
         let mut code = Code::new(&[]);
         Some(match method {
+            "configureBlocking(IZ)V" => {
+                code.add(&[Local(0), Local(1), Sys(Sys::Waits)]).or(net, &[]).add(&[Pop(1), Return]).end()
+            }
             "configureBlocking(Ljava/io/FileDescriptor;Z)V" => {
                 code.add(&self.fd(0)).add(&[Local(1), Sys(Sys::Waits)]).or(net, &[]).add(&[Pop(1), Return]).end()
             }

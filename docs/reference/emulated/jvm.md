@@ -7,6 +7,7 @@ The machine interprets real, unmodified class files from both the program and th
 - The machine models HotSpot behaviour for JDK 21 and 25, tested with 21.0.13 and 25.0.5.
 - Set the JDK with `jdk="DIRECTORY"` in `world.java(...)`, or use `JAVA_HOME` by default. One world can hold both versions.
 - JDK 17 for Linux runs too, tested with 17.0.21: see [JDK 17](#jdk-17). It is the oldest version that runs, and versions 18 to 20 do not run. Versions 22 to 24 count as 25 and have not been tested.
+- One early-access build of the next JDK runs on Linux, 28-ea+29: see [JDK 28](#jdk-28-early-access). Versions 26 and 27 count as 28 and have not been tested.
 - From the JDK, the machine reads `lib/modules`, `lib/tzdb.dat`, and the files under `conf`. It replaces none of the JDK's classes.
 - The JDK's operating system determines the machine's operating system: see [macos.md](macos.md) and [windows.md](windows.md).
 - The machine targets JDK 21 and runs much of JDK 25. The 40 test programs tried on both print what a real JDK 25 does.
@@ -95,6 +96,7 @@ A program's class is verified (JVMS 4.10.1) before it is initialized or its memb
 - A loader is asked for these classes during verification, not at the instruction that uses them.
 - If one is missing, `NoClassDefFoundError` is thrown on the first use of the class that names it. Some libraries catch it there to check whether another library is present.
 - An invalid class file throws `VerifyError`.
+- Flags that contradict each other, such as an abstract final class, throw `ClassFormatError` when the class is defined. 288 combinations for class files of Java 1.4 to 17 were compared with real JDKs 21, 25, and 28 and with Semeru 21 and 25.
 
 The JDK's own classes are assumed valid. `-XX:-BytecodeVerificationRemote` turns verification off (a real JDK 21 requires `-XX:+UnlockDiagnosticVMOptions` before it, which is also accepted here). Verification adds startup time: a program using Spring takes a tenth longer with it enabled.
 
@@ -232,9 +234,9 @@ Programs that use `jdk.incubator.vector` run with `options=["--add-modules=jdk.i
 
 ## Object layout
 
-Fields, array elements, and hidden fields are placed where HotSpot 21 puts them with 4-byte references (for 32-bit layouts, see [32 bits](#32-bits)):
+Fields, array elements, and hidden fields are placed where HotSpot puts them with 4-byte references (for 32-bit layouts, see [32 bits](#32-bits)):
 
-- a 12-byte header;
+- a 12-byte header, or 8 bytes with compact object headers (`-XX:+UseCompactObjectHeaders`, from JDK 24 on; the default in JDK 28);
 - array elements starting at offset 16;
 - `Unsafe` scales of 1, 2, 4, and 8, and 4 for references;
 - `@Contended` padding, including on JDK classes.
@@ -269,21 +271,58 @@ Also new in JDK 25 and implemented: `FileInputStream.isRegularFile0`, `UnixFileD
 
 See also [memory.md](memory.md) for barrier differences.
 
+## JDK 28 (early access)
+
+Build 28-ea+29 of 17 December 2026 runs, so a program can be tried on what comes after JDK 25. It is one build, not a release: a later build can behave differently. Set `jdk=` to its directory.
+
+| What | JDK 25 | JDK 28-ea+29 |
+|---|---|---|
+| Object headers | 12 bytes, or 8 with `-XX:+UseCompactObjectHeaders` | 8 bytes, or 12 with `-XX:-UseCompactObjectHeaders` |
+| Gap before the first `@Contended` field | stays empty | takes a field that fits |
+| `Unsafe.arrayBaseOffset` and `arrayIndexScale` of an array of arrays | 16 and 4 | `IllegalArgumentException` |
+| Message for a store into an array of references that is `null` | `because "a" is null` | also mentions null-free arrays |
+| `MinHeapFreeRatio` and `MaxHeapFreeRatio` with G1 | 40 and 70 | 0 and 100 |
+| Options | `UseCompressedClassPointers` | `ZGCIntensity` |
+| [Quirks](quirks.md) `c1-keeps-own-stores`, `c2-first-fence`, `platform-thread-stranded`, `riscv-full-fence` | present | absent |
+
+HotSpot's instructions for memory accesses, fences, and monitors were compared in the source of 25 and this build, for the interpreter, C1, and C2; [memory.md](memory.md) names the two differences. Object layouts, options, and the output of 40 test programs were compared with the real build on x86-64.
+
+Value classes (JEP 401) work in interpreted code with `--enable-preview`:
+
+- `==`, `System.identityHashCode`, and `IdentityHashMap` compare what two objects hold. The JDK's own value classes, such as `Integer`, `Optional`, and `LocalDate`, behave the same way.
+- `synchronized`, `wait`, `WeakReference`, and `Cleaner` throw for a value object, with HotSpot's messages.
+- `compareAndSet` on a reference, in `VarHandle` and the `java.util.concurrent.atomic` classes, compares as `==` does.
+- An invalid class file is rejected as by HotSpot, including one whose constructor does not set each strict field before `super()`.
+- A field or an array element always holds a reference to a value, as HotSpot does with `-XX:-UseFieldFlattening -XX:-UseArrayFlattening`. The JDK's internal arrays that cannot hold `null` are not modelled, and neither are static fields marked strict: both stop the run with an error. `javac` generates neither.
+
+Three programs that print about 110 results give the same output as the real build.
+
+Not modelled, or not compared:
+
+- Compiled code with `--enable-preview`: a run that compiles a method stops with an error.
+- What C2 does to loads, stores, and loops follows JDK 25. Only its rules for barriers were compared.
+- New intrinsics that only save time run as Java code: `Int128Math`, and the arithmetic for SHA-3, Curve25519, and P-384.
+- The build for macOS and Windows was not tried.
+
 ## JDK 17
 
-A JDK 17 for Linux runs as JDK 21 does. 112 programs that use [libraries](../../software.md) such as Spring Boot, Netty, Hibernate, and Mockito print the same as on a real JDK 17. The differences come from the JDK's own classes and the native methods beneath them:
+A JDK 17 for Linux runs as JDK 21 does. 112 programs that use [libraries](../../software.md) such as Spring Boot, Netty, Hibernate, and Mockito print the same output as on a real JDK 17. The differences come from the JDK's own classes and the native methods beneath them:
 
 - There are no virtual threads, and a `Thread` object holds its group, priority, and status itself.
 - `StrictMath` is native code. The machine computes it with the same algorithms as the JDK (fdlibm 5.3): 16 methods gave the same bits as a real JDK 17 for thousands of numbers each.
 - Reflection generates a class for a method that is called more than 15 times.
 - Messages differ, for example `error=2, No such file or directory` for a program that cannot be started.
+- Lambda classes have a number, as in `Till$$Lambda$1/0x...`.
+- Fewer methods are intrinsics. For example, `Integer.divideUnsigned` and `Double.isFinite` run as Java code, and `hasNegatives` stands in for `countPositives`.
+
+The sources of HotSpot 17 and 21 were compared. The barriers of the interpreter, C1, and C2 are the same on x86-64, AArch64, 32-bit ARM, POWER, and s390x, and so are monitors, object headers, and the collectors' barriers. `determino versions` lists the known differences between 17 and 21, 21 and 25, and 25 and 28.
 
 What is known to differ from a real JDK 17:
 
-- The memory models, HotSpot's compilers, and the intrinsics are those of JDK 21. HotSpot 17's sources were not compared.
+- C2's work on loops, inlining, and scheduling follows JDK 21. Only its barriers, locks, and loads were compared.
 - The [quirks](quirks.md) that begin with JDK 21 are off.
-- Classes of lambdas are called `Till$$Lambda/0x...`, without the number that JDK 17 puts after `Lambda$`.
-- `%` of two numbers that are not a number can return other bits.
+- `%` of two numbers that are not a number can return different bits.
+- The options `-XX:+UseBiasedLocking` and `-XX:+UseHeavyMonitors` are not modelled.
 - `Thread.suspend`, `resume`, and `stop`, the old socket implementation (`jdk.net.usePlainSocketImpl`), and the incubating foreign-memory API stop the run with a message that names the missing method.
 - JDK 17 for macOS and Windows was not tried.
 
