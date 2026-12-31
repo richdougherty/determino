@@ -422,13 +422,22 @@ fn a_run_with_datagrams_that_were_polled_for_is_the_same_done_again() {
     m.set_arguments(&["receive".into()]);
     let mut w = World::default();
     w.add(m);
+    // How many steps the program takes depends on the JDK, so that these runs may end anywhere in it.
+    for first in [1, 200, 400] {
+        polled_for_done_again(w.clone(), first);
+    }
+}
+
+fn polled_for_done_again(w: World, first: u64) {
     let mut h = History::new(w);
+    h.run(&Run { most: first, ..Run::default() }).unwrap();
     let on_the_way = |h: &History| h.world().network.travelling.len();
-    // In runs longer than a turn, until all three were sent and the first has just come.
+    // In runs longer than a turn, and too short for all three to come in one, until all were sent and the first have come.
+    let run = Run { most: 600, turn: 500, ..Run::default() };
     let mut most = 0;
     while most < 3 || on_the_way(&h) == most {
         most = most.max(on_the_way(&h));
-        assert_eq!(h.run(&Run { most: 15_000, ..Run::default() }).unwrap().0, Ended::Long);
+        assert_eq!(h.run(&run).unwrap().0, Ended::Long);
     }
     let there = h.world().clone();
     h.run(&Run::default()).unwrap();
@@ -437,7 +446,7 @@ fn a_run_with_datagrams_that_were_polled_for_is_the_same_done_again() {
     assert!(h.undo().unwrap() && *h.world() == there);
     assert!(h.redo().unwrap() && *h.world() == end);
 
-    let file = std::env::temp_dir().join(format!("determino-polls-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("determino-polls-{first}-{}", std::process::id()));
     h.save(&file).unwrap();
     let mut again = History::load(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
