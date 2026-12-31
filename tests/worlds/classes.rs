@@ -531,7 +531,7 @@ fn hotspot_throws_where_a_method_leaves_a_blocks_monitor_locked_and_openj9_keeps
 #[test]
 fn a_jdk_that_jlink_compressed_runs() {
     let home = std::env::var("JAVA_HOME").unwrap_or("/usr/lib/jvm/java-21-openjdk-amd64".into());
-    let jlink = Path::new(&home).join(format!("bin/jlink{}", std::env::consts::EXE_SUFFIX));
+    let jlink = Path::new(&home).join("bin/jlink");
     if !jlink.exists() || !Path::new(&home).join("jmods").exists() {
         return eprintln!("not run: no jlink with its modules at {home}");
     }
@@ -542,16 +542,17 @@ fn a_jdk_that_jlink_compressed_runs() {
             .args(["--add-modules", "java.base", &way, "--output"])
             .arg(&out)
             .output();
-        let done = done.unwrap();
+        // The JDK can be one for another system or processor than this computer's.
+        let done = done.ok()?;
         assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stdout));
-        out
+        Some(out)
     };
-    let zip = made("zip-6");
+    let Some(zip) = made("zip-6") else { return println!("this computer can't start {}", jlink.display()) };
     let mut w = World::default();
     w.add(determino::drive::started(new_with(&zip.to_string_lossy(), Memory::plain(), "Appends").unwrap()).unwrap());
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Appends.expected"));
-    let other = made("1");
+    let other = made("1").unwrap();
     let error = Image::of(&other).unwrap_err();
     assert!(
         error.ends_with("is compressed with compact-cp; determino reads jlink's --compress=zip-0 to zip-9"),
