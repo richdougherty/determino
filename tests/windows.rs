@@ -384,6 +384,9 @@ fn a_jvm_looks_for_libraries_where_one_on_windows_does() {
             format!("java.library.path={path}"),
             format!("no missing in java.library.path: {path}"),
         ];
-        assert_eq!(w.console(0).lines().collect::<Vec<_>>(), expected);
+        // JDK 25 also warns of a restricted method.
+        let console = w.console(0);
+        let said = console.lines().filter(|l| !l.is_empty() && !l.starts_with("WARNING: "));
+        assert_eq!(said.collect::<Vec<_>>(), expected);
     }
 }
