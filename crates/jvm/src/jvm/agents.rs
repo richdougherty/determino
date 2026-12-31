@@ -665,7 +665,7 @@ impl Jvm {
         }
         // With them their arrays, as far as there are any. OpenJ9 names those of numbers for every loader, HotSpot for none.
         let own: BTreeSet<Arc<str>> = all.iter().map(|c| self.classes[*c as usize].name.clone()).collect();
-        let of_numbers = self.flavour == crate::jvm::flavour::Flavour::OpenJ9;
+        let of_numbers = self.flavour.knows_arrays_of_numbers_by_loader;
         for (name, c) in arrays {
             let is = match name.trim_start_matches('[').strip_prefix('L') {
                 Some(of) => own.contains(of.trim_end_matches(';')),

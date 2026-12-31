@@ -1,5 +1,15 @@
 # Changes
 
+## 0.113.0, 1 January 2027
+
+- **Terminals:** `machine.set_terminal(80, 24)` (`setTerminal` in Java and JavaScript) turns the console into a [terminal](docs/reference/emulated/files.md#a-terminal), allowing programs with full-screen interfaces to run. Programs can read individual keys, switch modes with `stty`, and query the terminal size. `machine.screen` holds the lines shown on the terminal. `System.console()` and `Console.readPassword` work when the console is a terminal.
+- A Java runtime created by `jlink` with `--compress=2` or `--compress=zip-N` works. Previously, determino reported that the JDK was missing `java.lang.Object`.
+- **Files relative to an open directory:** On Linux, `Files.newDirectoryStream` returns a `SecureDirectoryStream`, as on a real JVM. Its entries are resolved through the open directory, even if the directory was renamed or another directory now has its name.
+- `UserPrincipalLookupService` looks up users and groups by name (root and the program's user), `ExtendedOpenOption.DIRECT` opens files, and `System.inheritedChannel` returns null. Previously, a program stopped at each of these.
+- `/proc/self/fd/` with the file descriptor number of an open directory resolves to that directory.
+- **JDK 17:** `System.gc()` and `StackOverflowError` work. Previously, each stopped the program or caused a `NoSuchFieldError`. An `OutOfMemoryError` has a stack trace the first two times, as in HotSpot 17.
+- File attributes can be read on early updates of JDK 17, such as 17.0.9. Previously, reading them threw a `NoSuchFieldError`.
+
 ## 0.112.0, 1 January 2027
 
 - **JDK 28, early access:** build 28-ea+29 [runs](docs/reference/emulated/jvm.md#jdk-28-early-access), with its object layouts and memory access instructions. With `--enable-preview`, it supports [value classes](docs/reference/emulated/jvm.md#jdk-28-early-access) in interpreted code.

@@ -12,12 +12,59 @@ Each machine has a disk of inodes and an operating system that behaves like Linu
 ## The operating system
 
 - A process has file numbers pointing to the machine's open files, each with a position. The lowest free number is assigned, at most 1,024 unless the script sets [another limit](#a-limit-on-open-files). Flags and error names are Linux's.
-- Console input can be read: `machine.send_input("text")` (the step `type 0 TEXT`) types a line, and a read waits for it. `machine.console` holds what was written.
+- Console input can be read: `machine.send_input("text")` (the step `type 0 TEXT`) types a line, and a read waits for it. `machine.console` holds what was written. It is a [terminal](#a-terminal) if the script says so.
 - Random bytes come from the machine. They are the same in every run unless a seed sets another sequence ([jvm.md](jvm.md#what-java-leaves-open)).
+
+## A terminal
+
+By default, a program's standard input and output are pipes, as if started by a build tool. On Linux, `machine.set_terminal(80, 24)` (`setTerminal` in Java and JavaScript) makes them a terminal of 80 columns and 24 rows. A second call resizes the terminal and sends SIGWINCH to the program.
+
+- `System.console()` is available, `Console.readPassword` hides typed input, and `/dev/tty` can be opened.
+- `machine.send_input("text")` sends keystrokes. In canonical mode, typed text is echoed to `machine.console` and the program receives whole lines. Once the program switches the terminal to raw mode, it receives each keystroke immediately. Backspace, Ctrl+U, Ctrl+W, and Ctrl+D edit a line, and Ctrl+C sends SIGINT.
+- Java programs can run `stty` and `tty` directly or via `sh -c` to switch modes and query the terminal size without a scripted program. `stty` supports its usual operands: modes such as `-icanon` and `-echo`, `raw`, `cbreak`, `sane`, `min`, `time`, `-g`, `-a`, `size`, and `-F DEVICE`. Any other shell command requires a [scripted program](../../guides/started-programs.md).
+- The C library functions that JLine calls on JDK 22 and later work: `isatty`, `ttyname_r`, `tcgetattr`, `tcsetattr`, and `ioctl` for querying the terminal size.
+- Escape sequences are written to `machine.console` unmodified. `machine.screen` (`screen()` in Java) holds the lines displayed on the terminal, and `machine.cursor` (`cursor()`) holds the cursor position. When a program queries the terminal (for example, for the cursor position), it receives an xterm response as typed input.
+
+```java
+public class Confirm {
+    public static void main(String[] args) throws Exception {
+        new ProcessBuilder("stty", "raw", "-echo").inheritIO().start().waitFor();
+        System.out.print("\033[2J\033[HSave? (y/n)");
+        System.out.print("\033[3;5H" + (System.in.read() == 'y' ? "Saved" : "Not saved"));
+        System.out.flush();
+    }
+}
+```
+
+```python
+import determino
+
+world = determino.World()
+machine = world.java("classes", "Confirm")
+machine.set_terminal(40, 5)
+world.run(hold="time")
+print(machine.screen[0], machine.cursor)
+machine.send_input("y")
+world.run()
+print(machine.screen)
+```
+
+```text
+Save? (y/n) (0, 11)
+['Save? (y/n)', '', '    Saved', '', '']
+```
+
+The test programs `Terminals` and `TerminalCalls` produce the same output as on a real pseudoterminal (Linux 6.18, GNU coreutils 9, JDK 21 and 25). Programs using Lanterna 3.1 and JLine 3.30 run.
+
+Simplifications: all processes are in the foreground, Ctrl+Z and Ctrl+S do nothing, Ctrl+\ only applies to programs that handle SIGQUIT, and `\n` always moves to the beginning of a line on the screen.
 
 ## Java's file APIs
 
-Supported APIs: `FileInputStream`, `FileOutputStream`, `RandomAccessFile`, `File`, readers and writers, `Files` (read, write, copy, move, walk, list, links, temporary files), `FileChannel` with heap and direct buffers, asynchronous file channels, file owners and file stores, `transferTo`, and `FileLock`. Bytes returned by a read are stored into Java's array one at a time, each as a step.
+Supported APIs: `FileInputStream`, `FileOutputStream`, `RandomAccessFile`, `File`, readers and writers, `Files` (read, write, copy, move, walk, list, links, temporary files), `FileChannel` with heap and direct buffers, asynchronous file channels, `SecureDirectoryStream` on Linux, file owners and file stores, `transferTo`, and `FileLock`. Bytes returned by a read are stored into Java's array one at a time, each as a step.
+
+- Users and groups: a machine has root and the user of the program, and with a disk of its own both have the number 0.
+- Simplified: a file opened with `ExtendedOpenOption.DIRECT` is read and written through the page cache. The JDK checks sizes and positions as on a real system.
+- In [the real world](real-world.md), `Files.newDirectoryStream` returns an ordinary `DirectoryStream`, and looking up another user's name stops the run.
 
 Test programs `Streams` and `Paths` print what OpenJDK 21 prints across three memory models, in 2 mixed orders each, on an ext4 disk with 8-byte pages performing its own steps in between. On `views`, these runs settle every 1,000 steps, so they show older values only from within such a stretch.
 

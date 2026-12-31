@@ -210,11 +210,11 @@ impl Process {
             let mut is_first = true;
             let of = of.filter(|m| {
                 is_first &= *m == ahead;
-                *m != ahead || (!is_first && j.flavour.tells_what_it_waits_for_again())
+                *m != ahead || (!is_first && j.flavour.tells_what_it_waits_for_again)
             });
             has.extend(of.flat_map(|m| [m, at as i64]));
             // OpenJ9 counts the monitor of a synchronized method that is still being entered.
-            if let Some((_, m)) = o.method_ahead(j).filter(|m| m.0 == f.0 && j.flavour.tells_what_it_enters()) {
+            if let Some((_, m)) = o.method_ahead(j).filter(|m| m.0 == f.0 && j.flavour.tells_what_it_enters) {
                 has.extend([m, at as i64]);
             }
         }
@@ -440,7 +440,7 @@ impl Process {
     /// The Thread objects of those who wait in a circle, and as HotSpot has it also of who waits for one of them and was
     /// looked at first; but nobody who was notified and still wants the monitor back.
     fn circles(&self, j: &Jvm, locks: bool) -> Vec<i64> {
-        if j.flavour.tells_who_waits_for_a_circle() {
+        if j.flavour.tells_who_waits_for_a_circle {
             return self.leads_to_circles(j, locks);
         }
         let all: Vec<_> = self.platform_threads(j).into_iter().map(|t| t.1).filter(|o| o.current == o.object).collect();

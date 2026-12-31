@@ -100,6 +100,102 @@ fn a_read_of_the_console_waits_until_something_is_typed_and_exit_ends_all_thread
     assert!(w.look("threads", 0).unwrap().contains("exited with 3"), "{}", w.look("threads", 0).unwrap());
 }
 
+/// The program's screen is that of a pseudoterminal on a real machine, on which `tests/guests/terminals.py` typed the same.
+#[test]
+fn a_terminal_has_the_modes_and_the_screen_of_a_real_one() {
+    has_a_terminal(java("Terminals", Memory::plain()));
+    if let Some(m) = machine_25("Terminals") {
+        let mut w = World::default();
+        w.add(m);
+        has_a_terminal(w);
+    }
+    // A real Semeru prints the same.
+    for semeru in ["SEMERU21", "SEMERU25"].iter().filter_map(|s| std::env::var(s).ok()) {
+        let mut w = World::default();
+        let mut m = new_with(&semeru, Memory::plain(), "Terminals").unwrap();
+        m.set_jvm("openj9").unwrap();
+        w.add(determino::drive::started(m).unwrap());
+        has_a_terminal(w);
+    }
+}
+
+/// By [`World::run`], which ends when all that is left are the JDK's own threads that wake now and then.
+fn has_a_terminal(mut w: World) {
+    w.machines[0].set_terminal(80, 24).unwrap();
+    let asks = |w: &mut World, words: &str| {
+        w.run(&Run::default()).unwrap();
+        assert!(w.console(0).ends_with(words), "{words}: {}", w.console(0));
+    };
+    asks(&mut w, "name? ");
+    w.type_text(0, "Adb\x7fa Lovel\x17Byron\r");
+    asks(&mut w, "password? ");
+    w.type_text(0, "se\x15cret\r");
+    asks(&mut w, "keys? ");
+    for key in ["a", "\x1b[A", "\r", "\x7f", "q"] {
+        w.type_text(0, key);
+        w.run(&Run::default()).unwrap();
+    }
+    // Two tenths of a second went by.
+    asks(&mut w, "nothing: -1 1\ninterrupt? ");
+    w.type_text(0, "\x03");
+    asks(&mut w, "resize? ");
+    w.machines[0].set_terminal(100, 30).unwrap();
+    asks(&mut w, "end? ");
+    w.type_text(0, "one\x08\x08\x08tw\x04o\x04\x04");
+    w.run(&Run::default()).unwrap();
+    let real = std::fs::read_to_string("tests/guests/Terminals.expected").unwrap();
+    for (n, (ours, real)) in w.console(0).lines().zip(real.lines()).enumerate() {
+        assert_eq!(ours, real, "line {n}");
+    }
+    assert_eq!(w.console(0), real);
+    assert!(w.look("threads", 0).unwrap().contains("exited with 0"), "{}", w.look("threads", 0).unwrap());
+}
+
+/// So a world that was saved before there were terminals can be loaded.
+#[test]
+fn a_terminal_is_written_down_only_where_there_is_one() {
+    let mut w = java("Echo", Memory::plain());
+    assert!(!w.written().contains("\"terminal\""));
+    w.machines[0].set_terminal(80, 24).unwrap();
+    assert!(w.written().contains("\"terminal\""));
+}
+
+/// JLine asks the C library on JDK 22 and later, where it doesn't run `stty`.
+#[test]
+fn the_c_library_reads_and_sets_the_modes_of_a_terminal_as_a_real_one() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/on25/classes");
+    let home = std::env::var("JDK25").unwrap_or("/usr/lib/jvm/java-25-openjdk-amd64".into());
+    let Ok(jdk) = Image::of(Path::new(&home)) else { return };
+    let mut w = World::default();
+    let mut m = java_machine_on(jdk, "m25", Memory::plain(), &classes, None, "TerminalCalls").unwrap();
+    m.set_terminal(80, 24).unwrap();
+    w.add(m);
+    let mut w = start(w);
+    w.run_cooperative(300_000_000).unwrap();
+    assert!(w.console(0).ends_with("keys? "), "{} {}", w.console(0), w.look("threads", 0).unwrap());
+    w.type_text(0, "abc");
+    w.run_cooperative(u64::MAX).unwrap();
+    // Behind the warning about native access.
+    let console = w.console(0);
+    assert_eq!(console.split_once("\n\n").unwrap().1, include_str!("../guests/on25/TerminalCalls.expected"));
+}
+
+/// What xterm answers.
+#[test]
+fn a_terminal_answers_where_its_cursor_is_and_shows_a_screen() {
+    let mut w = java("CursorAsks", Memory::plain());
+    assert!(w.machines[0].screen().is_none());
+    w.machines[0].set_terminal(20, 6).unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
+    let console = w.console(0);
+    for answer in ["[2;4R", "[6;20R", "[?1;2c [8;6;20t [0n", "[2;3R"] {
+        assert!(console.contains(answer), "{answer}: {console:?}");
+    }
+    let screen = w.machines[0].screen().unwrap();
+    assert_eq!(screen.lines(), ["", "  [2;3R", "", "", "", ""]);
+    assert_eq!(screen.cursor(), (2, 0));
+}
+
 /// What the program reads when it starts again after a power failure, with how the console stood when it failed. The
 /// power fails at every point of its first run at which the disk can be different, with all that the disk may have
 /// done by itself until then.

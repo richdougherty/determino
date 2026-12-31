@@ -313,6 +313,29 @@ public final class Machine extends AbstractProcess {
         return new Point(List.of("says", Integer.toString(number), text));
     }
 
+    /**
+     * Makes the console a terminal of the given size on Linux. Programs can then read single keys, set terminal modes with
+     * {@code stty}, and open {@code /dev/tty}. Input from {@link #sendInput} passes through those modes: typed text is
+     * echoed, and {@code "\\u0003"} is Ctrl+C. If the console is already a terminal, this resizes it and sends SIGWINCH.
+     */
+    public void setTerminal(int columns, int rows) {
+        world.ask("terminal", number, columns, rows);
+    }
+
+    /** The lines displayed by the {@linkplain #setTerminal terminal}, without colours. */
+    public List<String> screen() {
+        return world.ask("screen", number);
+    }
+
+    /** A place on the {@linkplain #screen screen}, zero-based. */
+    public record Cursor(int row, int column) {}
+
+    /** The position of the {@linkplain #setTerminal terminal's} cursor. */
+    public Cursor cursor() {
+        List<String> place = world.ask("cursor", number);
+        return new Cursor(Integer.parseInt(place.get(0)), Integer.parseInt(place.get(1)));
+    }
+
     /** Sends this text as typed input at the console. */
     public void sendInput(String text) {
         world.ask("type", number, text);

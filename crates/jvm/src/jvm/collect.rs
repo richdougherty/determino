@@ -264,8 +264,7 @@ impl Found<'_> {
                 self.mark(v, how);
             }
         }
-        // An exception holds the classes of the methods in its trace; OpenJ9 keeps only numbers.
-        if let Some(trace) = jvm.traces.get(&(o.at as i64)).filter(|_| jvm.flavour == Flavour::HotSpot) {
+        if let Some(trace) = jvm.traces.get(&(o.at as i64)).filter(|_| jvm.flavour.traces_hold_classes) {
             trace.iter().for_each(|(m, _)| self.mark_method(*m, How::Trace));
         }
         match &o.kind {
@@ -562,6 +561,11 @@ impl Jvm {
                         let starts = self.starts_finalizer();
                         let mut code = Code::new(&[CollectorBegins, If(self::If::Eq, label(0)), starts]);
                         return Some(code.mark(0).add(&[Collect, Return]).end());
+                    }
+                    if !self.version.starts_reference_threads {
+                        let [of, by] =
+                            [REFERENCE, "java/lang/ref/Finalizer"].map(|c| self.refer(Ref::Mirror(c.into())));
+                        return Some(vec![of, InitClass, by, InitClass, Collect, Return]);
                     }
                     let mut code = Code::new(&[CollectorBegins, If(self::If::Eq, label(2)), CurrentCarrier, group]);
                     code.mark(0).add(&[SetLocal(0), Local(0), above, Dup(1, 0), If(self::If::Ne, label(0)), Pop(1)]);

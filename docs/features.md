@@ -14,14 +14,14 @@
 | [Language and bytecode](#language-and-bytecode) | 9 | 1 |  |  |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
-| [JDK standard library](#jdk-standard-library) | 16 | 5 | 2 |  |  |
+| [JDK standard library](#jdk-standard-library) | 17 | 5 | 2 |  |  |
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 19 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 14 | 3 | 3 |  |  |
-| [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
+| [Debuggers](#debuggers) | 15 | 3 | 2 |  |  |
+| [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
 
 ## What comes next
 
@@ -156,6 +156,7 @@ Each has at least one program whose output matches a real JVM.
 | ✅ | Serialization |  |
 | ✅ | Management beans |  |
 | ✅ | javac and JShell |  |
+| ✅ | Terminals: raw mode, `stty`, the window's size | [on Linux](reference/emulated/files.md#a-terminal) |
 | ✅ | Processes and signals | `java` runs normally; other programs run as [scripted programs](guides/started-programs.md) |
 | 🟡 | Naming (JNDI) | tried only without a server |
 | 🟡 | Images | create, read, and write PNG, GIF, and BMP; no drawing |
@@ -294,7 +295,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | A documented protocol, and a view in another process than the debugger | `--serve` and `--attach`. [The requests](reference/debug-protocol.md) |
 | ⬜ | The pages of the full-screen view and its FAULTS list in the VS Code extension | the extension has the World view and the debug console |
 | ✅ | Faults that take time: latency of a link, slow disk, slow system calls such as name lookups |  |
-| ⬜ | Bandwidth of a link or a disk |  |
+| ✅ | Bandwidth of a link or a disk | `world.set_bandwidth(...)` and `machine.limit_disk_bandwidth(...)`. [Links](reference/emulated/network.md#delivery) and [disks](reference/emulated/files.md#time-on-the-disk) |
 | ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console, and a view of all threads and the memory each one sees, with buttons for what can happen next. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
 | ✅ | Saving and sharing sessions | includes full history for stepping back on the same determino version. [How](guides/debugger.md#save-and-replay-a-session) |
@@ -309,10 +310,8 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Java API |  |
 | ✅ | Rust API |  |
 | ✅ | Building from source |  |
-| ⬜ | Python wheels (PyPI) |  |
-| ⬜ | Java JAR (Maven Central) |  |
-| ⬜ | Rust crate (crates.io) |  |
-| ⬜ | Prebuilt binaries |  |
+| ✅ | Prebuilt packages: Python wheels, a Java JAR, and a JavaScript library | for Linux and macOS on x86-64 and ARM, and Windows on x86-64, on the [releases page](https://github.com/richdougherty/determino/releases) |
+| ⬜ | Packages in registries: PyPI, Maven Central, and crates.io |  |
 | ✅ | Running JUnit tests under script control | [how](guides/junit.md) |
 | ⬜ | JUnit extension |  |
 | ✅ | `determino-java` | same options as `java`. [How](guides/java-command.md) |

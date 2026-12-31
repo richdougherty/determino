@@ -374,7 +374,7 @@ impl Thread {
     /// or an exception leaves it. No compiler of Java makes such code: it has a handler for each block.
     fn left_locked(&self, jvm: &Jvm) -> Option<i64> {
         let innermost = self.frames.len() as u32 - 1;
-        let last = self.locked.last().filter(|l| l.0 >= innermost && jvm.flavour == Flavour::HotSpot)?;
+        let last = self.locked.last().filter(|l| l.0 >= innermost && jvm.flavour.lets_go_of_what_a_call_left_locked)?;
         Some(last.1)
     }
 
@@ -886,7 +886,7 @@ impl Thread {
         };
         let fences = m.fences
             || m.flags & crate::jvm::link::NATIVE != 0
-                && jvm.flavour == Flavour::HotSpot
+                && jvm.flavour.fences_calls_of_native_methods
                 && !INTERPRETERS_OWN.iter().any(|own| m.name.starts_with(own))
                 && is_called_by_the_program();
         self.slots.fill_up(base + m.locals as usize);
@@ -1958,7 +1958,7 @@ impl Thread {
             }
             Ins::Find(r) => self.find(jvm, t, r)?,
             Ins::Linked(m, with) | Ins::LinkedOn(m, with) => {
-                if matches!(ins, Ins::LinkedOn(..)) && jvm.flavour == Flavour::HotSpot {
+                if matches!(ins, Ins::LinkedOn(..)) && jvm.flavour.looks_at_a_handle_first {
                     // The handle is below what it is given. OpenJ9 leaves it to the JDK's code to find that it is null.
                     let given = jvm.methods[m as usize].arguments as usize - 1 - (with != 0) as usize;
                     jvm.object(self.top(given))?;

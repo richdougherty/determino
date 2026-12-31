@@ -432,6 +432,8 @@ fn call(c: determino::drive::Call) -> Vec<String> {
     ]
 }
 
+const NO_TERMINAL: &str = "the console is not a terminal: call setTerminal first";
+
 fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure> {
     match (what, words) {
         ("new", _) => return Ok(keep(World::default().into())),
@@ -914,6 +916,21 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             all.iter().map(|(name, on)| format!("{name}:{on}")).collect()
         }
         ("console", [m]) => vec![w.console(of_machine(w, m)?)],
+        ("terminal", [m, columns, rows]) => {
+            let m = of_machine(w, m)?;
+            let size = |n: &str| n.parse().map_err(|_| format!("{n} columns or rows are too many"));
+            w.machines[m as usize].set_terminal(size(columns)?, size(rows)?)?;
+            vec![]
+        }
+        ("screen", [m]) => {
+            let screen = w.machines[of_machine(w, m)? as usize].screen();
+            screen.ok_or(NO_TERMINAL)?.lines()
+        }
+        ("cursor", [m]) => {
+            let screen = w.machines[of_machine(w, m)? as usize].screen();
+            let (row, column) = screen.ok_or(NO_TERMINAL)?.cursor();
+            vec![row.to_string(), column.to_string()]
+        }
         ("type", [m, text]) => {
             let m = of_machine(w, m)?;
             w.type_text(m, text);

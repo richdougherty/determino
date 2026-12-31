@@ -1,0 +1,36 @@
+java.lang.NoClassDefFoundError: Framed$Gone
+  Framed$Uses.use
+  Framed.main
+java.lang.ClassNotFoundException: Framed$Gone
+  jdk.internal.loader.BuiltinClassLoader.loadClass
+  java.lang.ClassLoader.loadClass
+  Framed$Uses.use
+  Framed.main
+java.lang.ClassNotFoundException: no.Such
+  jdk.internal.loader.BuiltinClassLoader.loadClass
+  java.lang.ClassLoader.loadClass
+  java.lang.Class.forName0 native
+  java.lang.Class.forName
+  Framed.main
+dump
+  java.lang.Object.wait native
+  java.lang.Object.wait
+  Framed.lambda$main$1
+  Framed$$Lambda$3/.run
+  java.lang.Thread.run
+one
+  java.lang.Object.wait native
+  java.lang.Object.wait
+  Framed.lambda$main$1
+  Framed$$Lambda$3/.run
+  java.lang.Thread.run
+walk
+  Framed.lambda$main$1
+  Framed$$Lambda$3/.run
+  java.lang.Thread.run
+3
+java.lang.NegativeArraySizeException: -1
+  java.lang.reflect.Array.multiNewArray native
+  java.lang.reflect.Array.newInstance
+  Framed.main
+32 Framed.fill

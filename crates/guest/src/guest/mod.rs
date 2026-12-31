@@ -45,6 +45,9 @@ pub fn stop<T>(what: impl Into<String>) -> Result<T, Stop> {
     Err(Stop(what.into()))
 }
 
+/// In place of a mode of a terminal: what was typed and not read is thrown away.
+pub const TYPED_IS_GONE: u8 = 100;
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Request {
     /// An instruction of the guest's own, that touches nothing of the machine.
@@ -443,6 +446,17 @@ pub enum Request {
     Processes,
     /// The machine's name.
     Host,
+    /// Whether an open file is a terminal.
+    IsTerminal(u32),
+    /// A number of a terminal's `struct termios`, by the bytes before it, or one of its `struct winsize`, from 60 on; or it
+    /// gets this one. -1 if the open file is no terminal.
+    TerminalMode {
+        fd: u32,
+        at: u8,
+        to: Option<u32>,
+    },
+    /// The terminal shows what is typed, or no longer: whether it did.
+    Echo(bool),
     /// So many random bytes.
     Random(u32),
     /// The process ends, with all its threads.

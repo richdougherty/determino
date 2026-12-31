@@ -5,11 +5,13 @@
 //! is.
 //!
 //! The format is worked out from what the JDK's own reader does (libjimage): a header of seven numbers, two tables,
-//! the attributes of each resource, texts, then the resources.
+//! the attributes of each resource, texts, then the resources. `jlink --compress` packs each with zlib, behind a header
+//! of its own; such a file is unpacked when it is first asked for.
 
+use crate::zip::inflate::Inflate;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(try_from = "Name", into = "Name")]
@@ -22,6 +24,8 @@ struct Inner {
     size: usize,
     /// Where each is in the bytes, and its size.
     files: BTreeMap<String, (usize, usize)>,
+    /// By where it begins in the bytes, of each that is compressed: how many bytes that takes, and what it is.
+    packed: BTreeMap<usize, (usize, OnceLock<Vec<u8>>)>,
     /// By where it begins in the bytes: the module of each file that no other module has under the same name.
     modules: BTreeMap<usize, u16>,
     names: Vec<String>,
@@ -94,7 +98,7 @@ impl Image {
             return Ok(i.clone());
         }
         let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-        let mut i = read(path, bytes).ok_or(format!("{path} isn't written as a JDK's modules are"))?;
+        let mut i = read(path, bytes)?;
         if let Some(home) = std::path::Path::new(path).parent().and_then(|p| p.parent()) {
             // Such as the certificates that a JVM trusts, and what javac knows of earlier releases.
             let of_lib = std::fs::read_dir(home.join("lib")).into_iter().flatten().flatten();
@@ -120,7 +124,7 @@ impl Image {
     /// once this program has been given the same again under the same name.
     pub fn of_files(home: &str, modules: Vec<u8>, others: &BTreeMap<String, Vec<u8>>) -> Result<Image, String> {
         let path = format!("{home}/lib/modules");
-        let mut i = read(&path, modules).ok_or(format!("{path} isn't written as a JDK's modules are"))?;
+        let mut i = read(&path, modules)?;
         others.iter().for_each(|(name, bytes)| i.add(name, bytes));
         let i = i.whole();
         let mut open = OPEN.lock().map_err(|e| e.to_string())?;
@@ -181,7 +185,14 @@ impl Image {
             let is = |at: &usize| self.0.modules.get(at).is_some_and(|m| self.0.names[*m as usize] == module);
             found = found.or_else(|| self.0.files.get(name).filter(|(at, _)| is(at)));
         }
-        found.map(|(at, n)| &self.0.bytes[*at..at + n])
+        let (at, n) = *found?;
+        let Some((packed, whole)) = self.0.packed.get(&at) else { return Some(&self.0.bytes[at..at + n]) };
+        let unpacked = || {
+            let mut out = Vec::with_capacity(n);
+            Inflate::new(true).run(&self.0.bytes[at..at + packed], &mut out, n);
+            out
+        };
+        Some(whole.get_or_init(unpacked)).filter(|w| w.len() == n).map(|w| &w[..])
     }
 }
 
@@ -218,7 +229,25 @@ impl Inner {
     }
 }
 
-fn read(path: &str, bytes: Vec<u8>) -> Option<Inner> {
+fn read(path: &str, bytes: Vec<u8>) -> Result<Inner, String> {
+    let mut packed = BTreeMap::new();
+    let inner = laid_out(path, bytes, &mut packed).ok_or(format!("{path} isn't written as a JDK's modules are"))?;
+    match packed.values().find_map(|p| p.as_ref().err()) {
+        Some(way) => Err(format!("{path} is compressed with {way}; determino reads jlink's --compress=zip-0 to zip-9")),
+        None => Ok(Inner {
+            packed: packed.into_iter().filter_map(|(at, n)| Some((at, (n.ok()?, OnceLock::new())))).collect(),
+            ..inner
+        }),
+    }
+}
+
+/// What a compressed file begins with: a mark, its size there and later in 8 bytes each, where the names of the way and of its
+/// settings are, and in one byte whether no other way was used before this one.
+const MARK: u32 = 0xCAFE_FAFA;
+const HEADER: usize = 29;
+
+/// `packed` gets how long each compressed file is, by where it begins behind its header, or the way if it isn't zlib's.
+fn laid_out(path: &str, bytes: Vec<u8>, packed: &mut BTreeMap<usize, Result<usize, String>>) -> Option<Inner> {
     // In the byte order of the processor that it is for.
     let is_big = bytes.starts_with(&0xCAFE_DADA_u32.to_be_bytes());
     let number = |i: usize| {
@@ -256,12 +285,32 @@ fn read(path: &str, bytes: Vec<u8>) -> Option<Inner> {
             at += 1 + n;
         }
         let module = text(a[1])?;
-        if a[6] == 0 && !module.is_empty() {
+        if !module.is_empty() {
             check = (check ^ a[5] ^ (a[7] << 32)).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23);
             let (above, dot) = (text(a[2])?, if a[4] == 0 { "" } else { "." });
             let slash = if above.is_empty() { "" } else { "/" };
             let name = format!("{above}{slash}{}{dot}{}", text(a[3])?, text(a[4])?);
-            let place = (resources + a[5] as usize, a[7] as usize);
+            let mut place = (resources + a[5] as usize, a[7] as usize);
+            if a[6] != 0 {
+                let header = bytes.get(place.0..place.0 + HEADER)?;
+                let four = |i: usize| {
+                    let four = header[i..i + 4].try_into().expect("four bytes");
+                    if is_big {
+                        u32::from_be_bytes(four)
+                    } else {
+                        u32::from_le_bytes(four)
+                    }
+                };
+                if four(0) != MARK {
+                    return None;
+                }
+                let way = text(four(20) as u64)?;
+                let is_known = way == "zip" && header[28] != 0;
+                place.0 += HEADER;
+                bytes.get(place.0..place.0 + (a[6] as usize).checked_sub(HEADER)?)?;
+                packed
+                    .insert(place.0, if is_known { Ok((a[6] as usize).checked_sub(HEADER)?) } else { Err(way.into()) });
+            }
             // Each module has one of these. Of other files two can have one name, or none any bytes.
             if name == "module-info.class" || files.contains_key(&name) || modules.contains_key(&place.0) {
                 files.insert(format!("modules/{module}/{name}"), place);
@@ -276,5 +325,6 @@ fn read(path: &str, bytes: Vec<u8>) -> Option<Inner> {
         }
     }
     bytes.get(resources..)?;
-    Some(Inner { name: Name { path: path.into(), check }, files, modules, names, size: bytes.len(), bytes })
+    let name = Name { path: path.into(), check };
+    Some(Inner { name, files, packed: BTreeMap::new(), modules, names, size: bytes.len(), bytes })
 }

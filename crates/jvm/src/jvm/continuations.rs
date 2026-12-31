@@ -14,7 +14,6 @@ use crate::jvm::loaders::is_lambda;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
 use crate::jvm::resolve::OVERPASS;
-use crate::jvm::Flavour;
 use crate::jvm::Ins::{self, *};
 use crate::jvm::{
     frames_shown, Element, First, Frame, If as Is, Init, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
@@ -254,7 +253,7 @@ impl Thread {
     /// thread does that it carries isn't its own.
     pub fn frames_told(&self, jvm: &Jvm) -> Vec<(u32, u32, u32)> {
         let to = self.own_frames();
-        let hidden = jvm.flavour == Flavour::HotSpot;
+        let hidden = jvm.flavour.counts_hidden_frames;
         let is_told = |m: u32| jvm.is_told(m, hidden) || hidden && jvm.is_lambdas(m);
         let all = self.told(jvm, 0, to).filter(|(_, (m, _))| is_told(*m));
         let mut all: Vec<_> = all.map(|(n, (m, at))| (n.unwrap_or(u32::MAX), m, at)).collect();

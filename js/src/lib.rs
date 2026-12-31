@@ -558,7 +558,30 @@ impl World {
         Ok(self.0.console(m))
     }
 
-    /// Types a text at a machine's terminal.
+    /// A machine's console is a terminal of this size from now on.
+    #[wasm_bindgen(js_name = setTerminal)]
+    pub fn set_terminal(&mut self, m: u32, columns: u16, rows: u16) -> Result<()> {
+        self.has(m)?;
+        self.0.machines[m as usize].set_terminal(columns, rows).map_err(wrong)
+    }
+
+    /// The size of a machine's terminal and the modes that are on; null if its console is none.
+    pub fn terminal(&self, m: u32) -> Result<JsValue> {
+        self.has(m)?;
+        let terminal = self.0.machines[m as usize].terminal.as_ref();
+        Ok(terminal.map_or(JsValue::NULL, |t| {
+            json(&serde_json::json!({ "columns": t.columns, "rows": t.rows, "modes": t.modes() }))
+        }))
+    }
+
+    /// The lines on the screen of its terminal, and the cursor's row and column; null if its console is none.
+    pub fn screen(&self, m: u32) -> Result<JsValue> {
+        self.has(m)?;
+        let screen = self.0.machines[m as usize].screen();
+        Ok(screen.map_or(JsValue::NULL, |s| json(&serde_json::json!({ "lines": s.lines(), "cursor": s.cursor() }))))
+    }
+
+    /// Types a text at a machine's console.
     #[wasm_bindgen(js_name = typeText)]
     pub fn type_text(&mut self, m: u32, text: &str) -> Result<()> {
         self.has(m)?;

@@ -2,7 +2,7 @@
 import tempfile
 import unittest
 
-from support import CLASSES, said, world
+from support import CLASSES, is_for_linux, said, world
 
 import determino
 
@@ -63,6 +63,19 @@ class Run(unittest.TestCase):
         self.assertEqual(w.run(until=determino.outputs("two")).reason, "idle")
         b.send_input("two\n")
         self.assertEqual(w.run(until=determino.outputs("two")).thread.who, (1, 0, 0))
+
+    def test_a_program_asks_the_terminal_and_its_screen_can_be_read(self):
+        w, a = world("CursorAsks")
+        self.assertIsNone(a.screen)
+        self.assertIsNone(a.cursor)
+        if not is_for_linux():
+            with self.assertRaisesRegex(ValueError, "only for Linux"):
+                a.set_terminal(20, 6)
+            return
+        a.set_terminal(20, 6)
+        w.run()
+        self.assertEqual((a.screen, a.cursor), (["", "  [2;3R", "", "", "", ""], (2, 0)))
+        self.assertIn("two\x1b[0m\x1b[6n [2;4R", said(a))
 
     def test_a_run_under_chaos_is_the_same_for_the_same_seed(self):
         ends = set()

@@ -175,7 +175,20 @@ impl Jvm {
             // Nobody sits before it.
             // Of 17: it has none.
             ("java/io/Console", "encoding()Ljava/lang/String;") => vec![Const(0), ReturnValue],
-            ("java/io/Console", "ttyStatus()I") => vec![Const(0), ReturnValue],
+            // A bit for each of the three numbers.
+            ("java/io/Console", "ttyStatus()I") => {
+                let or = Do(Ty::Int, self::Do::Or);
+                let bit = |n: i64| [Const(n), Sys(Kernel::IsTerminal), Const(n), Do(Ty::Int, self::Do::Shl)];
+                [&bit(0)[..], &bit(1), &[or], &bit(2), &[or, ReturnValue]].concat()
+            }
+            ("java/io/Console", "istty()Z") => {
+                let and = Do(Ty::Int, self::Do::And);
+                vec![Const(0), Sys(Kernel::IsTerminal), Const(1), Sys(Kernel::IsTerminal), and, ReturnValue]
+            }
+            ("jdk/internal/io/JdkConsoleImpl", "echo(Z)Z") => {
+                let io = self.throw_io("java/io/IOException");
+                Code::new(&[Local(0), Sys(Kernel::Echo)]).or(io, &[]).add(&[ReturnValue]).end()
+            }
             // No limits but the machine's own.
             ("jdk/internal/platform/CgroupMetrics", "isUseContainerSupport()Z") => vec![Const(0), ReturnValue],
             ("java/net/InetAddress" | "java/net/Inet4Address" | "java/net/Inet6Address", "init()V") => vec![Return],

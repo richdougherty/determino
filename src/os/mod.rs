@@ -20,6 +20,8 @@ pub mod reservations;
 mod rules;
 pub mod spawn;
 pub use determino_disk::system;
+mod screen;
+pub mod terminal;
 pub mod thread_info;
 pub mod windows;
 
@@ -91,6 +93,9 @@ pub struct Machine {
     pub quirks: BTreeSet<Quirk>,
     /// Nothing more will be typed.
     pub typed_ends: bool,
+    /// If the console is a terminal: that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<Box<terminal::Terminal>>,
     /// Processes that the real world knows, by the numbers that it has for them.
     pub pids: BTreeMap<u32, i64>,
     /// Threads, by process and number, that wait for an answer from there.
@@ -179,6 +184,7 @@ impl Machine {
             programs: BTreeSet::new(),
             quirks: [Quirk::LinuxListenerEnd].into(),
             typed_ends: false,
+            terminal: None,
             pids: BTreeMap::new(),
             awaits: BTreeSet::new(),
             goes_through: BTreeSet::new(),
@@ -479,6 +485,10 @@ impl Machine {
         self.file_locks = Default::default();
         self.sockets = self.sockets.restart();
         self.typed.clear();
+        // It is another machine's, and keeps its size; its modes are the first ones.
+        if let Some(t) = &self.terminal {
+            self.terminal = Some(Box::new(terminal::Terminal::new(t.columns, t.rows)));
+        }
         self.inbox.clear();
         for (memory, program) in self.starts.clone() {
             self.with_process(memory, program);
@@ -731,7 +741,7 @@ impl Machine {
         if self.is_held_up(p_number, t, r) || self.awaits.contains(&(p_number, t)) {
             return false;
         }
-        if p.delays.get(&t).is_some_and(|d| !over(&Some(*d))) {
+        if p.delays.get(&t).is_some_and(|d| !over(&Some(*d))) && !self.is_typed_for(p_number, r) {
             return false;
         }
         match r {
@@ -793,8 +803,12 @@ impl Machine {
             Request::Awaits { process, until } => {
                 p.monitors.interrupted.contains(&t) || self.has_waited(p_number, *process) || over(until)
             }
-            Request::Read { fd, .. } if !p.calls.contains_key(&t) && self.is_console(p_number, *fd) => {
-                !self.typed.is_empty() || self.typed_ends
+            Request::Read { fd, max, .. } if !p.calls.contains_key(&t) && self.is_console(p_number, *fd) => {
+                let is_there = match &self.terminal {
+                    Some(t) => t.is_readable(self.typed.len(), *max as usize) || t.patience().is_some(),
+                    None => !self.typed.is_empty(),
+                };
+                is_there || self.typed_ends
             }
             // Who sleeps in a call is woken; who comes to one falls asleep there, if there is nothing for it.
             Request::LockPart { .. } if p.calls.contains_key(&t) => {
@@ -1089,6 +1103,18 @@ impl Machine {
             }
             // Simple: none, where the real world has them.
             Request::Processes => Ok(Answer::Word(if self.pids.is_empty() { self.processes.len() as i64 } else { 0 })),
+            Request::IsTerminal(fd) => Ok(Answer::Word(self.leads_to_terminal(p, fd) as i64)),
+            Request::TerminalMode { fd, at, to } => Ok(Answer::Word(if !self.leads_to_terminal(p, fd) {
+                -1
+            } else if let Some(to) = to {
+                self.sets_terminal_mode(at, to);
+                0
+            } else {
+                self.terminal_mode(at) as i64
+            })),
+            Request::Echo(on) => {
+                Ok(self.echoes(on).map_or_else(|e| Answer::Error(e.into()), |was| Answer::Word(was as i64)))
+            }
             Request::Host => Ok(Answer::Bytes(self.name.clone().into_bytes())),
             Request::Random(count) => Ok(Answer::Bytes((0..count).map(|_| self.random_byte()).collect())),
             Request::End(status) => {

@@ -280,7 +280,7 @@ impl Jvm {
         if !self.is_semeru {
             code.add(&[Ins::Local(0), Ins::Call(self.kept_failure())]);
         }
-        if self.flavour.keeps_what_an_initializer_threw() && !self.is_semeru {
+        if self.flavour.keeps_what_an_initializer_threw && !self.is_semeru {
             code.add(&[Ins::SetLocal(0), Ins::Local(0)]);
         }
         // The method that tells OpenJ9's library of it throws in the end.
@@ -314,14 +314,14 @@ impl Jvm {
     /// Those of the interfaces above that declare a method with a body, each after its own. OpenJ9: each before its own.
     fn with_bodies(&self, c: u32, out: &mut Vec<u32>) {
         for i in &self.classes[c as usize].interfaces {
-            if self.flavour == Flavour::HotSpot {
+            if self.flavour.has_bodies_above_first {
                 self.with_bodies(*i, out);
             }
             let of = self.classes[*i as usize].file.as_ref();
             if of.is_some_and(|f| f.methods.iter().any(|m| m.flags & (ABSTRACT | STATIC) == 0)) && !out.contains(i) {
                 out.push(*i);
             }
-            if self.flavour == Flavour::OpenJ9 {
+            if !self.flavour.has_bodies_above_first {
                 self.with_bodies(*i, out);
             }
         }
@@ -351,7 +351,7 @@ impl Jvm {
             return *m;
         }
         const WITHIN: &str = "java/lang/ExceptionInInitializerError";
-        if self.flavour.keeps_what_an_initializer_threw() {
+        if self.flavour.keeps_what_an_initializer_threw {
             let is_error = self.refer(Ref::InstanceOf("java/lang/Error".into()));
             let init = self.refer(call(SPECIAL, WITHIN, "<init>(Ljava/lang/Throwable;)V"));
             let mut code = Code::new(&[Ins::Local(0), is_error, Ins::If(If::Eq, label(0)), Ins::Local(0)]);

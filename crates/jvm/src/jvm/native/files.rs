@@ -127,6 +127,9 @@ fn copies(throw: u32) -> Vec<Ins> {
     code.add(&[Pop(1), Const(0), ReturnValue]).end()
 }
 
+/// In the place of a directory's second number: it has only one.
+const ONE_NUMBER: i64 = (1 << 20) - 1;
+
 /// So many bits of the long that is the first argument, from this one on.
 fn part(from: i64, bits: u32) -> [Ins; 6] {
     let long = |what| Do(Ty::Long, what);
@@ -344,6 +347,22 @@ impl Jvm {
                     let handle = self.put(class, "handle", "J");
                     let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
                     vec![Local(0), Local(1), intern, Foreign(Opens), Const(0), handle, Local(2), ReturnValue]
+                }
+                // What another program gave the JVM as its input, which is never a socket here.
+                ("sun/nio/ch/InheritedChannel", "dup(I)I") => {
+                    let io = self.throw_io(IO_EXCEPTION);
+                    Code::new(&[Local(0), Sys(Sys::Twin)]).or(io, &[]).add(&[ReturnValue]).end()
+                }
+                ("sun/nio/ch/InheritedChannel", "open0(Ljava/lang/String;I)I") => {
+                    let io = self.throw_io(IO_EXCEPTION);
+                    let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+                    let mut code = Code::new(&[Local(0), bytes, Local(1), Const(0), Sys(Sys::OpenFor)]);
+                    code.or(io, &[]).add(&[ReturnValue]).end()
+                }
+                ("sun/nio/ch/InheritedChannel", "soType0(I)I") => vec![Const(-1), ReturnValue],
+                ("sun/nio/ch/InheritedChannel", "close0(I)V") => {
+                    let io = self.throw_io(IO_EXCEPTION);
+                    Code::new(&[Local(0), Sys(Sys::Close)]).or(io, &[]).add(&[Return]).end()
                 }
                 ("sun/nio/ch/IOUtil", "iovMax()I") => {
                     vec![Const(if self.system.is_windows() { 16 } else { 1024 }), ReturnValue]
@@ -788,9 +807,21 @@ impl Jvm {
         let mut code = Code::new(&[]);
         let mut simple = |ins: &[Ins]| Some(code.add(ins).or(throw, &[]).add(&[Return]).end());
         Some(match method {
-            // Of what only some systems have, that a link can be given times (16): so it opens directories by their paths.
-            // On macOS the JDK does not get as far as that.
-            "init()I" => vec![Const(if self.system.is_mac() { 0 } else { 16 }), ReturnValue],
+            // What only some systems have. On macOS the JDK does not get as far as asking. Simple: when a file was made isn't
+            // kept, so the JDK isn't told that it could ask. In the real world a link can be given times, and no more (16):
+            // files aren't opened by the number of their directory there.
+            "init()I" => {
+                let can = match (self.system.is_mac(), self.is_in_the_real_world()) {
+                    (true, _) => 0,
+                    (_, true) => 16,
+                    _ => self.version.file_calls,
+                };
+                vec![Const(can), ReturnValue]
+            }
+            "dup(I)I" => code.add(&[Local(0), Sys(Sys::Twin)]).or(throw, &[]).add(&[ReturnValue]).end(),
+            "getpwnam0(J)I" | "getgrnam0(J)I" => {
+                vec![Local(0), Sys(Sys::Known { group: method.starts_with("getgr") }), ReturnValue]
+            }
             "getcwd()[B" => {
                 let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
                 vec![self.refer(Ref::Text(self.directory.clone())), bytes, ReturnValue]
@@ -821,6 +852,20 @@ impl Jvm {
             "open0(JII)I" => {
                 code.add(&[Local(0), Local(2), Local(3), Sys(Sys::OpenFor)]).or(throw, &[]).add(&[ReturnValue]).end()
             }
+            // By the number of the directory that they are in.
+            "openat0(IJII)I" => {
+                code.add(&[Local(0), Local(1), Sys(Sys::Below), Local(3), Local(4), Sys(Sys::OpenFor)]).or(throw, &[]);
+                code.add(&[ReturnValue]).end()
+            }
+            "unlinkat0(IJI)V" => {
+                let gone = |directory| Sys(Sys::Remove { directory });
+                code.add(&[Local(0), Local(1), Sys(Sys::Below), Local(3), If(self::If::Ne, label(0)), gone(false)]);
+                code.or(throw, &[]).add(&[Return]).mark(0).add(&[gone(true)]).or(throw, &[]).add(&[Return]).end()
+            }
+            "renameat0(IJIJ)V" => {
+                let [from, to] = [0, 3].map(|n| [Local(n), Local(n + 1), Sys(Sys::Below)]);
+                return simple(&[&from[..], &to, &[Sys(Sys::Rename)]].concat());
+            }
             "close0(I)V" => return simple(&[Local(0), Sys(Sys::Close)]),
             "link0(JJ)V" => return simple(&[Local(0), Local(2), Sys(Sys::Link)]),
             "symlink0(JJ)V" => return simple(&[Local(0), Local(2), Sys(Sys::MakeLink)]),
@@ -849,14 +894,20 @@ impl Jvm {
                 let nanos = [LocalWide(4), ConstWide(1000), Do(Ty::Long, self::Do::Mul), Pop(1)];
                 return simple(&[&[Local(0)][..], &nanos, &[Sys(Sys::TimeItself)]].concat());
             }
-            // From the directory where the process is, in nanoseconds. With a flag it is of a link itself.
+            // In nanoseconds. With a flag it is of a link itself.
             "utimensat0(IJJJI)V" => {
-                code.add(&[Local(7), If(self::If::Eq, label(0)), Local(1), LocalWide(5), Pop(1), Sys(Sys::TimeItself)]);
-                code.or(throw, &[]).add(&[Return]).mark(0);
-                code.add(&[Local(1), LocalWide(5), Pop(1), Sys(Sys::Time)]).or(throw, &[]).add(&[Return]).end()
+                code.add(&[Local(0), Local(1), Sys(Sys::Below), LocalWide(5), Pop(1), Local(7)]);
+                code.add(&[If(self::If::Eq, label(0)), Sys(Sys::TimeItself)]).or(throw, &[]).add(&[Return]).mark(0);
+                code.add(&[Sys(Sys::Time)]).or(throw, &[]).add(&[Return]).end()
+            }
+            "futimes0(IJJ)V" => {
+                let nanos = [LocalWide(3), ConstWide(1000), Do(Ty::Long, self::Do::Mul), Pop(1)];
+                return simple(&[&[Local(0)][..], &nanos, &[Sys(Sys::TimeOf)]].concat());
             }
             "futimens0(IJJ)V" => return simple(&[Local(0), LocalWide(3), Pop(1), Sys(Sys::TimeOf)]),
-            "fchmodat0(IJII)V" => return simple(&[Local(1), Local(3), Sys(Sys::Mode)]),
+            "fchmodat0(IJII)V" => {
+                return simple(&[Local(0), Local(1), Sys(Sys::Below), Local(3), Sys(Sys::Mode)]);
+            }
             // Of the list of disks, whose lines are never long.
             "getlinelen(J)I" => vec![Const(-1), ReturnValue],
             "rewind(J)V" => vec![Return],
@@ -886,13 +937,19 @@ impl Jvm {
                 code.add(&[Local(3), Sys(Sys::Twin)]).or(throw, &closes).add(&[SetLocal(4), Local(2), Const(0)]);
                 code.add(&up(3, 24)).add(&up(4, 44)).add(&[ReturnWide]).end()
             }
+            // Whoever opened it has its other number, so there is only one here to be closed.
+            "fdopendir(I)J" => {
+                code.add(&[Local(0), Const(0), Sys(Sys::Below), Sys(Sys::List)]).or(throw, &[]);
+                code.add(&[Const(0), Local(0), Const(0), Const(24), Do(Ty::Long, self::Do::Shl)]);
+                code.add(&[Do(Ty::Long, self::Do::Or), ConstWide(ONE_NUMBER << 44), Do(Ty::Long, self::Do::Or)]);
+                code.add(&[ReturnWide]).end()
+            }
             "readdir0(J)[B" => code.add(&part(0, 24)).add(&[Sys(Sys::NextName), ReturnValue]).end(),
             "closedir(J)V" => {
                 code.add(&part(0, 24)).add(&[Sys(Sys::Forget), Pop(1)]);
-                for by in [24, 44] {
-                    code.add(&part(by, 20)).add(&[Sys(Sys::Close), Pop(1)]);
-                }
-                code.add(&[Return]).end()
+                code.add(&part(24, 20)).add(&[Sys(Sys::Close), Pop(1)]);
+                code.add(&part(44, 20)).add(&[Const(ONE_NUMBER), IfTwo(self::If::Eq, label(0))]);
+                code.add(&part(44, 20)).add(&[Sys(Sys::Close), Pop(1)]).mark(0).add(&[Return]).end()
             }
             "read0(IJI)I" | "write0(IJI)I" => {
                 let what = if method.starts_with('r') { Sys::Read { at: false } } else { Sys::Write { at: false } };
@@ -909,15 +966,17 @@ impl Jvm {
                 code.add(&[If(self::If::Lt, label(0))]).add(&self.attributes(2)).add(&[Const(0), ReturnValue]).mark(0);
                 code.add(&self.number_for_java(3)).add(&[ReturnValue]).end()
             }
-            // The same, or of a link itself. Only from the process's own directory.
+            // The same, or of a link itself.
             "fstatat0(IJILsun/nio/fs/UnixFileAttributes;)I" => {
-                const HERE: i64 = -100;
-                let other = self.refuse("a file by the number of the directory that it is in".into());
-                code.add(&[Local(0), Const(HERE), IfTwo(self::If::Eq, label(1)), other]).mark(1);
-                code.add(&[Local(3), If(self::If::Ne, label(2)), Local(1), Sys(Sys::Stat { path: true })]);
-                code.add(&[Goto(label(3))]).mark(2).add(&[Local(1), Sys(Sys::StatItself)]).mark(3);
+                code.add(&[Local(0), Local(1), Sys(Sys::Below), Local(3), If(self::If::Ne, label(2))]);
+                code.add(&[Sys(Sys::Stat { path: true }), Goto(label(3))]).mark(2).add(&[Sys(Sys::StatItself)]).mark(3);
                 code.add(&[SetLocal(5), Local(5), If(self::If::Lt, label(0))]).add(&self.attributes(4));
                 code.add(&[Const(0), ReturnValue]).mark(0).add(&self.number_for_java(5)).add(&[ReturnValue]).end()
+            }
+            "fstatat0(IJILsun/nio/fs/UnixFileAttributes;)V" => {
+                code.add(&[Local(0), Local(1), Sys(Sys::Below), Local(3), If(self::If::Ne, label(2))]);
+                code.add(&[Sys(Sys::Stat { path: true }), Goto(label(3))]).mark(2).add(&[Sys(Sys::StatItself)]).mark(3);
+                code.or(throw, &[]).add(&[Pop(1)]).add(&self.attributes(4)).add(&[Return]).end()
             }
             // Of 17, which throws, or says no more than yes or no.
             "access0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::May)]),
@@ -968,7 +1027,8 @@ impl Jvm {
         code.extend(wide(self, "st_size"));
         code.extend([Const(0), SetLocalWide(scratch)]);
         for (part, what) in [("sec", self::Do::Div), ("nsec", self::Do::Rem)] {
-            for time in ["atime", "mtime", "ctime", "birthtime"] {
+            // No JDK asks when it was made, see init(), and 17.0.9 has only the seconds of that.
+            for time in ["atime", "mtime", "ctime"] {
                 code.extend([Local(object), LocalWide(scratch), ConstWide(1_000_000_000), Do(Ty::Long, what)]);
                 code.push(self.put(ATTRIBUTES, &format!("st_{time}_{part}"), "J"));
             }
@@ -993,6 +1053,9 @@ impl Jvm {
             "canTransferToFromOverlappedMap0()Z" => vec![Const(1), ReturnValue],
             "maxDirectTransferSize0()I" => vec![Const(0x7fff_f000), ReturnValue],
             "allocationGranularity0()J" => vec![ConstWide(self.system.page(&self.architecture)), ReturnWide],
+            // What the places in the file and in memory have to be divisible by. Simple: its bytes are in the kernel's memory
+            // like others, so a power cut can lose no less than with a real one.
+            "setDirect0(Ljava/io/FileDescriptor;)I" => vec![Const(PAGE), ReturnValue],
             "read0(Ljava/io/FileDescriptor;JI)I" | "pread0(Ljava/io/FileDescriptor;JIJ)I" => {
                 let at = method.starts_with('p');
                 code.add(&[Const(0), Local(1), Local(3)]);

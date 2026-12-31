@@ -411,7 +411,7 @@ impl Jvm {
         let at = *m.bytecode.get(at as usize)? as usize;
         let is_static = m.flags & STATIC != 0;
         let mut r = Reader {
-            shortens: self.flavour.shortens_names(),
+            shortens: self.flavour.shortens_names,
             file,
             code,
             is_static,

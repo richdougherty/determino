@@ -149,6 +149,13 @@ pub enum Sys {
     AttributeNames,
     /// Path, what for.
     May,
+    /// Number of an open directory or -100, and a path from there or 0: that as a path which leads through the number, so that
+    /// it is found also if the directory got another name.
+    Below,
+    /// The name of a user or a group: its number, or -1.
+    Known {
+        group: bool,
+    },
     /// Path: bytes and 0.
     Real {
         must: bool,
@@ -179,6 +186,14 @@ pub enum Sys {
     Processes,
     /// The machine's name as bytes.
     Host,
+    /// A number: whether it is a terminal.
+    IsTerminal,
+    /// Number, which of its modes: that, or -1 if it is no terminal.
+    TerminalMode,
+    /// The same, and what it is from now on: 0 or -1.
+    SetTerminalMode,
+    /// Whether the terminal shows what is typed from now on: whether it did.
+    Echo,
     /// Status.
     End,
     // What isn't a file. An address is a number and a port, and a time is as `Until` leaves it.
@@ -337,6 +352,21 @@ pub(crate) enum Left {
     Fill(i64, Vec<u8>),
 }
 
+impl Jvm {
+    /// Simple: a machine has root and the user, and with a disk of its own both have the number 0.
+    fn number_of_user(&self, name: &[u8], group: bool) -> Result<i64, Stop> {
+        let of = if group { "group" } else { "user" };
+        let own = self.here.get(&format!("{of}_name")).map_or("user", |n| n);
+        let number = self.here.get(&format!("{of}_id")).and_then(|n| n.parse::<u32>().ok());
+        match name {
+            b"root" => Ok(0),
+            name if name == own.as_bytes() => Ok(number.unwrap_or(0) as i32 as i64),
+            _ if self.is_in_the_real_world() => stop(format!("the number of another {of} by its name")),
+            _ => Ok(-1),
+        }
+    }
+}
+
 impl Sys {
     pub fn operands(self) -> usize {
         match self {
@@ -358,7 +388,8 @@ impl Sys {
             Sys::Attributes { .. } | Sys::NextFound => 2,
             Sys::PathOf | Sys::Forget | Sys::Find | Sys::Streams | Sys::Whole | Sys::Twin | Sys::AttributesOf => 1,
             Sys::AttributesItself => 1,
-            Sys::LinkData => 2,
+            Sys::LinkData | Sys::Below => 2,
+            Sys::Known { .. } => 1,
             Sys::MakeLinkFor => 3,
             Sys::Rename | Sys::Link | Sys::Clone | Sys::Mode | Sys::SetAttributes | Sys::Time | Sys::May => 2,
             Sys::MakeLink | Sys::TimeItself => 2,
@@ -372,6 +403,9 @@ impl Sys {
             Sys::WaitFor | Sys::Signals | Sys::Heeds => 2,
             Sys::Me | Sys::Processes | Sys::Host | Sys::Make(_) => 0,
             Sys::Disconnect | Sys::Accept | Sys::Name { .. } | Sys::PathName { .. } | Sys::Signal => 1,
+            Sys::IsTerminal | Sys::Echo => 1,
+            Sys::TerminalMode => 2,
+            Sys::SetTerminalMode => 3,
             Sys::Kill | Sys::Joined => 1,
             Sys::LookUp => 2,
             Sys::NameOf => 4,
@@ -554,7 +588,9 @@ impl Sys {
             Sys::Rename => return of(PathCall::Rename(path(1)?)),
             Sys::Link => return of(PathCall::Link(path(1)?)),
             Sys::Clone => return of(PathCall::Clone(path(1)?)),
-            Sys::Joined => Request::Peek(path(0)?),
+            Sys::Joined | Sys::Known { .. } => Request::Peek(path(0)?),
+            Sys::Below if o[1] == 0 => Request::Own,
+            Sys::Below => Request::Peek(path(1)?),
             Sys::Mode => return of(PathCall::Mode(o[1] as u32)),
             Sys::SetAttributes => return of(PathCall::Attributes(o[1] as u32)),
             Sys::Time => return of(PathCall::Time { at: o[1], itself: false }),
@@ -589,6 +625,10 @@ impl Sys {
             }
             Sys::Parent => Request::Parent(o[0]),
             Sys::Host => Request::Host,
+            Sys::IsTerminal => Request::IsTerminal(fd),
+            Sys::TerminalMode => Request::TerminalMode { fd, at: o[1] as u8, to: None },
+            Sys::SetTerminalMode => Request::TerminalMode { fd, at: o[1] as u8, to: Some(o[2] as u32) },
+            Sys::Echo => Request::Echo(o[0] != 0),
             Sys::End => Request::End(o[0] as i32),
             Sys::Make(what) => Request::Make(what.made()),
             Sys::Same => Request::Same { from: fd, to: o[1] as u32 },
@@ -846,6 +886,19 @@ impl Sys {
                 slots.extend([at, 0]);
                 return Ok(left);
             }
+            (Sys::Below, answer) => {
+                let below = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                // -100: from the process's own directory.
+                let path = match o[0] {
+                    -100 => below,
+                    _ if below.starts_with(b"/") => below,
+                    fd => [format!("/proc/self/fd/{fd}/").as_bytes(), &below].concat(),
+                };
+                let (at, left) = fill(jvm, path);
+                slots.push(at);
+                return Ok(left);
+            }
+            (Sys::Known { group }, Answer::Bytes(name)) => slots.push(jvm.number_of_user(&name, group)?),
             (Sys::Joined, Answer::Bytes(b)) => {
                 let joined = String::from_utf8(b).map(|t| crate::disk::letters::joined(&t).into_bytes());
                 let (at, left) = fill(jvm, joined.unwrap_or_else(|e| e.into_bytes()));

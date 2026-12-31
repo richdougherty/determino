@@ -172,7 +172,7 @@ impl Process {
     /// The same by C1.
     pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
         match &mut self.program {
-            Program::Jvm(j) if !j.flavour.has_a_quick_compiler() => stop("C1 is HotSpot's: OpenJ9 has one compiler"),
+            Program::Jvm(j) if !j.flavour.has_a_quick_compiler => stop("C1 is HotSpot's: OpenJ9 has one compiler"),
             Program::Jvm(j) => j.compile_quickly(method, entry),
             _ => stop("a compile, and no JVM"),
         }

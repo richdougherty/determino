@@ -345,7 +345,7 @@ pub(crate) struct Graph<'m> {
     again_within: BTreeMap<(u32, u32, u32, usize), bool>,
     /// Not with the method, but where one of its loops does.
     pub begins_late: bool,
-    /// See [`crate::jvm::flavour::Flavour::compiles_statements`].
+    /// See [`crate::jvm::flavour::Rules::compiles_statements`].
     pub by_statements: bool,
 }
 
@@ -360,7 +360,7 @@ const MOST: usize = 4000;
 /// How deep it takes calls in. C2 goes 15 deep. OpenJ9's inliner follows the calls of a method it may take in 30 deep,
 /// when it estimates the size.
 fn deepest(jvm: &Jvm) -> usize {
-    if jvm.flavour.compiles_statements() {
+    if jvm.flavour.compiles_statements {
         30
     } else {
         15
@@ -479,7 +479,7 @@ impl<'m> Graph<'m> {
                 again: BTreeSet::new(),
                 again_within: BTreeMap::new(),
                 begins_late: entry > 0,
-                by_statements: jvm.flavour.compiles_statements(),
+                by_statements: jvm.flavour.compiles_statements,
             };
             let start = g.block();
             g.part(jvm, method, None, 0, None, vec![])?;
@@ -1834,7 +1834,7 @@ const OF_OPENJ9: &str = "OpenJ9's ";
 const UNUSED: &str = "unused ";
 
 fn before_names(jvm: &Jvm) -> &'static str {
-    if jvm.flavour.compiles_statements() {
+    if jvm.flavour.compiles_statements {
         OF_OPENJ9
     } else {
         OF_C2
@@ -1845,7 +1845,7 @@ fn before_names(jvm: &Jvm) -> &'static str {
 /// none for a reference, nor on 32 bits for a `long`: those are loops in Java.
 pub(super) fn has_exchange(jvm: &Jvm, kind: char) -> bool {
     match kind {
-        _ if !jvm.flavour.compiles_statements() => true,
+        _ if !jvm.flavour.compiles_statements => true,
         'I' => true,
         'J' => jvm.width != crate::jvm::layout::Width::Bits32,
         _ => false,
@@ -1911,7 +1911,7 @@ fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
     match ins {
         Ins::LinkedOn(..) => name.starts_with("java/lang/invoke/VarHandleGuards."),
         _ => {
-            let is_ordered = crate::compiler::access::is_ordered(name, jvm.flavour.compiles_statements());
+            let is_ordered = crate::compiler::access::is_ordered(name, jvm.flavour.compiles_statements);
             is_ordered
                 || is_leaf(jvm, ins)
                 || name == CURRENT_THREAD
@@ -1974,7 +1974,7 @@ pub(super) fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
 /// The one method that a call by a selector can come to. For HotSpot's compilers it is what all classes linked so far
 /// have. One that was only loaded, to verify another, has no objects yet, and isn't counted.
 pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
-    if jvm.flavour.compiles_statements() {
+    if jvm.flavour.compiles_statements {
         return j9::only_one(jvm, selector, m);
     }
     let above = jvm.methods[m as usize].class;
@@ -1996,7 +1996,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
     // How often a method is taken in within itself: C2 has `MaxRecursiveInlineLevel`, which is 1.
-    let most_again = if jvm.flavour.compiles_statements() { 2 } else { 1 };
+    let most_again = if jvm.flavour.compiles_statements { 2 } else { 1 };
     if of.member.is_none()
         || of.flags & (IS_NATIVE | ABSTRACT) != 0
         || callers.iter().filter(|c| **c == m).count() > most_again

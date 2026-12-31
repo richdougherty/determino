@@ -86,6 +86,23 @@ class Machine(_ProcessBase):
         """A point, for a run until this machine writes these words to its console."""
         return Point("says", self.number, words)
 
+    def set_terminal(self, columns: int, rows: int) -> None:
+        """Makes the console a terminal of the given size on Linux. Programs can then read single keys,
+        set terminal modes with `stty`, and open `/dev/tty`. Input from `send_input` passes through
+        those modes: typed text is echoed, and "\\x03" is Ctrl+C. If the console is already a
+        terminal, this resizes it and sends SIGWINCH."""
+        self._world._native.set_terminal(self.number, columns, rows)
+
+    @property
+    def screen(self) -> list[str] | None:
+        """The lines displayed by the terminal, without colours, or None if the console is not a terminal."""
+        return self._world._native.screen(self.number)
+
+    @property
+    def cursor(self) -> tuple[int, int] | None:
+        """The terminal cursor's row and column, zero-based."""
+        return self._world._native.cursor(self.number)
+
     def send_input(self, words: str) -> None:
         """Sends typed input to the console."""
         self._world._native.types(self.number, words)

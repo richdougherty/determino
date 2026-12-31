@@ -1160,6 +1160,33 @@ export class Machine {
     return this.world.native.console(this.number);
   }
 
+  /**
+   * Makes the console a terminal of this size, on Linux. A program can then read single keys, set the terminal's modes with
+   * `stty`, and open `/dev/tty`, and `sendInput` goes through those modes: typed text is echoed, and "\x03" is Ctrl+C.
+   * If the console is a terminal already, this changes its size and sends the signal SIGWINCH.
+   */
+  setTerminal(columns, rows) {
+    this.world.native.setTerminal(this.number, columns, rows);
+  }
+
+  /**
+   * `{columns, rows, modes}`, with the names of the modes that are on as `stty` has them: "icanon" where the program gets
+   * whole lines, "echo" where typed text is shown. Null if the console is no terminal.
+   */
+  get terminal() {
+    return this.world.native.terminal(this.number);
+  }
+
+  /** The lines that the terminal shows, without colours; null if the console is none. */
+  get screen() {
+    return this.world.native.screen(this.number)?.lines ?? null;
+  }
+
+  /** Where the terminal's cursor is: its row and its column, from 0. */
+  get cursor() {
+    return this.world.native.screen(this.number)?.cursor ?? null;
+  }
+
   sendInput(text) {
     this.world.native.typeText(this.number, text);
   }

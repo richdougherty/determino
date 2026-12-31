@@ -143,6 +143,16 @@ pub struct Release {
     pub(crate) has_value_classes: bool,
     /// The class of a lambda has a number of its own in its name: `Main$$Lambda$3/0x...`.
     pub(crate) numbers_lambdas: bool,
+    /// Which of the calls about files that not all of the POSIX systems have the JDK's native code finds on Linux, by its bits.
+    pub(crate) file_calls: i64,
+    /// The JVM starts the threads for references and finalizers by a method; before, their classes do when they are made ready.
+    pub(crate) starts_reference_threads: bool,
+    /// Where the value of UseCompressedClassPointers is said to come from.
+    pub(crate) class_pointers_from: &'static str,
+    /// How many of the OutOfMemoryErrors that are kept ready go for each that is thrown.
+    pub(crate) errors_for_one: u8,
+    /// A thread has bindings of scoped values.
+    pub(crate) has_scoped_values: bool,
     /// Semeru's class library of this version is known here.
     pub knows_semerus: bool,
 }
@@ -202,12 +212,22 @@ const JDK_17: Release = Release {
     may_have_long_class_pointers: true,
     has_value_classes: false,
     numbers_lambdas: true,
+    file_calls: 62,
+    starts_reference_threads: false,
+    class_pointers_from: "ERGONOMIC",
+    // It compares what is thrown with two others, each taken from those.
+    errors_for_one: 3,
+    has_scoped_values: false,
     knows_semerus: true,
 };
 
 const JDK_21: Release = Release {
     from: 21,
     numbers_lambdas: false,
+    starts_reference_threads: true,
+    class_pointers_from: "DEFAULT",
+    errors_for_one: 1,
+    has_scoped_values: true,
     threads_hold_their_state: false,
     sleeps_in_milliseconds: false,
     computes_strictly_outside_java: false,
@@ -257,6 +277,7 @@ const JDK_24: Release =
 
 const JDK_25: Release = Release {
     from: 25,
+    file_calls: 10,
     lists_held_monitors: true,
     streams_large_copies: true,
     limits_heap_dumps: true,
@@ -290,6 +311,11 @@ const JDK_26: Release = Release {
 static RELEASES: [Release; 6] = [JDK_17, JDK_21, JDK_22, JDK_24, JDK_25, JDK_26];
 
 impl Version {
+    /// The version of the class files that its javac makes, and the newest that it reads.
+    pub(crate) fn class_files(self) -> u16 {
+        self.0 + 44
+    }
+
     /// Of 18 to 20, and of what came before 17, nothing is known here.
     pub fn can_run(self) -> bool {
         self == Version(17) || self >= FIRST
@@ -315,7 +341,7 @@ impl crate::jvm::Jvm {
     /// What its monitors do of their own.
     pub fn rules(&self) -> MonitorRules {
         MonitorRules {
-            wakes_too_late: self.flavour.can_wake_too_late(),
+            wakes_too_late: self.flavour.can_wake_too_late,
             queues: self.version.queues_for_monitors && self.flavour == Flavour::HotSpot,
             virtual_apart: self.version.threads_own_monitors && self.flavour == Flavour::OpenJ9,
             strands: self.quirks.contains(&Quirk::PlatformThreadStranded),

@@ -1042,6 +1042,21 @@ What all processes on this machine wrote to the console.
 
 A point, for a run until this machine writes these words to its console.
 
+**`set_terminal(columns, rows)`**
+
+Makes the console a terminal of the given size on Linux. Programs can then read single keys,
+set terminal modes with `stty`, and open `/dev/tty`. Input from `send_input` passes through
+those modes: typed text is echoed, and "\x03" is Ctrl+C. If the console is already a
+terminal, this resizes it and sends SIGWINCH.
+
+**`screen`**
+
+The lines displayed by the terminal, without colours, or None if the console is not a terminal.
+
+**`cursor`**
+
+The terminal cursor's row and column, zero-based.
+
 **`send_input(words)`**
 
 Sends typed input to the console.

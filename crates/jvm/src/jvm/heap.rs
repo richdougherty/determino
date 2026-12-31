@@ -211,7 +211,7 @@ impl Jvm {
             0 => 0,
             n if self.salt == 0 => n,
             n if self.width == Width::Bits32 => (self.mixed(n as u64) as i64 & 0x1ff_ffff).max(1),
-            n if self.flavour.hashes_can_be_below_zero() => match self.mixed(n as u64) as i32 as i64 {
+            n if self.flavour.hashes_can_be_below_zero => match self.mixed(n as u64) as i32 as i64 {
                 0 => 1,
                 h => h,
             },

@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -55,6 +55,17 @@ test("a script makes the till pay twice", () => {
   assert.equal(ended.reason, "idle");
   assert.equal(machine.console, "left: -60\n");
   assert.equal(machine.status, 0);
+});
+
+test("a program asks the terminal, whose screen can be read", () => {
+  const { world, machine } = start("CursorAsks");
+  assert.deepEqual([machine.terminal, machine.screen, machine.cursor], [null, null, null]);
+  machine.setTerminal(20, 6);
+  world.run();
+  assert.deepEqual(machine.screen, ["", "  [2;3R", "", "", "", ""]);
+  assert.deepEqual(machine.cursor, [2, 0]);
+  const { columns, rows, modes } = machine.terminal;
+  assert.deepEqual([columns, rows, modes.includes("icanon")], [20, 6, true]);
 });
 
 test("each thread that reaches a point is held there while the others go on", () => {
