@@ -64,12 +64,15 @@ impl Jvm {
     /// for decrypting. The modes for more than one block are the JDK's Java code, which calls these.
     pub(crate) fn aes_block(&mut self, method: &str) -> Vec<Ins> {
         let kind = if method.contains("Encrypt") { Cipher::Encrypt } else { Cipher::Decrypt };
+        // From 26 on one class has the words for both, and another name.
+        const LATER: &str = "com/sun/crypto/provider/AES_Crypt";
+        let (class, words) = match (self.class_names.contains_key(LATER), kind) {
+            (true, Cipher::Encrypt) => (LATER, "sessionKe"),
+            (true, _) => (LATER, "sessionKd"),
+            _ => ("com/sun/crypto/provider/AESCrypt", "K"),
+        };
         let mut code = Code::new(&[Local(3), Local(4), Local(1), Local(2), Const(16), Const(0)]);
-        code.add(&[
-            Ins::Row(Row::Load(Element::Byte)),
-            Local(0),
-            self.get("com/sun/crypto/provider/AESCrypt", "K", "[I"),
-        ]);
+        code.add(&[Ins::Row(Row::Load(Element::Byte)), Local(0), self.get(class, words, "[I")]);
         code.add(&[SetLocal(5), Local(5), Const(0), Local(5), Length, Const(0), Ins::Row(Row::Load(Element::Int))]);
         code.add(&[Ins::Cipher(kind), Const(0), Ins::Row(Row::Store(Element::Byte)), Return]).end()
     }

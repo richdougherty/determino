@@ -410,12 +410,13 @@ impl ClassFile {
         Ok(c)
     }
 
-    /// HotSpot heeds the JDK's own annotations in the JDK's classes alone.
-    pub(crate) fn not_the_jdks(&mut self) {
+    /// A JVM heeds the JDK's own annotations in the JDK's classes alone, but for `@Contended` if an option says so.
+    pub(crate) fn not_the_jdks(&mut self, keeps_apart: bool) {
         self.program = true;
-        self.contended = false;
+        self.contended &= keeps_apart;
         for m in self.fields.iter_mut().chain(&mut self.methods) {
-            (m.in_place, m.sensitive, m.contended, m.forced) = (false, false, None, false);
+            m.contended.take_if(|_| !keeps_apart);
+            (m.in_place, m.sensitive, m.forced) = (false, false, false);
             (m.veiled, m.of_form, m.reserved, m.scoped, m.stable) = (false, false, false, false, false);
         }
     }

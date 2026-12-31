@@ -221,7 +221,7 @@ pub struct Jvm {
     pub(crate) read: BTreeMap<u32, Arc<ClassFile>>,
     /// Which class asked for which, by the text of its name, in vain, and why: it isn't looked for again.
     #[serde(with = "crate::memory::pairs")]
-    pub(crate) unresolved: BTreeMap<(u32, Arc<str>), i64>,
+    pub(crate) unresolved: BTreeMap<(u32, Arc<str>), (i64, i64)>,
     /// The frames of continuations that have yielded, by the object that stands for them.
     pub(crate) frozen: BTreeMap<i64, Frozen>,
     /// What StackWalkers have still to tell, by the walker.
@@ -457,6 +457,11 @@ pub enum Ref {
     InstanceOf(String),
     Text(String),
     Mirror(String),
+    /// The same, as a constant of this class names it: if it isn't there, that is kept for that class.
+    Named {
+        by: u32,
+        class: String,
+    },
     /// A lambda or a method reference: the method made for it calls `call`.
     Lambda {
         interface: String,

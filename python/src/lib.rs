@@ -491,6 +491,24 @@ impl PyWorld {
         py.detach(|| h.run_script(&lines)).map_err(|s| PyValueError::new_err(s.0))
     }
 
+    fn bookmark(&mut self, name: &str, note: &str, thread: Option<Who>) -> PyResult<()> {
+        self.0.bookmark(name, note, thread).map_err(stopped)
+    }
+
+    /// Of each: its name, step, note and thread.
+    fn bookmarks(&self) -> Vec<(String, u64, String, Option<Who>)> {
+        self.0.bookmarks().iter().map(|b| (b.name.clone(), b.step, b.note.clone(), b.thread)).collect()
+    }
+
+    fn go_to_bookmark(&mut self, py: Python, name: &str) -> PyResult<bool> {
+        let h = &mut self.0;
+        py.detach(|| h.go_to_bookmark(name)).map_err(stopped)
+    }
+
+    fn delete_bookmark(&mut self, name: &str) -> bool {
+        self.0.delete_bookmark(name)
+    }
+
     fn undo(&mut self, py: Python) -> PyResult<bool> {
         let h = &mut self.0;
         py.detach(|| h.undo()).map_err(stopped)
@@ -708,6 +726,32 @@ impl PyWorld {
         let all = py.detach(|| h.access_log(&places)).map_err(stopped)?;
         let words = |a: determino::drive::LoggedAccess| {
             (a.place, (a.origin.who, a.name, a.kind, a.location, a.origin.step), a.loaded, a.stored, a.is_stale)
+        };
+        Ok(all.into_iter().map(words).collect())
+    }
+
+    /// The loads that gave an older value than another thread's last store, of the same places in the code one: the value, who loaded
+    /// where and what, who had stored where and what, and how often.
+    #[allow(clippy::type_complexity)]
+    fn stale_loads(
+        &mut self,
+        py: Python<'_>,
+    ) -> PyResult<
+        Vec<(
+            String,
+            (Who, String, &'static str, String, u64),
+            Option<String>,
+            (Who, String, &'static str, String, u64),
+            Option<String>,
+            u64,
+        )>,
+    > {
+        let h = &mut self.0;
+        let all = py.detach(|| h.stale_loads()).map_err(stopped)?;
+        let access = |a: determino::drive::LoggedAccess| (a.origin.who, a.name, a.kind, a.location, a.origin.step);
+        let words = |s: determino::drive::StaleLoad| {
+            let (loaded, stored) = (s.load.loaded.clone(), s.store.stored.clone());
+            (s.name, access(s.load), loaded, access(s.store), stored, s.times)
         };
         Ok(all.into_iter().map(words).collect())
     }
@@ -1003,8 +1047,19 @@ impl PyWorld {
     }
 
     /// The same of all that the threads of a process may see differently now.
-    fn pending_views(&self, py: Python, of: (u32, u32)) -> PyResult<Vec<ToldViews>> {
-        self.0.pending_views(of).into_iter().map(|v| told_views(py, v)).collect()
+    #[pyo3(signature = (of, limit, include_jdk))]
+    fn pending_views(
+        &self,
+        py: Python,
+        of: (u32, u32),
+        limit: Option<usize>,
+        include_jdk: bool,
+    ) -> PyResult<Vec<ToldViews>> {
+        self.0
+            .pending_views(of, limit.unwrap_or(usize::MAX), include_jdk)
+            .into_iter()
+            .map(|v| told_views(py, v))
+            .collect()
     }
 
     /// The bytes from an address of a process on, and its architecture and memory model.

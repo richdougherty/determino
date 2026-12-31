@@ -1,13 +1,14 @@
 //! The real system's files, call by call. The JDK's own stay where they are, under `/jdk`.
 //!
 //! What there is no way to is told: a lock on a part of a file is had by everybody, attributes beside a file's contents aren't
-//! there, and a directory can't be watched.
+//! there.
 
 use super::posix::{DirOp, FileTarget, Number, Posix, Stat};
 use super::real::bytes_of;
 use crate::disk::{plain, Error, Node, Place};
-use crate::guest::{stop, Answer, AttributeCall, Bytes, IoTarget, PathCall, Request, Stop};
+use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request, Stop};
 use crate::memory::mapped::PAGE;
+use crate::net::sockets::{happens, Watched};
 use crate::os::{flags, net_calls, Machine, Thing};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ type Known = Result<Answer, Error>;
 
 const FORMAT: u32 = 0o170000;
 const REGULAR: u32 = 0o100000;
+const DIRECTORY: u32 = 0o40000;
 /// As much as is read in one go.
 const MOST: u64 = 1 << 23;
 
@@ -41,6 +43,8 @@ pub(super) struct Files {
     /// By what [`Stat::file`] says.
     #[serde(with = "crate::memory::pairs")]
     copies: BTreeMap<(u64, u64), Copy>,
+    /// Directories that are watched: by which inotify, and its number for them.
+    watched: BTreeMap<Number, (u32, i32)>,
 }
 
 fn stat(m: Stat) -> Answer {
@@ -68,7 +72,7 @@ pub(super) fn joined(directory: &str, path: &[u8]) -> Vec<u8> {
 
 impl Files {
     pub(super) fn new(home: Vec<u8>) -> Files {
-        Files { home, open: BTreeMap::new(), copies: BTreeMap::new() }
+        Files { home, open: BTreeMap::new(), copies: BTreeMap::new(), watched: BTreeMap::new() }
     }
 
     /// What the machine calls the JDK's directory is somewhere else outside.
@@ -123,10 +127,44 @@ impl Files {
                     done
                 })
             }
-            Request::WatchPath { .. } => return stop("not emulated: to watch a directory of the real world"),
+            Request::WatchPath { fd, what, .. } => {
+                let open = machine.processes[who.0 as usize].number(*fd).map(|n| &machine.open[&n].thing);
+                // The machine's own rules say what is wrong with it.
+                let Some(Thing::Changes(changes)) = open else { return Ok(None) };
+                self.watches(machine, os, *changes, &path, *what)
+            }
             Request::Path { call, .. } => about_path(machine, os, who, &path, call),
             _ => unreachable!("it has a path"),
         }))
+    }
+
+    fn watches(&mut self, machine: &mut Machine, os: &mut dyn Posix, changes: u32, path: &[u8], what: u32) -> Known {
+        let about = os.stat(FileTarget::Path(path))?;
+        if about.mode & FORMAT != DIRECTORY {
+            return Err("ENOTDIR");
+        }
+        if what & happens::ALL == 0 {
+            return Err("EINVAL");
+        }
+        os.may(path, 4)?;
+        let watch = machine.changes(changes).watch(Watched::Outside(about.file.0, about.file.1), what);
+        if !self.watched.values().any(|w| *w == (changes, watch)) {
+            self.watched.insert(os.watches(path)?, (changes, watch));
+        }
+        Ok(Answer::Word(watch as i64))
+    }
+
+    /// Something happened in a directory that is watched.
+    pub(super) fn changed(&mut self, machine: &mut Machine, n: Number, all: Vec<(String, u32)>) {
+        let Some((changes, watch)) = self.watched.get(&n) else { return };
+        if let Some(c) = machine.sockets.changes.get_mut(changes) {
+            all.into_iter().for_each(|(name, what)| c.hears(*watch, what, name));
+            machine.notice();
+        }
+    }
+
+    pub(super) fn can_come(&self) -> bool {
+        !self.watched.is_empty()
     }
 
     fn opens(
@@ -305,6 +343,14 @@ impl Files {
         for n in std::mem::take(&mut machine.let_go) {
             self.closes(os, n);
         }
+        let changes = &machine.sockets.changes;
+        self.watched.retain(|n, (c, watch)| {
+            let lasts = changes.get(c).is_some_and(|c| c.watches.contains_key(watch));
+            if !lasts {
+                os.close(*n);
+            }
+            lasts
+        });
         let is_mapped = |n: Node| machine.processes.iter().any(|p| p.memory.space.file(n).is_some());
         let gone: Vec<_> = self.copies.iter().filter(|c| !is_mapped(c.1.node)).map(|c| *c.0).collect();
         for key in gone {

@@ -760,10 +760,7 @@ impl Jvm {
                 vec![Local(0), AboutClass(About::PermittedNames), ReturnValue]
             }
             "isCircularDeclaringClass" => vec![Const(0), ReturnValue],
-            "isSealed" => {
-                let mut code = Code::new(&[Local(0), AboutClass(About::Permitted), If(self::If::Eq, label(0))]);
-                code.add(&[Const(1), ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
-            }
+            "isSealed" => vec![Local(0), AboutClass(About::IsSealed), ReturnValue],
             "getEnclosingObjectClass" => {
                 let mut code = Code::new(&[Local(0), AboutClass(About::Enclosing), SetLocal(1), Local(1)]);
                 code.add(&[If(self::If::Eq, label(0)), Local(1), Const(0), GetElement(Element::Reference)]);
@@ -1033,7 +1030,7 @@ impl Jvm {
                     Some(v) => v.clone(),
                     None => OF_LINUX[2].1.into(),
                 };
-                let encoding = self.here.get("native_encoding").cloned().unwrap_or("UTF-8".into());
+                let encoding = self.letters();
                 let mut code = Code::new(&[Local(0), If(self::If::Ne, label(0)), self.refer(Ref::Text(version))]);
                 code.add(&[ReturnValue]).mark(0).add(&[Local(0), Const(2), IfTwo(self::If::Gt, label(1))]);
                 code.add(&[self.refer(Ref::Text(encoding)), ReturnValue]).mark(1);

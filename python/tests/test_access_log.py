@@ -67,6 +67,29 @@ class AccessLog(unittest.TestCase):
         entries = [e for e in w.access_log("Counter.without") if e.access.name == "Thread-1"]
         self.assertEqual(done(entries)[0], ("Thread-1", "load", "0", None, True))
 
+    def test_stale_loads_are_found_without_naming_a_field(self):
+        for memory in "x86", "arm", "power", "riscv", "plain":
+            with self.subTest(memory):
+                w = determino.World()
+                w.history = True
+                main = w.java(CLASSES, "Counter", memory=memory).threads[0]
+                a, _ = main.process.begin_all("Thread-0", "Thread-1")
+                at_store = a.until("store Counter.without")
+                a.step() if memory in ("x86", "plain") else at_store.defer()
+                w.run(hold=[a])
+                w.run()
+                found = w.stale_loads()
+                if memory == "plain":
+                    self.assertEqual(found, [])
+                    continue
+                [one] = [s for s in found if s.name.startswith("Counter@")]
+                self.assertEqual((one.load.name, one.loaded, one.store.name, one.stored, one.times), ("Thread-1", "0", "Thread-0", "1", 1))
+                self.assertLess(one.store.step, one.load.step)
+                self.assertRegex(str(one), r"^Counter@\d+\.without: Thread-1 loaded 0 at Counter\.add:9, step \d+, "
+                                           r"but Thread-0 had stored 1 at Counter\.add:9, step \d+$")
+        with self.assertRaisesRegex(ValueError, "no history recorded"):
+            determino.World().stale_loads()
+
     def test_a_compare_and_swap_has_both_values(self):
         w = determino.World()
         w.history = True

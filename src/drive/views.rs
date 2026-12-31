@@ -68,16 +68,26 @@ impl World {
 
     /// Those that the threads of a process may see differently now, by address: one has a store there that others can't
     /// see, or may still load an older value.
-    pub fn pending_views(&self, of: (u32, u32)) -> Vec<Views> {
+    ///
+    /// With a large program they are hundreds of thousands, as the JVM's own threads have looked at little. So there can be a
+    /// `limit`: those with the highest addresses, which are of the newest objects. And `include_jdk`: also what is the JDK's.
+    pub fn pending_views(&self, of: (u32, u32), limit: usize, include_jdk: bool) -> Vec<Views> {
         let process = self.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
         let mut out: Vec<Views> = vec![];
-        for at in process.map(|p| p.memory.pending_places()).unwrap_or_default() {
+        for at in process.map(|p| p.memory.pending_places()).unwrap_or_default().into_iter().rev() {
+            if out.len() >= limit {
+                break;
+            }
+            if !include_jdk && process.and_then(|p| p.jvm()).is_none_or(|j| j.is_the_jdks(at)) {
+                continue;
+            }
             let Some(v) = self.views(of, at) else { continue };
             let differs = |t: &View| !t.on_its_way.is_empty() || t.may_load.iter().any(|x| *x != v.in_memory);
             if out.last().is_none_or(|last| last.address != v.address) && v.threads.iter().any(differs) {
                 out.push(v);
             }
         }
+        out.reverse();
         out
     }
 }

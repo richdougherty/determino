@@ -88,7 +88,8 @@ public class ThreadDumps {
                 }
                 if (own != null) {
                     own.add(line.replaceAll("#\\d+", "#N").replaceAll("@[0-9a-f]+", "@H").replaceAll("\\d{4}-[^\" ]*Z", "")
-                            .replaceAll("\"(owner|carrier)\": \"\\d+\"", "\"$1\": \"N\""));
+                            .replaceAll("\"(owner|carrier)\": \"?\\d+\"?", "\"$1\": \"N\"")
+                            .replaceAll("(cpuTime\\W+)\\d+", "$1N"));
                 }
             }
             threads.values().forEach(lines -> lines.forEach(System.out::println));

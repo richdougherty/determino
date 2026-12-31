@@ -27,6 +27,7 @@ use crate::guest::{stop, Stop};
 pub use crate::jvm::compiled::{About, Choice, Compiled};
 use crate::jvm::compiled::{From, Ready, ReadyFrame};
 use crate::jvm::link::{Found, NATIVE};
+use crate::jvm::resolve::ABSTRACT;
 use crate::jvm::{Check, Element, Frame, Init, Ins, Jvm, Method, Switch, Thread, Trouble};
 use crate::memory::hotspot::{FullBarriers, Runs, Stays};
 use crate::memory::{Memory, Order};
@@ -912,10 +913,10 @@ impl Jvm {
             );
         }
         let Some(m) = self.methods.get(method as usize) else { return stop("a compile of a method that isn't there") };
-        // One without a library has an instruction all the same, which throws.
-        let is_native = m.flags & NATIVE != 0;
+        // One without a library, or an abstract one, can have an instruction all the same, which throws.
+        let has_none = m.flags & (NATIVE | ABSTRACT) != 0;
         if m.member.is_none()
-            || is_native
+            || has_none
             || self.compiled.contains_key(&method)
             || self.native(&m.name.clone()).is_some()
         {

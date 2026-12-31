@@ -1,0 +1,9 @@
+some: (Below)int
+1
+none: (Below)int
+none: java.lang.AbstractMethodError: AbstractSpecial$Above.none()I, null
+other: (Below)int
+other: java.lang.AbstractMethodError: AbstractSpecial$Beside.other()I, null
+none: (Below)int
+2
+java.lang.AbstractMethodError: java/util/AbstractList.get(I)Ljava/lang/Object;, null

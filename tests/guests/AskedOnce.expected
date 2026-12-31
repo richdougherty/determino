@@ -1,0 +1,19 @@
+  asked for AskedOnce$Absent
+new: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from loadClass
+new: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$0
+its method: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$1
+its method: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$1
+its Class: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$2
+its Class: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$2
+a cast: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$3
+a cast: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$3
+an array: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$4
+an array: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$4
+a method reference: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from lambda$run$5
+a method reference: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+  asked for AskedOnce$Base
+one whose superclass is not there: java.lang.NoClassDefFoundError: AskedOnce$Base because of java.lang.ClassNotFoundException: no AskedOnce$Base from loadClass
+one whose superclass is not there: java.lang.NoClassDefFoundError: AskedOnce$Base because of java.lang.ClassNotFoundException: no AskedOnce$Base from lambda$run$6
+  asked for AskedOnce$Absent2
+what it permits: 1
+what it permits: 1

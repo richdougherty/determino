@@ -534,6 +534,20 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("records history", _) => truth(w.is_kept()),
         ("steps done", _) => vec![w.steps_done().to_string()],
         ("undo", _) => truth(w.undo()?),
+        // The thread is three numbers, or empty.
+        ("bookmark", [name, note, thread]) => {
+            let thread = if thread.is_empty() { None } else { Some(who(thread)?) };
+            w.bookmark(name, note, thread)?;
+            vec![]
+        }
+        ("bookmarks", _) => {
+            let words = |b: &determino::drive::history::Bookmark| {
+                [b.name.clone(), b.step.to_string(), b.note.clone(), b.thread.map(thread_id).unwrap_or_default()]
+            };
+            w.bookmarks().iter().flat_map(words).collect()
+        }
+        ("go to bookmark", [name]) => truth(w.go_to_bookmark(name)?),
+        ("delete bookmark", [name]) => truth(w.delete_bookmark(name)),
         ("redo", _) => truth(w.redo()?),
         ("reverse steps", [n]) => {
             w.back_by(number(n)?)?;
@@ -655,6 +669,23 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
                 ]
             };
             w.access_log(&places)?.into_iter().flat_map(words).collect()
+        }
+        // Of each load that missed a store: the value, the load as in "races" and what it gave, the store and what it stored, and how often.
+        ("stale loads", _) => {
+            let access = |a: &determino::drive::LoggedAccess| {
+                [thread_id(a.origin.who), a.name.clone(), a.kind.into(), a.location.clone(), a.origin.step.to_string()]
+            };
+            let words = |s: determino::drive::StaleLoad| {
+                let (loaded, stored) = (s.load.loaded.clone(), s.store.stored.clone());
+                [s.name]
+                    .into_iter()
+                    .chain(access(&s.load))
+                    .chain(loaded)
+                    .chain(access(&s.store))
+                    .chain(stored)
+                    .chain([s.times.to_string()])
+            };
+            w.stale_loads()?.into_iter().flat_map(words).collect()
         }
         // As text of this width, and then of each span the thread and its name, the steps, and the state.
         ("timeline", [width]) => {
@@ -807,8 +838,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             at.and_then(|at| w.views(of, at)).map_or(vec![], views_words)
         }
         // Of each its number of words first.
-        ("pending views", [p]) => {
-            let all = w.pending_views(of_process(w, p)?).into_iter().map(views_words);
+        ("pending views", [p, limit, jdk]) => {
+            let all = w.pending_views(of_process(w, p)?, number(limit)?, *jdk == "true").into_iter().map(views_words);
             all.flat_map(|v| std::iter::once(v.len().to_string()).chain(v)).collect()
         }
         ("in", [t, method]) => truth(w.is_in(who(t)?, method)),

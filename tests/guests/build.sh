@@ -74,6 +74,7 @@ if [ -x "$j25/bin/java" ]; then
   "$j25/bin/javac" -g:lines -d on25/classes preview/Arenas.java
   # What is only in the class library of 25.
   "$j25/bin/javac" -g:lines -d on25/classes only25/*.java
+  "$j25/bin/java" --enable-native-access=ALL-UNNAMED -cp on25/classes LinksC > on25/LinksC.expected
   JAVA_HOME=$j25 python3 terminals.py TerminalCalls > on25/TerminalCalls.expected
   # And with those of 25.
   "$j25/bin/javac" --enable-preview --release 25 -g:lines -d on25/classes preview25/*.java
@@ -89,6 +90,7 @@ if [ -n "$JDK28" ]; then
     "$JDK28/bin/java" --enable-preview -cp on28/classes $g > on28/$g.expected 2>&1
   done
   "$JDK28/bin/java" -cp classes ClassFlags > on28/ClassFlags.expected 2>&1
+  "$JDK28/bin/java" -cp classes ThreadDumps > on28/ThreadDumps.expected
 fi
 [ -z "$SEMERU21" ] || "$SEMERU21/bin/java" -Xdump:none -cp classes ClassFlags > openj9/semeru/ClassFlags.expected 2>&1
 # What a JVM lets a program do and refuses, on each that is there.
@@ -96,12 +98,18 @@ refusals() {
   for g in $3; do "$1/bin/java" $4 -cp classes $g 2>&1 | grep -v '^WARNING' > $2$g.expected; done
 }
 here=$(dirname "$(dirname "$(readlink -f "$(which java)")")")
-refusals "$here" "" "Privileges Assertions TakesAny Hides Toolbox ClassNames Listed"
+refusals "$here" "" "Privileges Assertions TakesAny Hides Toolbox ClassNames Listed PartsOfArrays Described AbstractSpecial JavaCommand WrongFiles Zones NoDevices OfTheLocale AskedOnce"
+refusals "$here" "" Unprivileged -Djava.security.manager=allow
 refusals "$here" "" Uncompact "--add-opens=java.base/java.lang=ALL-UNNAMED -XX:-CompactStrings --finalization=disabled"
+apart="$inside --add-opens java.base/java.lang=ALL-UNNAMED -XX:-RestrictContended"
+refusals "$here" "" KeptApart "$apart"
+[ -z "$JDK28" ] || refusals "$JDK28" on28/ KeptApart "$apart"
+[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ KeptApart "$apart"
 refusals "$here" "" Queued --finalization=disabled
 [ -z "$j25" ] || refusals "$j25" on25/ "Privileges TakesAny Hides Listed"
-[ -z "$JDK28" ] || refusals "$JDK28" on28/ "Hides ClassNames Listed"
-[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ "Assertions TakesAny Hides ClassNames"
+[ -z "$JDK28" ] || refusals "$JDK28" on28/ "Hides ClassNames Listed Described"
+[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ "Assertions TakesAny Hides ClassNames PartsOfArrays Described AbstractSpecial JavaCommand WrongFiles AskedOnce"
+[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ Unprivileged -Djava.security.manager=allow
 [ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ Queued --finalization=disabled
 [ -z "$SEMERU25" ] || refusals "$SEMERU25" openj9/semeru/25/ "Hides ClassNames Listed"
 # A program and classes that have changed since it was compiled.

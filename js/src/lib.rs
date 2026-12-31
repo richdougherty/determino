@@ -441,8 +441,8 @@ impl World {
 
     /// The same of all that the threads of a process may see differently now.
     #[wasm_bindgen(js_name = pendingViews)]
-    pub fn pending_views(&self, m: u32, p: u32) -> JsValue {
-        list(self.0.pending_views((m, p)).into_iter().map(views))
+    pub fn pending_views(&self, m: u32, p: u32, limit: Option<u32>, include_jdk: bool) -> JsValue {
+        list(self.0.pending_views((m, p), limit.map_or(usize::MAX, |n| n as usize), include_jdk).into_iter().map(views))
     }
 
     /// The bytes from an address of a process on.
@@ -831,6 +831,30 @@ impl World {
         })))
     }
 
+    /// The loads since the history began that gave an older value than another thread's last store: `[{place, load, store, times}]`.
+    /// `load` and `store` are `{thread, name, kind, location, step, value}`.
+    #[wasm_bindgen(js_name = staleLoads)]
+    pub fn stale_loads(&mut self) -> Result<JsValue> {
+        let access = |a: determino::drive::LoggedAccess| {
+            object([
+                ("thread", id(a.origin.who)),
+                ("name", a.name.into()),
+                ("kind", a.kind.into()),
+                ("location", a.location.into()),
+                ("step", (a.origin.step as f64).into()),
+                ("value", a.loaded.or(a.stored).map_or(JsValue::NULL, |v| v.into())),
+            ])
+        };
+        Ok(list(self.0.stale_loads().map_err(stopped)?.into_iter().map(|s| {
+            object([
+                ("place", s.name.into()),
+                ("load", access(s.load)),
+                ("store", access(s.store)),
+                ("times", (s.times as f64).into()),
+            ])
+        })))
+    }
+
     /// The sockets of all machines, with what is in their buffers and who uses them.
     pub fn sockets(&self) -> JsValue {
         list(self.0.socket_states().into_iter().map(|s| {
@@ -953,6 +977,34 @@ impl World {
     /// Goes back over the last run, change or row of steps. False: there is nothing.
     pub fn undo(&mut self) -> Result<bool> {
         self.0.undo().map_err(stopped)
+    }
+
+    /// `thread` as three numbers, or none.
+    pub fn bookmark(&mut self, name: &str, note: &str, thread: Option<Vec<u32>>) -> Result<()> {
+        let thread = thread.and_then(|t| <[u32; 3]>::try_from(t).ok()).map(<(u32, u32, u32)>::from);
+        self.0.bookmark(name, note, thread).map_err(stopped)
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn bookmarks(&self) -> JsValue {
+        list(self.0.bookmarks().iter().map(|b| {
+            object([
+                ("name", b.name.clone().into()),
+                ("step", (b.step as f64).into()),
+                ("note", b.note.clone().into()),
+                ("thread", b.thread.map_or(JsValue::NULL, id)),
+            ])
+        }))
+    }
+
+    #[wasm_bindgen(js_name = goToBookmark)]
+    pub fn go_to_bookmark(&mut self, name: &str) -> Result<bool> {
+        self.0.go_to_bookmark(name).map_err(stopped)
+    }
+
+    #[wasm_bindgen(js_name = deleteBookmark)]
+    pub fn delete_bookmark(&mut self, name: &str) -> bool {
+        self.0.delete_bookmark(name)
     }
 
     /// Back by so many steps, or to where the history began.

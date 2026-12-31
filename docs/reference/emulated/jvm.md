@@ -98,6 +98,7 @@ A program's class is verified (JVMS 4.10.1) before it is initialized or its memb
 - If one is missing, `NoClassDefFoundError` is thrown on the first use of the class that names it. Some libraries catch it there to check whether another library is present.
 - An invalid class file throws `VerifyError`.
 - Flags that contradict each other, such as an abstract final class, throw `ClassFormatError` when the class is defined. 288 combinations for class files of Java 1.4 to 17 were compared with real JDKs 21, 25, and 28 and with Semeru 21 and 25.
+- Names of classes, fields and methods, descriptors, and the kinds of constants in a class file are checked by the rules of its version, as are fields, methods and interfaces that appear twice. 966 class files were compared with real JDKs 17, 21, 25, and 28 and with Semeru 17, 21 and 25.
 
 The JDK's own classes are assumed valid. `-XX:-BytecodeVerificationRemote` turns verification off (a real JDK 21 requires `-XX:+UnlockDiagnosticVMOptions` before it, which is also accepted here). Verification adds startup time: a program using Spring takes a tenth longer with it enabled.
 
@@ -136,7 +137,7 @@ For the fourth row, the error message depends on whether the instruction has wor
 
 A program can start other processes using `ProcessBuilder` or `Runtime.exec`:
 
-- `/jdk/bin/java` (on Windows, `C:\jdk\bin\java.exe`), which `java.home` and `ProcessHandle.current().info().command()` point to: this starts another JVM of the same JDK. It accepts `-cp`, `-jar`, `-D`, `-ea`, `-Xmx`, module options, and options that only state how fast or with which collector it runs. Any other option stops the run by name, as do `JAVA_TOOL_OPTIONS` and similar variables.
+- `/jdk/bin/java` (on Windows, `C:\jdk\bin\java.exe`), which `java.home` and `ProcessHandle.current().info().command()` point to: this starts another JVM of the same JDK. It accepts `-cp`, `-jar`, `-D`, `-ea`, `-Xmx`, module options, `-version`, `--version`, `-showversion`, `--show-version`, and options that only state how fast or with which collector it runs. Any other option stops the run by name, as do `JAVA_TOOL_OPTIONS` and similar variables.
 - The JDK's command-line tools beside it: `jar`, `jarsigner`, `javac`, `javadoc`, `javap`, `jdeprscan`, `jdeps`, `jimage`, `jlink`, `jmod`, `keytool` and `serialver`. Each is a JVM that runs the tool's main class. `-J` passes an option to that JVM.
 - A scripted program: see `Machine.register_program` and [the guide](../../guides/started-programs.md).
 - Any other program on disk stops the run by name. For a file that does not exist or may not be run, Java throws `IOException` as expected.
@@ -173,6 +174,7 @@ On Windows:
 - `AccessController` checks the protection domains of the methods on the stack, as the chosen JVM collects them: with `doPrivileged`, limited permissions, a `DomainCombiner`, and the context that a new thread inherits. JDK 25 does not have permissions.
 - Assertions follow `-ea` and `-da` with classes and packages (`-ea:com.example...`), `-esa` and `-dsa`, and the methods of `ClassLoader` that switch them.
 - `--finalization=disabled` (from JDK 18 on) and `-XX:-CompactStrings` work.
+- `-D` does not change the properties that the JVM sets itself, such as `java.vm.name` and `java.vm.info`.
 - On OpenJ9, `System.gc()` returns after its finalizer thread has handled what the collection found, or after one second.
 
 ## Virtual threads
@@ -248,7 +250,7 @@ Fields, array elements, and hidden fields are placed where HotSpot puts them wit
 - a 12-byte header, or 8 bytes with compact object headers (`-XX:+UseCompactObjectHeaders`, from JDK 24 on; the default in JDK 28);
 - array elements starting at offset 16;
 - `Unsafe` scales of 1, 2, 4, and 8, and 4 for references;
-- `@Contended` padding, including on JDK classes.
+- `@Contended` padding, including on JDK classes, and on a program's classes with `-XX:-RestrictContended`.
 
 Checked once against a real JDK 21: the instance field offsets of 3,710 classes of `java.base` and 4 other classes showed no difference. Ten JFR event classes were excluded because JFR adds fields to them at runtime.
 
@@ -371,8 +373,10 @@ It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNe
 | `-XX:ActiveProcessorCount=N` | Sets the number of processors that the program sees. This determines the size of the common pool. With one processor, HotSpot chooses the serial collector |
 | `-XX:+DisableExplicitGC`, and `-Xdisableexplicitgc` on OpenJ9 | `System.gc()` does nothing |
 | `-XX:+ExitOnOutOfMemoryError` | When the heap is full, the process exits with status 3 without running shutdown hooks. HotSpot prints a line first |
+| `-XX:+CrashOnOutOfMemoryError` | On HotSpot, the same with status 134. OpenJ9 ignores it |
+| `--module-path`, `--limit-modules`, `--upgrade-module-path`, `--patch-module` | As in `java`. `--patch-module` works only for the program's own modules |
 | `-XX:+UseSerialGC`, `-Xgcpolicy:`, and others that choose a collector | The names in the management beans |
-| `--finalization`, `-XX:MaxVectorSize`, `-XX:+UseCompactObjectHeaders`, `-XX:-CompactStrings`, `-XX:-BytecodeVerificationRemote`, and [those for intrinsics](compiler.md) | As in `java` |
+| `--finalization`, `-XX:MaxVectorSize`, `-XX:+UseCompactObjectHeaders`, `-XX:-CompactStrings`, `-XX:-RestrictContended`, `-XX:-BytecodeVerificationRemote`, and [those for intrinsics](compiler.md) | As in `java` |
 | `-version`, `-showversion`, `--list-modules`, `--describe-module=NAME`, `-help`, `-X`, `--dry-run` | As in `java`. All except `-showversion` run no program |
 
 Options that only tune a JVM are accepted with no effect, such as `-Xms`, `-Xshare:`, `-XX:MaxGCPauseMillis`, `-XX:+HeapDumpOnOutOfMemoryError` and `-XX:TieredStopAtLevel`. `HotSpotDiagnosticMXBean` reports the values given. OpenJ9 also accepts its own options, such as `-Xshareclasses` and `-Xquickstart`.
@@ -430,15 +434,14 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 
 **Verification and linking**
 
-- Class files before version 50 are not verified, and an invalid version 50 class file is accepted: HotSpot uses an older verifier for these.
+- Class files before version 50 are not verified, and an invalid version 50 class file is accepted unless the instruction at fault comes before any jump in a method without a `StackMapTable`: HotSpot uses an older verifier for these.
 - A class's methods are verified in class file order. HotSpot orders them by where their names sit in memory, so which of two classes a loader is asked for first can differ.
 - When a class is not permitted by a sealed class, the error messages for another package or module are omitted.
 - If a bootstrap method throws a `LinkageError` that is a class of the program's own, the call is linked again next time.
 
 **Modules, reflection and messages**
 
-- A modular program is started with `options=["--module=app/app.Main"]`, with the files forming its module path: a directory of modules or jars. Combining a class path with a module path is only possible in a JVM started by the program.
-- Defining a module over a package where the loader already has unnamed-module classes is not rejected.
+- A modular program is started with `options=["--module=app/app.Main"]`, with the files forming its module path: a directory of modules or jars. A program on the class path can use modules too, with `--module-path` and `--add-modules`. `--patch-module` changes only the program's own modules.
 - `StackWalker.getCallerClass` does not reject a caller that is itself `@CallerSensitive`.
 - The option that disables helpful null-pointer messages is not supported.
 

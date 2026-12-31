@@ -11,10 +11,45 @@ use crate::jvm::native::*;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Now, Ref, Ty};
 use crate::memory::width::ByteOrder;
 use crate::memory::Order;
+use determino_base::locales::Locale;
+use determino_base::zones::Zone;
 use std::collections::BTreeMap;
 use Ins::*;
 
 impl Jvm {
+    /// What the variable `TZ` says, as the JDK looks for it among its zones.
+    fn zone_named(&self) -> Option<String> {
+        let name = self.environment.iter().find_map(|e| e.strip_prefix("TZ=")).filter(|z| !z.is_empty())?;
+        let name = name.strip_prefix(':').unwrap_or(name);
+        (!self.system.is_windows()).then(|| name.strip_prefix("posix/").unwrap_or(name).into())
+    }
+
+    /// What the variables say of the language and the letters. Without any it is as with `C.UTF-8`.
+    fn locales(&self) -> Option<[Locale; 2]> {
+        let value = |name: &str| {
+            self.environment.iter().find_map(|e| e.strip_prefix(name)?.strip_prefix('=')).map(String::from)
+        };
+        Locale::of(value).filter(|_| self.system == System::Linux)
+    }
+
+    /// The system's name for the letters in which it is spoken to.
+    pub(crate) fn letters(&self) -> String {
+        let of_variables = self.locales().map(|l| l[1].letters.to_string());
+        of_variables.or_else(|| self.here.get("native_encoding").cloned()).unwrap_or("UTF-8".into())
+    }
+
+    /// Those letters, if a String's `getBytes()` wouldn't use them.
+    pub(super) fn other_letters(&self) -> Option<&'static str> {
+        let letters = self.locales().map_or("UTF-8", |l| l[1].letters);
+        let default = self.options.iter().any(|(name, _)| name == "file.encoding");
+        (letters != "UTF-8" || default && !self.system.is_windows()).then_some(letters)
+    }
+
+    /// The zone that it spells out.
+    pub(crate) fn zone(&self) -> Option<Zone> {
+        Zone::read(&self.zone_named()?)
+    }
+
     pub(super) fn system_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         Some(match (class, method) {
             ("java/lang/System", "nanoTime()J") if self.system.is_mac() => vec![Call(self.nanos_on_mac()), ReturnWide],
@@ -23,16 +58,32 @@ impl Jvm {
             ("jdk/internal/misc/VM", "getNanoTimeAdjustment(J)J") => {
                 vec![Local(0), Now(self::Now::Since), Const(0), ReturnWide]
             }
+            // The machine has no library of CUPS, and so no printers.
+            ("sun/print/CUPSPrinter", "initIDs()Z") => vec![Const(0), ReturnValue],
+            ("jdk/internal/misc/VM", "getuid()J" | "geteuid()J" | "getgid()J" | "getegid()J")
+                if !self.system.is_windows() =>
+            {
+                let of = if method.ends_with("uid()J") { "user_id" } else { "group_id" };
+                let number = self.here.get(of).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+                vec![Const(number.into()), Const(0), ReturnWide]
+            }
             ("java/lang/System", "identityHashCode(Ljava/lang/Object;)I") => self.hash_of_any(),
-            // The machine has neither a TZ nor an /etc/localtime.
+            // The machine has no /etc/localtime. Windows has zones of its own, whatever the variable says.
             ("java/util/TimeZone", "getSystemTimeZoneID(Ljava/lang/String;)Ljava/lang/String;") => {
-                match self.here.get("time_zone").cloned() {
+                match self.zone_named().or(self.here.get("time_zone").cloned()) {
                     Some(zone) => vec![self.refer(Ref::Text(zone)), ReturnValue],
                     None => vec![Const(0), ReturnValue],
                 }
             }
             ("java/util/TimeZone", "getSystemGMTOffsetID()Ljava/lang/String;") => {
-                vec![self.refer(Ref::Text("GMT".into())), ReturnValue]
+                let shown = |seconds: i64| match seconds.abs() / 60 {
+                    0 => "GMT".to_string(),
+                    n => format!("GMT{}{:02}:{:02}", if seconds < 0 { '-' } else { '+' }, n / 60, n % 60),
+                };
+                let [usual, summer] = self.zone().map_or([0; 2], |z| z.offsets()).map(shown);
+                let [usual, summer] = [usual, summer].map(|z| self.refer(Ref::Text(z)));
+                let mut code = Code::new(&[Now(self::Now::Summer), If(self::If::Ne, label(0)), usual, ReturnValue]);
+                code.mark(0).add(&[summer, ReturnValue]).end()
             }
             ("java/lang/System", "arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V") => self.array_copy(),
             ("java/lang/System", "setIn0(Ljava/io/InputStream;)V") => {
@@ -46,6 +97,9 @@ impl Jvm {
             }
             ("jdk/internal/util/SystemProps$Raw", "vmProperties()[Ljava/lang/String;") => {
                 let (path, version) = (self.class_path.clone(), self.version.to_string());
+                // What the JVM says of itself holds, whatever the command says. The JDK keeps its own library's words so.
+                let mut options = self.options.clone();
+                options.retain(|o| !self.flavour.keeps_property(&o.0));
                 let there = |path: &str| path.split(':').map(|p| self.absolute(p)).collect::<Vec<_>>().join(";");
                 let windows = [("java.home", there("/jdk")), ("sun.boot.library.path", there("/jdk/bin"))];
                 let is_windows = self.system.is_windows();
@@ -75,7 +129,6 @@ impl Jvm {
                     |p: &(&str, &str)| !of_flavour.iter().any(|o| o.0 == p.0) && !self.flavour.lacks(p.0);
                 let all = all.chain(own.iter().map(|o| (o.0, &*o.1))).filter(is_not_said_again);
                 let all = all.chain(of_flavour.iter().map(|o| (o.0, &*o.1)));
-                let options = self.options.clone();
                 let all = all.chain(options.iter().map(|o| (&*o.0, &*o.1)));
                 // From the `java` command, as is `sun.java.command`, which comes later here.
                 let all = all.chain([("sun.java.launcher", "SUN_STANDARD")]);
@@ -102,6 +155,27 @@ impl Jvm {
                 });
                 if !(self.system.is_windows() && directory == "/") {
                     all.insert("user_dir", &directory);
+                }
+                let locales = self.locales();
+                if let Some([shown, of_letters]) = &locales {
+                    for (kind, l) in [("display", shown), ("format", of_letters)] {
+                        let [language, country, script] = match kind {
+                            "display" => ["display_language", "display_country", "display_script"],
+                            _ => ["format_language", "format_country", "format_script"],
+                        };
+                        all.insert(language, &l.language);
+                        all.extend(l.country.iter().map(|c| (country, &**c)));
+                        all.extend(l.script.map(|s| (script, s)));
+                    }
+                    const ENCODINGS: [&str; 6] = [
+                        "native_encoding",
+                        "file_encoding",
+                        "stdin_encoding",
+                        "stdout_encoding",
+                        "stderr_encoding",
+                        "sun_jnu_encoding",
+                    ];
+                    all.extend(ENCODINGS.map(|name| (name, of_letters.letters)));
                 }
                 let here = self.here.clone();
                 all.extend(here.iter().map(|(name, says)| (&**name, &**says)));

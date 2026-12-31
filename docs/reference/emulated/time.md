@@ -36,6 +36,14 @@ A machine starts at 1 January 2026, one second after being switched on, never at
 
 Time zone data comes from the JDK's `lib/tzdb.dat`. Time zones work, and their output matches OpenJDK 21.
 
+The default time zone is GMT. Set `TZ` from a script (`environment=["TZ=Europe/Paris"]`) or from the program that starts a process to use another zone. `TZ` accepts a zone name or a POSIX rule such as `CET-1CEST,M3.5.0,M10.5.0/3`. As on a real JVM, a rule gives the offset of the moment, without later changes. Windows ignores `TZ`, matching the JDK's behaviour there.
+
+## Language and character set
+
+By default, a program runs as with `LANG=C.UTF-8`: English without a country, using UTF-8. On Linux, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES`, and `LANG` select other settings for the default `Locale`, `native.encoding`, `System.out` output, file names, and `main` arguments. Setting `environment=["LC_ALL=C"]` runs a program as in a container without a locale: `System.out` prints `?` for each non-ASCII character.
+
+The machine provides the locales `C`, `POSIX`, `C.UTF-8`, and each language with a country in UTF-8, ISO-8859-1, or ISO-8859-15, such as `de_DE.UTF-8`. You must include the encoding in the locale name. As on a real system, a variable naming a missing locale turns all of them into `C`.
+
 ## Other systems
 
 macOS and Windows differ in how timed waits end; see [macos.md](macos.md) and [windows.md](windows.md). On Linux, `parkUntil` follows wall clock changes made while the thread is parked.

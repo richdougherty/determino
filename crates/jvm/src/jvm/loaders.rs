@@ -15,7 +15,7 @@ use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::type_shown;
 use crate::jvm::resolve::{ABSTRACT, IS_INTERFACE, OVERPASS, PUBLIC};
 use crate::jvm::Ins::{self, *};
-use crate::jvm::{Flavour, Jvm, Ref, Trouble};
+use crate::jvm::{Class, Flavour, Jvm, Ref, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -536,6 +536,15 @@ impl Jvm {
     }
 
     /// The object of the loader of a class of this name, if it is one of the program's.
+    /// Is it a hidden class, or an array of one?
+    pub(crate) fn is_of_hidden(&self, k: &Class) -> bool {
+        let of = k.element.as_ref().map(|e| e.trim_start_matches('[').trim_start_matches('L').trim_end_matches(';'));
+        match of.and_then(|e| self.class_names.get(e)) {
+            Some(e) => self.classes[*e as usize].is_hidden(),
+            None => k.is_hidden(),
+        }
+    }
+
     pub(crate) fn loader_object(&self, class: &str) -> i64 {
         let number = class.rsplit_once("//").and_then(|(_, n)| n.trim_end_matches(';').parse::<usize>().ok());
         number.map_or(0, |n| self.loaders[n - 1])
@@ -620,7 +629,9 @@ impl Jvm {
                 let text = self.texts.len() as u32 - 1;
                 code.add(&[Local(0), self.refer(Ref::InstanceOf(ABSENT.into())), If(crate::jvm::If::Ne, label(1))]);
                 code.add(&[Local(0), self.refer(Ref::InstanceOf("java/lang/LinkageError".into()))]);
-                code.add(&[If(crate::jvm::If::Eq, label(2))]).mark(1).add(&[Local(0), Unresolved(c, text)]).mark(2);
+                let cause = self.get(THROWS, "cause", &format!("L{THROWS};"));
+                code.add(&[If(crate::jvm::If::Eq, label(2))]).mark(1);
+                code.add(&[Local(0), Local(0), cause, Unresolved(c, text)]).mark(2);
             }
             code.add(&[Local(0), self.refer(Ref::InstanceOf(ABSENT.into())), If(crate::jvm::If::Ne, label(3))]);
             code.add(&[Local(0), Throw]).mark(3).add(&[Local(0), Call(self.absent(name)), Return]);
@@ -664,13 +675,14 @@ impl Jvm {
     }
 
     /// Under which name it is kept that this class, which the instruction asks for, isn't there. OpenJ9 keeps that for each
-    /// class as the class file names it, an array apart from what it holds.
+    /// class as the class file names it: for a new array by what it holds, and else for an array apart from that.
     pub(crate) fn kept_as(&self, r: u32, name: &str) -> String {
         match &self.refs[r as usize] {
-            Ref::New(c) | Ref::NewArray(c) | Ref::Cast(c) | Ref::InstanceOf(c) | Ref::Mirror(c)
+            Ref::NewArray(c) if self.flavour == Flavour::OpenJ9 => plain(class_in(&c[1..])),
+            Ref::New(c) | Ref::Cast(c) | Ref::InstanceOf(c) | Ref::Mirror(c) | Ref::Named { class: c, .. }
                 if self.flavour == Flavour::OpenJ9 =>
             {
-                c.clone()
+                plain(c)
             }
             _ => self.kept_plainly(name),
         }
@@ -684,32 +696,48 @@ impl Jvm {
         }
     }
 
-    /// Throws again why a class wasn't there when it was asked for first: of that kind and with its message.
-    pub(crate) fn absent_again(&mut self, name: &str, why: i64) -> Result<u32, Stop> {
+    /// Throws again why a class wasn't there when it was asked for first, by a new error with the same message, and as
+    /// HotSpot has it a new cause of the same class and message as that one's. `why`: the first, and its cause.
+    pub(crate) fn absent_again(&mut self, name: &str, why: (i64, i64)) -> Result<u32, Stop> {
+        let first = "something else as why a class isn't there";
+        let init = |class: &str, takes: &str| call(SPECIAL, class, &format!("<init>({takes})V"));
+        let says = self.refer(Ref::Text(plain(name)));
         if self.flavour == Flavour::OpenJ9 {
             // It keeps only that it failed. What throws this takes the reason off the stack.
-            let new = self.refer(Ref::New(NONE.into()));
-            let says = self.refer(Ref::Text(plain(name)));
-            let init = self.refer(call(SPECIAL, NONE, &format!("<init>({TEXT})V")));
-            return Ok(self.made(
-                &format!("throw again that there is no {name}"),
-                1,
-                1,
-                vec![new, Dup(1, 0), says, init, Throw],
-            ));
+            let (new, init) = (self.refer(Ref::New(NONE.into())), self.refer(init(NONE, TEXT)));
+            let method = format!("throw again that there is no {name}");
+            return Ok(self.made(&method, 1, 1, vec![new, Dup(1, 0), says, init, Throw]));
         }
-        let class = self.object(why).map_err(|_| Stop("something else as why a class isn't there".into()))?.class;
-        let class = self.classes[class as usize].name.to_string();
-        if self.class_names.get(ABSENT).is_some_and(|a| self.is_a(self.class_names[class.as_str()], *a)) {
-            return Ok(self.absent(name));
-        }
-        let method = format!("throw {class} again");
+        let named = |j: &Jvm, o: i64| -> Result<String, Stop> {
+            let class = j.object(o).map_err(|_| Stop(first.into()))?.class;
+            Ok(j.classes[class as usize].name.to_string())
+        };
+        let message = self.refer(call(VIRTUAL, THROWS, &format!("getMessage(){TEXT}")));
+        let class = named(self, why.0)?;
+        let is_absent = self.class_names.get(ABSENT).is_some_and(|a| self.is_a(self.class_names[class.as_str()], *a));
+        // What there is to make: the error's class, and the cause's.
+        let (error, cause) = match why.1 {
+            _ if is_absent => (NONE.to_string(), Some(class)),
+            c if c == 0 || c == why.0 => (class, None),
+            c => (class, Some(named(self, c)?)),
+        };
+        let method = format!("throw {error} because of {cause:?} again{}", if is_absent { name } else { "" });
         if let Some(m) = self.method_names.get(method.as_str()) {
             return Ok(*m);
         }
-        let says = self.refer(call(VIRTUAL, THROWS, &format!("getMessage(){TEXT}")));
-        let init = self.refer(call(SPECIAL, &class, &format!("<init>({TEXT})V")));
-        let code = vec![self.refer(Ref::New(class)), Dup(1, 0), Local(0), says, init, Throw];
+        let mut code = vec![self.refer(Ref::New(error.clone())), Dup(1, 0)];
+        code.extend(if is_absent { vec![says] } else { vec![Local(0), message] });
+        code.push(self.refer(init(&error, TEXT)));
+        if let Some(cause) = cause {
+            code.extend([self.refer(Ref::New(cause.clone())), Dup(1, 0), Local(0)]);
+            if !is_absent {
+                code.push(self.get(THROWS, "cause", &format!("L{THROWS};")));
+            }
+            code.extend([message, self.refer(init(&cause, TEXT))]);
+            let because = call(VIRTUAL, THROWS, &format!("initCause(L{THROWS};)L{THROWS};"));
+            code.push(self.refer(because));
+        }
+        code.push(Throw);
         Ok(self.made(&method, 1, 1, code))
     }
 

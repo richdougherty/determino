@@ -40,17 +40,35 @@ pub struct Event {
     pub name: String,
 }
 
+/// A directory that is watched.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Watched {
+    Here(Place),
+    /// In the real world: its disk and its number there.
+    Outside(u64, u64),
+}
+
+impl std::fmt::Debug for Watched {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Watched::Here(place) => place.fmt(f),
+            Watched::Outside(disk, file) => write!(f, "file {file} of disk {disk} outside"),
+        }
+    }
+}
+
 /// One that `inotify_init` has made.
 #[derive(Clone, PartialEq, Eq, Default, Debug, Serialize, Deserialize)]
 pub struct Changes {
     /// What each watches, and what it wants to know of it. No number is given twice.
-    pub watches: BTreeMap<i32, (Place, u32)>,
+    pub watches: BTreeMap<i32, (Watched, u32)>,
     pub last: i32,
     pub events: VecDeque<Event>,
 }
 
 impl Changes {
-    pub fn watch(&mut self, place: Place, what: u32) -> i32 {
+    pub fn watch(&mut self, place: Watched, what: u32) -> i32 {
         if let Some((n, w)) = self.watches.iter_mut().find(|(_, w)| w.0 == place) {
             w.1 = what;
             return *n;
@@ -67,12 +85,21 @@ impl Changes {
     }
 
     pub fn watch_of(&self, n: Node) -> Option<(i32, u32)> {
-        self.watches.iter().find(|w| w.1 .0 == Place::Node(n)).map(|w| (*w.0, w.1 .1))
+        self.watches.iter().find(|w| w.1 .0 == Watched::Here(Place::Node(n))).map(|w| (*w.0, w.1 .1))
     }
 
     pub fn tell(&mut self, n: Node, what: u32, rename: u32, name: &str) {
         if let Some((watch, _)) = self.watch_of(n).filter(|w| w.1 & what & happens::ALL != 0) {
             self.push(Event { watch, what, rename, name: name.into() });
+        }
+    }
+
+    /// Something happened where this watch is, which isn't on an emulated disk.
+    pub fn hears(&mut self, watch: i32, what: u32, name: String) {
+        if what == happens::ENDED {
+            _ = self.ends(watch);
+        } else if self.watches.get(&watch).is_some_and(|w| w.1 & what & happens::ALL != 0) {
+            self.push(Event { watch, what, rename: 0, name });
         }
     }
 
@@ -113,7 +140,7 @@ mod tests {
 
     fn watched() -> Changes {
         let mut c = Changes::default();
-        assert_eq!(c.watch(Place::Node(7), happens::ALL), 1);
+        assert_eq!(c.watch(Watched::Here(Place::Node(7)), happens::ALL), 1);
         c
     }
 
@@ -161,10 +188,10 @@ mod tests {
     #[test]
     fn a_watch_that_has_ended_gives_its_number_to_none() {
         let mut c = watched();
-        assert_eq!(c.watch(Place::Node(7), happens::MADE), 1);
+        assert_eq!(c.watch(Watched::Here(Place::Node(7)), happens::MADE), 1);
         c.ends(1).unwrap();
         assert_eq!(c.ends(1), Err("EINVAL"));
-        assert_eq!(c.watch(Place::Node(7), happens::MADE), 2);
+        assert_eq!(c.watch(Watched::Here(Place::Node(7)), happens::MADE), 2);
         assert_eq!(c.events.back().map(|e| e.what), Some(happens::ENDED));
     }
 }

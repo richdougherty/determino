@@ -51,7 +51,7 @@ from ._clock_shifted import ClockShift, ClockShifts
 from ._altered import AlteredHit, AlteredHits
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit
 from ._virtual_thread import VirtualThread
-from ._world import Access, Ended, Fault, LoggedAccess, LostUpdate, Race, Rest, Traffic, Waits, World
+from ._world import Access, Bookmark, Ended, Fault, LoggedAccess, LostUpdate, Race, Rest, StaleLoad, Traffic, Waits, World
 
 
 
@@ -158,6 +158,8 @@ __all__ = [
     "Timeline",
     "Traffic",
     "LoggedAccess",
+    "Bookmark",
+    "StaleLoad",
     "View",
     "Views",
     "VirtualThread",

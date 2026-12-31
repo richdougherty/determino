@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import nz.rd.determino.world.Bookmark;
 import nz.rd.determino.world.Accesses;
 import nz.rd.determino.world.AlteredHit;
 import nz.rd.determino.world.AlteredHits;
@@ -62,6 +63,7 @@ import nz.rd.determino.world.Timeline;
 import nz.rd.determino.world.Views;
 import nz.rd.determino.world.SocketState;
 import nz.rd.determino.world.Splits;
+import nz.rd.determino.world.StaleLoad;
 import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
 import nz.rd.determino.world.TriedOrder;
@@ -778,6 +780,8 @@ public class WorldTest {
             same(List.of(), x.of(b).pendingStores());
             same(jvm.addressOf("Buffers.x"), x.address());
             same(true, jvm.pendingViews().stream().anyMatch(v -> v.toString().equals(x.toString())));
+            same(List.of("Buffers.x"), jvm.pendingViews(5, false).stream().map(Views::name).toList());
+            same(jvm.pendingViews().getLast().address(), jvm.pendingViews(1, true).getFirst().address());
             fails(IllegalArgumentException.class, () -> jvm.views("Buffers.nothing"));
         }
         try (World w = new World()) {
@@ -1582,6 +1586,44 @@ public class WorldTest {
                 .filter(a -> a.op() == Race.Op.STORE && List.of("main", "other").contains(a.threadName())).findFirst().orElseThrow();
         List<Race.Access> others = log.stream().filter(a -> !a.thread().equals(store.thread())).toList();
         return w.happensBefore(others.get(others.size() - 1), store);
+    }
+
+    static void bookmarksAreSavedWithTheHistory() throws Exception {
+        Path file = Files.createTempFile("bookmarks", ".world");
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Buffers").start();
+            w.recordHistory(true);
+            List<EmulatedThread> both = jvm.beginAll("Thread-0", "Thread-1");
+            w.bookmark("begun", "both threads have started", both.get(1));
+            both.get(0).until(Point.store("Buffers.x")).step();
+            w.bookmark("stored");
+            w.save(file);
+        }
+        try (World w = World.load(file)) {
+            same(List.of("begun", "stored"), w.bookmarks().stream().map(Bookmark::name).toList());
+            Bookmark begun = w.bookmarks().getFirst();
+            same(List.of("both threads have started", "Thread-1"), List.of(begun.note(), begun.thread().orElseThrow().name().orElseThrow()));
+            same(List.of(true, false), List.of(w.goToBookmark("begun"), w.goToBookmark("other")));
+            same(true, begun.step() > 0 && w.bookmarks().size() == 2);
+            same(List.of(true, false), List.of(w.deleteBookmark("stored"), w.deleteBookmark("stored")));
+        } finally {
+            Files.delete(file);
+        }
+    }
+
+    static void aLoadThatMissedAStoreIsFound() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Buffers").memory("x86").start();
+            w.recordHistory(true);
+            List<EmulatedThread> both = jvm.beginAll("Thread-0", "Thread-1");
+            // It waits in the store buffer.
+            both.get(0).until(Point.store("Buffers.x")).step();
+            both.get(1).until(Point.load("Buffers.x")).step();
+            StaleLoad one = w.staleLoads().stream().filter(s -> s.name().equals("Buffers.x")).findFirst().orElseThrow();
+            same(List.of("Thread-1", "0", "Thread-0", "1", 1L),
+                    List.of(one.load().threadName(), one.loaded(), one.store().threadName(), one.stored(), one.times()));
+            same(true, one.toString().startsWith("Buffers.x: Thread-1 loaded 0 at " + one.load().location()));
+        }
     }
 
     static void theAccessesToAFieldAreListedWithTheirValues() {

@@ -4,11 +4,12 @@
 //! written down has none. A copy of a world has a copy of them, so going back to an earlier world goes back to its
 //! ledgers. A world that isn't observed pays one test for each step, and nothing in a thread's own steps.
 
+use super::point::Places;
 use super::Who;
 use crate::guest::{NetCall, Request, Stop};
 use crate::jvm::Jvm;
 use crate::net::sockets::{Address, Kind};
-use crate::os::fast_path::Stretch;
+use crate::os::fast_path::{IsOne, Stretch};
 use crate::os::{Body, Process, Thing};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
@@ -309,18 +310,32 @@ impl World {
         }
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
         let mut noted = vec![];
-        let Stretch { most, memory, room, defines, through, .. } = of;
+        let Stretch { most, memory, room, defines, through, before, .. } = of;
         // An access that is logged, or that can race, is a step of its own. Between them no step makes a race.
-        let memory = memory && self.outside.accesses.is_none() && self.outside.races.is_none();
+        let log = &mut self.outside.accesses;
+        let logged = log.as_mut().and_then(|l| l.places.take());
+        let is_free = log.is_none() || logged.is_some();
+        let memory = memory && is_free && self.outside.stale.is_none() && self.outside.races.is_none();
         let notes = self.outside.ledgers.is_some().then_some(&mut noted);
         let through = &mut |j: &Jvm, method: u32| through(j, method);
-        let went = machine.stretch(p, t, Stretch { most, memory, room, defines, through, notes })?;
-        let before = self.outside.steps;
+        let went = match logged {
+            None => machine.stretch(p, t, Stretch { most, memory, room, defines, through, before, notes }),
+            Some(logged) => {
+                let logged = Places::again(logged);
+                let is_one =
+                    |j: &Jvm, at: u64| before.is_some_and(|is_one| is_one(j, at)) || logged.may_have(j, (m, p), at);
+                let before = Some(&is_one as &IsOne);
+                let went = machine.stretch(p, t, Stretch { most, memory, room, defines, through, before, notes });
+                self.outside.accesses.as_mut().expect("a log").places = Some(logged.kept());
+                went
+            }
+        }?;
+        let earlier = self.outside.steps;
         self.outside.steps += went;
         let objects = self.machines[m as usize].processes.get(p as usize).and_then(|p| p.jvm()).map(|j| &j.objects);
         let Some(ledgers) = &mut self.outside.ledgers else { return Ok(went) };
         for n in noted {
-            let origin = Origin { who: (m, p, t), step: before + n.step, place: n.place, thread: n.thread };
+            let origin = Origin { who: (m, p, t), step: earlier + n.step, place: n.place, thread: n.thread };
             ledgers.origins.note(n.stored.into_iter().map(|at| (((m, p), at), origin)));
             let made = objects.map_or(&[][..], |o| &o[n.made.0.min(o.len())..n.made.1.min(o.len())]);
             ledgers.births.note(made.iter().map(|o| (((m, p), o.at), origin)));
@@ -422,6 +437,7 @@ mod tests {
                 room: usize::MAX,
                 defines: false,
                 through: &mut |_, _| true,
+                before: None,
                 notes: None,
             };
             let went = w.stretch((0, 0, 0), of).unwrap();
@@ -438,6 +454,7 @@ mod tests {
             room: usize::MAX,
             defines: false,
             through: &mut |_, _| true,
+            before: None,
             notes: None,
         };
         assert_eq!(w.stretch((0, 0, 0), of).unwrap(), 0);

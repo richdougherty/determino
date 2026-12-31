@@ -81,10 +81,13 @@ impl Default for Counter {
     }
 }
 
+/// Where a machine's wall clock begins, in nanoseconds since 1970: at the start of 2026.
+pub const BEGINNING: i64 = 1_767_225_600 * SECOND as i64;
+
 impl Default for Clocks {
     /// To the nanosecond, as Linux on a recent processor, and at the start of 2026.
     fn default() -> Clocks {
-        let ahead = 1_767_225_600 * SECOND as i64 - SECOND as i64;
+        let ahead = BEGINNING - SECOND as i64;
         Clocks { since: (0, 0), faster: 0, ahead, monotonic_grain: 1, real_grain: 1, timer_grain: 1 }
     }
 }

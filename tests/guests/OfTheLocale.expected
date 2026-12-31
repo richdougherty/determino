@@ -1,0 +1,24 @@
+== LC_ALL=C
+ANSI_X3.4-1968 ANSI_X3.4-1968 UTF-8 en US en_US en_US
+UTF-8 ?? \ufffd\ufffd\ufffd\ufffd\ufffd
+true [a??]
+Malformed input or input contains unmappable characters: a\u00e4\u20ac
+true true
+== LANG=C.UTF-8
+UTF-8 UTF-8 UTF-8 en null en en
+UTF-8 \u00c3\u00a4\u00e2\u0082\u00ac \u00e4\u20ac
+true [a\u00e4\u20ac]
+a path
+true true
+== LANG=C.UTF-8 LC_CTYPE=C
+ANSI_X3.4-1968 ANSI_X3.4-1968 UTF-8 en null en en_US
+UTF-8 ?? \ufffd\ufffd\ufffd\ufffd\ufffd
+true [a??]
+Malformed input or input contains unmappable characters: a\u00e4\u20ac
+true true
+== LC_CTYPE=C.UTF-8
+UTF-8 UTF-8 UTF-8 en US en_US en_US
+UTF-8 \u00c3\u00a4\u00e2\u0082\u00ac \u00e4\u20ac
+true [a\u00e4\u20ac]
+a path
+true true

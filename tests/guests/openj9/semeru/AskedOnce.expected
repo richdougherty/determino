@@ -1,0 +1,19 @@
+  asked for AskedOnce$Absent
+new: java.lang.NoClassDefFoundError: AskedOnce$Absent because of java.lang.ClassNotFoundException: no AskedOnce$Absent from loadClass
+new: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+its method: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+its method: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+its Class: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+its Class: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+a cast: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+a cast: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+an array: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+an array: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+a method reference: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+a method reference: java.lang.NoClassDefFoundError: AskedOnce$Absent because of null
+  asked for AskedOnce$Base
+one whose superclass is not there: java.lang.NoClassDefFoundError: AskedOnce$Base because of java.lang.ClassNotFoundException: no AskedOnce$Base from loadClass
+one whose superclass is not there: java.lang.NoClassDefFoundError: AskedOnce$Heir because of null
+  asked for AskedOnce$Absent2
+what it permits: 1
+what it permits: 1

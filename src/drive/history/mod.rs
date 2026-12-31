@@ -10,14 +10,17 @@
 //!
 //! What a run comes past is found by doing it again and being told where ([`World::run_past`]).
 
+mod bookmarks;
 pub mod file;
+
+pub use bookmarks::Bookmark;
 
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
 use crate::drive::run::Turns;
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
-use crate::drive::{Ended, Link, LoggedAccess, Point, Run, StepScope, Tells, Told};
+use crate::drive::{Ended, Link, LoggedAccess, Point, Run, StaleLoad, StepScope, Tells, Told};
 use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
@@ -171,13 +174,15 @@ pub struct History {
     every: u64,
     /// The observed world that [`History::observed`] made last, and where that is: after something that was done, or among steps.
     observed: Option<(Place, World)>,
+    /// In the order of the history.
+    bookmarks: Vec<Bookmark>,
 }
 
 impl From<World> for History {
     /// Without a history: only the world.
     fn from(now: World) -> History {
         let (done, at, kept) = (vec![], (0, 0), BTreeMap::new());
-        History { now, keeps: false, done, at, kept, changes: false, every: EVERY, observed: None }
+        History { now, keeps: false, done, at, kept, changes: false, every: EVERY, observed: None, bookmarks: vec![] }
     }
 }
 
@@ -421,6 +426,10 @@ impl History {
     /// Writes down what was just done. What was ahead goes.
     fn did(&mut self, does: Does, steps: u64) {
         let (i, n) = self.at;
+        if !self.bookmarks.is_empty() {
+            let here = self.steps();
+            self.bookmarks.retain(|b| b.at <= here);
+        }
         self.kept.retain(|k, _| *k <= i);
         self.observed.take_if(|(at, _)| *at > (i, n));
         self.done.truncate(if n > 0 { i + 1 } else { i });
@@ -507,6 +516,13 @@ impl History {
     pub fn access_log(&mut self, places: &[Point]) -> Result<Vec<LoggedAccess>, Stop> {
         let world = self.replay_with(|w| w.log_accesses(places.to_vec()))?;
         Ok(world.logged_accesses().to_vec())
+    }
+
+    /// The loads since the history began that gave an older value than another thread's last store, as [`History::access_log`]
+    /// has the accesses.
+    pub fn stale_loads(&mut self) -> Result<Vec<StaleLoad>, Stop> {
+        let world = self.replay_with(World::log_stale_loads)?;
+        Ok(world.noted_stale_loads().to_vec())
     }
 
     /// What orders two accesses, each by its thread and the number of its step, in the history done again. None: nothing does.

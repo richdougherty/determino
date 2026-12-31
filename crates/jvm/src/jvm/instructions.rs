@@ -70,6 +70,7 @@ pub enum About {
     /// It names this one as its member, and its loader has the same class by that name. Otherwise it throws.
     Holds(u32),
     Permitted,
+    IsSealed,
     /// Their names alone.
     PermittedNames,
     Enclosing,
@@ -167,6 +168,8 @@ pub enum Now {
     Millis,
     /// Nanoseconds since so many seconds after 1970.
     Since,
+    /// Whether it is summer time, by the zone that the variable `TZ` spells out.
+    Summer,
 }
 
 /// How a method of Java's says how long to wait.

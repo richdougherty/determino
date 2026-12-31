@@ -180,6 +180,11 @@ impl Posix for Fake {
         self.asks(format!("{what:?} {}", text(path)), Ok(()))
     }
 
+    fn watches(&mut self, path: &[u8]) -> Result<Number, Error> {
+        let n = self.has().number();
+        self.asks(format!("watch {}", text(path)), Ok(n))
+    }
+
     fn link_to(&mut self, _: &[u8]) -> Result<Vec<u8>, Error> {
         Err("EINVAL")
     }

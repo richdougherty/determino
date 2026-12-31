@@ -502,7 +502,7 @@ impl Jvm {
         out.extend(self.finalizing.objects().map(|v| (0, v)));
         out.push((0, self.class_paths_domain));
         out.extend(self.resolved.iter().map(|(k, v)| (home((k >> 16) as u32), *v)));
-        out.extend(self.unresolved.iter().map(|((c, _), v)| (home(*c), *v)));
+        out.extend(self.unresolved.iter().map(|((c, _), v)| (home(*c), v.0)));
         out.extend([&self.failures, &self.domains, &self.signers].into_iter().flatten().map(|(c, v)| (home(*c), *v)));
         for (module, loader) in self.modules.objects() {
             let at = homes.objects.iter().skip(1).position(|o| *o == loader && loader != 0);
@@ -536,6 +536,35 @@ impl Jvm {
         out
     }
 
+    /// A real JVM starts its threads for references and finalizers before the program. Here they start with the first
+    /// collection that is asked for, or before there can be a security manager, which would be asked about them.
+    pub(crate) fn collectors_threads(&mut self) -> Ins {
+        let name = "the start of the collector's threads";
+        if let Some(m) = self.method_names.get(name) {
+            return Call(*m);
+        }
+        let mut code = Code::new(&[CollectorBegins, If(self::If::Ne, label(0)), Return]);
+        code.mark(0);
+        if self.is_semeru {
+            let starts = self.starts_finalizer();
+            code.add(&[starts, Return]);
+        } else if !self.version.starts_reference_threads {
+            let [of, by] = [REFERENCE, "java/lang/ref/Finalizer"].map(|c| self.refer(Ref::Mirror(c.into())));
+            code.add(&[of, InitClass, by, InitClass, Return]);
+        } else {
+            let group = self.refer(call(VIRTUAL, "java/lang/Thread", "getThreadGroup()Ljava/lang/ThreadGroup;"));
+            // The field, as the method would ask a SecurityManager.
+            let above = self.get("java/lang/ThreadGroup", "parent", "Ljava/lang/ThreadGroup;");
+            let handler = "startReferenceHandlerThread(Ljava/lang/ThreadGroup;)V";
+            let handler = self.refer(call(STATICALLY, REFERENCE, handler));
+            let finalizer = "startFinalizerThread(Ljava/lang/ThreadGroup;)V";
+            let finalizer = self.refer(call(STATICALLY, "java/lang/ref/Finalizer", finalizer));
+            code.add(&[CurrentCarrier, group]).mark(1).add(&[SetLocal(0), Local(0), above, Dup(1, 0)]);
+            code.add(&[If(self::If::Ne, label(1)), Pop(1), Local(0), handler, Local(0), finalizer, Return]);
+        }
+        Call(self.made(name, 0, 1, code.end()))
+    }
+
     pub(crate) fn collector_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         let list = |store: bool| {
             if store {
@@ -551,30 +580,10 @@ impl Jvm {
                 Collects::Never => vec![Return],
                 Collects::Always if self.is_semeru => vec![Collect, self.runs_finalizers(), Return],
                 Collects::Always => vec![Collect, Return],
-                Collects::Asked => {
-                    let group =
-                        self.refer(call(VIRTUAL, "java/lang/Thread", "getThreadGroup()Ljava/lang/ThreadGroup;"));
-                    // The field, as the method would ask a SecurityManager.
-                    let above = self.get("java/lang/ThreadGroup", "parent", "Ljava/lang/ThreadGroup;");
-                    let handler = "startReferenceHandlerThread(Ljava/lang/ThreadGroup;)V";
-                    let handler = self.refer(call(STATICALLY, REFERENCE, handler));
-                    let finalizer = "startFinalizerThread(Ljava/lang/ThreadGroup;)V";
-                    let finalizer = self.refer(call(STATICALLY, "java/lang/ref/Finalizer", finalizer));
-                    if self.is_semeru {
-                        let starts = self.starts_finalizer();
-                        let mut code = Code::new(&[CollectorBegins, If(self::If::Eq, label(0)), starts]);
-                        let runs = self.runs_finalizers();
-                        return Some(code.mark(0).add(&[Collect, runs, Return]).end());
-                    }
-                    if !self.version.starts_reference_threads {
-                        let [of, by] =
-                            [REFERENCE, "java/lang/ref/Finalizer"].map(|c| self.refer(Ref::Mirror(c.into())));
-                        return Some(vec![of, InitClass, by, InitClass, Collect, Return]);
-                    }
-                    let mut code = Code::new(&[CollectorBegins, If(self::If::Eq, label(2)), CurrentCarrier, group]);
-                    code.mark(0).add(&[SetLocal(0), Local(0), above, Dup(1, 0), If(self::If::Ne, label(0)), Pop(1)]);
-                    code.add(&[Local(0), handler, Local(0), finalizer]).mark(2).add(&[Collect, Return]).end()
+                Collects::Asked if self.is_semeru => {
+                    vec![self.collectors_threads(), Collect, self.runs_finalizers(), Return]
                 }
+                Collects::Asked => vec![self.collectors_threads(), Collect, Return],
             },
             // The first phase of the start would start those threads.
             ("java/lang/ref/Reference$1", "startThreads()V") if when != Collects::Always => vec![Return],

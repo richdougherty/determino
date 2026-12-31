@@ -54,8 +54,6 @@ def without_jdk_lines(text):
     text = re.sub(r"^WARNING: .*\n(?:\n(?!WARNING))?", "", text, flags=re.M)  # Of JDK 25.
     # The number of a step depends on the update of the JDK, such as 21.0.10.
     text = re.sub(r"^( *)\d+(?=  \S+  (?:load|store|swap|lock|try lock|unlock|start thread) )|(?<=, step )\d+", lambda m: (m[1] or "") + "STEP", text, flags=re.M)
-    # In which of a loop's two lines a run comes to its limit depends on the steps before it.
-    text = re.sub(r"(busy-waiting at \w+\.\w+):\d+", r"\1", text)
     # What a program printed, shown with `repr`, on a JVM for Windows.
     text = text.replace("\\r\\n", "\\n")
     if text.startswith("steps "):  # A timeline: how long the JDK's own code takes differs a little. What each thread did in turn stays.

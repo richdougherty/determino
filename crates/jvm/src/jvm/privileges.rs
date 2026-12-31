@@ -2,7 +2,7 @@
 //!
 //! All else about permissions is the JDK's own Java code. 24 and later ask nothing, as they have no SecurityManager.
 
-use crate::jvm::link::{call, SPECIAL};
+use crate::jvm::link::{call, SPECIAL, STATICALLY};
 use crate::jvm::loaders::stands_in;
 use crate::jvm::native::files::Code;
 use crate::jvm::Ins::{self, *};
@@ -11,6 +11,8 @@ use crate::jvm::{Element, Jvm, Method, Ref, Thread};
 const CONTROLLER: &str = "java/security/AccessController";
 const CONTEXT: &str = "java/security/AccessControlContext";
 const DOMAIN: &str = "java/security/ProtectionDomain";
+/// The JDK's has a `doPrivileged` in it if there is a SecurityManager. The JVM has code of its own for it.
+const OF_MODULE: &str = "jdk/internal/loader/BuiltinClassLoader.findClassInModuleOrNull(";
 
 /// Whose permissions a class has: null is the JDK's, which may do all.
 #[derive(Clone, Copy, PartialEq)]
@@ -68,6 +70,34 @@ impl Jvm {
             false => self.refer(of),
         };
         vec![Const(self.mirror(c)), of]
+    }
+
+    /// The method that makes the domain of the class path and leaves it, as the JDK's loader does it before it defines
+    /// the first class from there. The program's classes are all from its one directory.
+    pub(crate) fn makes_class_paths_domain(&mut self) -> u32 {
+        const MAKES: &str = "the class path's domain";
+        if let Some(m) = self.method_names.get(MAKES) {
+            return *m;
+        }
+        let (url, source) = ("java/net/URL", "java/security/CodeSource");
+        let app = call(STATICALLY, "jdk/internal/loader/ClassLoaders", "appClassLoader()Ljava/lang/ClassLoader;");
+        let domain = "getProtectionDomain(Ljava/security/CodeSource;)Ljava/security/ProtectionDomain;";
+        let code = [
+            self.refer(app),
+            self.refer(Ref::New(source.into())),
+            Dup(1, 0),
+            self.refer(Ref::New(url.into())),
+            Dup(1, 0),
+            self.refer(Ref::Text("file:/app/".into())),
+            self.refer(call(SPECIAL, url, "<init>(Ljava/lang/String;)V")),
+            Const(0),
+            self.refer(call(SPECIAL, source, "<init>(Ljava/net/URL;[Ljava/security/CodeSigner;)V")),
+            self.refer(call(SPECIAL, "java/security/SecureClassLoader", domain)),
+            Dup(1, 0),
+            SetClassPathsDomain,
+            ReturnValue,
+        ];
+        self.made(MAKES, 0, 0, code.to_vec())
     }
 
     /// The method that leaves a class's domain, where the class library has none of this name.
@@ -136,6 +166,10 @@ impl Thread {
                 break;
             }
             classes.push(of.class);
+            if of.name.starts_with(OF_MODULE) {
+                privileged = Some(0);
+                break;
+            }
         }
         // Only the same one twice in a row is left out.
         let mut last = None;
@@ -197,8 +231,10 @@ impl Thread {
                     limited = false;
                 }
             }
-            let Some(does) = of.name.strip_prefix(CONTROLLER).and_then(|m| m.strip_prefix(".doPrivileged(")) else {
-                continue;
+            let does = match of.name.strip_prefix(CONTROLLER).and_then(|m| m.strip_prefix(".doPrivileged(")) {
+                Some(does) => does,
+                None if of.name.starts_with(OF_MODULE) => "Ljava/security/PrivilegedAction;)",
+                None => continue,
             };
             let takes = does.split(')').next().unwrap_or("").matches(';').count();
             let given = if takes > 1 { self.argument(frame, 1) } else { 0 };

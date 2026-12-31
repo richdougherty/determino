@@ -59,6 +59,19 @@ fn texts_and_what_a_jvm_has_its_own_code_for_on_28() {
 }
 
 #[test]
+fn c_functions_are_called_on_28() {
+    let Some(jdk) = jdk_28() else { return };
+    let lets = ["--enable-native-access=ALL-UNNAMED"];
+    let printed = printed_from("tests/guests/on25/classes", &jdk, "LinksC", &lets);
+    assert_eq!(printed, include_str!("guests/on25/LinksC.expected"));
+}
+
+#[test]
+fn threads_are_dumped_with_their_times_on_28() {
+    print_what_the_real_one_does(&["ThreadDumps"]);
+}
+
+#[test]
 fn sockets_loaders_and_beans_on_28() {
     print_what_the_real_one_does(&["Sockets", "Loaders", "Settings", "EachBean", "ClassFlags"]);
 }

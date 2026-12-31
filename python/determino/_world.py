@@ -15,6 +15,7 @@ from ._errors import NotReached
 from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTransfers, each_failed_syscall,
                       each_short_io)
 from ._machine import Machine, environment_lines, strings
+from ._names import near
 from ._network import InFlight, NetworkSummary, Sockets, SocketState
 from ._altered import AlteredHit, AlteredHits, each_altered_hit
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit, Sweep, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
@@ -189,6 +190,41 @@ class LoggedAccess(NamedTuple):
         failed = ", not swapped" if a.op == "swap" and self.stored is None else ""
         stale = ", stale" if self.is_stale else ""
         return f"{a.step}  {a.name}  {a.op} {self.name}: {what or 'deferred'}{failed}{stale}  at {a.location}"
+
+
+class Bookmark(NamedTuple):
+    """A named place in a world's history: an entry of `World.bookmarks`.
+
+    step: how many steps threads had done by then, as `Access.step` counts them.
+    note: what was written about it.
+    thread: the `Thread` to look at there, if one was given."""
+
+    name: str
+    step: int
+    note: str
+    thread: Optional[Thread]
+
+
+class StaleLoad(NamedTuple):
+    """A load that returned an older value than another thread had stored by then: one entry of `World.stale_loads`.
+
+    name: the value, such as `shop.Till@179784.balance`.
+    load, loaded: the load (`Access`) and what it returned, as a debugger writes it.
+    store, stored: the last store before it, which this load did not see, and what that stored.
+    times: how often a load at this place missed a store at that place."""
+
+    name: str
+    load: Access
+    loaded: str
+    store: Access
+    stored: str
+    times: int
+
+    def __str__(self) -> str:
+        times = f" ({self.times} times)" if self.times > 1 else ""
+        a, b = self.load, self.store
+        return (f"{self.name}: {a.name} loaded {self.loaded} at {a.location}, step {a.step}, "
+                f"but {b.name} had stored {self.stored} at {b.location}, step {b.step}{times}")
 
 
 class Race(NamedTuple):
@@ -626,6 +662,37 @@ class World(Renamed):
         found = self._native.goes_to([(threads, p.words) for threads, p in points_of], forward)
         return Thread(self, found[0]) if found else None
 
+    def bookmark(self, name: str, note: str = "", thread: Optional[Thread] = None) -> None:
+        """Names the current moment of the history, to return to with `go_to_bookmark`. `World.save` saves the bookmarks with the
+        history, so a saved run can point whoever loads it to what matters:
+
+            world.bookmark("lost", "bob overwrites ann's deposit", jvm.thread("bob"))
+            world.save("till.world")
+
+        A bookmark of the same name is replaced. One that is ahead of the current moment is dropped when something else is done
+        from here, together with the rest of the history that is ahead."""
+        self._require_history()
+        self._native.bookmark(name, note, thread.who if thread else None)
+
+    @property
+    def bookmarks(self) -> list[Bookmark]:
+        """The bookmarks in the order of the history, including those ahead of the current moment."""
+        return [Bookmark(name, step, note, Thread(self, who) if who else None)
+                for name, step, note, who in self._native.bookmarks()]
+
+    def go_to_bookmark(self, name: str) -> Bookmark:
+        """Rewinds or replays to a bookmark, and returns it."""
+        self._require_no_script()
+        self._require_history()
+        found = {b.name: b for b in self.bookmarks}
+        if not self._native.go_to_bookmark(name):
+            raise ValueError(f"no bookmark named {name}{near(name, found)}")
+        return found[name]
+
+    def delete_bookmark(self, name: str) -> bool:
+        """Removes a bookmark. Returns False if there is none of this name."""
+        return self._native.delete_bookmark(name)
+
     def undo(self) -> bool:
         """Rewinds to before the last run, change, or sequence of single steps. Returns False if there is nothing to undo."""
         self._require_no_script()
@@ -874,6 +941,24 @@ class World(Renamed):
         Loads and stores that an intrinsic does in one step with others, such as those of `System.arraycopy`, are not listed."""
         return [LoggedAccess(name, Access(*access), *rest)
                 for name, access, *rest in self._native.access_log([as_place(p).words for p in places])]
+
+    def stale_loads(self) -> list[StaleLoad]:
+        """Returns the loads since the history began that returned an older value than another thread had already stored, in order.
+        Such a load is possible with every `memory` but `"plain"`: the store is still in a store buffer, or an ARM, RISC-V or POWER
+        processor loaded early.
+
+            world.history = True
+            world.run(chaos=7)
+            print(*world.stale_loads(), sep="\\n")
+
+        It answers which field a failed run read too early; `access_log` then lists all accesses to that field. A stale load is not an
+        error in itself. Loads at the same place that missed a store at the same place count as one entry. What the JDK's concurrent
+        classes load for themselves is not listed, but the values of `AtomicInteger` and similar classes are.
+
+        The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is."""
+        self._require_history()
+        return [StaleLoad(name, Access(*load), loaded or "", Access(*store), stored or "", times)
+                for name, load, loaded, store, stored, times in self._native.stale_loads()]
 
     def history_profile(self, every: int = 1009) -> Profile:
         """Returns the profile of everything that happened since the history began, including single steps:

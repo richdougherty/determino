@@ -58,6 +58,8 @@ CLASSES = [
     "Fault",
     "Traffic",
     "LoggedAccess",
+    "StaleLoad",
+    "Bookmark",
     "NetworkSummary",
     "Flow",
     "Datagram",

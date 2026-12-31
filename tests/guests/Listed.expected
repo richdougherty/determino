@@ -1,3 +1,10 @@
 66 files, hash -852265577: [module-info.class, sun/util/logging/resources/logging.class, sun/util/logging/resources/logging_de.class]
 true
+/module-info.class Optional.empty false false
+module-info.class/ Optional.empty false false
+java//util/logging/Level.class Optional.empty false false
+java/./util/logging/Level.class Optional.empty false false
+java/util/../util/logging/Level.class Optional.empty false false
+java/util/logging/Level.class Optional[jrt:/java.logging/java/util/logging/Level.class] true true
+0 more open files
 java.io.IOException: ModuleReader is closed

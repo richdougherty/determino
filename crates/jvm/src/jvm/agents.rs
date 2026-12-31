@@ -947,7 +947,7 @@ impl Jvm {
             return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
         }
         if old.program {
-            file.not_the_jdks();
+            file.not_the_jdks(self.choices.contended_in_programs);
         }
         file.program = old.program;
         if old.loader > 0 {

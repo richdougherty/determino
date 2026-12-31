@@ -279,7 +279,17 @@ abstract class AbstractProcess {
      * that others cannot see yet, or may still load an older value. Always empty with {@code plain} memory.
      */
     public List<Views> pendingViews() {
-        List<String> words = world.ask("pending views", id);
+        return pendingViews(Integer.MAX_VALUE, true);
+    }
+
+    /**
+     * Returns at most so many of what {@code pendingViews()} does: those with the highest addresses, which belong to the newest objects. A large
+     * program has hundreds of thousands of them, since the JVM's own threads have loaded little.
+     *
+     * @param includeJdk false leaves out fields of the JDK's classes, and elements of byte arrays and of arrays of those classes
+     */
+    public List<Views> pendingViews(int limit, boolean includeJdk) {
+        List<String> words = world.ask("pending views", id, limit, includeJdk);
         List<Views> all = new ArrayList<>();
         for (int i = 0; i < words.size();) {
             int end = i + 1 + Integer.parseInt(words.get(i));

@@ -4,9 +4,11 @@
 
 pub mod clock;
 pub mod ip;
+pub mod locales;
 pub mod modules;
 pub mod places;
 pub mod random;
 pub mod shared;
 pub mod strict_math;
 pub mod zip;
+pub mod zones;

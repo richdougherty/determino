@@ -3,6 +3,7 @@
 use crate::drive::inspect::Inspects;
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
+use crate::jvm::heap::Kind;
 use crate::jvm::link::ABSTRACT;
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::native::sys::Sys;
@@ -12,6 +13,7 @@ use crate::memory::Swap;
 use crate::net::sockets::Socket;
 use crate::os::{Body, Process, Program, Thing};
 use crate::world::{Step, World};
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// A place in a program where a thread is to stop. A class is named with its package or without, with dots or slashes.
@@ -133,6 +135,70 @@ impl Free {
             all.resize(jvm.methods.len().max(method as usize + 1), None);
         }
         *all[method as usize].get_or_insert_with(|| points.iter().all(|(_, point)| point.within(jvm, method).is_none()))
+    }
+}
+
+/// The places of points that a load or a store can be at. What is asked of each address is found out once for each class and field.
+pub(super) struct Places {
+    points: Vec<Point>,
+    known: RefCell<NearBy>,
+}
+
+/// By process, class, whether it is a static field, and where it is in the object.
+pub(super) type NearBy = HashMap<((u32, u32), u32, bool, u32), bool>;
+
+impl Places {
+    /// None: a point asks for something else of each load or store.
+    pub(super) fn of<'a>(points: impl Iterator<Item = &'a Point> + Clone) -> Option<Places> {
+        let others = |p: &Point| !matches!(p, Point::Place(..)) && !p.is_at_marks().1;
+        if points.clone().any(&others) {
+            return None;
+        }
+        // Nobody loads or stores a monitor, and a swap is never one of many steps in one go.
+        let is_access =
+            |p: &Point| matches!(p, Point::Place(_, kind) if matches!(&**kind, "" | "load" | "store" | "changes"));
+        let points = points.filter(|p| is_access(p)).cloned().collect();
+        Some(Places { points, known: RefCell::default() })
+    }
+
+    /// To be kept in a world, which several threads may look at.
+    pub(super) fn kept(self) -> (Vec<Point>, NearBy) {
+        (self.points, self.known.into_inner())
+    }
+
+    pub(super) fn again((points, known): (Vec<Point>, NearBy)) -> Places {
+        Places { points, known: RefCell::new(known) }
+    }
+
+    /// Whether a load or a store of this address may be at one of them. No: it is certain that it isn't.
+    pub(super) fn may_have(&self, jvm: &Jvm, process: (u32, u32), at: u64) -> bool {
+        if self.points.is_empty() {
+            return false;
+        }
+        let Ok(o) = jvm.object(at as i64) else { return true };
+        let wanted = |p: &Point| matches!(p, Point::Place(wanted, _) if wanted.contains('['));
+        // One with an address is of that object only.
+        let is_of_this = |p: &Point| {
+            let Point::Place(wanted, _) = p else { return false };
+            wanted.split_once('@').is_some_and(|(_, rest)| {
+                let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+                rest[..end].parse::<u64>().map_or(true, |n| n == o.at)
+            })
+        };
+        if self.points.iter().any(is_of_this) {
+            return true;
+        }
+        let from = (at - o.at) as u32;
+        let is_static = match o.kind {
+            // The name of an element ends with its brackets.
+            Kind::Array(_) => return self.points.iter().any(wanted),
+            Kind::Raw | Kind::Bytes(_) => return true,
+            Kind::Statics => true,
+            _ if from < jvm.header() => return true,
+            _ => false,
+        };
+        let is_one = || jvm.place(at).is_none_or(|name| self.points.iter().any(|p| p.is_named(Some(jvm), at, &name)));
+        *self.known.borrow_mut().entry((process, o.class, is_static, from)).or_insert_with(is_one)
     }
 }
 
@@ -415,13 +481,18 @@ impl Point {
 
     /// Whether a step that has to do with this place is one that a [`Point::Place`] means.
     pub(super) fn is_touched(&self, process: &Process, touch: &Touch) -> bool {
-        let Point::Place(wanted, kind) = self else { return false };
+        let Point::Place(_, kind) = self else { return false };
         // Whoever enters a monitor tries first, and waits for it only if another has it.
         let enters = kind == "lock" && touch.word == "try lock";
         if !kind.is_empty() && touch.word != kind && !(touch.changes && kind == "changes") && !enters {
             return false;
         }
-        let name = &touch.name;
+        self.is_named(process.jvm(), touch.at, &touch.name)
+    }
+
+    /// Whether what is at an address, which has this name, is the place of a [`Point::Place`].
+    fn is_named(&self, jvm: Option<&Jvm>, at: u64, name: &str) -> bool {
+        let Point::Place(wanted, _) = self else { return false };
         // Most aren't, and most of them don't even have its last word.
         if wanted.rsplit(['.', '/']).next().is_some_and(|last| !last.contains('@') && !name.contains(last)) {
             return false;
@@ -432,8 +503,8 @@ impl Point {
             .filter(|f| f.1.split_once('.').is_some_and(|f| wanted.rsplit_once('.').is_some_and(|w| f.1 == w.1)));
         is_place(name, wanted)
             || field
-                .zip(process.jvm())
-                .is_some_and(|(f, jvm)| jvm.above(touch.at).any(|class| is_place(&format!("{class}@{}", f.1), wanted)))
+                .zip(jvm)
+                .is_some_and(|(f, jvm)| jvm.above(at).any(|class| is_place(&format!("{class}@{}", f.1), wanted)))
     }
 
     /// Whether the thread stands there now.

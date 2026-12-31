@@ -1,0 +1,13 @@
+Plain: [a 20, b 8, c 16]
+One: [a 20, b 8, c 16]
+Groups: [a 20, b 8, c 16, d 24]
+Whole: [a 84, b 72, c 80]
+Below: [d 128, a 84, b 72, c 80]
+Lower: [e 132, f 136, d 128, a 84, b 72, c 80]
+Again: [e 208, f 200, d 128, a 84, b 72, c 80]
+UnderOne: [d 24, e 28, a 20, b 8, c 16]
+Lowest: [f 32, d 24, e 28, a 20, b 8, c 16]
+None: [a 84, b 72, c 80]
+true
+null null
+true

@@ -249,7 +249,18 @@ impl Jvm {
             "ffi_sizeof_int" => vec![Const(4), ReturnValue],
             "ffi_sizeof_long" => vec![Const(if is_long_short { 4 } else { 8 }), ReturnValue],
             "ffi_sizeof_wchar" => vec![Const(if self.system.is_windows() { 2 } else { 4 }), ReturnValue],
-            "alignof_long_long" | "alignof_double" => vec![Const(aligned), ReturnValue],
+            // As each processor's convention has it; those of Apple and of Windows have their own.
+            "ffi_char_is_unsigned" | "ffi_wchar_is_unsigned" => {
+                let is_wide = name.contains("wchar");
+                let own = match &*self.architecture {
+                    "aarch64" | "arm" => true,
+                    "ppc64le" | "s390x" | "riscv64" => !is_wide,
+                    _ => false,
+                };
+                let is_unsigned = if self.system.is_windows() { is_wide } else { own && !self.system.is_mac() };
+                vec![Const(is_unsigned as i64), ReturnValue]
+            }
+            "alignof_long_long" | "alignof_double" | "alignof_int64" => vec![Const(aligned), ReturnValue],
             "ffi_prep_cif" => prepares(3, 4, 6),
             "ffi_prep_cif_var" => prepares(4, 5, 7),
             // The closure, where C calls it, and what it calls: one address for all three.

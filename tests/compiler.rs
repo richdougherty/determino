@@ -2071,6 +2071,16 @@ fn c2_takes_a_method_in_once_within_itself() {
     gives("LoadsInItself", "b", &free, &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
 }
 
+#[test]
+fn an_abstract_method_is_not_compiled() {
+    for jvm in ["hotspot", "openj9"] {
+        let mut w = java_by(jvm, "Loads", "plain");
+        let m = method(&w, "java/lang/Runnable.run()V");
+        let e = w.must_step(Step::Compile(0, 0, m, 0, 0)).unwrap_err();
+        assert!(e.to_string().contains("has no bytecode to compile"), "{e}");
+    }
+}
+
 /// Nor does it have bytecode once it was called and threw.
 #[test]
 fn a_native_method_that_no_library_has_is_not_compiled() {

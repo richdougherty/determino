@@ -57,6 +57,8 @@ pub struct Release {
     pub(crate) counts_wrong_arguments: bool,
     /// An agent's `Instrumentation` is told whether the agent came late, and the JVM warns of one that does.
     pub(crate) tells_of_late_agents: bool,
+    /// `java -showversion` leaves a line empty after it.
+    pub(crate) has_println_of_version: bool,
     pub(crate) no_ipv6: &'static str,
     /// Of an access behind the end of a mapped file.
     pub(crate) fault: &'static str,
@@ -161,6 +163,10 @@ pub struct Release {
     pub(crate) initializers_return_nothing: bool,
     /// OpenJ9 looks at a name with a type that no other constant has, too.
     pub(crate) looks_at_all_names: bool,
+    /// A snapshot of a thread leaves out the monitor that it has let go of to wait.
+    pub snapshots_leave_out_released: bool,
+    /// A snapshot of a thread has its time on the processors, and its trace is as the JVM made it.
+    pub(crate) snapshots_have_times: bool,
     /// `--finalization` is an option.
     pub(crate) has_finalization_option: bool,
     /// Which of the calls about files that not all of the POSIX systems have the JDK's native code finds on Linux, by its bits.
@@ -185,6 +191,7 @@ const JDK_17: Release = Release {
     tells_a_failed_start_in_short: true,
     counts_wrong_arguments: false,
     tells_of_late_agents: false,
+    has_println_of_version: true,
     no_ipv6: "Protocol family unavailable",
     fault: "a fault occurred in a recent unsafe memory access operation in compiled Java code",
     has_a_concurrent_manager: false,
@@ -235,6 +242,8 @@ const JDK_17: Release = Release {
     initializers_return_nothing: true,
     looks_at_all_names: false,
     has_finalization_option: false,
+    snapshots_have_times: false,
+    snapshots_leave_out_released: false,
     file_calls: 62,
     knows_semerus: true,
 };
@@ -261,6 +270,7 @@ const JDK_21: Release = Release {
     tells_a_failed_start_in_short: false,
     counts_wrong_arguments: true,
     tells_of_late_agents: true,
+    has_println_of_version: false,
     no_ipv6: "IPv6 protocol family unavailable",
     fault: "a fault occurred in an unsafe memory access operation",
     has_a_concurrent_manager: true,
@@ -327,6 +337,8 @@ const JDK_26: Release = Release {
     checks_texts_first: true,
     hides_a_pools_class: true,
     fields_have_flags: true,
+    snapshots_have_times: true,
+    snapshots_leave_out_released: true,
     knows_semerus: false,
     ..JDK_25
 };
@@ -488,6 +500,12 @@ pub const NEXT: &[Difference] = &[
         "the header of an object",
         "12 bytes, or 8 with -XX:+UseCompactObjectHeaders",
         "8, or 12 with -XX:-UseCompactObjectHeaders",
+    ),
+    row(
+        Yes,
+        "ThreadSnapshot.create",
+        "has the JDK go over the trace",
+        "leaves that to its caller, adds the thread's time, and leaves out the monitor of a wait",
     ),
     row(Yes, "the gap before the first @Contended field", "stays empty", "takes a field that fits"),
     row(

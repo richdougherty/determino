@@ -91,7 +91,9 @@ impl Jvm {
         let to = |a: &str| Const(!a.starts_with("--") as i64);
         let version = of(|a| matches!(a, Asks::Version { ends: true }));
         if let Some(a) = version.or_else(|| of(|a| matches!(a, Asks::Version { .. }))) {
-            let print = self.refer(call(STATICALLY, "java/lang/VersionProps", "print(Z)V"));
+            // Of 17's two, the one before a program adds an empty line.
+            let print = if version.is_none() && self.version.has_println_of_version { "println" } else { "print" };
+            let print = self.refer(call(STATICALLY, "java/lang/VersionProps", &format!("{print}(Z)V")));
             code.extend([to(a), print]);
             if version.is_some() {
                 return (code, true);

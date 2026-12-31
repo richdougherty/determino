@@ -1,0 +1,2 @@
+Access denied ("java.lang.RuntimePermission" "modifyThreadGroup") due to untrusted AccessControlContext since ("java.security.SecurityPermission" "createAccessControlContext") is denied
+null

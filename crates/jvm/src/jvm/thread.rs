@@ -1063,7 +1063,8 @@ impl Thread {
 
     /// The instructions that need nothing but the thread's slots and always go well. False: it is another one, and nothing has
     /// happened. `at` is the next one already.
-    #[inline]
+    // Else it isn't, as `moves` is there twice: with a memory that asks, and without.
+    #[inline(always)]
     fn only_moves(&mut self, jvm: &Jvm, ins: Ins, base: usize, at: &mut u32) -> bool {
         match ins {
             Ins::Const(v) => self.slots.push(v),
@@ -2352,8 +2353,8 @@ impl Thread {
             }
             Ins::Unresolved(asks, text) => {
                 let name = jvm.texts[text as usize].as_str().into();
-                let cause = self.pop();
-                jvm.unresolved.entry((asks, name)).or_insert(cause);
+                let (cause, why) = (self.pop(), self.pop());
+                jvm.unresolved.entry((asks, name)).or_insert((why, cause));
             }
             Ins::LoaderNumber => {
                 let n = jvm.number_of_loader(self.pop())?;
@@ -2832,7 +2833,7 @@ impl Thread {
                 let c = jvm.mirrored(self.top(0))?;
                 let k = &jvm.classes[c as usize];
                 let mut name = shown(&k.name);
-                if k.is_hidden() {
+                if jvm.is_of_hidden(k) {
                     name = name.replace('+', "/");
                 }
                 if let Some(s) = self.text(jvm, &name)? {
@@ -2881,7 +2882,7 @@ impl Thread {
                     false => descriptor_of(&plain(&k.name)),
                 };
                 // The JDK's way to show that no descriptor names it.
-                if k.is_hidden() {
+                if jvm.is_of_hidden(k) {
                     text = text.replace('+', ".");
                 }
                 if let Some(s) = self.text(jvm, &text)? {
@@ -3071,6 +3072,7 @@ impl Thread {
                 let value = match what {
                     Now::Nanos => now,
                     Now::Millis => now.div_euclid(1_000_000),
+                    Now::Summer => jvm.zone().is_some_and(|z| z.is_summer(now.div_euclid(1_000_000_000))) as i64,
                     // HotSpot: -1 if the offset is 2^32 seconds away or more.
                     Now::Since => {
                         let from = self.pop();
@@ -3238,7 +3240,7 @@ impl Thread {
                     // That is thrown instead, and as HotSpot has it: from where the handler is.
                     Some(why) => {
                         let why = *why;
-                        self.slots.push(why);
+                        self.slots.push(why.0);
                         self.frame().at = at + 1;
                         jvm.absent_again(&kept, why)?
                     }
@@ -3317,6 +3319,11 @@ impl Thread {
         }
         let by = self.frame().method;
         let (caller, mut found) = (jvm.methods[by as usize].class, jvm.find(r, t, by)?);
+        // What makes a constant for a class asks as that class does.
+        let caller = match jvm.refs[r as usize] {
+            Ref::Constant { class, .. } | Ref::Named { by: class, .. } => class,
+            _ => caller,
+        };
         // A call that throws for the class of its object is looked for anew the next time.
         if let Found::Keep(ins @ (Ins::CallVirtual(..) | Ins::CallInterface(..))) = found {
             if self.slots.all_there() || self.waits_for(jvm, ins).is_none() {
@@ -3338,9 +3345,9 @@ impl Thread {
             {
                 self.frame().at += 1;
                 let kept = jvm.kept_as(r, &name);
-                if let Some(cause) = jvm.unresolved.get(&(caller, kept.as_str().into())) {
-                    let why = *cause;
-                    self.slots.push(why);
+                if let Some(why) = jvm.unresolved.get(&(caller, kept.as_str().into())) {
+                    let why = *why;
+                    self.slots.push(why.0);
                     let m = jvm.absent_again(&kept, why)?;
                     return self.call(jvm, m);
                 }
@@ -3402,7 +3409,7 @@ impl Thread {
                     if let Ins::Find(r) = self.instruction(jvm) {
                         let caller = jvm.methods[self.frame().method as usize].class;
                         if caller > 0 && jvm.flavour == Flavour::OpenJ9 {
-                            jvm.unresolved.insert((caller, jvm.kept_as(r, &l.name).as_str().into()), 0);
+                            jvm.unresolved.insert((caller, jvm.kept_as(r, &l.name).as_str().into()), (0, 0));
                         }
                     }
                     self.frame().at += 1;
@@ -3423,7 +3430,7 @@ impl Thread {
                 };
                 jvm.keeps_original(&file.name, 0, bytes);
                 if l.place == THE_PROGRAMS {
-                    file.not_the_jdks();
+                    file.not_the_jdks(jvm.choices.contended_in_programs);
                 }
                 l.file = Some(Arc::new(file));
                 Stage::Close(fd)

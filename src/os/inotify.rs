@@ -8,7 +8,7 @@
 
 use crate::disk::{Error, Node, Place};
 use crate::guest::{Answer, Bytes};
-use crate::net::sockets::{happens, Changes};
+use crate::net::sockets::{happens, Changes, Watched};
 use crate::os::Machine;
 
 /// A name in a directory.
@@ -33,7 +33,7 @@ impl Machine {
         if what & happens::ALL == 0 {
             return Err("EINVAL");
         }
-        Ok(Answer::Word(self.changes(changes).watch(place, what) as i64))
+        Ok(Answer::Word(self.changes(changes).watch(Watched::Here(place), what) as i64))
     }
 
     pub(crate) fn ends_watch(&mut self, changes: u32, watch: i32) -> Result<Answer, Error> {

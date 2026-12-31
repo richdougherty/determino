@@ -9,6 +9,7 @@ use crate::jvm::link::{call, class_in, slots, types, INTERFACE, SPECIAL, STATICA
 use crate::jvm::loaders::{hidden_name, plain, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::reflect::box_of;
+use crate::jvm::resolve::ABSTRACT;
 use crate::jvm::{Asked, Do, Element, Flavour, Handler, If, Ins, Jvm, Ref, Tail, Trouble, Ty};
 use serde::{Deserialize, Serialize};
 use Ins::*;
@@ -376,7 +377,8 @@ impl Jvm {
                 let of = self.seen(class, of);
                 // HotSpot looks for it itself before it asks the JDK, so what is thrown is an Error without a cause.
                 let c = self.known(&of).map_err(|n| Stop(format!("a handle's class {n}, which was there")))?;
-                if !(matches!(&*of, HANDLE | VAR_HANDLE) && self.takes_any(c, &format!("{name}{descriptor}"))) {
+                let its_own = &*self.classes[c as usize].name;
+                if !(matches!(its_own, HANDLE | VAR_HANDLE) && self.takes_any(c, &format!("{name}{descriptor}"))) {
                     let sort = if *kind as i64 <= PUT_STATIC { IS_FIELD } else { IS_METHOD };
                     code.extend([Const(self.mirror(c)), self.refer(Ref::Text(name.into()))]);
                     code.extend([self.refer(Ref::Text(descriptor.into())), Const(sort | (*kind as i64) << KIND)]);
@@ -458,6 +460,15 @@ impl Jvm {
             self.may_be_made(c)?;
         }
         let m = self.method_for(c, op, None, &full, caller)?;
+        // HotSpot also looks for what the call would come to. For Semeru's class library, that is found when it is called.
+        if op == SPECIAL
+            && kind != NEW
+            && self.flavour == Flavour::HotSpot
+            && self.methods[m as usize].flags & ABSTRACT != 0
+        {
+            let what = format!("'{}'", self.external(c, &full));
+            return Err(Trouble::Throw("java/lang/AbstractMethodError", Some(what)));
+        }
         Ok(self.member_of_method(c, m, kind))
     }
 
@@ -630,6 +641,24 @@ impl Jvm {
                 self.tell(&mut code);
                 code.add(&[Return]).end()
             }
+            // Asked for only by the JDK's own assertions: where it is, and its class if it is a field, or else the name itself.
+            (NATIVES, "getMemberVMInfo") => {
+                let long = "java/lang/Long";
+                let boxed = self.refer(call(STATICALLY, long, &format!("valueOf(J)L{long};")));
+                let mut code =
+                    Code::new(&[Const(2), self.refer(Ref::NewArray("[Ljava/lang/Object;".into())), SetLocal(1)]);
+                code.add(&[Local(1), Const(0), Local(0)]).add(&self.word(MEMBER, "vmindex")).add(&[Const(0), boxed]);
+                code.add(&[
+                    PutElement(Element::Reference),
+                    Local(1),
+                    Const(1),
+                    Local(0),
+                    self.get(MEMBER, "flags", "I"),
+                ]);
+                code.add(&[Const(IS_FIELD), Do(Ty::Int, self::Do::And), If(self::If::Eq, label(0))]);
+                code.add(&[Local(0), self.get(MEMBER, "clazz", MIRROR), Goto(label(1))]).mark(0).add(&[Local(0)]);
+                code.mark(1).add(&[PutElement(Element::Reference), Local(1), ReturnValue]).end()
+            }
             (NATIVES, "objectFieldOffset" | "staticFieldOffset") => {
                 let [index, cut] = self.word(MEMBER, "vmindex");
                 vec![Local(0), index, cut, Const(0), ReturnWide]
@@ -776,7 +805,7 @@ impl Jvm {
         self.is_as_asked_for(&file, name)?;
         let number = self.number_of_loader(loader)?;
         if loader != 0 && flags & HEEDED == 0 {
-            file.not_the_jdks();
+            file.not_the_jdks(self.choices.contended_in_programs);
         }
         file.program = loader != 0;
         if flags & NEST_MATE != 0 {

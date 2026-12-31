@@ -1,7 +1,8 @@
 //! What the JVM lets a program do and what it refuses: access control by the stack, assertions, names, hidden classes, and
 //! options that turn a part of the JVM off. On each JDK that is there, against what a real one printed.
 
-use determino::drive::{java_machine_on, started};
+use determino::drive::profile::Profile;
+use determino::drive::{java_machine_on, started, Run};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::world::World;
@@ -67,6 +68,24 @@ fn prints_what_a_real_one_does(main: &str, options: &[&str]) {
     }
 }
 
+/// A real JVM's loader makes it before it defines the program's first class. Made at the first `new Thread`, it was thousands
+/// of steps of the program's own.
+#[test]
+fn the_class_paths_domain_is_there_before_main() {
+    for jdk in jdks() {
+        let m =
+            java_machine_on(jdk.image.clone(), "m0", Memory::plain(), &guests("classes"), None, "Announces").unwrap();
+        let (mut w, mut all) = (World::default(), Profile::new(1));
+        w.add(started(m).unwrap());
+        w.run_with(&Run::default(), Some(&mut all)).unwrap();
+        let steps = all.steps();
+        assert!(steps.iter().any(|s| s.calls.iter().any(|c| c.starts_with("java.lang.Thread.<init>"))));
+        let is_of = |c: &String| ["java.security.CodeSource.", "java.net.URL."].iter().any(|of| c.starts_with(of));
+        let of: Vec<_> = steps.iter().filter(|s| s.calls.iter().any(is_of)).collect();
+        assert!(of.is_empty(), "on {}: {of:?}", jdk.version);
+    }
+}
+
 #[test]
 fn a_permission_hangs_on_the_domains_of_all_that_are_on_the_stack() {
     prints_what_a_real_one_does("Privileges", &[]);
@@ -106,9 +125,100 @@ fn names_and_descriptors_in_a_class_file_are_ones_that_can_be() {
     prints_what_a_real_one_does("ClassNames", &[]);
 }
 
+/// HotSpot gives the error a new cause each time, and OpenJ9 none after the first.
+#[test]
+fn a_class_that_is_not_there_is_asked_for_once_by_each_that_names_it() {
+    prints_what_a_real_one_does("AskedOnce", &[]);
+}
+
 #[test]
 fn a_module_tells_its_files() {
     prints_what_a_real_one_does("Listed", &[]);
+}
+
+#[test]
+fn a_file_takes_and_fills_only_parts_of_an_array_that_are_there() {
+    prints_what_a_real_one_does("PartsOfArrays", &[]);
+}
+
+#[test]
+fn what_is_missing_or_hidden_is_described_as_each_jvm_does() {
+    prints_what_a_real_one_does("Described", &[]);
+}
+
+#[test]
+fn a_call_for_the_class_above_finds_no_code_in_an_abstract_method() {
+    prints_what_a_real_one_does("AbstractSpecial", &[]);
+}
+
+#[test]
+fn a_constant_of_a_module_elsewhere_and_impossible_code_of_java_6_are_refused() {
+    prints_what_a_real_one_does("WrongFiles", &[]);
+}
+
+#[test]
+fn a_machine_has_no_printers_and_no_sound() {
+    prints_what_a_real_one_does("NoDevices", &[]);
+}
+
+#[test]
+fn the_variable_tz_names_a_zone_or_spells_one_out() {
+    // Windows has zones of its own.
+    if !cfg!(windows) {
+        prints_what_a_real_one_does("Zones", &[]);
+    }
+}
+
+/// macOS and Windows have the user's settings instead.
+#[test]
+fn the_variables_of_the_locale_choose_the_language_and_the_letters() {
+    if cfg!(target_os = "linux") {
+        prints_what_a_real_one_does("OfTheLocale", &[]);
+    }
+}
+
+/// `java.io` and `java.nio` name the same file.
+#[test]
+fn a_files_name_is_not_in_the_encoding_of_its_contents() {
+    if cfg!(target_os = "linux") {
+        for jdk in jdks().iter() {
+            let image = jdk.image.clone();
+            let mut m = java_machine_on(image, "m0", Memory::plain(), &guests("classes"), None, "OfTheLocale").unwrap();
+            m.add_option("-Dfile.encoding=ISO-8859-1").unwrap();
+            m.set_arguments(&["word".into()]);
+            let mut w = World::default();
+            w.add(started(m).unwrap());
+            w.run_cooperative(u64::MAX).unwrap();
+            let names = "true [a\\u00e4\\u20ac]\na path\ntrue true\n";
+            assert!(w.console(0).ends_with(names), "{}: {}", jdk.version, w.console(0));
+        }
+    }
+}
+
+#[test]
+fn a_programs_fields_are_kept_apart_if_an_option_lets_it_and_all_share_an_enums_constants() {
+    let options = [
+        "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+        "--add-exports=java.base/jdk.internal.vm.annotation=ALL-UNNAMED",
+        "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        "-XX:-RestrictContended",
+    ];
+    prints_what_a_real_one_does("KeptApart", &options);
+}
+
+/// Its version, properties of its own that no option changes, and a heap that ends it when it is full.
+#[test]
+fn the_command_java_heeds_options_about_itself() {
+    prints_what_a_real_one_does("JavaCommand", &[]);
+}
+
+/// There is no security manager from 24 on.
+#[test]
+fn the_threads_of_the_jvm_itself_need_no_permission_of_the_programs() {
+    for jdk in jdks().iter().filter(|j| j.version < 24) {
+        let printed = printed(jdk, "Unprivileged", &["-Djava.security.manager=allow"]);
+        assert_eq!(printed, expected(jdk, "Unprivileged"), "{}", jdk.version);
+    }
 }
 
 /// The machine has them beside `java`: each is a JVM with the module's main class.

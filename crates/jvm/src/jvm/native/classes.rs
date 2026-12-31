@@ -7,6 +7,7 @@ use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::reflect::Told as OfMember;
 use crate::jvm::native::*;
 use crate::jvm::{About, Do, Element, Flavour, If, Ins, Jvm, Ref, Ty};
+use crate::memory::hotspot::Stays;
 use Ins::*;
 
 impl Jvm {
@@ -117,9 +118,6 @@ impl Jvm {
             }
             // The program's classes are all from its one directory.
             ("java/lang/Class", "getProtectionDomain0()Ljava/security/ProtectionDomain;") => {
-                let (url, source) = ("java/net/URL", "java/security/CodeSource");
-                let app = "appClassLoader()Ljava/lang/ClassLoader;";
-                let app = self.refer(call(STATICALLY, "jdk/internal/loader/ClassLoaders", app));
                 let mut code = Code::new(&[Local(0), AboutClass(About::Domain), Dup(1, 0), SetLocal(1)]);
                 code.add(&[If(self::If::Eq, label(1)), Local(1), ReturnValue]).mark(1);
                 // What was made of bytes has only what it was given then.
@@ -127,16 +125,8 @@ impl Jvm {
                 code.add(&[Local(0), AboutClass(About::Loader), If(self::If::Ne, label(2))]);
                 code.add(&[Local(0), AboutClass(About::Program), If(self::If::Ne, label(0))]).mark(2);
                 code.add(&[Const(0), ReturnValue]).mark(0);
-                code.add(&[ClassPathsDomain, Dup(1, 0), SetLocal(1), If(self::If::Eq, label(3))]);
-                code.add(&[Local(1), ReturnValue]).mark(3);
-                code.add(&[app, self.refer(Ref::New(source.into())), Dup(1, 0), self.refer(Ref::New(url.into()))]);
-                code.add(&[Dup(1, 0), self.refer(Ref::Text("file:/app/".into()))]);
-                code.add(&[self.refer(call(SPECIAL, url, "<init>(Ljava/lang/String;)V")), Const(0)]);
-                let init = "<init>(Ljava/net/URL;[Ljava/security/CodeSigner;)V";
-                let domain = "getProtectionDomain(Ljava/security/CodeSource;)Ljava/security/ProtectionDomain;";
-                code.add(&[self.refer(call(SPECIAL, source, init))]);
-                code.add(&[self.refer(call(SPECIAL, "java/security/SecureClassLoader", domain)), SetLocal(1)]);
-                code.add(&[Local(1), SetClassPathsDomain, Local(1), ReturnValue]).end()
+                code.add(&[ClassPathsDomain, Dup(1, 0), If(self::If::Eq, label(3)), ReturnValue]).mark(3);
+                code.add(&[Pop(1), Call(self.makes_class_paths_domain()), ReturnValue]).end()
             }
             // It reads a field that the JVM would have filled.
             ("java/lang/Class", "getProtectionDomain()Ljava/security/ProtectionDomain;")
@@ -162,7 +152,7 @@ impl Jvm {
             ("jdk/internal/loader/BuiltinClassLoader", m) if m.starts_with("findClassInModuleOrNull(") => {
                 let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
                 let mut code = Code::new(&[Local(2), intern, ClassForName, SetLocal(3), Local(3)]);
-                if self.has_main_module() {
+                if self.has_module_path() {
                     // Not the JDK's: it is a module of the program's, and the JDK's code reads and defines it.
                     let define = "defineClass(Ljava/lang/String;Ljdk/internal/loader/BuiltinClassLoader$LoadedModule;)Ljava/lang/Class;";
                     let define = self.refer(call(SPECIAL, class, define));
@@ -206,10 +196,7 @@ impl Jvm {
                 self.of_arrays(m)
             }
             ("java/lang/Class", "getModifiers()I") => vec![Local(0), Modifiers, ReturnValue],
-            // In the JDK it calls values() by reflection.
-            ("java/lang/Class", "getEnumConstantsShared()[Ljava/lang/Object;") => {
-                vec![Local(0), EnumConstants, ReturnValue]
-            }
+            ("java/lang/Class", "getEnumConstantsShared()[Ljava/lang/Object;") => self.shared_enum_constants(),
             ("java/lang/Class", "getDeclaredFields0(Z)[Ljava/lang/reflect/Field;") => {
                 vec![Local(0), CheckClass, Local(1), FieldsOf, ReturnValue]
             }
@@ -332,7 +319,8 @@ impl Jvm {
             // Bits: no archive of classes is in use or being made.
             ("jdk/internal/misc/CDS", "getCDSConfigStatus()I") => vec![Const(0), ReturnValue],
             ("java/io/ObjectStreamClass", "hasStaticInitializer(Ljava/lang/Class;)Z") => {
-                vec![Local(0), AboutClass(About::HasInitializer), ReturnValue]
+                // To ask for a method initializes the class.
+                vec![Local(0), InitClass, Local(0), AboutClass(About::HasInitializer), ReturnValue]
             }
             ("java/io/ObjectStreamClass", "initNative()V") => vec![Return],
             // The archive of classes that HotSpot starts from isn't there.
@@ -346,6 +334,25 @@ impl Jvm {
             ("jdk/internal/misc/CDS", "initializeFromArchive(Ljava/lang/Class;)V") => vec![Return],
             _ => return None,
         })
+    }
+
+    /// The one array that the class keeps. Simple: the JDK calls `values` by reflection.
+    fn shared_enum_constants(&mut self) -> Vec<Ins> {
+        const ALL: &str = "[Ljava/lang/Object;";
+        let vars = "java/lang/Class$EnumVars";
+        let (holder, class, field, before) = match self.is_semeru {
+            true => {
+                let its = self.refer(call(SPECIAL, "java/lang/Class", &format!("getEnumVars()L{vars};")));
+                (vec![Local(0), its], vars, "cachedEnumConstants", Some(StoreFence(Stays::All)))
+            }
+            // It is volatile.
+            false => (vec![Local(0)], "java/lang/Class", "enumConstants", None),
+        };
+        let mut code = Code::new(&holder);
+        code.add(&[SetLocal(2), Local(2), self.get(class, field, ALL), SetLocal(1)]);
+        code.add(&[Local(1), If(self::If::Ne, label(0)), Local(0), EnumConstants, SetLocal(1)]);
+        code.add(&[Local(1), If(self::If::Eq, label(0))]).add(before.as_slice());
+        code.add(&[Local(2), Local(1), self.put(class, field, ALL)]).mark(0).add(&[Local(1), ReturnValue]).end()
     }
 
     pub(crate) fn enum_constants(&mut self, c: u32) -> u32 {

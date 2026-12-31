@@ -63,6 +63,58 @@ fn a_program_that_is_a_module_gives_a_real_jvms_output() {
     }
 }
 
+/// The modules are on the module path, and a class of another place is put into one of them.
+#[test]
+fn a_program_on_the_class_path_uses_modules_and_options_limit_and_patch_them() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/modular/files");
+    let mut m = java_machine_on(Image::of_this_computer().unwrap(), "m0", Memory::plain(), &at, None, "Uses").unwrap();
+    for o in ["--module-path=/app", "--add-modules=lib", "--patch-module=lib=/app/patch"] {
+        m.add_option(o).unwrap();
+    }
+    assert!(m.add_option("--patch-module=java.base=patch").unwrap_err().contains("not modelled"));
+    m.set_arguments(&["/app".into()]);
+    let mut w = World::default();
+    w.add(m);
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0).replace("\r\n", "\n"), include_str!("../guests/modular/uses.txt"));
+}
+
+/// With one directory on the class path the JVM loads its classes itself, and with two the JDK's loader does.
+#[test]
+fn a_layer_over_a_package_of_the_class_path_is_refused_however_that_is_loaded() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    for path in [None, Some(".:near")] {
+        let jdk = Image::of_this_computer().unwrap();
+        let mut m = java_machine_on(jdk, "m0", Memory::plain(), &at, path, "LayerOver").unwrap();
+        m.set_arguments(&["far.Far".into()]);
+        let mut w = World::default();
+        w.add(m);
+        w.run_cooperative(u64::MAX).unwrap();
+        let says =
+            "first\nPackage far for module second is already in the unnamed module defined to the class loader\n";
+        assert_eq!(w.console(0), says, "{path:?}");
+    }
+}
+
+/// The class's file is read by the loader's own right.
+#[test]
+fn code_without_permissions_uses_a_class_of_a_module() {
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/modular/files");
+    let semeru = std::env::var("SEMERU21").ok().map(|home| Image::of(Path::new(&home)).unwrap());
+    for (jvm, jdk) in [("hotspot", Image::of_this_computer().ok()), ("openj9", semeru)] {
+        let Some(jdk) = jdk else { continue };
+        let mut m = java_machine_on(jdk, "m0", Memory::plain(), &at, None, "Refused").unwrap();
+        m.set_jvm(jvm).unwrap();
+        for o in ["--module-path=/app", "--add-modules=app", "-Djava.security.manager=allow"] {
+            m.add_option(o).unwrap();
+        }
+        let mut w = World::default();
+        w.add(m);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0).lines().last(), Some("class app.Main"), "{jvm}: {}", w.console(0));
+    }
+}
+
 /// The JDK's own code says so, and the JVM ends.
 #[test]
 fn a_module_that_isnt_there_ends_the_jvm_at_its_start() {

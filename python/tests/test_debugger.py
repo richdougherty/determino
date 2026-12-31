@@ -449,6 +449,28 @@ class Talks(unittest.TestCase):
         self.assertRegex(self.say("keep"), r"start: after 0 steps\nlater: after \d+ steps")
         self.assertIn("no snapshot named latr; near matches: later", self.say("restore latr"))
 
+    def test_bookmarks_are_saved_with_the_history(self):
+        self.till()
+        self.assertIn("no bookmarks", self.say("bookmark"))
+        self.say("until-thread other", "until Till.pay:14", "bookmark before the first payment", "next", "bookmark after")
+        self.assertRegex(self.say("bookmark"), r"^before: step \d+, (\w+): the first payment\nafter: step \d+, \1$")
+        self.assertRegex(self.say("goto-bookmark before"), r"^the first payment\n\w+ at shop\.Till\.pay:14")
+        with tempfile.TemporaryDirectory() as at:
+            # The second one is ahead.
+            loaded = self.say(f"save {shlex.quote(at + '/s')}", f"load {shlex.quote(at + '/s')}")
+        self.assertRegex(loaded, r"before: step \d+, \w+: the first payment\nafter: step \d+")
+        self.assertRegex(self.say("goto-bookmark after"), r" at shop\.Till\.pay:15")
+        self.assertIn("no bookmark named aftr; near matches: after", self.say("goto-bookmark aftr"))
+        # A session whose program has ended can be loaded too.
+        with tempfile.TemporaryDirectory() as at:
+            self.assertIn("no longer exists", self.say("continue", f"save {shlex.quote(at + '/s')}", f"load {shlex.quote(at + '/s')}"))
+        # What is ahead goes when something else is done.
+        self.say("goto-bookmark before", "tick 1")
+        self.assertRegex(self.say("bookmark"), r"^before: [^\n]*$")
+        self.say("undo", "delete-bookmark before")
+        self.assertNotIn("before", self.say("bookmark"))
+        self.assertIn("no bookmark named before", self.say("delete-bookmark before"))
+
     def till(self, **more):
         w = determino.World()
         w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
@@ -615,6 +637,12 @@ class Talks(unittest.TestCase):
         self.assertRegex(said, r"Thread-1  store Counter@\d+\.without: 2  at Counter\.add:9")
         self.assertIn("the last 2 of 5:", said)
         self.assertIn("no accesses to Counter.none", said)
+
+    def test_stale_loads_are_listed(self):
+        w = determino.World()
+        w.java(str(GUESTS / "classes"), "Counter")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertIn("no stale loads", self.say("go", "stale-loads"))
 
     def test_a_timeline_is_drawn(self):
         w = determino.World()

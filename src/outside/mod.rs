@@ -44,6 +44,8 @@ pub struct Outside {
     pub(crate) races: Option<std::sync::Arc<crate::drive::Races>>,
     /// See [`crate::drive::AccessLog`]: while accesses are noted.
     pub(crate) accesses: Option<Box<crate::drive::AccessLog>>,
+    /// The same of [`crate::drive::StaleLoads`].
+    pub(crate) stale: Option<Box<crate::drive::StaleLoads>>,
 }
 
 impl Outside {
@@ -51,6 +53,7 @@ impl Outside {
     pub(crate) fn takes_notes_of(&mut self, other: &mut Outside) {
         (self.ledgers, self.races) = (other.ledgers.take(), other.races.take());
         self.accesses = other.accesses.take();
+        self.stale = other.stale.take();
     }
 }
 
@@ -67,6 +70,7 @@ impl Clone for Outside {
             ledgers: self.ledgers.clone(),
             races: self.races.clone(),
             accesses: self.accesses.clone(),
+            stale: self.stale.clone(),
         }
     }
 }
@@ -84,7 +88,14 @@ impl Serialize for Outside {
 impl<'d> Deserialize<'d> for Outside {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Outside, D::Error> {
         let Written(steps, real) = Written::deserialize(d)?;
-        Ok(Outside { steps, real: real.map(|r| Box::new(Mutex::new(r))), ledgers: None, races: None, accesses: None })
+        Ok(Outside {
+            steps,
+            real: real.map(|r| Box::new(Mutex::new(r))),
+            ledgers: None,
+            races: None,
+            accesses: None,
+            stale: None,
+        })
     }
 }
 

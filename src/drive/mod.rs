@@ -31,6 +31,7 @@ mod shards;
 mod show;
 mod sockets;
 mod spins;
+mod stale_loads;
 pub mod state;
 pub mod timeline;
 mod touches;
@@ -58,6 +59,7 @@ pub use run::*;
 pub use setup::*;
 pub use show::COMPONENTS;
 pub use sockets::{InFlight, SocketState, Undelivered};
+pub use stale_loads::{StaleLoad, StaleLoads};
 pub use touches::Touch;
 pub use usage::{ClockState, HeapUsage, MonitorState};
 pub use virtual_threads::VirtualThread;
@@ -272,7 +274,15 @@ impl World {
             }
             // What starts it is looked at after each step: from there it goes on to the main class.
             let through = &mut |j: &Jvm, method: u32| !j.is_what_starts(method);
-            let of = Stretch { most: u64::MAX, memory: true, room: usize::MAX, defines: false, through, notes: None };
+            let of = Stretch {
+                most: u64::MAX,
+                memory: true,
+                room: usize::MAX,
+                defines: false,
+                through,
+                before: None,
+                notes: None,
+            };
             let went = self.stretch(who, of)?;
             if went > 0 {
                 n += went;
@@ -383,7 +393,10 @@ impl World {
     /// else, which is a step like any other.
     fn steps_at_once(&mut self, (m, p, t): Who, most: u64) -> Result<u64, Stop> {
         let through = &mut |_: &Jvm, _| true;
-        self.stretch((m, p, t), Stretch { most, memory: true, room: usize::MAX, defines: false, through, notes: None })
+        self.stretch(
+            (m, p, t),
+            Stretch { most, memory: true, room: usize::MAX, defines: false, through, before: None, notes: None },
+        )
     }
 
     /// To the end, or for about so many steps, as if threads were scheduled cooperatively: the first thread that can go,

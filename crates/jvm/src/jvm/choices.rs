@@ -17,6 +17,8 @@ pub(crate) struct Choices {
     pub(crate) previews: bool,
     /// Classes of the program are verified: not with `-XX:-BytecodeVerificationRemote`.
     pub(crate) verifies: bool,
+    /// `-XX:-RestrictContended`: `@Contended` counts in a program's classes too.
+    pub(crate) contended_in_programs: bool,
     /// An object's class stands in the word that its monitor is in, and so its header has 8 bytes. HotSpot's.
     pub(crate) compact_headers: bool,
 }
@@ -29,6 +31,7 @@ impl Choices {
             asserts: Asserts::default(),
             previews: false,
             verifies: true,
+            contended_in_programs: false,
             compact_headers: flavour == Flavour::HotSpot && version.compact_headers == Some(true),
         }
     }

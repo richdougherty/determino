@@ -98,6 +98,8 @@ changes and causes
   timeline [WIDTH]       draw when each thread ran since the run began, and when it was runnable, blocked, or waiting
   access-log FIELD [COUNT]   list the last 20 or COUNT loads and stores of a field such as Till.balance since the run began, with
                          thread, line and value, and whether a load was stale; `access-log store Till.balance` for stores only
+  stale-loads            list the loads since the run began that returned an older value than another thread had stored, each with
+                         the store that it missed
   traffic [PORT [COUNT]]   list the last 20 or COUNT reads and writes on TCP connections, with thread and line; with PORT, only
                          connections of that port
   tag EXPR NAME          name an object; the name is printed after its address. `tag` alone lists the names
@@ -129,6 +131,9 @@ reverse execution
                          run forward again through recorded history, with the same schedule
   undo [COUNT]           undo the last command that changed something
   snapshot NAME, restore NAME   save a snapshot, or return to it; `snapshot` alone lists the snapshots and their step counts
+  bookmark NAME [NOTE]   name the current moment of the history, with the current thread and a note. `save` saves bookmarks too;
+                         `bookmark` alone lists them
+  goto-bookmark NAME     go back or forward to a bookmark; `delete-bookmark NAME` removes it
 
 session
   save FILE, load FILE   save or load the session: the world and its history
@@ -174,7 +179,7 @@ class Debugger:
         world.observe(self.is_observed)
         #: The names given to objects by machine, process and address, each with what tells that it is still that object.
         self.tags: dict[tuple[int, int, int], tuple[str, tuple]] = {}
-        self.who = at_work(world).who if world.threads else (0, 0, 0)
+        self.who = at_work(world).who
         self.number = self.who[0]
         self.call = 0
         self.points: list[determino.Point] = []
@@ -628,6 +633,12 @@ class Debugger:
         if len(found) > count:
             self.say(f"the last {count} of {len(found)}:")
         for entry in found[-count:]:
+            self.say(str(entry))
+
+    def do_stale_loads(self, words: list[str]) -> None:
+        if words:
+            raise Refused("stale-loads: loads so far that returned an older value than another thread had stored")
+        for entry in self.world.stale_loads() or ["no stale loads"]:
             self.say(str(entry))
 
     def do_timeline(self, words: list[str]) -> None:
@@ -1277,6 +1288,29 @@ class Debugger:
         self.recorded = list(done)
         self.show_place()
 
+    def do_bookmark(self, words: list[str]) -> None:
+        if words:
+            self.world.bookmark(words[0], " ".join(words[1:]), None if self.thread.is_gone else self.thread)
+            return
+        for b in self.world.bookmarks:
+            at = f", {b.thread.name or b.thread}" if b.thread else ""
+            self.say(f"{b.name}: step {b.step}{at}{': ' if b.note else ''}{b.note}")
+        if not self.world.bookmarks:
+            self.say("no bookmarks: `bookmark NAME [NOTE]` names the current moment")
+
+    def do_goto_bookmark(self, words: list[str]) -> None:
+        there = self.world.go_to_bookmark(words[0])
+        if there.thread:
+            self.who, self.number = there.thread.who, there.thread.who[0]
+        self.call = 0
+        if there.note:
+            self.say(there.note)
+        self.show_place()
+
+    def do_delete_bookmark(self, words: list[str]) -> None:
+        if not self.world.delete_bookmark(words[0]):
+            raise Refused(f"no bookmark named {words[0]}{near(words[0], [b.name for b in self.world.bookmarks])}")
+
     def do_save(self, words: list[str]) -> None:
         self.world.save(words[0])
 
@@ -1293,6 +1327,8 @@ class Debugger:
         self.printed = {m.number: len(m.console) for m in self.world.machines}
         self.made, self.before, self.did = _export.Made(words[0], is_saved=True), self.world.script(), []
         self.show_place()
+        if self.world.bookmarks:
+            self.do_bookmark([])
 
     def do_save_commands(self, words: list[str]) -> None:
         with open(words[0], "w", encoding="utf-8") as f:
@@ -1363,6 +1399,7 @@ COMMANDS = {
     "traffic": Command(Debugger.do_traffic),
     "accesses": Command(Debugger.do_accesses),
     "access-log": Command(Debugger.do_access_log),
+    "stale-loads": Command(Debugger.do_stale_loads),
     "timeline": Command(Debugger.do_timeline),
     "conflicts": Command(Debugger.do_conflicts),
     "tag": Command(Debugger.do_tag, Effect.SESSION),
@@ -1425,6 +1462,9 @@ COMMANDS = {
     "undo": Command(Debugger.do_undo, short=("back",)),
     "snapshot": Command(Debugger.do_snapshot, short=("keep",)),
     "restore": Command(Debugger.do_restore, Effect.HISTORY),
+    "bookmark": Command(Debugger.do_bookmark, Effect.WORLD, shows_alone=True),
+    "goto-bookmark": Command(Debugger.do_goto_bookmark, Effect.WORLD),
+    "delete-bookmark": Command(Debugger.do_delete_bookmark, Effect.WORLD),
     "save": Command(Debugger.do_save),
     "load": Command(Debugger.do_load, Effect.HISTORY),
     "script": Command(Debugger.do_script),
@@ -1495,13 +1535,14 @@ def can_replay(world: World) -> bool:
 
 
 def at_work(world: World) -> Thread:
-    """The thread to look at in a saved world: one that is in the program's own code, rather than waiting in the JDK's."""
+    """The thread to look at in a saved world: one that is in the program's own code, rather than waiting in the JDK's. Once the
+    program has ended, its first."""
     def own(call: determino.Call) -> bool:
         return call.line is not None and not call.class_name.startswith(("java.", "jdk.", "sun."))
 
     there = [t for t in world.threads if not t.is_gone and t.calls]
     # Else a thread of a program, before one of a process that a script plays.
-    first = next((t for t in world.threads if not world._native.is_scripted(t.who[:2])), world.threads[0])
+    first = next((t for t in world.threads if not world._native.is_scripted(t.who[:2])), Thread(world, (0, 0, 0)))
     return next((t for t in there if own(t.calls[0])), None) or next(
         (t for t in there if any(own(c) for c in t.calls)), first)
 
