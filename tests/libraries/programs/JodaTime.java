@@ -1,0 +1,2 @@
+import org.joda.time.*; import org.joda.time.format.*;
+public class JodaTime { public static void main(String[] a) { DateTime d = new DateTime(2024, 3, 30, 12, 0, DateTimeZone.forID("Europe/Paris")); System.out.println(d + " " + d.plusDays(1) + " " + d.plusHours(24)); System.out.println(Days.daysBetween(new LocalDate(2024, 1, 1), new LocalDate(2024, 12, 31)).getDays() + " " + DateTimeFormat.forPattern("dd/MM/yyyy").parseLocalDate("29/02/2024") + " " + new Period(3_700_000L)); } }

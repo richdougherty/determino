@@ -10,6 +10,10 @@
 50, another class's constructor: java.lang.VerifyError: JVMVRFY041 invokespecial of wrong initializer; class=Made, method=<init>()V, pc=1
 50, an int as an object: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()Ljava/lang/Object;, pc=1
 50, nothing on the stack: java.lang.VerifyError: JVMVRFY036 stack underflow; class=Made, method=m()V, pc=0
+50, a branch without types: class Made
+50, code after a jump without types: class Made
 52, another class's constructor: java.lang.VerifyError: JVMVRFY041 invokespecial of wrong initializer; class=Made, method=<init>()V, pc=1
 52, an int as an object: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()Ljava/lang/Object;, pc=1
 52, nothing on the stack: java.lang.VerifyError: JVMVRFY036 stack underflow; class=Made, method=m()V, pc=0
+52, a branch without types: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=1
+52, code after a jump without types: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=0

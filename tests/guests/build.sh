@@ -98,7 +98,7 @@ refusals() {
   for g in $3; do "$1/bin/java" $4 -cp classes $g 2>&1 | grep -v '^WARNING' > $2$g.expected; done
 }
 here=$(dirname "$(dirname "$(readlink -f "$(which java)")")")
-refusals "$here" "" "Privileges Assertions TakesAny Hides Toolbox ClassNames Listed PartsOfArrays Described AbstractSpecial JavaCommand WrongFiles Zones NoDevices OfTheLocale AskedOnce"
+refusals "$here" "" "Privileges Assertions TakesAny Hides Toolbox ClassNames Listed PartsOfArrays Described AbstractSpecial JavaCommand WrongFiles Enclosed ByInterfaces Zones NoDevices OfTheLocale AskedOnce"
 refusals "$here" "" Unprivileged -Djava.security.manager=allow
 refusals "$here" "" Uncompact "--add-opens=java.base/java.lang=ALL-UNNAMED -XX:-CompactStrings --finalization=disabled"
 apart="$inside --add-opens java.base/java.lang=ALL-UNNAMED -XX:-RestrictContended"
@@ -108,7 +108,7 @@ refusals "$here" "" KeptApart "$apart"
 refusals "$here" "" Queued --finalization=disabled
 [ -z "$j25" ] || refusals "$j25" on25/ "Privileges TakesAny Hides Listed"
 [ -z "$JDK28" ] || refusals "$JDK28" on28/ "Hides ClassNames Listed Described"
-[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ "Assertions TakesAny Hides ClassNames PartsOfArrays Described AbstractSpecial JavaCommand WrongFiles AskedOnce"
+[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ "Assertions TakesAny Hides ClassNames PartsOfArrays Described AbstractSpecial JavaCommand WrongFiles Enclosed ByInterfaces AskedOnce"
 [ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ Unprivileged -Djava.security.manager=allow
 [ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ Queued --finalization=disabled
 [ -z "$SEMERU25" ] || refusals "$SEMERU25" openj9/semeru/25/ "Hides ClassNames Listed"

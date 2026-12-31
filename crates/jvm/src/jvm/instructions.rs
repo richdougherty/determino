@@ -66,6 +66,8 @@ pub enum About {
     Declared,
     /// Their names alone.
     DeclaredNames,
+    /// The names of all classes within a class that its file tells of, but its own.
+    InnerNames,
     Declaring,
     /// It names this one as its member, and its loader has the same class by that name. Otherwise it throws.
     Holds(u32),
@@ -526,6 +528,8 @@ pub enum Ins {
     },
     /// The Method objects of a class, or its Constructor objects.
     MethodsOf(bool),
+    /// OpenJ9's: those of the public methods that a class has by its interfaces alone, each once.
+    MethodsOfInterfaces,
     /// A class, a name, and the types of parameters, both Strings that are interned: the Method objects of that class with them.
     MethodsNamed,
     /// An object, an array of arguments, a class and the number of one of its methods: calls it as reflection does.

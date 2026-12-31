@@ -2651,6 +2651,11 @@ impl Thread {
                 let m = jvm.methods_of(c, constructors, public);
                 self.call(jvm, m)?;
             }
+            Ins::MethodsOfInterfaces => {
+                let c = jvm.mirrored(self.pop())?;
+                let m = jvm.methods_of_interfaces(c);
+                self.call(jvm, m)?;
+            }
             Ins::MethodsNamed => {
                 let (takes, name) = (self.pop(), self.pop());
                 let which = (jvm.literal(name)?.to_string(), jvm.literal(takes)?.replace('.', "/"));

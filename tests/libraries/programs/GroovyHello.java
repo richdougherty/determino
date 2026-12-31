@@ -1,0 +1,1 @@
+public class GroovyHello { public static void main(String[] a) { groovy.lang.GroovyShell s = new groovy.lang.GroovyShell(); System.out.println(s.evaluate("(1..5).collect { it * it }.sum()")); System.out.println(s.evaluate("class P { int x; def twice() { x * 2 } }; def m = [a: 1, b: new P(x: 21).twice()]; \"${m.a} and ${m.b}\"").toString()); } }

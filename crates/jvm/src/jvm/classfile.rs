@@ -105,6 +105,8 @@ pub struct ClassFile {
     pub outer: Option<(Option<String>, Option<String>)>,
     /// The classes declared in it.
     pub inner: Vec<String>,
+    /// The other classes within a class that it names, itself left out: those within its methods, and those that it uses.
+    pub other_inner: Vec<String>,
     /// The class it is within, and the method and its descriptor.
     pub enclosing: Option<(String, Option<(String, String)>)>,
     pub record: bool,
@@ -288,6 +290,7 @@ impl ClassFile {
             nest_members: Vec::new(),
             outer: None,
             inner: Vec::new(),
+            other_inner: Vec::new(),
             enclosing: None,
             record: false,
             loader: 0,
@@ -393,6 +396,8 @@ impl ClassFile {
                         c.outer = Some((outer, simple));
                     } else if outer.as_ref() == Some(&c.name) {
                         c.inner.push(inner);
+                    } else {
+                        c.other_inner.push(inner);
                     }
                 }
             } else if name == "SourceFile" {
@@ -430,7 +435,10 @@ impl ClassFile {
         self.consts.push(Const::Utf8(self.name.clone()));
         let outer = self.outer.iter_mut().filter_map(|o| o.0.as_mut());
         let enclosing = self.enclosing.iter_mut().map(|e| &mut e.0);
-        let lists = [&mut self.interfaces, &mut self.inner].into_iter().chain(&mut self.permitted).flatten();
+        let lists = [&mut self.interfaces, &mut self.inner, &mut self.other_inner]
+            .into_iter()
+            .chain(&mut self.permitted)
+            .flatten();
         for n in lists.chain([&mut self.super_name]).chain(&mut self.nest_host).chain(outer).chain(enclosing) {
             if !n.is_empty() && !n.contains("//") {
                 *n = seen_by(loader, n);

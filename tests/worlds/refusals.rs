@@ -226,3 +226,13 @@ fn the_threads_of_the_jvm_itself_need_no_permission_of_the_programs() {
 fn a_program_starts_the_jdks_tools() {
     prints_what_a_real_one_does("Toolbox", &[]);
 }
+
+#[test]
+fn the_class_around_a_method_must_list_the_classes_within_it() {
+    prints_what_a_real_one_does("Enclosed", &[]);
+}
+
+#[test]
+fn reflection_finds_the_methods_that_a_class_has_by_its_interfaces_alone() {
+    prints_what_a_real_one_does("ByInterfaces", &[]);
+}

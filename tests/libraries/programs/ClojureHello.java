@@ -1,0 +1,2 @@
+import clojure.java.api.Clojure; import clojure.lang.*;
+public class ClojureHello { public static void main(String[] a) { IFn e = Clojure.var("clojure.core", "eval"), r = Clojure.var("clojure.core", "read-string"); for (String s : new String[] {"(reduce + (map inc (range 10)))", "(let [a (atom 0)] (dotimes [i 5] (swap! a + i)) @a)", "(str (assoc {:a 1} :b [2 3]))", "@(future (* 6 7))"}) { System.out.println(e.invoke(r.invoke(s))); } Clojure.var("clojure.core", "shutdown-agents").invoke(); } }

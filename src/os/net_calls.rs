@@ -176,6 +176,7 @@ impl Machine {
             true => Err("EINTR"),
             false => self.attempt(p, t, r, open, asleep.is_some(), done as usize),
         };
+        let found_nothing = matches!(outcome, Ok(Err(_)));
         let answer = match outcome {
             Ok(Ok(a)) => Ok(a),
             Err(e) => Err(e),
@@ -211,6 +212,9 @@ impl Machine {
             }
         };
         self.file_locks.wanted.remove(&(p, t));
+        if found_nothing && asleep.is_none() {
+            self.served.1 = Some(open);
+        }
         if asleep.is_some() {
             self.processes[p as usize].calls.remove(&t);
             self.closed(open);

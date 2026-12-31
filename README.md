@@ -71,7 +71,7 @@ Control scripts can be written in Python or [in Java](docs/guides/java.md).
 | [JVMs](docs/features.md#jvms) | HotSpot (OpenJDK, Temurin, Corretto and others) | OpenJ9 (Semeru) | GraalVM's compiler, Native Image, Android |
 | [Processors and memory models](docs/features.md#processors-and-memory-models) | Sequential, x86-64, ARM64, ARMv7, POWER, s390x, Views | Java access modes (JAM), RISC-V | Java's own memory model |
 | [Operating systems](docs/features.md#operating-systems) | Linux | macOS, Windows | 32-bit Windows |
-| [Libraries and applications](docs/software.md) | 126, among them Spring Boot, Kafka, Netty and Hibernate; tests steer 45 of them into rare moments | |  |
+| [Libraries and applications](docs/software.md) | 141, among them Spring Boot, Kafka, Netty and Hibernate; tests steer 45 of them into rare moments | |  |
 <!-- end -->
 
 See [the feature matrix and roadmap](docs/features.md) for full details on JVM features, OS support, and upcoming work.

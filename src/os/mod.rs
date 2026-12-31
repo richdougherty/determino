@@ -113,9 +113,10 @@ fn is_of_the_jvm(p: &Place) -> bool {
 }
 
 /// How many calls the kernel has done, for who wants to know whether anything of its could have changed. It is no part of
-/// what the machine is: two machines that differ in nothing else are the same.
+/// what the machine is: two machines that differ in nothing else are the same. And of which open thing the last one asked
+/// that found nothing and didn't wait: [`crate::Run`] takes that away.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Served(pub u64);
+pub struct Served(pub u64, pub Option<u32>);
 
 impl PartialEq for Served {
     fn eq(&self, _: &Served) -> bool {
@@ -175,7 +176,7 @@ impl Machine {
             sockets: Sockets::default(),
             file_locks: FileLocks::default(),
             random: 1,
-            served: Served(0),
+            served: Served::default(),
             console: Vec::new(),
             typed: VecDeque::new(),
             inbox: BTreeMap::new(),

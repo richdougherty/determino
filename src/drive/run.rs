@@ -66,6 +66,7 @@ const ROOM: usize = 64;
 /// again. Where there are several, the stores and loads that wait are done after each round, so that a thread that spins sees in
 /// the end what it waits for. If no thread can go, the machines' own steps come: stores that wait, the disk, packets. If there is none of these
 /// either, time goes by, on all machines alike, as much as the first wait that ends needs. A packet is never lost.
+/// A datagram comes sooner if a thread asks for it without waiting: after the turn in which it found nothing.
 /// With `chaos` the order is another.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Run {
@@ -82,7 +83,8 @@ pub struct Run {
     pub most: u64,
     /// So many nanoseconds may go by when nothing else can happen. A wait that is over later isn't begun: the run rests.
     pub time: u64,
-    /// What one socket sends to another arrives at once, and a datagram once nothing else can happen. If not, only the
+    /// What one socket sends to another arrives at once, and a datagram once nothing else can happen, or after the turn
+    /// of a thread that asked for it, or a selector that watches for it, without waiting. If not, only the
     /// steps that whoever drives does himself let them.
     pub arrives: bool,
     /// The disks do what waits once nothing else can happen. If not, what programs don't sync stays unsafe.
@@ -355,6 +357,8 @@ struct Runner<'r, 't, 'p> {
     /// The threads that stand still for their name, and how many of each process's have been asked for it.
     held: Vec<Who>,
     asked: BTreeMap<(u32, u32), u32>,
+    /// The open things, each with its machine, that this turn has asked in vain without waiting.
+    in_vain: Vec<(u32, u32)>,
 }
 
 /// Whether a thread's name is as one of these patterns says.
@@ -414,6 +418,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             calls: Calls::of(run),
             held: vec![],
             asked: BTreeMap::new(),
+            in_vain: vec![],
         }
     }
 
@@ -444,6 +449,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
     }
 
     fn goes(&mut self, world: &mut World) -> Result<Ended, Stop> {
+        world.machines.iter_mut().for_each(|m| m.served.1 = None);
         // One that is gone already has no turn below.
         for (i, (threads, _)) in self.run.points.iter().enumerate().filter(|p| p.1 .1 == Point::Ends) {
             if let Some(who) = threads.iter().find(|t| self.watch.tells.is_none() && world.is_gone(**t)) {
@@ -550,6 +556,13 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                 return Ok(Some(Ended::Scripted(who)));
             }
         }
+        // Who asks again and again, and never waits, would keep them away for good.
+        for (m, open) in std::mem::take(&mut self.in_vain) {
+            if let Some(n) = world.datagram_for(m, open).filter(|_| matches!(ended, Ok(None)) && self.n < self.run.most)
+            {
+                self.n += world.step(Step::Deliver(n))? as u64;
+            }
+        }
         ended
     }
 
@@ -639,6 +652,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                 return Ok(Some(ended));
             }
             if at_once {
+                self.in_vain.extend(world.machines[who.0 as usize].served.1.take().map(|open| (who.0, open)));
                 self.n += world.deliver_after(Step::Thread(who.0, who.1, who.2), served)?;
             }
             if world.process(who).memory.waiting(who.2).len() > ROOM {

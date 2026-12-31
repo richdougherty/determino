@@ -1,7 +1,7 @@
 //! Sockets, datagrams and several machines.
 
 use crate::support::*;
-use determino::drive::{java_machine, toy_machine};
+use determino::drive::{java_machine, toy_machine, Ended, Run};
 use determino::guest::{NetCall, Request};
 use determino::memory::Memory;
 use determino::world::{Step, World};
@@ -430,4 +430,61 @@ fn what_is_on_its_way_keeps_the_latency_that_it_was_sent_with() {
     assert_eq!(cycles, 3 * w.machines[0].counter.hertz);
     w.must_step(Step::Tick(0, cycles)).unwrap();
     assert_eq!(w.can().unwrap(), [Step::Deliver(1)]);
+}
+
+fn asks_in_vain(does: &[&str]) -> World {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join(CLASSES);
+    let mut w = World::default();
+    for (i, what) in does.iter().enumerate() {
+        let mut m = java_machine(&format!("m{i}"), Memory::plain(), &classes, "AsksInVain").unwrap();
+        m.set_arguments(&[what.to_string()]);
+        w.add(m);
+    }
+    w
+}
+
+#[test]
+fn a_datagram_comes_to_who_asks_for_it_without_ever_waiting() {
+    for (what, says) in [("receive", "1 2 3\n"), ("select", "{5000=2, 5001=1}\n"), ("nobody", "nobody is there\n")] {
+        let mut w = asks_in_vain(&[what]);
+        let ended = w.run(&Run { most: 30_000_000, ..Run::default() }).unwrap().0;
+        assert_eq!((w.console(0).as_str(), ended), (says, Ended::Rests), "{what}");
+    }
+    // The answer comes from one who waits for the question.
+    let mut w = asks_in_vain(&["answers", "far-asks"]);
+    let ended = w.run(&Run { most: 30_000_000, ..Run::default() }).unwrap().0;
+    assert_eq!((w.console(1).as_str(), ended), ("5\n", Ended::Rests));
+    // Unless the network is held.
+    let mut w = asks_in_vain(&["receive"]);
+    let ended = w.run(&Run { most: 30_000_000, arrives: false, ..Run::default() }).unwrap().0;
+    assert_eq!((w.console(0).as_str(), ended), ("", Ended::Long));
+    assert_eq!(w.network.travelling.len(), 3);
+}
+
+/// To ask again and again lets no time go by.
+#[test]
+fn a_datagram_that_is_not_due_yet_does_not_come_to_who_asks_without_waiting() {
+    let mut w = asks_in_vain(&["far", "sends"]);
+    w.must_step("latency 1/0/5000000".parse().unwrap()).unwrap();
+    let run = Run { most: 30_000_000, ..Run::default() };
+    assert_eq!(w.run(&run).unwrap().0, Ended::Long);
+    assert_eq!((w.console(0).as_str(), w.network.travelling.len()), ("", 1));
+    let cycles = w.machines[1].counter.hertz / 200;
+    w.must_step(Step::Tick(1, cycles)).unwrap();
+    assert_eq!(w.run(&run).unwrap().0, Ended::Rests);
+    assert_eq!(w.console(0), "7\n");
+}
+
+/// With the numbers of steps that saved scripts have.
+#[test]
+fn a_datagram_comes_to_who_waits_once_nothing_else_can_happen() {
+    let start = asks_in_vain(&["waits"]);
+    let mut w = start.clone();
+    let (ended, n) = w.run(&Run { arrives: false, ..Run::default() }).unwrap();
+    assert_eq!((ended, w.network.travelling.len()), (Ended::Rests, 1));
+    for (most, travelling) in [(n, 1), (n + 1, 0)] {
+        let mut w = start.clone();
+        w.run(&Run { most, ..Run::default() }).unwrap();
+        assert_eq!(w.network.travelling.len(), travelling, "{most} of {n}");
+    }
 }

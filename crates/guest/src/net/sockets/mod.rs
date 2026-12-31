@@ -804,11 +804,16 @@ impl Sockets {
 
     /// The word comes back that nobody has the port that `from` sent to.
     pub fn unreachable(&mut self, from: Address, to: Address) {
-        let sender = |s: &&mut Socket| s.kind == Kind::Datagram && s.local.port == from.port && s.remote == Some(to);
         let error = self.rules().nobody_there;
-        if let Some(s) = self.sockets.values_mut().find(sender) {
-            s.error = Some(error.into());
+        if let Some(n) = self.told_unreachable(from, to) {
+            self.at(n).error = Some(error.into());
         }
+    }
+
+    /// Which socket is told that.
+    pub fn told_unreachable(&self, from: Address, to: Address) -> Option<u32> {
+        let sender = |s: &Socket| s.kind == Kind::Datagram && s.local.port == from.port && s.remote == Some(to);
+        self.sockets.iter().find(|(_, s)| sender(s)).map(|(n, _)| *n)
     }
 
     /// What `poll` says of a socket.

@@ -1286,9 +1286,12 @@ impl Jvm {
 }
 
 /// Whether an instruction with a fault is reached in one way only, from the method's begin. Then its types don't hang on what the
-/// class file says of them, and nobody finds it right.
+/// class file says of them, and nobody finds it right. That types are missing where paths meet is no fault.
 fn is_plain_before(file: &ClassFile, fault: &Fault) -> bool {
     let Some(code) = &file.methods[fault.method as usize].code else { return false };
+    if fault.says.starts_with("Expecting a stack") {
+        return false;
+    }
     let b = &code.bytes;
     let mut at = 0;
     while at < b.len().min(fault.at as usize) {

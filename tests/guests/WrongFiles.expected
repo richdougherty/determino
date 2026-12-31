@@ -10,6 +10,10 @@
 50, another class's constructor: java.lang.VerifyError: Bad <init> method call
 50, an int as an object: java.lang.VerifyError: Bad type on operand stack
 50, nothing on the stack: java.lang.VerifyError: Operand stack underflow
+50, a branch without types: class Made
+50, code after a jump without types: class Made
 52, another class's constructor: java.lang.VerifyError: Bad <init> method call
 52, an int as an object: java.lang.VerifyError: Bad type on operand stack
 52, nothing on the stack: java.lang.VerifyError: Operand stack underflow
+52, a branch without types: java.lang.VerifyError: Expecting a stackmap frame at branch target 5
+52, code after a jump without types: java.lang.VerifyError: Expecting a stackmap frame at branch target 3

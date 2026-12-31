@@ -4,9 +4,9 @@
 use super::{Step, World};
 use crate::disk::system::System;
 use crate::guest::{Answer, Bytes, NetCall, Request, Stop};
-use crate::net::sockets::{Address, Kind, Socket, State, REPEATS};
-use crate::net::{Bandwidth, PacketKind};
-use crate::os::Machine;
+use crate::net::sockets::{events, Address, Kind, Socket, State, REPEATS};
+use crate::net::{Bandwidth, Packet, PacketKind};
+use crate::os::{Machine, Thing};
 use determino_base::clock::{Clock, Deadline};
 use determino_base::ip::Ip;
 
@@ -386,6 +386,49 @@ impl World {
         }
         self.notice(&[p.to]);
         true
+    }
+
+    /// The oldest datagram that can arrive now at this open socket, or at one that this selector watches for something to
+    /// read. The word that nobody has a port is one too. If there is none, and one of these is for datagrams: the oldest
+    /// that can arrive anywhere, as what is asked for may be the answer to it.
+    pub(crate) fn datagram_for(&self, m: u32, open: u32) -> Option<u32> {
+        let machine = &self.machines[m as usize];
+        let socket = |open: &u32| match machine.open.get(open)?.thing {
+            Thing::Socket(s) => Some(s),
+            _ => None,
+        };
+        let sockets = &machine.sockets;
+        let asked: Vec<u32> = match machine.open.get(&open)?.thing {
+            Thing::Socket(s) => vec![s],
+            Thing::Watch(w) => {
+                let reads = sockets.watches[&w].interests.iter().filter(|i| i.wants() & events::IN != 0);
+                reads.filter_map(|i| socket(&i.open)).collect()
+            }
+            Thing::Queue(q) => {
+                let reads = sockets.queues[&q].entries.iter().filter(|e| !e.writes);
+                reads.filter_map(|e| socket(&e.open)).collect()
+            }
+            _ => return None,
+        };
+        let is_for = |p: &Packet| {
+            let gets = |n: Option<u32>| n.is_some_and(|n| asked.contains(&n));
+            p.to == m
+                && match &p.what {
+                    PacketKind::ToPort(..) => false,
+                    PacketKind::Datagram(from, there, _) if there.ip.is_group() => {
+                        sockets.receivers_in_group(*from, *there, p.from == p.to).into_iter().any(|n| gets(Some(n)))
+                    }
+                    PacketKind::Datagram(from, there, _) => gets(sockets.receiver(*from, *there)),
+                    PacketKind::Unreachable(from, there) => gets(sockets.told_unreachable(*from, *there)),
+                }
+        };
+        let can = |p: &&Packet| !self.network.is_cut(p.from, p.to) && self.left(p.from, p.due) == Some(0);
+        let of_datagrams = |n: &u32| sockets.sockets.get(n).is_some_and(|s| s.kind == Kind::Datagram);
+        if !asked.iter().any(of_datagrams) {
+            return None;
+        }
+        // Those for others come after all that are for these.
+        self.network.travelling.iter().filter(can).map(|p| (!is_for(p), p.number)).min().map(|p| p.1)
     }
 
     /// From now on a name has these addresses, the first first; or nobody knows it, if there are none.

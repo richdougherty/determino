@@ -14,7 +14,7 @@ const NO_METHOD: &str = "java/lang/NoSuchMethodError";
 
 pub(crate) const PUBLIC: u16 = 1;
 const PRIVATE: u16 = 2;
-const STATIC: u16 = 8;
+pub(crate) const STATIC: u16 = 8;
 const FINAL: u16 = 0x10;
 pub(crate) const IS_INTERFACE: u16 = 0x200;
 pub(crate) const ABSTRACT: u16 = 0x400;
@@ -349,7 +349,7 @@ impl Jvm {
     }
 
     /// The interfaces of a class, those of the class above first, each before those above it.
-    fn interfaces_of(&self, c: u32, out: &mut Vec<u32>) {
+    pub(crate) fn interfaces_of(&self, c: u32, out: &mut Vec<u32>) {
         let k = &self.classes[c as usize];
         for a in k.above.iter().chain(&k.interfaces) {
             if self.is_interface(*a) && !out.contains(a) {

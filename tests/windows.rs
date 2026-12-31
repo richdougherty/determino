@@ -1,7 +1,7 @@
 //! A machine with Windows 11: the class files of a JDK for it, and its kernel's own ways. JDK21_WINDOWS and JDK25_WINDOWS
 //! say where such JDKs are (the directory with `lib/modules`); without them these tests do nothing but say so.
 
-use determino::drive::{java_machine, java_machine_on, started};
+use determino::drive::{java_machine, java_machine_on, started, Run};
 use determino::guest::Request;
 use determino::jvm::image::Image;
 use determino::memory::Memory;
@@ -393,5 +393,16 @@ fn a_jvm_looks_for_libraries_where_one_on_windows_does() {
         let console = w.console(0);
         let said = console.lines().filter(|l| !l.is_empty() && !l.starts_with("WARNING: "));
         assert_eq!(said.collect::<Vec<_>>(), expected);
+    }
+}
+
+/// By the selector of this system, too.
+#[test]
+fn a_datagram_comes_to_who_asks_for_it_without_ever_waiting() {
+    for (what, says) in [("receive", "1 2 3"), ("select", "{5000=2, 5001=1}")] {
+        for mut w in windows("AsksInVain", &[what]) {
+            w.run(&Run { most: 30_000_000, ..Run::default() }).unwrap();
+            assert_eq!(w.console(0).split_whitespace().collect::<Vec<_>>().join(" "), says);
+        }
     }
 }
