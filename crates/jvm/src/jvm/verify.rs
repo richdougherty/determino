@@ -1253,7 +1253,8 @@ impl Jvm {
 
     fn is_wrong(&mut self, c: u32, fault: &Fault) -> Result<(), Trouble> {
         let file = self.classes[c as usize].file.clone().expect("it has one");
-        if file.version == FIRST {
+        // HotSpot and OpenJ9 look again at one of this version, without the types that it has.
+        if file.version == FIRST && !is_plain_before(&file, fault) {
             self.is_right(c);
             return Ok(());
         }
@@ -1282,6 +1283,23 @@ impl Jvm {
         let says = format!("{first}\nException Details:\n  Location:\n    {at}\n");
         Err(Trouble::Throw("java/lang/VerifyError", Some(says)))
     }
+}
+
+/// Whether an instruction with a fault is reached in one way only, from the method's begin. Then its types don't hang on what the
+/// class file says of them, and nobody finds it right.
+fn is_plain_before(file: &ClassFile, fault: &Fault) -> bool {
+    let Some(code) = &file.methods[fault.method as usize].code else { return false };
+    let b = &code.bytes;
+    let mut at = 0;
+    while at < b.len().min(fault.at as usize) {
+        // Jumps, returns, `athrow` and `ret`.
+        let ends = matches!(b[at], 0x99..=0xb1 | 0xbf | 0xc6..=0xc9);
+        match length(b, at) {
+            Some(n) if !ends => at += n,
+            _ => return false,
+        }
+    }
+    code.frames.is_none() && code.handlers.is_empty()
 }
 
 /// The first instruction that OpenJ9 has something against as it reads the class. It goes over them three times: whether there is
@@ -1390,7 +1408,7 @@ fn openj9_says(says: &str) -> &'static str {
         _ if is(&["Illegal new instruction"]) => "JVMVRFY042 new bytecode cannot create arrays",
         _ if is(&["Illegal dimension"]) => "JVMVRFY028 bad dimension",
         _ if is(&["Bad invokespecial"]) => "JVMVRFY038 invokespecial on invalid target",
-        _ if is(&["Call to wrong <init>"]) => "JVMVRFY041 invokespecial of wrong initializer",
+        _ if is(&["Call to wrong <init>", "Bad <init> method call"]) => "JVMVRFY041 invokespecial of wrong initializer",
         _ => "JVMVRFY012 stack shape inconsistent",
     }
 }

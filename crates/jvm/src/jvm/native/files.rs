@@ -241,8 +241,35 @@ impl Jvm {
 
     /// The String whose bytes are in this local.
     pub(crate) fn text_of(&mut self, bytes: u16) -> Vec<Ins> {
-        let init = self.refer(call(SPECIAL, "java/lang/String", "<init>([B)V"));
-        vec![self.refer(Ref::New("java/lang/String".into())), Dup(1, 0), Local(bytes), init]
+        let new = [self.refer(Ref::New("java/lang/String".into())), Dup(1, 0), Local(bytes)];
+        match self.other_letters() {
+            None => [&new[..], &[self.refer(call(SPECIAL, "java/lang/String", "<init>([B)V"))]].concat(),
+            Some(letters) => {
+                let init = call(SPECIAL, "java/lang/String", "<init>([BLjava/lang/String;)V");
+                [&new[..], &[self.refer(Ref::Text(letters.into())), self.refer(init)]].concat()
+            }
+        }
+    }
+
+    /// Makes the bytes of a String that the system is given, such as a file's name.
+    fn bytes_of_text(&mut self) -> Ins {
+        let Some(letters) = self.other_letters() else {
+            return self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+        };
+        let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes(Ljava/lang/String;)[B"));
+        let code = vec![Local(0), self.refer(Ref::Text(letters.into())), bytes, ReturnValue];
+        Call(self.made("a text's bytes for the system", 1, 1, code))
+    }
+
+    /// A method that looks whether there are so many bytes, local 2, from local 1 on in the array in local 0: else it throws.
+    fn part_of_bytes(&mut self) -> u32 {
+        let null = self.thrower("java/lang/NullPointerException", None);
+        let outside = self.thrower("java/lang/IndexOutOfBoundsException", None);
+        let mut code = Code::new(&[Local(0), If(self::If::Ne, label(0)), Call(null)]);
+        code.mark(0).add(&[Local(1), If(self::If::Lt, label(1)), Local(2), If(self::If::Lt, label(1))]);
+        code.add(&[Local(0), Length, Local(1), Do(Ty::Int, self::Do::Sub), Local(2)]);
+        code.add(&[IfTwo(self::If::Lt, label(1)), Return]).mark(1).add(&[Call(outside)]);
+        self.made("the look at a part of an array of bytes", 3, 3, code.end())
     }
 
     pub(crate) fn file_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
@@ -355,7 +382,7 @@ impl Jvm {
                 }
                 ("sun/nio/ch/InheritedChannel", "open0(Ljava/lang/String;I)I") => {
                     let io = self.throw_io(IO_EXCEPTION);
-                    let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+                    let bytes = self.bytes_of_text();
                     let mut code = Code::new(&[Local(0), bytes, Local(1), Const(0), Sys(Sys::OpenFor)]);
                     code.or(io, &[]).add(&[ReturnValue]).end()
                 }
@@ -473,7 +500,7 @@ impl Jvm {
     fn of_one_system(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         const DISK: &str = "sun/nio/fs/UnixMountEntry";
         let throw = self.throw_unix();
-        let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+        let bytes = self.bytes_of_text();
         let mut code = Code::new(&[]);
         Some(match (class, method) {
             ("sun/nio/fs/BsdNativeDispatcher", "initIDs()V") => vec![Return],
@@ -550,7 +577,7 @@ impl Jvm {
         let fd = self.number_of(class);
         let io = self.throw_io(IO_EXCEPTION);
         let not_found = self.throw_not_found();
-        let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+        let bytes = self.bytes_of_text();
         let descriptor = self.get(class, "fd", "Ljava/io/FileDescriptor;");
         let (number, put, append) =
             (self.descriptor_number(), self.put_descriptor_number(), self.put(DESCRIPTOR, "append", "Z"));
@@ -595,6 +622,8 @@ impl Jvm {
             "read0()I" => code.add(&fd).add(&[Sys(Sys::ReadOne)]).or(io, &[]).add(&[Pop(1), ReturnValue]).end(),
             "readBytes([BII)I" | "readBytes0([BII)I" => {
                 // Nothing asked for: nobody looks whether it is open.
+                let within = Call(self.part_of_bytes());
+                code.add(&[Local(1), Local(2), Local(3), within]);
                 code.add(&[Local(3), If(self::If::Ne, label(1)), Const(0), ReturnValue]).mark(1).add(&fd);
                 code.add(&[Local(1), Local(2), Local(3), Sys(Sys::Read { at: false })]).or(io, &[]);
                 code.add(&[Dup(1, 0), If(self::If::Ne, label(0)), Pop(1), Const(-1)]).mark(0);
@@ -604,6 +633,8 @@ impl Jvm {
                 code.add(&fd).add(&[Local(1), Sys(Sys::WriteOne)]).or(io, &[]).add(&[Return]).end()
             }
             "writeBytes([BIIZ)V" | "writeBytes0([BII)V" => {
+                let within = Call(self.part_of_bytes());
+                code.add(&[Local(1), Local(2), Local(3), within]);
                 // What found no room is tried again, and then says so.
                 code.mark(0).add(&[Local(3), If(self::If::Gt, label(1)), Return]).mark(1).add(&fd);
                 code.add(&[Local(1), Local(2), Local(3), Sys(Sys::Write { at: false })]).or(io, &[]);
@@ -677,7 +708,7 @@ impl Jvm {
     /// `java.io.File`'s. It hardly ever says why something went wrong.
     pub(crate) fn file_system(&mut self, method: &str) -> Option<Vec<Ins>> {
         let path = self.get("java/io/File", "path", "Ljava/lang/String;");
-        let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+        let bytes = self.bytes_of_text();
         let io = self.throw_io(IO_EXCEPTION);
         let of = |n: u16| [Local(n), path, bytes];
         let file = of(1);
@@ -773,7 +804,7 @@ impl Jvm {
 
     /// Linux keeps preferences in files, and those who read or write them hold a lock on another. Errors are told by number.
     fn preferences(&mut self, method: &str) -> Option<Vec<Ins>> {
-        let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+        let bytes = self.bytes_of_text();
         let mut code = Code::new(&[]);
         Some(match method {
             "chmod(Ljava/lang/String;I)I" => {
@@ -823,11 +854,11 @@ impl Jvm {
                 vec![Local(0), Sys(Sys::Known { group: method.starts_with("getgr") }), ReturnValue]
             }
             "getcwd()[B" => {
-                let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+                let bytes = self.bytes_of_text();
                 vec![self.refer(Ref::Text(self.directory.clone())), bytes, ReturnValue]
             }
             "getpwuid(I)[B" | "getgrgid(I)[B" => {
-                let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+                let bytes = self.bytes_of_text();
                 let of = if method.starts_with("getpw") { "user" } else { "group" };
                 let name = self.here.get(&format!("{of}_name")).cloned().unwrap_or("user".into());
                 let name = self.refer(Ref::Text(name));
@@ -841,7 +872,7 @@ impl Jvm {
                 code.add(&[Const(0), ReturnValue]).end()
             }
             "strerror(I)[B" => {
-                let bytes = self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
+                let bytes = self.bytes_of_text();
                 for (i, (_, number, text)) in (0..).zip(self.system.errors()) {
                     let text = self.refer(Ref::Text(text.into()));
                     code.add(&[Local(0), Const(number), IfTwo(self::If::Ne, label(i)), text, bytes, ReturnValue]);

@@ -252,6 +252,34 @@ impl Flavour {
         self == OpenJ9 && matches!(property, "java.vm.compressedOopsMode" | "sun.management.compiler")
     }
 
+    /// A system property that a program can't be given another value of: `-D` with its name changes nothing.
+    pub(crate) fn keeps_property(self, name: &str) -> bool {
+        let of_both = [
+            "java.vm.info",
+            "java.vm.name",
+            "java.vm.specification.name",
+            "java.vm.specification.vendor",
+            "java.vm.specification.version",
+            "java.vm.vendor",
+            "java.vm.version",
+            "jdk.debug",
+        ];
+        let own: &[&str] = match self {
+            HotSpot => &["java.vm.compressedOopsMode", "sun.management.compiler"],
+            OpenJ9 => &[
+                "com.ibm.oti.shared.enabled",
+                "com.ibm.oti.vm.library.version",
+                "com.ibm.system.agent.path",
+                "java.fullversion",
+                "jdk.extensions.name",
+                "jdk.extensions.version",
+                "openj9.compiler",
+                "openjdk.methodhandles",
+            ],
+        };
+        of_both.contains(&name) || own.contains(&name)
+    }
+
     /// What a JVM says of itself, where it isn't as HotSpot. The version is the JDK's whole one.
     pub(crate) fn properties(
         self,

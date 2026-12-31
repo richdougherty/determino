@@ -1,0 +1,15 @@
+50, a constant with tag 7: class Made
+50, a constant with tag 19: java.lang.ClassFormatError: Unknown constant tag 19 in class file Made
+50, a constant with tag 20: java.lang.ClassFormatError: Unknown constant tag 20 in class file Made
+52, a constant with tag 7: class Made
+52, a constant with tag 19: java.lang.ClassFormatError: Unknown constant tag 19 in class file Made
+52, a constant with tag 20: java.lang.ClassFormatError: Unknown constant tag 20 in class file Made
+61, a constant with tag 7: class Made
+61, a constant with tag 19: java.lang.ClassFormatError: Unknown constant tag 19 in class file Made
+61, a constant with tag 20: java.lang.ClassFormatError: Unknown constant tag 20 in class file Made
+50, another class's constructor: java.lang.VerifyError: Bad <init> method call
+50, an int as an object: java.lang.VerifyError: Bad type on operand stack
+50, nothing on the stack: java.lang.VerifyError: Operand stack underflow
+52, another class's constructor: java.lang.VerifyError: Bad <init> method call
+52, an int as an object: java.lang.VerifyError: Bad type on operand stack
+52, nothing on the stack: java.lang.VerifyError: Operand stack underflow

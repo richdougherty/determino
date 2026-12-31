@@ -11,6 +11,7 @@
 use crate::guest::Stop;
 use crate::jvm::asks::asks;
 use crate::jvm::assertions::is_of_assertions;
+use crate::jvm::classfile::ClassFile;
 use crate::jvm::intrinsics::Intrinsic;
 use crate::jvm::launcher::bytes;
 use crate::jvm::limits::is_of_memory;
@@ -18,7 +19,7 @@ use crate::jvm::link::{call, class_in, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{package, plain, shown, stands_in, Piece};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::If as Is;
-use crate::jvm::{Element, Flavour, Ins, Jvm, Ref, Trouble};
+use crate::jvm::{Class, Do as Does, Element, Flavour, Ins, Jvm, Ref, Trouble, Ty};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
@@ -152,8 +153,16 @@ const OPTIONS: [(&str, &str); 5] = [
 /// What happens when a module without that access calls native code: from JDK 24 on, whose code reads the property.
 const ILLEGAL_NATIVE: (&str, &str) = ("--illegal-native-access=", "jdk.module.illegal.native.access");
 
+/// Such ones of which the last counts.
+const LAST_COUNTS: [(&str, &str); 2] =
+    [("--limit-modules=", "jdk.module.limitmods"), ("--upgrade-module-path=", "jdk.module.upgrade.path")];
+
+/// Classes for a module: `--patch-module=NAME=PATH`.
+const PATCHES: (&str, &str) = ("--patch-module=", "jdk.module.patch");
+
 /// Where a program's modules are, and which of them has the main class: `--module=NAME/CLASS`.
 const MODULE_PATH: &str = "--module-path=";
+const PATH_PROPERTY: &str = "jdk.module.path";
 const MAIN_MODULE: &str = "--module=";
 const MAIN_PROPERTY: &str = "jdk.module.main";
 
@@ -176,6 +185,9 @@ const STRINGS: [&str; 2] = ["-XX:-CompactStrings", "-XX:+CompactStrings"];
 /// Whether finalizers run: from JDK 18 on.
 const FINALIZATION: [&str; 2] = ["--finalization=disabled", "--finalization=enabled"];
 
+/// Whether `@Contended` counts in the JDK's classes alone.
+const RESTRICTS: [&str; 2] = ["-XX:-RestrictContended", "-XX:+RestrictContended"];
+
 const COMPACT: [&str; 2] = ["-XX:-UseCompactObjectHeaders", "-XX:+UseCompactObjectHeaders"];
 
 /// Is it one of them, one of assertions, one that says whether classes are verified or an intrinsic is on, or a system property, `-Dname=value`?
@@ -188,13 +200,14 @@ pub fn is_option(text: &str) -> bool {
         || text == PREVIEW
         || PLAIN.contains(&text)
         || COMPACT.contains(&text)
+        || RESTRICTS.contains(&text)
         || STRINGS.contains(&text)
         || FINALIZATION.contains(&text)
         || is_of_memory(text)
         || asks(text)
         || crate::jvm::vectors::is_of_vectors(text)
         || [MODULE_PATH, MAIN_MODULE, ILLEGAL_NATIVE.0].iter().any(|o| text.starts_with(o))
-        || OPTIONS.iter().any(|o| text.starts_with(o.0))
+        || OPTIONS.iter().chain(&LAST_COUNTS).chain([&PATCHES]).any(|o| text.starts_with(o.0))
 }
 
 impl Jvm {
@@ -242,6 +255,11 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
+        if RESTRICTS.contains(&text) {
+            self.choices.contended_in_programs = text == RESTRICTS[0];
+            self.given.push(text.into());
+            return Ok(());
+        }
         if COMPACT.contains(&text) {
             if self.flavour != Flavour::HotSpot || self.version.compact_headers.is_none() {
                 return Err(format!("not an option that this JVM has: {text}"));
@@ -260,9 +278,21 @@ impl Jvm {
             return done;
         }
         if let Some(path) = text.strip_prefix(MODULE_PATH) {
-            self.options.push(("jdk.module.path".into(), path.into()));
+            self.options.push((PATH_PROPERTY.into(), path.into()));
+            self.given.push(text.into());
+            // Its classes are found by the loader's own code.
+            self.java_loads = true;
+            self.starts_otherwise();
+            return Ok(());
+        }
+        if let Some((begins, property)) = LAST_COUNTS.iter().find(|o| text.starts_with(o.0)) {
+            self.options.push(((*property).into(), text[begins.len()..].into()));
             self.given.push(text.into());
             return Ok(());
+        }
+        let patched = text.strip_prefix(PATCHES.0).and_then(|t| t.split('=').next());
+        if patched.is_some_and(|m| m.starts_with("java.") || m.starts_with("jdk.")) {
+            return Err(format!("not modelled: other classes for a module of the JDK's: {text}"));
         }
         if let Some(way) = text.strip_prefix(ILLEGAL_NATIVE.0).filter(|_| self.version.has_illegal_native_access) {
             self.options.push((ILLEGAL_NATIVE.1.into(), way.into()));
@@ -286,6 +316,7 @@ impl Jvm {
         }
         let (begins, property) = OPTIONS
             .iter()
+            .chain([&PATCHES])
             .find(|o| text.starts_with(o.0))
             .ok_or(format!("not modelled, or not an option of this JVM: {text}"))?;
         let n = self.options.iter().filter(|o| o.0.starts_with(property)).count();
@@ -296,19 +327,24 @@ impl Jvm {
 
     /// Its main class is one of a module, which is found on the class path that it had if no module path was said.
     pub(crate) fn is_module(&mut self, main: &str) {
-        if !self.options.iter().any(|o| o.0 == "jdk.module.path") {
+        if !self.has_module_path() {
             // As the JDK's code reads it: on Windows with semicolons, and names of its kind.
             let separator = if self.system.is_windows() { ";" } else { ":" };
             let path: Vec<_> = self.class_path.split(':').map(|p| self.absolute(p)).collect();
             let path = path.join(separator);
             self.class_path.clear();
-            self.options.push(("jdk.module.path".into(), path.clone()));
+            self.options.push((PATH_PROPERTY.into(), path.clone()));
             self.given.push(format!("{MODULE_PATH}{path}"));
         }
         let module = main.split('/').next().unwrap_or_default();
         self.options.push((MAIN_PROPERTY.into(), module.into()));
         self.main = main.into();
         self.starts_otherwise();
+    }
+
+    /// Whether there are modules of the program's.
+    pub(crate) fn has_module_path(&self) -> bool {
+        self.options.iter().any(|o| o.0 == PATH_PROPERTY)
     }
 
     pub(crate) fn has_main_module(&self) -> bool {
@@ -477,7 +513,10 @@ impl Jvm {
                 let optional = |j: &Jvm, i: usize| if on[i] == 0 { Ok(None) } else { text(j, i).map(Some) };
                 let (name, loader) = (text(self, 2)?, on[5]);
                 if self.modules.all.iter().any(|m| m.name == name && m.loader == loader) {
-                    return throws(STATE, format!("Module {name} is already defined"));
+                    return match self.flavour {
+                        Flavour::HotSpot => throws(STATE, format!("Module {name} is already defined")),
+                        Flavour::OpenJ9 => throws(ARGUMENT, "The module has already been defined".into()),
+                    };
                 }
                 let (version, location) = (optional(self, 3)?, optional(self, 4)?);
                 let next = self.modules.all.len() as u32;
@@ -500,26 +539,51 @@ impl Jvm {
                 let m = *self.modules.by_object.get(&on[0]).ok_or(Stop("a package of no module".into()))?;
                 let loader = self.modules.all[m as usize].loader;
                 let is_java = name == "java" || name.starts_with("java/");
-                if is_java && loader != 0 && !self.is_platforms(loader) && self.flavour == Flavour::HotSpot {
+                let is_java = is_java && loader != 0 && !self.is_platforms(loader);
+                if is_java && self.flavour == Flavour::OpenJ9 {
+                    let says = "Only bootstrap or platform classloader can define package java or java.*.";
+                    return throws(ARGUMENT, says.into());
+                }
+                if is_java {
                     let why = format!(" tried to define prohibited package name: {}", name.replace('/', "."));
                     let says = vec![
                         Piece::Text("Class loader (instance of): ".into()),
                         Piece::Loader(loader),
                         Piece::Text(why),
                     ];
-                    return Err(Trouble::Do(self.throws(
-                        "java/lang/IllegalArgumentException",
-                        "define such a package",
-                        says,
-                    )));
+                    return Err(Trouble::Do(self.throws(ARGUMENT, "define such a package", says)));
                 }
                 let mut keys = vec![self.number_of_loader(loader)?];
                 if loader == 0 || self.is_builtin(loader) {
                     keys = [0, keys[0]].into_iter().collect::<BTreeSet<_>>().into_iter().collect();
                 }
+                // HotSpot knows the packages of all classes that a loader has defined.
+                if self.flavour == Flavour::HotSpot
+                    && loader != 0
+                    && !keys.iter().any(|k| self.modules.packages.contains_key(&(*k, name.clone())))
+                {
+                    let is_app = self.is_app(loader);
+                    let is_there = |k: &Class| {
+                        // What the JVM loads itself for the program has no loader's number.
+                        let is_its = |f: &ClassFile| match f.loader {
+                            0 => is_app && f.program,
+                            n => keys.contains(&n) && self.loader_object(&k.name) == loader,
+                        };
+                        k.file.as_ref().is_some_and(|f| is_its(f))
+                            && package(&k.name).split("//").next() == Some(name.as_str())
+                    };
+                    if self.classes.iter().any(is_there) {
+                        let m = &self.modules.all[m as usize].name;
+                        let why = "is already in the unnamed module defined to the class loader";
+                        return throws(STATE, format!("Package {name} for module {m} {why}"));
+                    }
+                }
                 for key in keys {
                     if let Some(other) = self.modules.packages.insert((key, name.clone()), m).filter(|o| *o != m) {
                         self.modules.packages.insert((key, name.clone()), other);
+                        if self.flavour == Flavour::OpenJ9 {
+                            return throws(ARGUMENT, "The list contains duplicate packages".into());
+                        }
                         let [m, other] = [m, other].map(|m| &self.modules.all[m as usize].name);
                         let why = format!("is already in another module, {other}, defined to the class loader");
                         return throws(STATE, format!("Package {name} for module {m} {why}"));
@@ -650,7 +714,8 @@ impl Jvm {
             // The files of the JDK's modules are on the disk too, under `/jdk/modules`: that is less work than what reads them
             // from its one file, which only a list of all goes through.
             (READER, "containsImageLocation") => {
-                let mut code = Code::new(&self.path_in_module());
+                let mut code = Code::new(&self.is_path_in_module());
+                code.add(&[If(Is::Ne, label(0)), Const(0), ReturnValue]).mark(0).add(&self.path_in_module());
                 code.add(&[SetLocal(2)]).add(&self.file_at(2, "isFile()Z")).add(&[ReturnValue]).end()
             }
             (READER, "read" | "open") => {
@@ -661,9 +726,11 @@ impl Jvm {
                 let some = self.refer(call(STATICALLY, OPTIONAL, of));
                 let none = self.refer(call(STATICALLY, OPTIONAL, "empty()Ljava/util/Optional;"));
                 let all = self.refer(call(VIRTUAL, "java/io/InputStream", "readAllBytes()[B"));
-                let mut code = Code::new(&self.path_in_module());
+                let mut code = Code::new(&self.is_path_in_module());
+                code.add(&[If(Is::Eq, label(0))]).add(&self.path_in_module());
                 code.add(&[SetLocal(2)]).add(&self.file_at(2, "isFile()Z")).add(&[If(Is::Eq, label(0))]);
-                code.add(&self.stream_of(2)).add(&[all, SetLocal(3)]);
+                let close = self.refer(call(VIRTUAL, "java/io/InputStream", "close()V"));
+                code.add(&self.stream_of(2)).add(&[Dup(1, 0), all, SetLocal(3), close]);
                 if method.starts_with("read") {
                     let wrap = call(STATICALLY, BUFFER, "wrap([B)Ljava/nio/ByteBuffer;");
                     code.add(&[Local(3), self.refer(wrap)]);
@@ -695,6 +762,19 @@ impl Jvm {
         })
     }
 
+    /// Whether the name in local 1 could be a file's: a system of files would overlook a slash at one of its ends, two
+    /// slashes or a dot between them.
+    fn is_path_in_module(&mut self) -> Vec<Ins> {
+        let mut code = vec![Const(0)];
+        for (does, what) in [("startsWith", "/"), ("endsWith", "/"), ("contains", "//"), ("contains", "./")] {
+            let takes = if does == "contains" { "Ljava/lang/CharSequence;" } else { TEXT };
+            let does = self.refer(call(VIRTUAL, "java/lang/String", &format!("{does}({takes})Z")));
+            code.extend([Local(1), self.refer(Ref::Text(what.into())), does, Do(Ty::Int, Does::Or)]);
+        }
+        code.extend([Const(1), Do(Ty::Int, Does::Xor)]);
+        code
+    }
+
     /// Local 0 is the module's reader, and local 1 the file's name in it.
     fn path_in_module(&mut self) -> [Ins; 8] {
         let concat = self.refer(call(VIRTUAL, "java/lang/String", &format!("concat({TEXT}){TEXT}")));
@@ -707,3 +787,4 @@ impl Jvm {
 
 const READER: &str = "jdk/internal/module/SystemModuleFinders$SystemModuleReader";
 const STATE: &str = "java/lang/IllegalStateException";
+const ARGUMENT: &str = "java/lang/IllegalArgumentException";

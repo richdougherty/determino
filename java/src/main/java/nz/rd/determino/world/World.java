@@ -223,6 +223,23 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Returns the loads since the history began that returned an older value than another thread had already stored, in order. Such a
+     * load is possible with every memory model but {@code plain}: the store is still in a store buffer, or an ARM, RISC-V or POWER
+     * processor loaded early. {@link #accessLog} then lists all accesses to such a field. A stale load is not an error in itself.
+     * What the JDK's concurrent classes load for themselves is not listed, but the values of {@code AtomicInteger} and similar classes
+     * are. The world needs a history ({@link #recordHistory} before the first run), which is replayed; the world stays as it is.
+     */
+    public List<StaleLoad> staleLoads() {
+        List<String> words = ask("stale loads");
+        List<StaleLoad> all = new ArrayList<>();
+        for (int i = 0; i + 13 < words.size(); i += 14) {
+            all.add(new StaleLoad(words.get(i), access(words.subList(i + 1, i + 6)), words.get(i + 6),
+                    access(words.subList(i + 7, i + 12)), words.get(i + 12), Long.parseLong(words.get(i + 13))));
+        }
+        return all;
+    }
+
+    /**
      * Returns what became of all data that was sent while the world was observed ({@link #observe}): for each connection the bytes
      * written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not delivered. Observe the
      * world from the start. Connections with the same addresses and ports count as one.
@@ -638,6 +655,47 @@ public final class World implements AutoCloseable {
 
     public boolean recordsHistory() {
         return truth("records history");
+    }
+
+    /** Names the current moment of the history: {@code bookmark(name, "", null)}. */
+    public void bookmark(String name) {
+        bookmark(name, "", null);
+    }
+
+    /**
+     * Names the current moment of the history, to return to with {@link #goToBookmark}. {@link #save} saves the bookmarks with the
+     * history. A bookmark of the same name is replaced. One that is ahead of the current moment is dropped when something else is
+     * done from here.
+     *
+     * @param note what to say about it
+     * @param thread the thread to look at there, or null
+     */
+    public void bookmark(String name, String note, EmulatedThread thread) {
+        requireHistory();
+        ask("bookmark", name, note, thread == null ? "" : thread.id());
+    }
+
+    /** Returns the bookmarks in the order of the history, including those ahead of the current moment. */
+    public List<Bookmark> bookmarks() {
+        List<String> words = ask("bookmarks");
+        List<Bookmark> all = new ArrayList<>();
+        for (int i = 0; i + 3 < words.size(); i += 4) {
+            String thread = words.get(i + 3);
+            all.add(new Bookmark(words.get(i), Long.parseLong(words.get(i + 1)), words.get(i + 2),
+                    thread.isEmpty() ? Optional.empty() : Optional.of(new EmulatedThread(this, thread))));
+        }
+        return all;
+    }
+
+    /** Rewinds or replays to a bookmark. Returns false if there is none of this name. */
+    public boolean goToBookmark(String name) {
+        requireHistory();
+        return truth("go to bookmark", name);
+    }
+
+    /** Removes a bookmark. Returns false if there is none of this name. */
+    public boolean deleteBookmark(String name) {
+        return truth("delete bookmark", name);
     }
 
     /** Rewinds to before the last run, change, or sequence of single steps. Returns false if there is nothing to undo. */

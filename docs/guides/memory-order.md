@@ -78,6 +78,31 @@ data: 0
 
 `load_older()` is the load counterpart: it makes a load read an older value instead of the newest one. If the processor does not allow either operation at that point, for example because `ready` is `volatile`, you get `NotReached`.
 
+## Find the loads that were stale
+
+`world.stale_loads()` lists the loads that returned an older value than another thread had already stored, each with the store it missed. You do not have to name a field:
+
+```python
+world = determino.World()
+world.history = True
+jvm = world.java("classes", "Dekker", memory="x86")
+a, b = jvm.begin_all("a", "b")
+a.until("load Dekker.y")
+b.until("load Dekker.x")
+a.step()
+b.step()
+world.run()
+for load in world.stale_loads():
+    print(load)
+```
+
+```text
+Dekker.y: a loaded 0 at Dekker.lambda$main$0:5, step 7655, but b had stored 1 at Dekker.lambda$main$1:6, step 7651
+Dekker.x: b loaded 0 at Dekker.lambda$main$1:6, step 7656, but a had stored 1 at Dekker.lambda$main$0:5, step 7617
+```
+
+`world.history = True` records the steps of the run, and `stale_loads` replays them. A stale load is not an error in itself: whether the program can handle the older value depends on the program. After a failed run with [`chaos`](chaos.md) on ARM or POWER, the list shows which fields to examine first. [`world.access_log(field)`](tests.md#list-every-access-to-a-field) then lists every access to one of those fields.
+
 ## Which memory to choose
 
 Pass `memory=` to `world.java` to choose the memory model:

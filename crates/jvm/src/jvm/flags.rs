@@ -60,12 +60,12 @@ impl Jvm {
     /// The error for the first flags in the file that can't be together.
     pub(crate) fn has_legal_flags(&self, file: &ClassFile, bytes: &[u8]) -> Result<(), Trouble> {
         match self.flavour {
-            Flavour::HotSpot => self.has_flags_legal_in_hotspot(file),
+            Flavour::HotSpot => self.has_flags_legal_in_hotspot(file, bytes),
             Flavour::OpenJ9 => Ok(has_flags_legal_in_openj9(file, bytes)?),
         }
     }
 
-    fn has_flags_legal_in_hotspot(&self, file: &ClassFile) -> Result<(), Trouble> {
+    fn has_flags_legal_in_hotspot(&self, file: &ClassFile, bytes: &[u8]) -> Result<(), Trouble> {
         let (name, version) = (&file.name, file.version);
         let throws = |what: String| Err(Trouble::Throw(FORMAT, Some(what)));
         let is_modern = version >= JAVA_5;
@@ -84,6 +84,9 @@ impl Jvm {
             || file.is_of_values() && !has(flags, ABSTRACT | FINAL)
         {
             return throws(format!("Illegal class modifiers in class {name}: 0x{flags:X}"));
+        }
+        if let Some((tag, _)) = of_a_module(bytes)? {
+            return throws(format!("Unknown constant tag {tag} in class file {name}"));
         }
         for f in &file.fields {
             if let Some(why) = wrong_with_field(file, f.flags) {
@@ -172,6 +175,11 @@ fn has_flags_legal_in_openj9(file: &ClassFile, bytes: &[u8]) -> Result<(), Troub
         );
         return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
     }
+    if let Some((tag, at)) = of_a_module(bytes)? {
+        let code = if tag == 19 { 149 } else { 150 };
+        let what = format!("JVMCFRE{code} Unknown constant tag {tag} in class file; class={}, offset={at}", file.name);
+        return Err(Trouble::Throw(FORMAT, Some(what)));
+    }
     let wrong = match () {
         _ if version >= JAVA_5 && is_interface && !has(flags, ABSTRACT) => "JVMCFRE077 interfaces must be abstract",
         _ if version >= JAVA_5 && is_interface && has(flags, FINAL | IDENTITY | ENUM) => {
@@ -244,6 +252,13 @@ fn has_flags_legal_in_openj9(file: &ClassFile, bytes: &[u8]) -> Result<(), Troub
 pub(crate) fn again<T: Ord>(mut all: impl Iterator<Item = T>) -> Option<usize> {
     let mut seen = BTreeSet::new();
     all.position(|one| !seen.insert(one))
+}
+
+/// The tag of the first constant that names a module or a package, which only a module's own class file may have, and where
+/// it is.
+fn of_a_module(bytes: &[u8]) -> Result<Option<(u8, usize)>, Stop> {
+    let found = In(bytes).first_tag(|tag| matches!(tag, 19 | 20))?;
+    Ok(found.map(|(tag, rest)| (tag, bytes.len() - rest)))
 }
 
 fn place_of(bytes: &[u8], part: Part) -> Result<usize, Stop> {

@@ -270,6 +270,7 @@ impl Posix for Tape {
         set_time(of: FileTarget, at: i64) -> Result<(), Error>;
         list(path: &[u8]) -> Result<Vec<String>, Error>;
         does(path: &[u8], what: &DirOp) -> Result<(), Error>;
+        watches(path: &[u8]) -> Result<Number, Error>;
         link_to(path: &[u8]) -> Result<Vec<u8>, Error>;
         real(path: &[u8]) -> Result<Vec<u8>, Error>;
         may(path: &[u8], what: u32) -> Result<(), Error>;

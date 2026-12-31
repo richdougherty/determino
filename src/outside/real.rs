@@ -318,6 +318,7 @@ impl Real {
                 let name = name.map(|n| Answer::Bytes(n.into_bytes()));
                 self.is_known(world, n, name.unwrap_or(Answer::Error("ENOENT".into())));
             }
+            Event::Changed(n, all) => self.files.changed(machine, n, all),
             Event::Exited(n, status) => self.children.exited(machine, n, status),
             Event::Bytes(n, bytes) => {
                 if let Some(r) = self.reader(n) {
@@ -401,7 +402,13 @@ impl Real {
             let lives = (0..).zip(&machine.processes).any(|(n, p)| p.ended.is_none() && !self.children.has(n));
             let typed = self.typed.as_ref().is_some_and(|t| t.1.end.is_none());
             let can_come = match lives {
-                true => typed || !machine.awaits.is_empty() || self.network.can_come() || self.children.can_come(),
+                true => {
+                    typed
+                        || !machine.awaits.is_empty()
+                        || self.network.can_come()
+                        || self.children.can_come()
+                        || self.files.can_come()
+                }
                 false => self.network.has_unsent(world, self.machine) || self.children.has_unsent(),
             };
             let next = next.filter(|_| lives);

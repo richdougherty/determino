@@ -31,7 +31,7 @@ console.log(machine.console);                 // left: -60
 | `thread.throwException(name, message)` | throws an exception where the thread stands |
 | `thread.forceReturn(value)`, `.repeatCall()` | returns from the method at once; makes the call that the thread is about to begin twice |
 | `thread.evaluate(expression, {call, variables})` | `{type, value}` of a Java expression, such as `list.get(0).name`, in one of the thread's active calls. The methods it calls run in a copy of the world |
-| `machine.pendingViews()` | the same of every field and element that threads may see differently at this moment |
+| `machine.pendingViews({ limit, includeJdk })` | the same of every field and element that threads may see differently at this moment. With a large program, set a `limit`, and leave out the JDK's own with `includeJdk: false` |
 | `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
@@ -39,10 +39,12 @@ console.log(machine.console);                 // left: -60
 | `world.profile()` | where the steps of the history went: `by("self")`, `by("total")`, `by("thread")`, `by("kind")`, and the `samples` with their calls |
 | `machine.virtualThreads` | list the virtual threads that were started and haven't ended, with their states, what they wait for and their calls |
 | `world.leakedThreads()` | list the threads that nothing can wake, such as one that waits for a future the program lost |
+| `world.bookmark(name, {note, thread})`, `.bookmarks`, `.goToBookmark(name)` | name moments of the run, saved with it, and return to them |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.potentialRaces()` | lists the pairs that a lock put in order only by chance |
 | `world.tryRace(race, outcome, {maxSteps})` | tries the other orders of a race or lost update in copies, and compares the outcomes |
 | `world.happensBefore(first, second)` | what orders two accesses, such as `unlock` and `lock` of a monitor; null if nothing does |
+| `world.staleLoads()` | lists the loads that gave an older value than another thread had stored, each with the store it missed |
 | `world.accessLog(places)` | lists each load and store of a field such as `Till.balance`: thread, line, value, and whether a load was stale |
 | `world.traffic()` | lists what threads read from connections and wrote to them |
 | `world.sockets()`, `world.inFlight()` | each socket with its buffers, accept queue, and blocked threads; what was sent and has not arrived |

@@ -88,6 +88,8 @@ test("both threads miss the other's store on x86, and not in plain memory", () =
       assert.equal(x.inMemory, 0);
       assert.deepEqual(x.threads.find((t) => t.thread === a).pendingStores, [1]);
       const pending = machine.pendingViews().filter((v) => v.name.startsWith("Flags."));
+      assert.deepEqual(machine.pendingViews({ includeJdk: false }).map((v) => v.name), pending.map((v) => v.name));
+      assert.ok(machine.pendingViews({ limit: 1 }).length <= 1);
       assert.deepEqual(pending.map((v) => v.name).sort(), ["Flags.x", "Flags.y"]);
       assert.equal(pending.find((v) => v.name === "Flags.x").address, x.address);
       assert.deepEqual([...machine.readMemory(x.address, 4)], [0, 0, 0, 0]);
@@ -405,6 +407,31 @@ test("the accesses to a field with their values", () => {
   assert.equal(stores[1].stored, "20");
   assert.ok(log.every((a) => a.place === "Till.balance" && !a.isStale));
   assert.deepEqual(world.accessLog(["store Till.balance"]), stores);
+});
+
+test("the loads that gave an older value, with the store that each missed", () => {
+  const { world, machine } = start("Flags", { memory: "x86" });
+  world.history = true;
+  const [a, b] = machine.beginAll(["a", "b"]);
+  a.until("store Flags.x").step();
+  b.until("load Flags.x").step();
+  const [stale, ...others] = world.staleLoads();
+  assert.deepEqual(others, []);
+  assert.deepEqual([stale.place, stale.load.name, stale.load.value, stale.store.name, stale.store.value, stale.times], ["Flags.x", "b", "0", "a", "1", 1]);
+});
+
+test("bookmarks are saved with the history", () => {
+  const { world, machine } = start("Flags");
+  world.history = true;
+  const [a] = machine.beginAll(["a", "b"]);
+  world.bookmark("begun", { note: "both threads have started", thread: a });
+  a.until("store Flags.x").step();
+  world.bookmark("stored");
+  const loaded = World.load(world.save());
+  assert.deepEqual(loaded.bookmarks.map((b) => [b.name, b.note, b.thread?.name]), [["begun", "both threads have started", "a"], ["stored", "", undefined]]);
+  assert.ok(loaded.goToBookmark("begun") && !loaded.goToBookmark("other"));
+  assert.equal(loaded.stepsDone, loaded.bookmarks[0].step);
+  assert.ok(loaded.deleteBookmark("stored") && loaded.bookmarks.length === 1);
 });
 
 test("the threads that nothing can wake", () => {

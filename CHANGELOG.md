@@ -1,5 +1,39 @@
 # Changes
 
+## 0.115.0, 1 January 2027
+
+- **Stale loads:** `world.stale_loads()` (`staleLoads()` in Java and JavaScript, `stale-loads` in the debugger) lists [each load that returned an older value](docs/guides/memory-order.md#find-the-loads-that-were-stale) than another thread had already stored, along with the missed store.
+- **Bookmarks:** `world.bookmark(name, note, thread)` (also in Java and JavaScript), or `bookmark` in the debugger, names a moment of the recorded run, and `goto-bookmark` returns to it. [Bookmarks are saved with the session](docs/guides/debugger.md#save-and-replay-a-session).
+- **Locale and time zone:** On Linux, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES`, and `LANG` [select the language and character set](docs/reference/emulated/time.md#language-and-character-set). With `LC_ALL=C`, `System.out` prints `?` for non-ASCII characters, as in a container without a locale. `TZ` sets the time zone as a name (`Europe/Paris`) or a rule (`CET-1CEST,M3.5.0,M10.5.0/3`).
+- **The real world:** `WatchService` reports changes in this computer's directories made by the program itself or by other processes. On Linux, a directory is examined 20 times a second.
+- **Modules:** A program on the class path given modules (`--module-path`, `--add-modules`) can use their classes. `--limit-modules`, `--upgrade-module-path`, and `--patch-module` work for a program's own modules.
+- Runs with points at places (`load X.f`, `store X.f`) and access logs run three to six times as fast in long programs.
+- `pending_views` accepts `limit` and `include_jdk=False` (`pendingViews` in Java and JavaScript). A large program on ARM can have over 500,000 pending views.
+- The message for a busy-waiting thread names the first line of its loop, regardless of where in the loop the run ended.
+- **Fixed:** `load` in the debugger works for a session whose program has ended.
+
+Step numbers in saved scripts shift: the class path's `ProtectionDomain` is created before `main`, as on a real JVM, so a program's first `new Thread` takes about 5,900 fewer steps on Java 17 and 21.
+
+Closer to a real JVM:
+
+- `FileInputStream`, `FileOutputStream`, and `RandomAccessFile` throw `IndexOutOfBoundsException` for a part of an array that does not exist.
+- Files on a machine's disk from the start have a last-modified time at the start of 2026, when the machine's clock starts. `File.lastModified()` returns 1970 for a missing file.
+- `java.io.File` does not use the encoding from `-Dfile.encoding` for file names.
+- `-D` does not change properties that a JVM sets itself, such as `java.vm.name`.
+- A class loader that refuses a class is asked once for each class whose file names it, also by a method reference, `Class.getPermittedSubclasses`, `getNestMembers`, and `getDeclaredClasses`, and on OpenJ9 by a class constant or a new array. The error thrown after the first has the cause and stack trace of a real JVM.
+- `Class.getPermittedSubclasses` and `getNestMembers` omit classes that cannot be loaded, and `getRecordComponents` works for a record without an accessor method. On OpenJ9, `Class.isSealed` loads no classes.
+- A method reference to `VarHandle.get` and similar methods works in classes of a second class loader.
+- An enum's constants shared by `EnumSet` and `EnumMap` use one array rather than a new array for each.
+- `-XX:-RestrictContended` lets a program use `@Contended`, and fields of a subclass are placed behind the padding of a `@Contended` superclass.
+- `ObjectStreamClass.getSerialVersionUID` initializes the class.
+- A module layer over a package that the class loader has already used is rejected with the message of the chosen JVM, on HotSpot also with several entries on the class path.
+- A JDK module reader finds no file by a name such as `java//util/List.class` or `java/./util/List.class`, and reading a resource from a JDK module does not leave a file open.
+- With a security manager, the loader reads a module's class in its own right, so its first use by code without permissions succeeds. `System.gc()` works under a `SecurityManager` that grants few permissions.
+- A constant for a module or package outside a module's class file is rejected, as is a Java 6 class file with code that is wrong on its only path.
+- On JDK 28, `java.lang.foreign`'s linker calls C functions, and AES and `HotSpotDiagnosticMXBean.dumpThreads` work.
+- On HotSpot, `-XX:+CrashOnOutOfMemoryError` ends the process with status 134 when the heap is full. `-esa` works with method handles.
+- `javax.print` finds no printers.
+
 ## 0.114.0, 1 January 2027
 
 - **Options of the `java` command:** `determino-java` and `options=` accept the [JVM options](docs/reference/emulated/jvm.md#options) that start scripts commonly use. `-XX:ActiveProcessorCount`, `-XX:MaxRAMPercentage`, `-XX:+DisableExplicitGC`, and `-XX:+ExitOnOutOfMemoryError` have the same effect as on a real JVM. They accept options that only tune a JVM. They refuse any other option by name.

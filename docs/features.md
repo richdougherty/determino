@@ -19,7 +19,7 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 19 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 20 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 15 | 3 | 2 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
 
@@ -254,6 +254,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Calls that only one thread at a time may make | `world.detect_races(exclusive_calls=...)`. [How](guides/tests.md#list-calls-that-only-one-thread-at-a-time-may-make) |
 | ✅ | Races that the order of a lock hides | `world.potential_races()`. [How](guides/tests.md#list-races-that-a-lock-hides-by-chance) |
 | ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
+| ✅ | Loads that returned an older value, and the store that each missed | `world.stale_loads()`, from the history of the world. [How](guides/memory-order.md#find-the-loads-that-were-stale) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
 | ✅ | What orders two accesses, so that they are no race | `world.happens_before(access, access)`. [How](guides/tests.md#find-out-what-orders-two-accesses) |
 | ✅ | What a race or a lost update does in its other orders | `world.try_race(race, outcome)`. [How](guides/tests.md#try-the-other-orders-of-a-race) |
@@ -298,7 +299,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Bandwidth of a link or a disk | `world.set_bandwidth(...)` and `machine.limit_disk_bandwidth(...)`. [Links](reference/emulated/network.md#delivery) and [disks](reference/emulated/files.md#time-on-the-disk) |
 | ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console, and a view of all threads and the memory each one sees, with buttons for what can happen next. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
-| ✅ | Saving and sharing sessions | includes full history for stepping back on the same determino version. [How](guides/debugger.md#save-and-replay-a-session) |
+| ✅ | Saving and sharing sessions | with the full history for stepping back, and with bookmarks. The other computer needs the same version of determino. [How](guides/debugger.md#save-and-replay-a-session) |
 | ✅ | Recording runs with real files, network, and clock | includes stepping back through the run. [How](guides/java-command.md#save-a-run-to-inspect-afterwards) |
 
 ## Installation and startup

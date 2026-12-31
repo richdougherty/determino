@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::guest::{stop, Stop};
-use crate::jvm::classfile::ClassFile;
+use crate::jvm::classfile::{ClassFile, Member};
 use crate::jvm::link::{call, class_in, descriptor_of, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::plain;
 use crate::jvm::native::files::{label, Code};
@@ -84,6 +84,33 @@ impl Jvm {
             code.extend([Dup(1, 0), Const(i as i64), self.mirror_of(d), PutElement(Element::Reference)]);
         }
         code
+    }
+
+    /// The same but for those that aren't there: the method that makes the array leaves them out. What says that the JVM
+    /// itself can't go on is thrown.
+    fn mirrors_there(&mut self, name: &str, by: u32, of: &[String]) -> Ins {
+        const COPY: &str = "copyOf([Ljava/lang/Object;I)[Ljava/lang/Object;";
+        let ends = self.refer(Ref::InstanceOf("java/lang/VirtualMachineError".into()));
+        let copy = self.refer(call(STATICALLY, "java/util/Arrays", COPY));
+        let array = self.refer(Ref::NewArray(CLASSES.into()));
+        // Local 0 has the array, 1 how many there are, and 2 one of them.
+        let mut code = vec![Const(of.len() as i64), array, SetLocal(0), Const(0), SetLocal(1)];
+        let mut handlers = vec![];
+        for d in of {
+            let from = code.len() as u32;
+            code.extend([self.refer(Ref::Named { by, class: class_in(d).into() }), SetLocal(2)]);
+            let to = code.len() as u32;
+            code.extend([Local(0), Local(1), Local(2), PutElement(Element::Reference), Inc(1, 1), Goto(to + 12)]);
+            let at = code.len() as u32;
+            code.extend([SetLocal(2), Local(2), ends, If(self::If::Eq, at + 6), Local(2), Throw]);
+            handlers.push(Handler { from, to, at, class: None });
+        }
+        let end = code.len() as u32;
+        code.extend([Local(1), Const(of.len() as i64), IfTwo(self::If::Ne, end + 5), Local(0), ReturnValue]);
+        code.extend([Local(0), Local(1), copy, ReturnValue]);
+        let m = self.made(name, 0, 3, code);
+        self.methods[m as usize].handlers = handlers;
+        Call(m)
     }
 
     /// A generic signature, null if there is none.
@@ -534,7 +561,6 @@ impl Jvm {
             }
             (About::Parts, Some(f)) => {
                 const PART: &str = "java/lang/reflect/RecordComponent";
-                const CLASS: &str = "java/lang/Class";
                 const METHOD: &str = "Ljava/lang/reflect/Method;";
                 let mirror = Const(self.mirror(c));
                 let mut code = vec![Const(f.parts.len() as i64), self.refer(Ref::NewArray(format!("[L{PART};")))];
@@ -545,10 +571,18 @@ impl Jvm {
                     code.extend([Dup(1, 0), mirror, self.put(PART, "clazz", "Ljava/lang/Class;")]);
                     code.extend([Dup(1, 0), name, self.put(PART, "name", "Ljava/lang/String;")]);
                     code.extend([Dup(1, 0), of, self.put(PART, "type", "Ljava/lang/Class;")]);
-                    let accessor = format!("getDeclaredMethod(Ljava/lang/String;{CLASSES}){METHOD}");
-                    code.extend([Dup(1, 0), mirror, name]);
-                    code.extend(self.mirrors([].into_iter()));
-                    code.extend([self.refer(call(VIRTUAL, CLASS, &accessor)), self.put(PART, "accessor", METHOD)]);
+                    // The class file may have none for it.
+                    let gets = |m: &Member| m.name == p.name && m.descriptor == format!("(){}", p.descriptor);
+                    let accessor = match f.methods.iter().any(gets) {
+                        true => {
+                            let which = (p.name.clone(), "()".into());
+                            vec![Call(self.methods_named(c, &which)), Const(0), GetElement(Element::Reference)]
+                        }
+                        false => vec![Const(0)],
+                    };
+                    code.push(Dup(1, 0));
+                    code.extend(accessor);
+                    code.push(self.put(PART, "accessor", METHOD));
                     code.extend([Dup(1, 0), self.signature(f, p.signature)]);
                     code.extend([self.put(PART, "signature", "Ljava/lang/String;"), Dup(1, 0)]);
                     code.extend(self.annotated(&p.annotations[0]));
@@ -567,13 +601,22 @@ impl Jvm {
             (About::Nest, f) => {
                 let members = f.iter().flat_map(|f| &f.nest_members).map(|n| descriptor_of(&self.seen(c, n)));
                 let all: Vec<_> = [descriptor_of(&class)].into_iter().chain(members).collect();
-                self.mirrors(all.iter().map(|n| n.as_str()))
+                match self.flavour {
+                    Flavour::HotSpot => vec![self.mirrors_there(&format!("the nest of {class}"), c, &all)],
+                    Flavour::OpenJ9 => self.mirrors(all.iter().map(|n| n.as_str())),
+                }
             }
             (About::Declared, None) => self.mirrors([].into_iter()),
             (_, None) => vec![Const(0)],
             (About::Declared, Some(f)) => {
-                let all: Vec<_> = f.inner.iter().map(|n| format!("L{n};")).collect();
-                self.mirrors(all.iter().map(|n| n.as_str()))
+                let mut code = vec![Const(f.inner.len() as i64), self.refer(Ref::NewArray(CLASSES.into()))];
+                for (i, n) in f.inner.iter().enumerate() {
+                    // OpenJ9 looks for them by name, not by the constant.
+                    let by = if self.flavour == Flavour::HotSpot { c } else { 0 };
+                    let class = self.refer(Ref::Named { by, class: n.clone() });
+                    code.extend([Dup(1, 0), Const(i as i64), class, PutElement(Element::Reference)]);
+                }
+                code
             }
             (About::DeclaredNames | About::PermittedNames, Some(f)) => {
                 let names =
@@ -587,7 +630,7 @@ impl Jvm {
             (About::Permitted, Some(f)) => match &f.permitted {
                 Some(all) => {
                     let all: Vec<_> = all.iter().map(|n| format!("L{n};")).collect();
-                    self.mirrors(all.iter().map(|n| n.as_str()))
+                    vec![self.mirrors_there(&format!("what {class} permits"), c, &all)]
                 }
                 None => vec![Const(0)],
             },
@@ -620,6 +663,7 @@ impl Jvm {
             (About::Signature, Some(f)) => vec![self.signature(f, f.signature)],
             (About::Annotated, Some(f)) => self.annotated(&f.annotations),
             (About::Typed, Some(f)) => self.annotated(&f.typed),
+            (About::IsSealed, Some(f)) => vec![Const(f.permitted.is_some() as i64)],
             (About::IsRecord, Some(f)) => vec![Const(f.record as i64)],
         };
         if code.is_empty() {

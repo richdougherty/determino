@@ -81,6 +81,9 @@ class Real(unittest.TestCase):
     def test_files(self):
         self.same("Disk")
 
+    def test_a_directory_that_it_watches(self):
+        self.same("Watching")
+
     def test_what_files_seldom_show_and_a_child_that_reads_late(self):
         real, ours = (subprocess.run([*java, "-cp", "classes", "Seldom", count], cwd=self.at, env=self.environment, text=True, timeout=100,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)

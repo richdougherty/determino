@@ -17,7 +17,11 @@ class Spinning(unittest.TestCase):
                 ended = self.ended("poll", memory=memory)
                 self.assertEqual(ended.reason, "limit")
                 told, = ended.diagnostics
-                self.assertRegex(told, r"^poll is busy-waiting at BusyWaits\.poll:1[56], reading java\.util\.concurrent\.atomic\.AtomicBoolean@\d+\.value = 0$")
+                self.assertRegex(told, r"^poll is busy-waiting at BusyWaits\.poll:15, reading java\.util\.concurrent\.atomic\.AtomicBoolean@\d+\.value = 0$")
+
+    def test_the_loop_is_named_alike_wherever_in_it_the_run_ends(self):
+        told = {tuple(self.ended("poll", steps=200_000 + more).diagnostics) for more in range(12)}
+        self.assertEqual(len(told), 1, told)
 
     def test_a_thread_that_waits_for_the_clock_is_told_that_it_stands_still(self):
         ended = self.ended("clock")

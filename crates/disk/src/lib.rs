@@ -41,6 +41,7 @@ use crate::btrfs::Btrfs;
 use crate::ext4::*;
 use crate::room::Room;
 use crate::system::System;
+use determino_base::clock::BEGINNING;
 use determino_base::modules::Image;
 pub use determino_base::places::{Device, Node, Place};
 use determino_base::shared::Shared;
@@ -184,7 +185,7 @@ impl Default for Disk {
             what: FileKind::Directory(BTreeMap::new()),
             names: 1,
             mode: 0o755,
-            changed: 0,
+            changed: BEGINNING,
             attributes: vec![],
             streams: BTreeMap::new(),
         };
@@ -201,7 +202,7 @@ impl Default for Disk {
             refuses: BTreeSet::new(),
             refused: BTreeMap::new(),
         };
-        d.make((ROOT, "tmp"), true, 0o777, 0);
+        d.make((ROOT, "tmp"), true, 0o777, BEGINNING);
         d
     }
 }
@@ -233,11 +234,11 @@ impl Disk {
                 };
                 vec![(what(directory) | f.mode) as i64, *n as i64, f.names as i64, size as i64, f.changed]
             }
-            Place::Device(Device::Folder) => vec![0o040755, 0, 1, 4096, 0],
-            Place::Device(_) => vec![0o020666, 0, 1, 0, 0],
+            Place::Device(Device::Folder) => vec![0o040755, 0, 1, 4096, BEGINNING],
+            Place::Device(_) => vec![0o020666, 0, 1, 0, BEGINNING],
             place => match self.bytes(place) {
-                Ok(b) => vec![what(false) as i64 | 0o444, 0, 1, b.len() as i64, 0],
-                Err(_) => vec![what(true) as i64 | 0o555, 0, 1, 4096, 0],
+                Ok(b) => vec![what(false) as i64 | 0o444, 0, 1, b.len() as i64, BEGINNING],
+                Err(_) => vec![what(true) as i64 | 0o555, 0, 1, 4096, BEGINNING],
             },
         }
     }
@@ -266,7 +267,7 @@ impl Disk {
         for n in path.split('/').filter(|n| !n.is_empty()) {
             self.directory(d).ok_or("ENOTDIR")?;
             let there = self.entry(d, n).map(|e| e.1);
-            d = there.unwrap_or_else(|| self.make((d, n), true, 0o755, 0));
+            d = there.unwrap_or_else(|| self.make((d, n), true, 0o755, BEGINNING));
         }
         Ok(d)
     }
@@ -275,11 +276,11 @@ impl Disk {
     pub fn links_to_private(&mut self) {
         for name in ["tmp", "var", "etc"] {
             let d = self.folder("/private").expect("nothing else has that name");
-            let is_there = self.has(ROOT, name) && self.rename((ROOT, name), (d, name), 0).is_ok();
+            let is_there = self.has(ROOT, name) && self.rename((ROOT, name), (d, name), BEGINNING).is_ok();
             if !is_there {
-                self.make((d, name), true, 0o755, 0);
+                self.make((d, name), true, 0o755, BEGINNING);
             }
-            self.make_link((ROOT, name), &format!("private/{name}"), 0);
+            self.make_link((ROOT, name), &format!("private/{name}"), BEGINNING);
         }
     }
 
@@ -296,9 +297,9 @@ impl Disk {
         if there.is_some_and(|n| self.directory(n).is_some()) {
             return Err("EISDIR");
         }
-        let f = there.unwrap_or_else(|| self.make((d, last), false, 0o644, 0));
-        self.resize(f, 0, 0);
-        self.write(f, 0, &bytes, 0);
+        let f = there.unwrap_or_else(|| self.make((d, last), false, 0o644, BEGINNING));
+        self.resize(f, 0, BEGINNING);
+        self.write(f, 0, &bytes, BEGINNING);
         self.settle();
         Ok(())
     }
@@ -322,7 +323,7 @@ impl Disk {
         for (path, n) in gone {
             let (above, name) = path.rsplit_once('/').expect("it begins with one");
             let above = self.folder(above)?;
-            self.unlink((above, name), self.directory(n).is_some(), 0)?;
+            self.unlink((above, name), self.directory(n).is_some(), BEGINNING)?;
             self.release_inode(n);
         }
         self.settle();

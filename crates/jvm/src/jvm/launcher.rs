@@ -89,8 +89,8 @@ const IDLE_VALUES: [&str; 32] = [
     "TieredStopAtLevel",
 ];
 
-/// These two are read where they matter: see [`Jvm::is_given`].
-const SWITCHES: [&str; 2] = ["DisableExplicitGC", "ExitOnOutOfMemoryError"];
+/// These are read where they matter: see [`Jvm::is_given`].
+const SWITCHES: [&str; 3] = ["CrashOnOutOfMemoryError", "DisableExplicitGC", "ExitOnOutOfMemoryError"];
 
 pub(crate) fn does_nothing(option: &str) -> bool {
     let is_one_of = |names: &[&str], name: &str| names.contains(&name);
@@ -236,7 +236,14 @@ impl Jvm {
                 }
                 "-cp" | "-classpath" | "--class-path" => path = value()?.into(),
                 "-p" | "--module-path" => modules = Some(value()?.to_string()),
-                "--add-exports" | "--add-opens" | "--add-reads" | "--add-modules" | "--enable-native-access" => {
+                "--add-exports"
+                | "--add-opens"
+                | "--add-reads"
+                | "--add-modules"
+                | "--enable-native-access"
+                | "--limit-modules"
+                | "--upgrade-module-path"
+                | "--patch-module" => {
                     options.push(format!("{word}={}", value()?));
                 }
                 "--source" => options.push(format!("-Djdk.internal.javac.source={}", value()?)),

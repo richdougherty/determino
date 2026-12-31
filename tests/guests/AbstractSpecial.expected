@@ -1,0 +1,7 @@
+some: (Below)int
+1
+none: java.lang.IllegalAccessException: no such method: AbstractSpecial$Above.none()int/invokeSpecial, java.lang.AbstractMethodError: 'int AbstractSpecial$Above.none()'
+other: java.lang.IllegalAccessException: no such method: AbstractSpecial$Beside.other()int/invokeSpecial, java.lang.AbstractMethodError: 'int AbstractSpecial$Beside.other()'
+none: (Below)int
+2
+java.lang.IllegalAccessException: no such method: java.util.AbstractList.get(int)Object/invokeSpecial, java.lang.AbstractMethodError: 'java.lang.Object java.util.AbstractList.get(int)'

@@ -1,0 +1,394 @@
+#N "enters" <java.lang.Thread@H> BLOCKED cpuTime=N 
+    at ThreadDumps.enters(Unknown Source)
+    - waiting to lock <java.lang.Object@H>
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+#N "entersMethod" <java.lang.Thread@H> BLOCKED cpuTime=N 
+    at ThreadDumps.entersMethod(Unknown Source)
+    - waiting to lock <java.lang.Class@H>
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+#N "locks" <java.lang.Thread@H> WAITING cpuTime=N 
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    - parking to wait for <java.util.concurrent.locks.ReentrantLock$NonfairSync@H>, owner #N
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:223)
+    at java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:790)
+    at java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:1031)
+    at java.base/java.util.concurrent.locks.ReentrantLock$Sync.lock(ReentrantLock.java:154)
+    at java.base/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:323)
+    at ThreadDumps.locks(Unknown Source)
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+#N "parks" <java.lang.Thread@H> WAITING cpuTime=N 
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:369)
+    at ThreadDumps.parks(Unknown Source)
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+#N "parksOn" <java.lang.Thread@H> TIMED_WAITING cpuTime=N 
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    - parking to wait for <java.lang.Object@H>
+    at java.base/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:271)
+    at ThreadDumps.parksOn(Unknown Source)
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+#N "sleeps" <java.lang.Thread@H> TIMED_WAITING cpuTime=N 
+    at java.base/java.lang.Thread.sleepNanos0(Native Method)
+    at java.base/java.lang.Thread.sleepNanos(Thread.java:587)
+    at java.base/java.lang.Thread.sleep(Thread.java:618)
+    at ThreadDumps.sleeps(Unknown Source)
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+#N "virtual-0" virtual <java.lang.VirtualThread@H> BLOCKED cpuTime=-N 
+    at ThreadDumps.waits(Unknown Source)
+    - waiting to lock <java.lang.Object@H>
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-1" virtual <java.lang.VirtualThread@H> TIMED_WAITING cpuTime=-N 
+    at java.base/java.lang.Object.wait0(Native Method)
+    - waiting on <java.lang.Object@H>
+    at java.base/java.lang.Object.wait(Object.java:460)
+    at ThreadDumps.waitsShort(Unknown Source)
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-2" virtual <java.lang.VirtualThread@H> BLOCKED cpuTime=-N 
+    at ThreadDumps.enters(Unknown Source)
+    - waiting to lock <java.lang.Object@H>
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-3" virtual <java.lang.VirtualThread@H> BLOCKED cpuTime=-N 
+    at ThreadDumps.entersMethod(Unknown Source)
+    - waiting to lock <java.lang.Class@H>
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-4" virtual <java.lang.VirtualThread@H> WAITING cpuTime=-N 
+    at java.base/java.lang.VirtualThread.park(VirtualThread.java:782)
+    - parking to wait for <java.util.concurrent.locks.ReentrantLock$NonfairSync@H>, owner #N
+    at java.base/java.lang.System$1.parkVirtualThread(System.java:2321)
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:221)
+    at java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:790)
+    at java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:1031)
+    at java.base/java.util.concurrent.locks.ReentrantLock$Sync.lock(ReentrantLock.java:154)
+    at java.base/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:323)
+    at ThreadDumps.locks(Unknown Source)
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-5" virtual <java.lang.VirtualThread@H> WAITING cpuTime=-N 
+    at java.base/java.lang.VirtualThread.park(VirtualThread.java:782)
+    at java.base/java.lang.System$1.parkVirtualThread(System.java:2321)
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:367)
+    at ThreadDumps.parks(Unknown Source)
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-6" virtual <java.lang.VirtualThread@H> TIMED_WAITING cpuTime=-N 
+    at java.base/java.lang.VirtualThread.parkNanos(VirtualThread.java:824)
+    - parking to wait for <java.lang.Object@H>
+    at java.base/java.lang.System$1.parkVirtualThread(System.java:2330)
+    at java.base/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:269)
+    at ThreadDumps.parksOn(Unknown Source)
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-7" virtual <java.lang.VirtualThread@H> TIMED_WAITING cpuTime=-N 
+    at java.base/java.lang.VirtualThread.parkNanos(VirtualThread.java:824)
+    at java.base/java.lang.VirtualThread.sleepNanos(VirtualThread.java:1011)
+    at java.base/java.lang.Thread.sleepNanos(Thread.java:585)
+    at java.base/java.lang.Thread.sleep(Thread.java:618)
+    at ThreadDumps.sleeps(Unknown Source)
+    at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "virtual-8" virtual <java.lang.VirtualThread@H> RUNNABLE cpuTime=-N 
+    at java.base/jdk.internal.vm.ThreadSnapshot.create(Native Method)
+    at java.base/jdk.internal.vm.ThreadSnapshot.of(ThreadSnapshot.java:64)
+    at java.base/jdk.internal.vm.ThreadDumper.dumpThread(ThreadDumper.java:181)
+    at java.base/jdk.internal.vm.ThreadDumper.lambda$dumpThreads$0(ThreadDumper.java:176)
+    at java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:186)
+    at java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:197)
+    at java.base/java.util.concurrent.ConcurrentHashMap$KeySpliterator.forEachRemaining(ConcurrentHashMap.java:3601)
+    at java.base/java.util.stream.AbstractPipeline.copyInto(AbstractPipeline.java:570)
+    at java.base/java.util.stream.AbstractPipeline.wrapAndCopyInto(AbstractPipeline.java:560)
+    at java.base/java.util.stream.ForEachOps$ForEachOp.evaluateSequential(ForEachOps.java:153)
+    at java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.evaluateSequential(ForEachOps.java:176)
+    at java.base/java.util.stream.AbstractPipeline.evaluate(AbstractPipeline.java:265)
+    at java.base/java.util.stream.ReferencePipeline.forEach(ReferencePipeline.java:632)
+    at java.base/jdk.internal.vm.ThreadDumper.dumpThreads(ThreadDumper.java:176)
+    at java.base/jdk.internal.vm.ThreadDumper.lambda$dumpThreads$1(ThreadDumper.java:177)
+    at java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:197)
+    at java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:214)
+    at java.base/java.util.concurrent.ConcurrentHashMap$KeySpliterator.forEachRemaining(ConcurrentHashMap.java:3601)
+    at java.base/java.util.stream.AbstractPipeline.copyInto(AbstractPipeline.java:570)
+    at java.base/java.util.stream.AbstractPipeline.wrapAndCopyInto(AbstractPipeline.java:560)
+    at java.base/java.util.stream.StreamSpliterators$WrappingSpliterator.forEachRemaining(StreamSpliterators.java:315)
+    at java.base/java.util.stream.Streams$ConcatSpliterator.forEachRemaining(Streams.java:734)
+    at java.base/java.util.stream.ReferencePipeline$Head.forEach(ReferencePipeline.java:803)
+    at java.base/jdk.internal.vm.ThreadDumper.dumpThreads(ThreadDumper.java:177)
+    at java.base/jdk.internal.vm.ThreadDumper.dumpThreads(ThreadDumper.java:172)
+    at java.base/jdk.internal.vm.ThreadDumper.dumpThreads(ThreadDumper.java:155)
+    at jdk.management/com.sun.management.internal.HotSpotDiagnostic.dumpThreads(HotSpotDiagnostic.java:162)
+    at jdk.management/com.sun.management.internal.HotSpotDiagnostic.dumpThreads(HotSpotDiagnostic.java:156)
+    at ThreadDumps.dump(Unknown Source)
+    at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)
+    at java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)
+    at java.base/java.lang.VirtualThread.run(VirtualThread.java:487)
+#N "waits" <java.lang.Thread@H> WAITING cpuTime=N 
+    at java.base/java.lang.Object.wait0(Native Method)
+    - waiting on <java.lang.Object@H>
+    at java.base/java.lang.Object.wait(Object.java:467)
+    at java.base/java.lang.Object.wait(Object.java:420)
+    at ThreadDumps.waits(Unknown Source)
+    - locked <java.lang.Object@H>
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+#N "waitsShort" <java.lang.Thread@H> TIMED_WAITING cpuTime=N 
+    at java.base/java.lang.Object.wait0(Native Method)
+    - waiting on <java.lang.Object@H>
+    at java.base/java.lang.Object.wait(Object.java:467)
+    at ThreadDumps.waitsShort(Unknown Source)
+    at java.base/java.lang.Thread.run(Thread.java:1552)
+            "name": "enters",
+            "threadObj": "java.lang.Thread@H",
+            "state": "BLOCKED",
+            "cpuTime": N,
+            "blockedOn": "java.lang.Object@H",
+            "stack": [
+              "ThreadDumps.enters(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ]
+            "name": "entersMethod",
+            "threadObj": "java.lang.Thread@H",
+            "state": "BLOCKED",
+            "cpuTime": N,
+            "blockedOn": "java.lang.Class@H",
+            "stack": [
+              "ThreadDumps.entersMethod(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ]
+            "name": "locks",
+            "threadObj": "java.lang.Thread@H",
+            "state": "WAITING",
+            "cpuTime": N,
+            "parkBlocker": {
+              "object": "java.util.concurrent.locks.ReentrantLock$NonfairSync@H",
+              "owner": "N"
+            },
+            "stack": [
+              "java.base/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:223)",
+              "java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:790)",
+              "java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:1031)",
+              "java.base/java.util.concurrent.locks.ReentrantLock$Sync.lock(ReentrantLock.java:154)",
+              "java.base/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:323)",
+              "ThreadDumps.locks(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ]
+            "name": "parks",
+            "threadObj": "java.lang.Thread@H",
+            "state": "WAITING",
+            "cpuTime": N,
+            "stack": [
+              "java.base/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:369)",
+              "ThreadDumps.parks(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ]
+            "name": "parksOn",
+            "threadObj": "java.lang.Thread@H",
+            "state": "TIMED_WAITING",
+            "cpuTime": N,
+            "parkBlocker": {
+              "object": "java.lang.Object@H"
+            },
+            "stack": [
+              "java.base/jdk.internal.misc.Unsafe.park(Native Method)",
+              "java.base/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:271)",
+              "ThreadDumps.parksOn(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ]
+            "name": "sleeps",
+            "threadObj": "java.lang.Thread@H",
+            "state": "TIMED_WAITING",
+            "cpuTime": N,
+            "stack": [
+              "java.base/java.lang.Thread.sleepNanos0(Native Method)",
+              "java.base/java.lang.Thread.sleepNanos(Thread.java:587)",
+              "java.base/java.lang.Thread.sleep(Thread.java:618)",
+              "ThreadDumps.sleeps(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ]
+            "name": "virtual-0",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "BLOCKED",
+            "blockedOn": "java.lang.Object@H",
+            "stack": [
+              "ThreadDumps.waits(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-1",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "TIMED_WAITING",
+            "waitingOn": "java.lang.Object@H",
+            "stack": [
+              "java.base/java.lang.Object.wait0(Native Method)",
+              "java.base/java.lang.Object.wait(Object.java:460)",
+              "ThreadDumps.waitsShort(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-2",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "BLOCKED",
+            "blockedOn": "java.lang.Object@H",
+            "stack": [
+              "ThreadDumps.enters(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-3",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "BLOCKED",
+            "blockedOn": "java.lang.Class@H",
+            "stack": [
+              "ThreadDumps.entersMethod(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-4",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "WAITING",
+            "parkBlocker": {
+              "object": "java.util.concurrent.locks.ReentrantLock$NonfairSync@H",
+              "owner": "N"
+            },
+            "stack": [
+              "java.base/java.lang.VirtualThread.park(VirtualThread.java:782)",
+              "java.base/java.lang.System$1.parkVirtualThread(System.java:2321)",
+              "java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:221)",
+              "java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:790)",
+              "java.base/java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:1031)",
+              "java.base/java.util.concurrent.locks.ReentrantLock$Sync.lock(ReentrantLock.java:154)",
+              "java.base/java.util.concurrent.locks.ReentrantLock.lock(ReentrantLock.java:323)",
+              "ThreadDumps.locks(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-5",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "WAITING",
+            "stack": [
+              "java.base/java.lang.VirtualThread.park(VirtualThread.java:782)",
+              "java.base/java.lang.System$1.parkVirtualThread(System.java:2321)",
+              "java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:367)",
+              "ThreadDumps.parks(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-6",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "TIMED_WAITING",
+            "parkBlocker": {
+              "object": "java.lang.Object@H"
+            },
+            "stack": [
+              "java.base/java.lang.VirtualThread.parkNanos(VirtualThread.java:824)",
+              "java.base/java.lang.System$1.parkVirtualThread(System.java:2330)",
+              "java.base/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:269)",
+              "ThreadDumps.parksOn(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-7",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "TIMED_WAITING",
+            "stack": [
+              "java.base/java.lang.VirtualThread.parkNanos(VirtualThread.java:824)",
+              "java.base/java.lang.VirtualThread.sleepNanos(VirtualThread.java:1011)",
+              "java.base/java.lang.Thread.sleepNanos(Thread.java:585)",
+              "java.base/java.lang.Thread.sleep(Thread.java:618)",
+              "ThreadDumps.sleeps(Unknown Source)",
+              "java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:545)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ]
+            "name": "virtual-8",
+            "threadObj": "java.lang.VirtualThread@H",
+            "state": "RUNNABLE",
+            "stack": [
+              "java.base/jdk.internal.vm.ThreadSnapshot.create(Native Method)",
+              "java.base/jdk.internal.vm.ThreadSnapshot.of(ThreadSnapshot.java:64)",
+              "java.base/jdk.internal.vm.ThreadDumper.dumpThread(ThreadDumper.java:351)",
+              "java.base/jdk.internal.vm.ThreadDumper.dumpThreads(ThreadDumper.java:326)",
+              "java.base/jdk.internal.vm.ThreadDumper.lambda$dumpThreads$2(ThreadDumper.java:341)",
+              "java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:197)",
+              "java.base/java.util.stream.ReferencePipeline$3$1.accept(ReferencePipeline.java:214)",
+              "java.base/java.util.concurrent.ConcurrentHashMap$KeySpliterator.forEachRemaining(ConcurrentHashMap.java:3601)",
+              "java.base/java.util.stream.AbstractPipeline.copyInto(AbstractPipeline.java:570)",
+              "java.base/java.util.stream.AbstractPipeline.wrapAndCopyInto(AbstractPipeline.java:560)",
+              "java.base/java.util.stream.StreamSpliterators$WrappingSpliterator.forEachRemaining(StreamSpliterators.java:315)",
+              "java.base/java.util.stream.Streams$ConcatSpliterator.forEachRemaining(Streams.java:734)",
+              "java.base/java.util.stream.ReferencePipeline$Head.forEach(ReferencePipeline.java:803)",
+              "java.base/jdk.internal.vm.ThreadDumper.dumpThreads(ThreadDumper.java:341)",
+              "java.base/jdk.internal.vm.ThreadDumper.dumpThreadsToJson(ThreadDumper.java:297)",
+              "java.base/jdk.internal.vm.ThreadDumper.dumpThreadsToJson(ThreadDumper.java:248)",
+              "jdk.management/com.sun.management.internal.HotSpotDiagnostic.dumpThreads(HotSpotDiagnostic.java:163)",
+              "jdk.management/com.sun.management.internal.HotSpotDiagnostic.dumpThreads(HotSpotDiagnostic.java:156)",
+              "ThreadDumps.dump(Unknown Source)",
+              "java.base/java.util.concurrent.FutureTask.run(FutureTask.java:330)",
+              "java.base/java.util.concurrent.ThreadPerTaskExecutor$ThreadBoundFuture.run(ThreadPerTaskExecutor.java:323)",
+              "java.base/java.lang.VirtualThread.run(VirtualThread.java:487)"
+            ],
+            "carrier": "N"
+            "name": "waits",
+            "threadObj": "java.lang.Thread@H",
+            "state": "WAITING",
+            "cpuTime": N,
+            "waitingOn": "java.lang.Object@H",
+            "stack": [
+              "java.base/java.lang.Object.wait0(Native Method)",
+              "java.base/java.lang.Object.wait(Object.java:467)",
+              "java.base/java.lang.Object.wait(Object.java:420)",
+              "ThreadDumps.waits(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ],
+            "monitorsOwned": [
+              {
+                "depth": 3,
+                "locks": [
+                  "java.lang.Object@H"
+                ]
+              }
+            ]
+            "name": "waitsShort",
+            "threadObj": "java.lang.Thread@H",
+            "state": "TIMED_WAITING",
+            "cpuTime": N,
+            "waitingOn": "java.lang.Object@H",
+            "stack": [
+              "java.base/java.lang.Object.wait0(Native Method)",
+              "java.base/java.lang.Object.wait(Object.java:467)",
+              "ThreadDumps.waitsShort(Unknown Source)",
+              "java.base/java.lang.Thread.run(Thread.java:1552)"
+            ]

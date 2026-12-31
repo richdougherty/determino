@@ -118,6 +118,8 @@ class Memory(unittest.TestCase):
                 a.until("store Buffers.x").step()
                 mine = [v for v in jvm.pending_views() if v.name.startswith("Buffers.")]
                 self.assertEqual([v.name for v in mine], [] if memory == "plain" else ["Buffers.x"])
+                self.assertEqual([v.name for v in jvm.pending_views(include_jdk=False)], [v.name for v in mine])
+                self.assertEqual([v.address for v in jvm.pending_views(3)], [v.address for v in jvm.pending_views()[-3:]])
                 x = jvm.views("Buffers.x")
                 for v in mine:
                     self.assertEqual((repr(v), v.address), (repr(x), x.address))

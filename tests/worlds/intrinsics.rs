@@ -204,6 +204,7 @@ fn coders(argument: &str, expected: &str, jdks: &[u16], ways: &[&str]) {
         for jdk in jdks {
             let machine = match jdk {
                 21 => Some(from_the_start(CLASSES, "Coders", Memory::plain()).machines.remove(0)),
+                28 => std::env::var("JDK28").ok().and_then(|home| new_with(&home, Memory::plain(), "Coders")),
                 _ => machine_25("Coders"),
             };
             let Some(mut m) = machine else { continue };
@@ -221,18 +222,18 @@ fn coders(argument: &str, expected: &str, jdks: &[u16], ways: &[&str]) {
 
 #[test]
 fn texts_and_large_numbers_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
-    coders("", include_str!("../guests/Coders.expected"), &[21, 25], &["element", "whole", "off"]);
+    coders("", include_str!("../guests/Coders.expected"), &[21, 25, 28], &["element", "whole", "off"]);
 }
 
 #[test]
 fn ciphers_are_a_real_jvms_by_hotspots_code_and_by_the_jdks() {
-    coders("ciphers", include_str!("../guests/Coders-ciphers.expected"), &[21, 25], &["element", "whole", "off"]);
+    coders("ciphers", include_str!("../guests/Coders-ciphers.expected"), &[21, 25, 28], &["element", "whole", "off"]);
 }
 
 /// In Java it takes minutes. JDK 21 has no intrinsic for it.
 #[test]
 fn a_key_agreement_on_p256_is_a_real_jvms_by_hotspots_code() {
-    coders("curve", include_str!("../guests/Coders-curve.expected"), &[25], &["element", "whole"]);
+    coders("curve", include_str!("../guests/Coders-curve.expected"), &[25, 28], &["element", "whole"]);
 }
 
 /// The JDK's methods that only calculate, each in one step with its arrays, by the Java code of each curve's numbers.

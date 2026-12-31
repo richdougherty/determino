@@ -280,6 +280,15 @@ export class World {
   }
 
   /**
+   * The loads since the history began that gave an older value than another thread had stored by then: `[{place, load, store, times}]`.
+   * `load` and `store` are `{thread, name, kind, location, step, value}`: the load, and the last store before it, which it did not
+   * see. Loads at one place that missed a store at one place are one entry. Needs `history = true`.
+   */
+  staleLoads() {
+    return this.#native.staleLoads();
+  }
+
+  /**
    * What threads read from connections and wrote to them, the oldest first: `[{thread, name, location, step, local, remote, sent,
    * data}]`. Of the whole run up to now with a history, which is done again for it, without what servers of the script did; else since
    * `observe`.
@@ -379,6 +388,28 @@ export class World {
 
   undo() {
     return this.#native.undo();
+  }
+
+  /**
+   * Names the current moment of the history, with a note and the thread to look at there. `save` saves the bookmarks with the history.
+   * One that is ahead of the current moment is dropped when something else is done from here.
+   */
+  bookmark(name, { note = "", thread } = {}) {
+    this.#native.bookmark(name, note, thread && Uint32Array.from((thread.id ?? thread).split("/"), Number));
+  }
+
+  /** The bookmarks in the order of the history, including those ahead: `[{name, step, note, thread}]`. */
+  get bookmarks() {
+    return this.#native.bookmarks.map((b) => ({ ...b, thread: b.thread && this.thread(b.thread) }));
+  }
+
+  /** Rewinds or replays to a bookmark. False: there is none of this name. */
+  goToBookmark(name) {
+    return this.#native.goToBookmark(name);
+  }
+
+  deleteBookmark(name) {
+    return this.#native.deleteBookmark(name);
   }
 
   /** Back by so many steps, or to where the history began. */
@@ -1269,9 +1300,13 @@ export class Machine {
   /**
    * The views of every field and element that the threads may see differently at this moment, by address: some thread has a store
    * to it that others cannot see yet, or may still load an older value.
+   *
+   * A large program has hundreds of thousands of them, since the JVM's own threads have loaded little. `limit` keeps only
+   * those with the highest addresses, which belong to the newest objects. `includeJdk: false` leaves out fields of the JDK's classes, and
+   * elements of byte arrays and of arrays of those classes.
    */
-  pendingViews() {
-    return this.world.native.pendingViews(this.number, this.processNumber).map((v) => this.#seen(v));
+  pendingViews({ limit, includeJdk = true } = {}) {
+    return this.world.native.pendingViews(this.number, this.processNumber, limit, includeJdk).map((v) => this.#seen(v));
   }
 
   /** The bytes at an address as they are in memory, as a `Uint8Array`. Stores that have not reached memory are not included. */

@@ -1,0 +1,9 @@
+char: 1 1
+short: 2 2
+int: 4 4
+long: 8 8
+long long: 8 8
+wchar_t: 4 4
+size_t: 8 8
+void*: 8 8
+4

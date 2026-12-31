@@ -589,10 +589,10 @@ print(world.timeline(72))
 ```
 
 ```text
-steps 0 to 264155, about 3669 for each character
-main  ##+WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW...+WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW+#
-ann    .###################################
-bob    ...+BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB###################################
+steps 0 to 258327, about 3588 for each character
+main  +WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..+WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW+#
+ann   ####################################
+bob   ...+BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB+###################################
 # running  + running part of the time  . runnable  B blocked  W waiting  T timed waiting
 ```
 

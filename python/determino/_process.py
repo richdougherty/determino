@@ -142,10 +142,14 @@ class _ProcessBase(Renamed):
         name, address, volatile, in_memory, threads = found
         return Views(name, address, volatile, self._from_native(in_memory), [View(self, *t) for t in threads])
 
-    def pending_views(self) -> list[Views]:
+    def pending_views(self, limit: int | None = None, *, include_jdk: bool = True) -> list[Views]:
         """The views of every field and element that the threads may see differently at this moment, by address: some thread has
-        a store to it that others cannot see yet, or may still load an older value. Empty with `memory="plain"`."""
-        return [self._views(found) for found in self._world._native.pending_views(self._id)]
+        a store to it that others cannot see yet, or may still load an older value. Empty with `memory="plain"`.
+
+        A large program has hundreds of thousands of them, since the JVM's own threads have loaded little. `limit` keeps only
+        those with the highest addresses, which belong to the newest objects. `include_jdk=False` leaves out fields of the JDK's classes,
+        and elements of byte arrays and of arrays of those classes."""
+        return [self._views(found) for found in self._world._native.pending_views(self._id, limit, include_jdk)]
 
     def read_memory(self, address: int, size: int) -> bytes:
         """The bytes at an address, such as an `address_of` or a `NativeBlock.address`, as they are in memory. Stores that have

@@ -49,6 +49,8 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Fault](#fault) ·
 [Traffic](#traffic) ·
 [LoggedAccess](#loggedaccess) ·
+[StaleLoad](#staleload) ·
+[Bookmark](#bookmark) ·
 [NetworkSummary](#networksummary) ·
 [Flow](#flow) ·
 [Datagram](#datagram) ·
@@ -263,6 +265,29 @@ Rewinds by this many steps of all threads together, or to the beginning of histo
 
 Replays this many steps forward through rewound history, or to its end.
 
+**`bookmark(name, note='', thread=None)`**
+
+Names the current moment of the history, to return to with `go_to_bookmark`. `World.save` saves the bookmarks with the
+history, so a saved run can point whoever loads it to what matters:
+
+    world.bookmark("lost", "bob overwrites ann's deposit", jvm.thread("bob"))
+    world.save("till.world")
+
+A bookmark of the same name is replaced. One that is ahead of the current moment is dropped when something else is done
+from here, together with the rest of the history that is ahead.
+
+**`bookmarks`**
+
+The bookmarks in the order of the history, including those ahead of the current moment.
+
+**`go_to_bookmark(name)`**
+
+Rewinds or replays to a bookmark, and returns it.
+
+**`delete_bookmark(name)`**
+
+Removes a bookmark. Returns False if there is none of this name.
+
 **`undo()`**
 
 Rewinds to before the last run, change, or sequence of single steps. Returns False if there is nothing to undo.
@@ -454,6 +479,22 @@ did is not listed.
     `"load Till.balance"` or `"store Till.balance"` for one kind, `"int[]"` for the elements of arrays.
 
 Loads and stores that an intrinsic does in one step with others, such as those of `System.arraycopy`, are not listed.
+
+**`stale_loads()`**
+
+Returns the loads since the history began that returned an older value than another thread had already stored, in order.
+Such a load is possible with every `memory` but `"plain"`: the store is still in a store buffer, or an ARM, RISC-V or POWER
+processor loaded early.
+
+    world.history = True
+    world.run(chaos=7)
+    print(*world.stale_loads(), sep="\n")
+
+It answers which field a failed run read too early; `access_log` then lists all accesses to that field. A stale load is not an
+error in itself. Loads at the same place that missed a store at the same place count as one entry. What the JDK's concurrent
+classes load for themselves is not listed, but the values of `AtomicInteger` and similar classes are.
+
+The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
 
 **`history_profile(every=1009)`**
 
@@ -865,10 +906,14 @@ The static fields declared by a class as currently held in memory. None of them 
 How each thread currently sees one memory location: the static field `views("Class.field")`, the field
 `views(object, "name")`, or the element `views(array, 3)`.
 
-**`pending_views()`**
+**`pending_views(limit=None, *, include_jdk=True)`**
 
 The views of every field and element that the threads may see differently at this moment, by address: some thread has
 a store to it that others cannot see yet, or may still load an older value. Empty with `memory="plain"`.
+
+A large program has hundreds of thousands of them, since the JVM's own threads have loaded little. `limit` keeps only
+those with the highest addresses, which belong to the newest objects. `include_jdk=False` leaves out fields of the JDK's classes,
+and elements of byte arrays and of arrays of those classes.
 
 **`read_memory(address, size)`**
 
@@ -1245,7 +1290,7 @@ The working directory of the process.
 
 The environment variables that the process was started with.
 
-And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `virtual_threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views()`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `disassemble(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `virtual_threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views(limit=None, *, include_jdk=True)`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `disassemble(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -2309,6 +2354,23 @@ access: which thread, whether it is a `load`, a `store`, or a `swap`, where, and
 loaded: what it loaded, as a debugger writes it: `3`, `true`, `null`, `"closed"`, or `shop.Till@179784`. None for a store.
 stored: what it stored. None for a load, and for a compare-and-swap that found another value than expected.
 is_stale: whether it loaded another value than the last store before it stored.
+
+## StaleLoad
+
+A load that returned an older value than another thread had stored by then: one entry of `World.stale_loads`.
+
+name: the value, such as `shop.Till@179784.balance`.
+load, loaded: the load (`Access`) and what it returned, as a debugger writes it.
+store, stored: the last store before it, which this load did not see, and what that stored.
+times: how often a load at this place missed a store at that place.
+
+## Bookmark
+
+A named place in a world's history: an entry of `World.bookmarks`.
+
+step: how many steps threads had done by then, as `Access.step` counts them.
+note: what was written about it.
+thread: the `Thread` to look at there, if one was given.
 
 ## NetworkSummary
 

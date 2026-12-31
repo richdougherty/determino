@@ -1,0 +1,30 @@
+-version: 0
+  openjdk version "<java.version>"
+  IBM Semeru Runtime Open Edition (build <java.runtime.version>)
+  <java.vm.name> (build <java.vm.version>, <java.vm.info>)
+--version: 0
+  openjdk <java.version>
+  IBM Semeru Runtime Open Edition (build <java.runtime.version>)
+  <java.vm.name> (build <java.vm.version>, <java.vm.info>)
+-showversion -Djava.vm.name=mine -Djava.vm.info=mine -Djdk.debug=mine -Dos.name=mine -cp PATH JavaCommand said: 0
+  java.vm.name is kept
+  java.vm.info is kept
+  jdk.debug is kept
+  os.name is mine
+  openjdk version "<java.version>"
+  IBM Semeru Runtime Open Edition (build <java.runtime.version>)
+  <java.vm.name> (build <java.vm.version>, <java.vm.info>)
+-Xmx64m -cp PATH JavaCommand fill: 0
+  java.vm.name is kept
+  java.vm.info is kept
+  jdk.debug is kept
+  os.name is kept
+  thrown by the program
+  caught Java heap space
+  a hook
+-Xmx64m -XX:+ExitOnOutOfMemoryError -cp PATH JavaCommand fill: 3
+  java.vm.name is kept
+  java.vm.info is kept
+  jdk.debug is kept
+  os.name is kept
+  thrown by the program

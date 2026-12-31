@@ -57,6 +57,7 @@ Each command produces this effect or output:
 | `info memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `native`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links` |
 | `state machines/0/disk 2` | Show the world's own state at a path, two levels deep: every field by the name it has in determino's code |
 | `undo`, `snapshot NAME`, `restore NAME` | Undo the last command, or save and return to a named point. `snapshot` alone lists the named points with their step counts |
+| `bookmark NAME [NOTE]`, `goto-bookmark NAME` | [Name a moment of the history](#save-and-replay-a-session), which `save` keeps, and return to it |
 | `save-commands FILE` | Write the commands that led to the current point into `FILE` |
 | `export-test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
 
@@ -233,6 +234,7 @@ Each changed value is followed by the thread that stored it last, the method and
 | `accesses returns Till.pay` | List what the current thread would load, store, and lock if it ran alone from here to the point. Nothing moves |
 | `conflicts Bob returns Till.pay` | List where the current thread and `Bob` meet, each on its way to the point: the values that one stores and the other uses, and the monitors both take. These are the places to hold one of them at. See [find where two threads meet](tests.md#find-where-two-threads-meet) |
 | `access-log Till.balance`, `access-log store Till.balance 5` | List the loads and stores of a field since the run began, each with the thread, the line, the value, and whether a load was stale: the last 20 or the given count |
+| `stale-loads` | List the loads since the run began that returned an older value than another thread had stored, each with the store that it missed. Possible with every `--memory` but `plain` |
 | `traffic`, `traffic 7000`, `traffic 7000 5` | List what threads read from TCP connections and wrote to them, each with the thread and the line of the program: all connections or those of a port, the last 20 or the given count |
 | `tag till first` | Give the object a name. The name follows the address wherever the object is printed: `shop.Till@449696 (first)`. `tag` alone lists the names |
 | `untag first` | Remove the name |
@@ -422,6 +424,26 @@ In a script, `world.faults()` returns the same list, and `world.partition([a, b]
 ## Save and replay a session
 
 Run `save FILE` to write the whole session to disk: the world state, current position in the run, and all history needed to step backwards. Open it with `python3 -m determino --load FILE` on the same machine, or on another computer with the same version of determino and the same JDK, and continue using `reverse-continue`, `reverse-next`, and `continue`. This lets you share a bug at the exact moment it appears.
+
+Bookmarks name specific moments in a run, each with a note and the current thread. They are saved with the session and listed when it is loaded:
+
+```text
+Ann at Till.pay:6: own links get Till.balance
+> bookmark read Ann is about to read the balance
+> next
+Ann at Till.pay:8: own Return
+> bookmark paid Ann has stored her payment
+> save lost.world
+> load lost.world
+Ann at Till.pay:8: own Return
+read: step 7446, Ann: Ann is about to read the balance
+paid: step 7452, Ann: Ann has stored her payment
+> goto-bookmark read
+Ann is about to read the balance
+Ann at Till.pay:6: own links get Till.balance
+```
+
+A bookmark is a place in the recorded history. If you go back and then do something else, bookmarks ahead of that point are dropped with the rest of that history. `delete-bookmark NAME` removes a bookmark. In a script, use `world.bookmark(name, note, thread)`, `world.bookmarks`, and `world.go_to_bookmark(name)`.
 
 `script` shows the steps that make up the session:
 

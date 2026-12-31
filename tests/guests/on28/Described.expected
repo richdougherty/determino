@@ -1,0 +1,62 @@
+a VarHandle's get: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int)int to (VarHandle)void
+its setVolatile: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int,int)void to (VarHandle)void
+its compareAndSet: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int,int,int)boolean to (VarHandle)boolean
+its getAndAdd: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int,int)int to (VarHandle)void
+a MethodHandle's invokeExact: 3
+its invoke: 3
+a VarHandle's get: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int)int to (VarHandle)void
+its setVolatile: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int,int)void to (VarHandle)void
+its compareAndSet: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int,int,int)boolean to (VarHandle)boolean
+its getAndAdd: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(VarHandle,int[],int,int)int to (VarHandle)void
+a MethodHandle's invokeExact: 3
+its invoke: 3
+in another loader: 14 true 6
+permitted: [class Described$Round, class Described$Flat]
+host without Described$Gone: class Described
+outer without Described$Gone: class Described
+members without Described$Gone: [Described, Described$1, Described$1I, Described$1Own, Described$2, Described$2$1, Described$Code, Described$Elsewhere, Described$Flat, Described$Hidden, Described$Lacks, Described$Pair, Described$R, Described$Round, Described$Shape]
+mate without Described$Gone: true
+classes without Described$Gone: java.lang.NoClassDefFoundError: Described$Gone, java.lang.ClassNotFoundException: Described$Gone is gone
+host without Described: class Described$Flat
+outer without Described: java.lang.NoClassDefFoundError: Described, java.lang.ClassNotFoundException: Described is gone
+members without Described: [Described$Flat]
+mate without Described: false
+classes without Described: []
+all permitted: [class Described$Round, class Described$Gone, class Described$Flat]
+components: int first by null; java.lang.String second by public java.lang.String Described$Pair.second(); 
+components as they are: int first by public int Described$Pair.first(); java.lang.String second by public java.lang.String Described$Pair.second(); 
+LDescribed$Hidden.N; Optional.empty [LDescribed$Hidden.N;
+(LDescribed$Hidden.N;)V Optional.empty
+a description: java.lang.IllegalArgumentException: not a valid reference type descriptor: LDescribed$Hidden.N;
+a type's: java.lang.IllegalArgumentException: Bad method descriptor: (LDescribed$Hidden.N;)V
+a type: java.lang.IllegalArgumentException: bad signature: (LDescribed$Hidden.N;)V: bad argument type
+a description: java.lang.IllegalArgumentException: not a valid reference type descriptor: La.b;
+a type's: java.lang.IllegalArgumentException: Bad method descriptor: (La.b;)V
+a type: java.lang.IllegalArgumentException: bad signature: (La.b;)V: bad argument type
+a description: java.lang.IllegalArgumentException: not a valid reference type descriptor: La/b.c;
+a type's: java.lang.IllegalArgumentException: Bad method descriptor: (La/b.c;)V
+a type: java.lang.IllegalArgumentException: bad signature: (La/b.c;)V: bad argument type
+a description: java.lang.IllegalArgumentException: not a valid reference type descriptor: [[La/b.0x1;
+a type's: java.lang.IllegalArgumentException: Bad method descriptor: ([[La/b.0x1;)V
+a type: java.lang.IllegalArgumentException: bad signature: ([[La/b.0x1;)V: bad argument type
+a description: PrimitiveClassDesc[int]
+a type's: MethodTypeDesc[(int)void]
+a type: (int)void
+by name: java.lang.IllegalArgumentException: Invalid class name: Described$Hidden/N
+interface p.X
+a package of the unnamed module: java.lang.LayerInstantiationException: Package p for module m is already in the unnamed module defined to the class loader
+a new package: m
+a module that is there: java.lang.LayerInstantiationException: Module m is already defined
+[java/lang/Object.class]: Optional[jrt:/java.base/java/lang/Object.class] true true
+[java/lang]: Optional.empty false false
+[java]: Optional.empty false false
+[/java/lang/Object.class]: Optional.empty false false
+[java/lang/Object.class/]: Optional.empty false false
+[java/lang/]: Optional.empty false false
+[]: Optional.empty false false
+[.]: Optional.empty false false
+[./java]: Optional.empty false false
+[../java.base]: Optional.empty false false
+[module-info.class]: Optional[jrt:/java.base/module-info.class] true true
+[none]: Optional.empty false false
+[java//lang]: Optional.empty false false

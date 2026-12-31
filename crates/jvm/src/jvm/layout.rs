@@ -112,6 +112,11 @@ pub(crate) fn place(
     if apart || above_apart {
         blocks.gaps.clear();
     }
+    if above_apart {
+        // Nothing here is near the last one above, on any version.
+        blocks.pad();
+        blocks.padded = Some(blocks.end);
+    }
     if apart {
         blocks.pad();
     }
@@ -165,5 +170,15 @@ mod tests {
         let of = |size, reference, group: Option<&str>| Wanted { size, reference, contended: group.map(Into::into) };
         let wanted = [of(1, false, None), of(4, true, None), of(1, false, Some("g"))];
         assert_eq!(place(&[], 12, &wanted, false, false, false, false).at, [12, 16, 148]);
+    }
+
+    #[test]
+    fn fields_below_a_class_that_is_kept_apart_are_as_far_from_its_last_one() {
+        let of = |size| Wanted { size, reference: false, contended: None };
+        let above = [(136, 8), (144, 4), (148, 4), (280, 4)];
+        for fills in [false, true] {
+            assert_eq!(place(&above[..3], 8, &[of(4)], false, true, false, fills).at, [280]);
+            assert_eq!(place(&above, 8, &[of(1), of(8)], false, true, false, fills).at, [424, 416]);
+        }
     }
 }

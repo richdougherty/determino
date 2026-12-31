@@ -10,10 +10,11 @@ use crate::jvm::loaders::{lambda_in, package, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
 use crate::jvm::{
-    Asked, Class, Do, Element, Field, Flavour, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref, Switch,
-    Trouble, Ty,
+    Asked, Class, Collects, Do, Element, Field, Flavour, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref,
+    Switch, Trouble, Ty,
 };
 use crate::memory::Order;
+use determino_base::locales::misread;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -290,6 +291,9 @@ impl Jvm {
         }
         if let Some(m) = self.method_names.get(format!("{class}.<clinit>()V").as_str()) {
             code.add(&[Ins::Call(*m)]);
+        }
+        if *class == *"java/lang/SecurityManager" && self.collects == Collects::Asked {
+            code.add(&[self.collectors_threads()]);
         }
         if *class == *"java/lang/String" && !self.strings_are_compact() {
             let of = file.iter().flat_map(|f| f.fields.iter().filter(|f| f.flags & STATIC != 0));
@@ -823,7 +827,8 @@ impl Jvm {
             Ref::MainMethod => call(STATICALLY, &self.main.replace('.', "/"), "main([Ljava/lang/String;)V"),
             Ref::Arguments if self.arguments.is_empty() => Ref::NewArray("[Ljava/lang/String;".into()),
             Ref::Arguments => {
-                let all = self.arguments.clone();
+                let letters = self.letters();
+                let all: Vec<_> = self.arguments.iter().map(|a| misread(a, &letters)).collect();
                 let all: Vec<_> = (0..).zip(all.iter().map(String::as_str)).collect();
                 let code = self.texts(all.len() as i64, &all);
                 return Ok(Found::Keep(Ins::Call(self.made("the arguments of main", 1, 1, code))));
@@ -834,7 +839,12 @@ impl Jvm {
         let seen;
         let name = match &r {
             Ref::Field { class, .. } | Ref::Method { class, .. } => class,
-            Ref::New(c) | Ref::NewArray(c) | Ref::Cast(c) | Ref::InstanceOf(c) | Ref::Mirror(c) => c,
+            Ref::New(c)
+            | Ref::NewArray(c)
+            | Ref::Cast(c)
+            | Ref::InstanceOf(c)
+            | Ref::Mirror(c)
+            | Ref::Named { class: c, .. } => c,
             Ref::Text(t) => {
                 return Ok(match self.interned.get(t) {
                     Some(s) => Found::Keep(Ins::Const(*s)),
@@ -909,7 +919,7 @@ impl Jvm {
             Ref::NewArray(_) => Found::Keep(Ins::NewArray(c)),
             Ref::Cast(_) => Found::Keep(Ins::Cast(c)),
             Ref::InstanceOf(_) => Found::Keep(Ins::InstanceOf(c)),
-            Ref::Mirror(_) => {
+            Ref::Mirror(_) | Ref::Named { .. } => {
                 if let Err(n) = self.known("java/lang/Class") {
                     return Ok(Found::Load(n));
                 }
@@ -1202,6 +1212,12 @@ impl Jvm {
         }
         let file = self.classes[m.class as usize].file.clone().expect("only a class file's method has no code yet");
         let Some(code) = &file.methods[m.member.expect("the same") as usize].code else {
+            // A handle for `super` can lead to it on OpenJ9: HotSpot makes none.
+            if m.flags & ABSTRACT != 0 && self.flavour == Flavour::OpenJ9 {
+                let throw = self.thrower("java/lang/AbstractMethodError", Some(m.name.to_string()));
+                self.methods[id as usize].code = vec![Ins::Call(throw)];
+                return Ok(());
+            }
             let what = if m.flags & NATIVE != 0 { "native" } else { "abstract" };
             return stop(format!("the {what} method {}", m.name));
         };

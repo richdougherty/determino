@@ -3,7 +3,7 @@
 
 use super::posix::*;
 use crate::disk::Error;
-use crate::net::sockets::Address;
+use crate::net::sockets::{happens, Address};
 use crate::os::flags;
 use determino_base::ip::Ip;
 use std::collections::BTreeMap;
@@ -14,15 +14,17 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, Tc
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 const PIECE: usize = 1 << 16;
+/// How often it is looked into a directory that is watched, at the most.
+const LOOKS: Duration = Duration::from_millis(50);
 
 /// A thread that waits in a call, and has to be woken to end.
 struct Waiter {
@@ -46,6 +48,10 @@ enum There {
     Bound(TcpListener),
     Listener(Waiter, SocketAddr),
     Datagrams(Waiter, UdpSocket),
+    /// It ends when this is dropped.
+    Watched {
+        _ends: Sender<()>,
+    },
     /// Something that bytes come from, or go to, or both.
     Stream {
         own: Option<TcpStream>,
@@ -262,6 +268,84 @@ fn reads(n: Number, mut from: impl Read + Send + 'static, tells: Sender<Event>) 
     go_on
 }
 
+/// A name in a directory that is watched.
+#[derive(Clone, PartialEq)]
+struct Seen {
+    file: u64,
+    size: u64,
+    /// When its contents changed, and when anything about it did.
+    written: (i64, i64),
+    changed: (i64, i64),
+    is_directory: bool,
+}
+
+fn seen_in(directory: &Path) -> io::Result<BTreeMap<String, Seen>> {
+    let mut all = BTreeMap::new();
+    for e in fs::read_dir(directory)? {
+        let e = e?;
+        // It can be gone by now.
+        let Ok(m) = e.metadata() else { continue };
+        let seen = Seen {
+            file: m.ino(),
+            size: m.size(),
+            written: (m.mtime(), m.mtime_nsec()),
+            changed: (m.ctime(), m.ctime_nsec()),
+            is_directory: m.is_dir(),
+        };
+        all.insert(e.file_name().to_string_lossy().into_owned(), seen);
+    }
+    Ok(all)
+}
+
+/// What must have happened between the two, in the order in which it was seen to: first who left, then the others by their time.
+fn between(before: &BTreeMap<String, Seen>, after: &BTreeMap<String, Seen>) -> Vec<(String, u32)> {
+    let kind = |s: &Seen| if s.is_directory { happens::IS_DIRECTORY } else { 0 };
+    let has = |all: &BTreeMap<String, Seen>, name: &String, s: &Seen| all.get(name).is_some_and(|o| o.file == s.file);
+    let left = before.iter().filter(|(name, s)| !has(after, name, s));
+    let mut all: Vec<_> = left.map(|(name, s)| (name.clone(), happens::REMOVED | kind(s))).collect();
+    let mut others: Vec<_> = after.iter().filter(|(name, s)| before.get(*name) != Some(s)).collect();
+    others.sort_by_key(|(_, s)| s.changed);
+    for (name, s) in others {
+        let mut tells = |what: u32| all.push((name.clone(), what | kind(s)));
+        match before.get(name).filter(|o| o.file == s.file) {
+            // A directory's own time is that of the names in it, and nobody who watches the one above hears of them.
+            Some(old) if s.is_directory && old.written != s.written => {}
+            Some(old) if (old.size, old.written) != (s.size, s.written) => tells(happens::WRITTEN),
+            Some(_) => tells(happens::ABOUT),
+            None => {
+                tells(happens::MADE);
+                // One that was moved here has its old contents.
+                if !s.is_directory && s.size > 0 && s.written == s.changed {
+                    tells(happens::WRITTEN);
+                }
+            }
+        }
+    }
+    all
+}
+
+/// Looks there again and again. A file that is made and removed between two looks isn't seen.
+fn watches(n: Number, directory: PathBuf, mut seen: BTreeMap<String, Seen>, tells: Sender<Event>) -> Sender<()> {
+    let (ends, ended) = channel();
+    std::thread::spawn(move || {
+        let mut took = Duration::ZERO;
+        while ended.recv_timeout(LOOKS.max(took * 10)) == Err(RecvTimeoutError::Timeout) {
+            let began = Instant::now();
+            let Ok(now) = seen_in(&directory) else {
+                _ = tells.send(Event::Changed(n, vec![(String::new(), happens::ENDED)]));
+                return;
+            };
+            took = began.elapsed();
+            let all = between(&seen, &now);
+            if !all.is_empty() && tells.send(Event::Changed(n, all)).is_err() {
+                return;
+            }
+            seen = now;
+        }
+    });
+    ends
+}
+
 fn writes<W: Write + Send + 'static>(
     n: Number,
     mut to: W,
@@ -440,6 +524,14 @@ impl Posix for Here {
             DirOp::Link(to) => fs::hard_link(p, path(to)),
             DirOp::MakeLink(to) => std::os::unix::fs::symlink(path(to), p),
         })
+    }
+
+    fn watches(&mut self, p: &[u8]) -> Result<Number, Error> {
+        let n = self.number();
+        let seen = told(seen_in(path(p)))?;
+        let ends = watches(n, path(p).into(), seen, self.tells.clone());
+        self.all.insert(n, There::Watched { _ends: ends });
+        Ok(n)
     }
 
     fn link_to(&mut self, p: &[u8]) -> Result<Vec<u8>, Error> {
@@ -717,5 +809,52 @@ impl Posix for Here {
             }
         }
         Some(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seen(file: u64, size: u64, written: i64, changed: i64, is_directory: bool) -> Seen {
+        Seen { file, size, written: (written, 0), changed: (changed, 0), is_directory }
+    }
+
+    #[test]
+    fn what_happened_between_two_looks_into_a_directory() {
+        let look =
+            |all: &[(&str, Seen)]| all.iter().map(|(n, s)| (n.to_string(), s.clone())).collect::<BTreeMap<_, _>>();
+        let before = look(&[
+            ("longer", seen(1, 5, 1, 1, false)),
+            ("mode", seen(2, 5, 1, 1, false)),
+            ("gone", seen(3, 5, 1, 1, false)),
+            ("another", seen(4, 5, 1, 1, false)),
+            ("filled", seen(5, 9, 1, 1, true)),
+            ("folder's mode", seen(6, 9, 1, 1, true)),
+            ("same", seen(7, 5, 1, 1, false)),
+        ]);
+        let after = look(&[
+            ("longer", seen(1, 6, 7, 7, false)),
+            ("mode", seen(2, 5, 1, 3, false)),
+            ("another", seen(8, 5, 5, 5, false)),
+            ("filled", seen(5, 9, 6, 6, true)),
+            ("folder's mode", seen(6, 9, 1, 4, true)),
+            ("same", seen(7, 5, 1, 1, false)),
+            ("moved here", seen(9, 5, 1, 2, false)),
+            ("empty", seen(10, 0, 8, 8, false)),
+        ]);
+        let expected = [
+            ("another", happens::REMOVED),
+            ("gone", happens::REMOVED),
+            ("moved here", happens::MADE),
+            ("mode", happens::ABOUT),
+            ("folder's mode", happens::ABOUT | happens::IS_DIRECTORY),
+            ("another", happens::MADE),
+            ("another", happens::WRITTEN),
+            ("longer", happens::WRITTEN),
+            ("empty", happens::MADE),
+        ];
+        assert_eq!(between(&before, &after), expected.map(|(n, w)| (n.to_string(), w)));
+        assert_eq!(between(&after, &after), []);
     }
 }

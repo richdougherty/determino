@@ -105,7 +105,7 @@ impl Jvm {
     }
 
     /// What is before an object's fields.
-    pub(crate) fn header(&self) -> u32 {
+    pub fn header(&self) -> u32 {
         match self.flavour {
             Flavour::HotSpot => self.own_width().header(),
             Flavour::OpenJ9 => layout_openj9::HEADER,
@@ -294,6 +294,16 @@ impl Jvm {
         let is_volatile = field.is_some_and(|f| f.flags & crate::jvm::link::VOLATILE != 0);
         let is_final = field.is_some_and(|f| f.flags & crate::jvm::link::FINAL != 0);
         Some(Typed { name, at, base: if is_static { 0 } else { o.at as i64 }, each, descriptor, is_volatile, is_final })
+    }
+
+    /// Whether what is at an address belongs to the JDK as far as can be told: a field of one of its classes, or an element of an array
+    /// of those or of bytes, which is what Strings are made of. Arrays of other numbers may be anybody's.
+    pub fn is_the_jdks(&self, a: u64) -> bool {
+        let Ok(o) = self.object(a as i64) else { return true };
+        match self.classes[o.class as usize].element.as_deref() {
+            Some(e) if e.len() == 1 => e == "B",
+            _ => self.is_jdks(o.class),
+        }
     }
 
     /// The String that stands for these words in the program, if it has come to be.

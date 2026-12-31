@@ -20,7 +20,7 @@ mod tests;
 
 pub use crate::guest::calls::{events, Address, Kind};
 pub use changes::HEAD;
-pub use changes::{happens, Changes, Event};
+pub use changes::{happens, Changes, Event, Watched};
 pub use completions::{Act, Begun, Completion, Port};
 pub use epoll::{Interest, Watch};
 pub use kqueue::{Entry, Queue};

@@ -247,6 +247,10 @@ impl Jvm {
         let last = self.made("the JVM's end", 2, 3, code);
 
         let mut code = if self.is_semeru { self.starts_semeru() } else { self.starts_the_jdk() };
+        if !self.java_loads {
+            // Before any class of the program's is there. Otherwise Java's code does it.
+            code.extend([Call(self.makes_class_paths_domain()), Pop(1)]);
+        }
         // Not with the others: what comes before is the same for all main classes, and is done only once for them.
         let set = "setProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;";
         code.extend([self.refer(Ref::Text("sun.java.command".into())), self.refer(Ref::Command)]);

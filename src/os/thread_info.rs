@@ -310,7 +310,9 @@ impl Process {
         let seen = j.frames_seen(frames, is_before, (from, frames.len()));
         told.push(seen.len() as i64);
         told.extend(seen.iter().flat_map(|(_, (m, at))| [*m as i64, *at as i64]));
-        let of = |f: Option<u32>| locked.iter().rev().filter(move |l| Some(l.0) == f).map(|l| l.1);
+        let released = j.version.snapshots_leave_out_released && w.status & IN_WAIT != 0;
+        let holds = move |m: i64| !released || m != w.what;
+        let of = |f: Option<u32>| locked.iter().rev().filter(move |l| Some(l.0) == f && holds(l.1)).map(|l| l.1);
         let has: Vec<_> = (0..).zip(&seen).flat_map(|(at, (f, _))| of(*f).flat_map(move |m| [m, at])).collect();
         told.push(has.len() as i64 / 2);
         told.extend(has);

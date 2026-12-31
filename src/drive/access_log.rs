@@ -5,10 +5,11 @@
 //! has the history done again with the log on ([`crate::drive::History::access_log`]).
 
 use super::differs::shown;
-use super::point::Touch;
+use super::point::{NearBy, Places, Touch};
 use super::{Origin, Point, Who};
 use crate::guest::{Answer, Request};
 use crate::memory::arm::{Deferred, Part};
+use crate::os::Process;
 use crate::world::World;
 use std::collections::HashMap;
 
@@ -38,6 +39,8 @@ pub struct AccessLog {
     all: Vec<LoggedAccess>,
     /// The last value that was stored to an address of a process, and the thread that did.
     last: HashMap<((u32, u32), u64), (i64, u32)>,
+    /// Where many steps in one go have to end. None: before each access.
+    pub(super) places: Option<(Vec<Point>, NearBy)>,
 }
 
 /// An access that a step is about to do.
@@ -56,7 +59,8 @@ pub(crate) struct Logged {
 impl World {
     /// From now on each access to one of these places is noted. The world takes the same steps, more slowly.
     pub fn log_accesses(&mut self, points: Vec<Point>) {
-        self.outside.accesses = Some(Box::new(AccessLog { points, ..Default::default() }));
+        let places = Places::of(points.iter()).map(Places::kept);
+        self.outside.accesses = Some(Box::new(AccessLog { points, places, ..Default::default() }));
     }
 
     /// The accesses that were noted, the first first.
@@ -115,14 +119,7 @@ impl World {
             _ => (None, None),
         };
         // Something that isn't logged, a copy of an array say, may have stored since: then the last value is nowhere.
-        let memory = &process.memory;
-        let part = Part::of(l.at / l.size as u64 * l.size as u64, l.size);
-        let is_deferred = |d: &Deferred| matches!(d, Deferred::Store { part: p, .. } if p.cell == part.cell && p.mask & part.mask != 0);
-        let is_there = |v: i64, t: u32| {
-            is_same(memory.at(l.at, l.size), v)
-                || is_same(memory.latest_value(t, l.at, l.size), v)
-                || memory.put_off(t).iter().any(is_deferred)
-        };
+        let is_there = |v: i64, t: u32| process.is_stored(t, l.at, l.size, v);
         let last = log.last.get(&(of, l.at));
         let is_stale = loaded.zip(last).is_some_and(|(is, &(last, t))| !is_same(is, last) && is_there(last, t));
         if let Some(new) = stored {
@@ -140,5 +137,56 @@ impl World {
             name: l.name,
             location: l.location,
         });
+    }
+}
+
+impl Process {
+    /// Whether this value, which the thread stored there, is in memory, or on its way there.
+    pub(super) fn is_stored(&self, t: u32, at: u64, size: u8, value: i64) -> bool {
+        let low = if size >= 8 { -1 } else { (1i64 << (8 * size)) - 1 };
+        let is_it = |v: i64| (v ^ value) & low == 0;
+        let part = Part::of(at / size as u64 * size as u64, size);
+        let is_deferred = |d: &Deferred| matches!(d, Deferred::Store { part: p, .. } if p.cell == part.cell && p.mask & part.mask != 0);
+        is_it(self.memory.at(at, size))
+            || is_it(self.memory.latest_value(t, at, size))
+            || self.memory.put_off(t).iter().any(is_deferred)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drive::{java_machine, started, Run};
+    use crate::memory::Memory;
+
+    /// The other accesses go in long stretches, and none that is asked for may be missed.
+    #[test]
+    fn the_accesses_to_a_place_are_the_same_in_long_stretches_as_one_by_one() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        for memory in ["plain", "x86", "views", "arm", "armv7", "power"] {
+            let mut world = World::default();
+            world.add(
+                started(java_machine("m0", Memory::named(memory).unwrap(), &classes, "Formats").unwrap()).unwrap(),
+            );
+            let logged = |one_by_one: bool| {
+                let mut world = world.clone();
+                let place = |name: &str, kind: &str| Point::Place(name.into(), kind.into());
+                let all =
+                    [("HashMap.table", ""), ("Map.Node.next", "store"), ("String.hash", ""), ("HashMap$Node[]", "")];
+                world.log_accesses(all.iter().map(|(name, kind)| place(name, kind)).collect());
+                if one_by_one {
+                    world.outside.accesses.as_mut().unwrap().places = None;
+                }
+                world.run(&Run { most: 100_000, ..Run::default() }).unwrap();
+                (world.logged_accesses().to_vec(), world)
+            };
+            let (quick, slow) = (logged(false), logged(true));
+            assert!(
+                quick.0.len() > 400 && quick.0 == slow.0 && quick.1 == slow.1,
+                "{memory}: {} {}",
+                quick.0.len(),
+                slow.0.len()
+            );
+        }
     }
 }

@@ -52,11 +52,12 @@ impl World {
         // Of each value: its name, and what it is.
         let mut read: BTreeMap<u64, (String, String)> = BTreeMap::new();
         let mut reads_clock = false;
-        let (mut least, mut place) = (usize::MAX, String::new());
+        // The first instruction of the loop, in the method that it is in: the same wherever in the loop the run came to its limit.
+        let (mut least, mut place) = ((usize::MAX, u32::MAX), String::new());
         for _ in 0..steps {
             let request = self.next_request(who)?;
             let process = self.process(who);
-            let of = process.stands_in(who.2).map_or(usize::MAX, |_| process.depth(who.2));
+            let of = process.stands_in(who.2).map_or((usize::MAX, u32::MAX), |(_, at)| (process.depth(who.2), at));
             if of < least {
                 let own = process.stands_in_own(who.2);
                 (least, place) = (of, self.location_shown((who.0, who.1), process.stands_in(who.2), own));

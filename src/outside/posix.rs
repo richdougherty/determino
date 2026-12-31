@@ -143,6 +143,8 @@ pub enum Event {
     /// What [`Posix::looks_up`] was asked.
     Known(Number, Vec<u32>),
     Named(Number, Option<String>),
+    /// What happened in a directory that is watched: the names, and what as in [`crate::net::sockets::happens`].
+    Changed(Number, Vec<(String, u32)>),
     /// The status, or 128 and the signal.
     Exited(Number, i32),
 }
@@ -170,6 +172,8 @@ pub trait Posix: Send {
     fn set_time(&mut self, of: FileTarget, at: i64) -> Result<(), Error>;
     fn list(&mut self, path: &[u8]) -> Result<Vec<String>, Error>;
     fn does(&mut self, path: &[u8], what: &DirOp) -> Result<(), Error>;
+    /// From now on it is told what happens in this directory, until the number is closed.
+    fn watches(&mut self, path: &[u8]) -> Result<Number, Error>;
     fn link_to(&mut self, path: &[u8]) -> Result<Vec<u8>, Error>;
     /// The path without links. All of it has to be there.
     fn real(&mut self, path: &[u8]) -> Result<Vec<u8>, Error>;

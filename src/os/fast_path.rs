@@ -17,6 +17,9 @@ use crate::jvm::Jvm;
 use crate::memory::{Memory, Order};
 use crate::os::{Body, Machine, Program};
 
+/// Says so of some addresses.
+pub(crate) type IsOne<'a> = dyn Fn(&Jvm, u64) -> bool + 'a;
+
 /// What a stretch may do, and where.
 pub(crate) struct Stretch<'a> {
     pub(crate) most: u64,
@@ -28,6 +31,8 @@ pub(crate) struct Stretch<'a> {
     pub(crate) defines: bool,
     /// Asked of each method that the thread comes to: a false one ends it there.
     pub(crate) through: &'a mut dyn FnMut(&Jvm, u32) -> bool,
+    /// It ends before a load or a store of an address of which this says so.
+    pub(crate) before: Option<&'a IsOne<'a>>,
     /// Where its stores and the objects it makes are written down, for whoever observes.
     pub(crate) notes: Option<&'a mut Vec<Noted>>,
 }
@@ -80,6 +85,36 @@ impl AtOnce for Own<'_> {
     }
 }
 
+/// The same, where each address is asked about first. A type of its own, as a question at each access, even whether there is one to
+/// ask, made every run a tenth slower.
+struct Asking<'a> {
+    own: Own<'a>,
+    jvm: &'a Jvm,
+    before: &'a IsOne<'a>,
+}
+
+impl AtOnce for Asking<'_> {
+    fn loads(&self, at: u64, size: u8) -> Option<i64> {
+        if (self.before)(self.jvm, at) {
+            None
+        } else {
+            self.own.loads(at, size)
+        }
+    }
+
+    fn stores(&mut self, at: u64, size: u8, value: i64) -> bool {
+        !(self.before)(self.jvm, at) && self.own.stores(at, size, value)
+    }
+
+    fn has_ordered_stores(&self) -> bool {
+        self.own.has_ordered_stores()
+    }
+
+    fn enters(&mut self, jvm: &Jvm, method: u32) -> bool {
+        self.own.enters(jvm, method)
+    }
+}
+
 impl Machine {
     /// How many steps it was: none, where the thread stands before something else.
     pub(crate) fn stretch(&mut self, p: u32, t: u32, mut of: Stretch) -> Result<u64, Stop> {
@@ -99,6 +134,7 @@ impl Machine {
         // On POWER a barrier before a load or a store is a step of its own. Plain ones have none.
         let is_power = memory.power().is_some();
         let in_one = |order| of.memory && (!is_power || order == Order::Plain);
+        let passes = |jvm: &Jvm, at| of.before.is_none_or(|is_one| !is_one(jvm, at));
         let classes = jvm.classes.len();
         let (used, mut n, mut last, mut done) = (jvm.used, 0, None, Ok(()));
         while n < of.most && body.has_begun() && !(of.defines && jvm.classes.len() > classes) {
@@ -112,7 +148,10 @@ impl Machine {
             let objects = jvm.objects.len();
             let (loads, stores) = (of.memory, of.memory && of.notes.is_none());
             let own = Own { memory: &mut *memory, thread: t, loads, stores, room: of.room, through: &mut *of.through };
-            n += body.moves(jvm, of.most - n, own);
+            n += match of.before {
+                Some(before) => body.moves(jvm, of.most - n, Asking { own, jvm, before }),
+                None => body.moves(jvm, of.most - n, own),
+            };
             let place = match body.frames.last() {
                 Some(f) if body.first.is_none() => Some((f.method, f.at)),
                 _ => None,
@@ -132,6 +171,7 @@ impl Machine {
                     Ok(Request::Own) => Answer::Own,
                     Ok(Request::Load { at, size, order, base, leads, address })
                         if in_one(order)
+                            && passes(jvm, at)
                             && memory.space.is_there(at, size as u64)
                             && memory.ways_to_load(t, at, size, order, base, address) > 0 =>
                     {
@@ -140,6 +180,7 @@ impl Machine {
                     }
                     Ok(Request::Store { at, size, value, order, address, known })
                         if in_one(order)
+                            && passes(jvm, at)
                             && memory.space.is_there(at, size as u64)
                             && memory.waiting(t).len() < of.room
                             && memory.ways_to_store(t, at, size, order, address, known) > 0 =>

@@ -4,7 +4,7 @@
 //! itself: so many, and what is said beyond the plain order. And `changed`, for whatever else was done: the world after it has to
 //! be there.
 
-use crate::drive::history::History;
+use crate::drive::history::{Bookmark, History};
 use crate::drive::Run;
 use crate::drive::Who;
 use crate::guest::Stop;
@@ -146,6 +146,8 @@ struct Session<W> {
     worlds: Vec<(usize, W)>,
     /// What came from the real world, if it was in touch with that.
     log: Option<Log>,
+    #[serde(default)]
+    bookmarks: Vec<Bookmark>,
 }
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -168,7 +170,8 @@ impl History {
         }
         let (done, at, worlds) = self.parts();
         let done = done.iter().map(|(d, told)| (d.iter().map(Line::to_string).collect(), *told)).collect();
-        let session = Session { determino: VERSION.into(), done, at, worlds, log: self.world().log() };
+        let (log, bookmarks) = (self.world().log(), self.bookmarks.clone());
+        let session = Session { determino: VERSION.into(), done, at, worlds, log, bookmarks };
         serde_json::to_writer(to, &session).map_err(|e| e.to_string())
     }
 
@@ -200,7 +203,9 @@ impl History {
         let line = |l: &String| l.parse::<Line>();
         let lines = |(d, told): &(Vec<String>, usize)| Ok((d.iter().map(line).collect::<Result<_, String>>()?, *told));
         let done = session.done.iter().map(lines).collect::<Result<_, _>>().map_err(wrong)?;
-        History::again(done, session.at, session.worlds).map_err(|e| wrong(e.0))
+        let mut h = History::again(done, session.at, session.worlds).map_err(|e| wrong(e.0))?;
+        h.bookmarks = session.bookmarks;
+        Ok(h)
     }
 
     /// What was done since the history began, up to now.

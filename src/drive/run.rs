@@ -5,13 +5,13 @@
 use super::*;
 use crate::drive::chaos::Chaos;
 use crate::drive::file_calls::{Calls, FileSyscall, SyscallFault};
-use crate::drive::point::Touch;
+use crate::drive::point::{Places, Touch};
 use crate::drive::profile::Profile;
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
 use crate::jvm::loaders::shown;
 use crate::jvm::Jvm;
-use crate::os::fast_path::Stretch;
+use crate::os::fast_path::{IsOne, Stretch};
 use crate::os::{Body, Machine};
 use crate::outside::Waited;
 use crate::world::{Step, World};
@@ -341,6 +341,8 @@ struct Runner<'r, 't, 'p> {
     /// What many steps may be done in one go for: those that are the thread's own, and loads and stores.
     own: bool,
     memory: bool,
+    /// Else loads and stores can be, as far as they aren't of one of the points' places.
+    places: Option<Places>,
     is_in_none: Free,
     /// Up to when time may go by, on each machine's counter.
     last: Vec<u64>,
@@ -403,6 +405,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             turns: None,
             own,
             memory,
+            places: if memory { None } else { Places::of(run.points.iter().map(|p| &p.1)) },
             is_in_none: Free::default(),
             last: world.machines.iter().map(|m| m.counter.after(run.time)).collect(),
             n: 0,
@@ -658,8 +661,12 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         let odd = self.chaos.as_ref().map_or(u64::MAX, |c| c.odd.saturating_sub(self.n));
         let each = self.turns.as_ref().map_or(u64::MAX, |t| t.each);
         let most = turn.min(run.most - self.n).min(looks).min(odd).min(each);
-        let (memory, defines) = (self.memory, self.watch.defines);
-        world.stretch(who, Stretch { most, memory, room: ROOM, defines, through: &mut through, notes: None })
+        // While a thread is within an instruction that a point was at, each of its places is looked at, to see when it is left.
+        let places = self.places.as_ref().filter(|_| !self.watch.past.contains_key(&who));
+        let is_one = |jvm: &Jvm, at: u64| places.is_some_and(|p| p.may_have(jvm, (who.0, who.1), at));
+        let before = places.map(|_| &is_one as &IsOne);
+        let (memory, defines) = (self.memory || places.is_some(), self.watch.defines);
+        world.stretch(who, Stretch { most, memory, room: ROOM, defines, through: &mut through, before, notes: None })
     }
 
     /// Whether it is a store or a load that waits, of a thread that takes part.
@@ -731,6 +738,68 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
 
 #[cfg(test)]
 mod tests {
+    use crate::drive::{java_machine, started, Point, Run};
+    use crate::memory::Memory;
+    use crate::world::World;
+
+    /// Loads and stores that aren't of a point's place go in long stretches, and none that is may be missed. With a point that asks
+    /// for each load and store, and is never reached, all are looked at.
+    #[test]
+    fn points_with_places_are_come_past_at_the_same_steps_in_long_stretches_as_one_by_one() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let place = |name: &str, kind: &str| (vec![], Point::Place(name.into(), kind.into()));
+        let places = [
+            place("HashMap.size", ""),
+            place("String.hash", "store"),
+            place("Map.Node.next", "load"),
+            place("AbstractStringBuilder.count", "changes"),
+            place("HashMap$Node[]", "store"),
+            place("Integer.value", ""),
+            place("Object", "lock"),
+            place("System.out", ""),
+            (vec![], Point::Throws),
+        ];
+        let mut all = 0;
+        for (program, memory) in [
+            ("Formats", "plain"),
+            ("Formats", "x86"),
+            ("InheritedFields", "arm"),
+            ("Lambdas", "armv7"),
+            ("Contended", "power"),
+            ("Formats", "views"),
+        ] {
+            let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, program).unwrap();
+            let mut world = World::default();
+            world.add(started(m).unwrap());
+            let past = |also: Option<Point>, points: &[(Vec<_>, Point)]| {
+                let (mut world, mut at) = (world.clone(), vec![]);
+                let points = points.iter().cloned().chain(also.map(|p| (vec![], p))).collect();
+                let run = Run { points, most: 150_000, ..Run::default() };
+                let ended = world.run_past(&run, &mut |w, who, i, n| at.push((n, who, i, w.position(who)))).unwrap();
+                (at, ended, world)
+            };
+            let quick = past(None, &places);
+            assert!(quick == past(Some(Point::UsesMemory(Some(1))), &places), "{program} on {memory}");
+            all += quick.0.len();
+            // One of a single object, by its address.
+            let mut name = String::new();
+            let run = Run { points: places[..5].to_vec(), most: 150_000, ..Run::default() };
+            let tells = &mut |w: &World, who, _, _| {
+                let request = w.next_request(who).unwrap().unwrap();
+                name = w.process(who).place(crate::drive::point::touched(&request).unwrap().1);
+            };
+            world.clone().run_past(&run, tells).unwrap();
+            assert!(name.contains('@'), "{program}: {name}");
+            let of_one = [place(&name, "")];
+            let quick = past(None, &of_one);
+            assert!(
+                !quick.0.is_empty() && quick == past(Some(Point::UsesMemory(Some(1))), &of_one),
+                "{program}: {name}"
+            );
+        }
+        assert!(all > 3000, "{all}");
+    }
+
     #[test]
     fn a_pattern_of_names_is_a_shells() {
         let is =

@@ -196,10 +196,11 @@ The table below maps Python calls to their Java equivalents:
 | `machine.clock`, `machine.disk_latency`, `machine.flush_stores()` | `machine.clock()`: a `ClockState`, `machine.diskLatency()`, `machine.flushStores()` |
 | `world.network_summary()` | `world.networkSummary()`: a `NetworkSummary` |
 | `with world.profile() as p: world.run()` | `Profile p = world.profile(() -> world.run().go())` |
-| `jvm.views("Box.ready")`, `jvm.pending_views()` | `jvm.views("Box.ready")`, `jvm.pendingViews()`: `Views` records |
+| `jvm.views("Box.ready")`, `jvm.pending_views()`, `jvm.pending_views(100, include_jdk=False)` | `jvm.views("Box.ready")`, `jvm.pendingViews()`, `jvm.pendingViews(100, false)`: `Views` records |
 | `world.history_profile()` | `world.historyProfile()` |
 | `print(world.timeline())` | `System.out.println(world.timeline())`; `timeline().threads()` has the states of each thread |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
+| `world.stale_loads()` | `world.staleLoads()`: a list of `StaleLoad` records |
 | `world.detect_races()`, `world.races()`, `world.races_report()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records, `world.racesReport()` |
 | `world.monitors()` | `world.monitors()`: a list of `MonitorState` records |
 | `world.inject_datagram(b"x", ("10.0.0.2", 5000), (machine.address, 7000))` | `world.injectDatagram(bytes, "10.0.0.2:5000", machine.address() + ":7000")` |

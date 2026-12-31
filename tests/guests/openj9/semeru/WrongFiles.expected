@@ -1,0 +1,15 @@
+50, a constant with tag 7: class Made
+50, a constant with tag 19: java.lang.ClassFormatError: JVMCFRE151 Constant pool entry not valid in class files with versions < 53.0; class=Made, offset=116
+50, a constant with tag 20: java.lang.ClassFormatError: JVMCFRE151 Constant pool entry not valid in class files with versions < 53.0; class=Made, offset=116
+52, a constant with tag 7: class Made
+52, a constant with tag 19: java.lang.ClassFormatError: JVMCFRE151 Constant pool entry not valid in class files with versions < 53.0; class=Made, offset=116
+52, a constant with tag 20: java.lang.ClassFormatError: JVMCFRE151 Constant pool entry not valid in class files with versions < 53.0; class=Made, offset=116
+61, a constant with tag 7: class Made
+61, a constant with tag 19: java.lang.ClassFormatError: JVMCFRE149 Unknown constant tag 19 in class file; class=Made, offset=116
+61, a constant with tag 20: java.lang.ClassFormatError: JVMCFRE150 Unknown constant tag 20 in class file; class=Made, offset=116
+50, another class's constructor: java.lang.VerifyError: JVMVRFY041 invokespecial of wrong initializer; class=Made, method=<init>()V, pc=1
+50, an int as an object: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()Ljava/lang/Object;, pc=1
+50, nothing on the stack: java.lang.VerifyError: JVMVRFY036 stack underflow; class=Made, method=m()V, pc=0
+52, another class's constructor: java.lang.VerifyError: JVMVRFY041 invokespecial of wrong initializer; class=Made, method=<init>()V, pc=1
+52, an int as an object: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()Ljava/lang/Object;, pc=1
+52, nothing on the stack: java.lang.VerifyError: JVMVRFY036 stack underflow; class=Made, method=m()V, pc=0

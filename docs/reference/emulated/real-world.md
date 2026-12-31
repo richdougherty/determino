@@ -19,7 +19,8 @@
 - File locks are always granted. Other processes are not kept out.
 - `Files.isReadable` and similar methods go by the file's mode.
 - `ProcessHandle.allProcesses()` is empty. A process's own children are present.
-- Watching a directory and sockets that have a path end the run with the name of what was asked for.
+- `WatchService` on Linux examines a watched directory 20 times a second. A file that is created and deleted in between is not reported.
+- Sockets that have a path end the run with the name of what was asked for.
 - Extended file attributes cannot be written or read: "Operation not supported", as on a file system without them.
 - A socket closed with `SO_LINGER` 0 closes in the ordinary way. Urgent bytes arrive with the others.
 - `SO_REUSEPORT` makes no difference. Two `MulticastSocket`s cannot share a port.

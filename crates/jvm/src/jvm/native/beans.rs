@@ -470,10 +470,19 @@ impl Jvm {
         }
         let trace = Call(self.trace_of_thread());
         code.add(&[key, SetLocal(4), Local(1), Local(4), Local(2), Local(4), TraceTold, Const(-1), trace]);
-        // It has the JDK go over them, for what isn't worth showing.
         let elements = "[Ljava/lang/StackTraceElement;";
-        let of = self.refer(call(STATICALLY, "java/lang/StackTraceElement", &format!("of({elements}){elements}")));
-        code.add(&[SetLocal(5), Local(5), If(self::If::Eq, label(7)), Local(5), of, Pop(1)]).mark(7);
+        code.add(&[SetLocal(5)]);
+        if self.version.snapshots_have_times {
+            let is_virtual = self.refer(call(VIRTUAL, THREAD, "isVirtual()Z"));
+            let id = self.refer(call(VIRTUAL, THREAD, "threadId()J"));
+            code.add(&[Local(1), Local(0), is_virtual, If(self::If::Eq, label(7)), ConstWide(-1), Goto(label(8))]);
+            code.mark(7).add(&[Local(0), id, Spent { bytes: false }]).mark(8);
+            code.add(&[self.put(SNAPSHOT, "cpuTime", "J")]);
+        } else {
+            // It has the JDK go over them, for what isn't worth showing.
+            let of = call(STATICALLY, "java/lang/StackTraceElement", &format!("of({elements}){elements}"));
+            code.add(&[Local(5), If(self::If::Eq, label(7)), Local(5), self.refer(of), Pop(1)]).mark(7);
+        }
         code.add(&[Local(5), self.put(SNAPSHOT, "stackTrace", elements)]);
         let locks = format!("[L{LOCK};");
         code.add(&[Local(2), NextTold, SetLocal(5), Local(5), self.refer(Ref::NewArray(locks.clone())), SetLocal(6)]);

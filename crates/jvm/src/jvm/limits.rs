@@ -412,13 +412,20 @@ impl Jvm {
             return *m;
         }
         let text = self.refer(Ref::Text(message.into()));
-        if self.is_given("ExitOnOutOfMemoryError") == Some(true) {
+        let is_hotspot = self.flavour == Flavour::HotSpot;
+        let is_on = |option: &str| self.is_given(option) == Some(true);
+        let ends = match () {
+            _ if is_hotspot && is_on("CrashOnOutOfMemoryError") => Some(("Aborting", 134)),
+            _ if is_on("ExitOnOutOfMemoryError") => Some(("Terminating", 3)),
+            _ => None,
+        };
+        if let Some((what, status)) = ends {
             // OpenJ9 writes files about it, and says where they are.
-            let says = (self.flavour == Flavour::HotSpot).then(|| {
-                self.texts.push(format!("Terminating due to java.lang.OutOfMemoryError: {message}\n"));
+            let says = is_hotspot.then(|| {
+                self.texts.push(format!("{what} due to java.lang.OutOfMemoryError: {message}\n"));
                 Agents(About::Prints(self.texts.len() as u32 - 1))
             });
-            let ends = [Const(3), Sys(crate::jvm::native::sys::Sys::End), Return];
+            let ends = [Const(status), Sys(crate::jvm::native::sys::Sys::End), Return];
             return self.made(&name, 0, 2, says.into_iter().chain(ends).collect());
         }
         let mut code = Code::new(&[text, Exhausted, SetLocal(1), SetLocal(0)]);
