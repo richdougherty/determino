@@ -47,6 +47,6 @@ const OPENJ9S: [&str; 2] = ["java/lang/StrictMath.sin(", "java/lang/Math.atan2("
 pub(super) fn is_leaf(jvm: &Jvm, ins: Ins) -> bool {
     let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m)) = ins else { return false };
     let name = &jvm.methods[m as usize].name;
-    let own = if jvm.flavour.compiles_statements() { &OPENJ9S[..] } else { &HOTSPOTS[..] };
+    let own = if jvm.flavour.compiles_statements { &OPENJ9S[..] } else { &HOTSPOTS[..] };
     BOTH.iter().chain(own).any(|n| name.starts_with(n))
 }

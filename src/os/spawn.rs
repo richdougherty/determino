@@ -88,6 +88,15 @@ impl Machine {
             let mut new = Jvm::launched(like.1, &arguments, &environment, &directory, &self.disk).map_err(Stop)?;
             new.salt = salt;
             self.with_process(memory, Program::Jvm(Box::new(new)))
+        } else if self.terminal_program(&path) && !self.programs.contains(&path) {
+            // Simple: it does its work before the process that starts it goes on.
+            let words: Vec<_> = arguments.into_iter().map(|a| a.0).collect();
+            let theirs = l.numbers.map(|fd| self.processes[p as usize].number(fd));
+            let status = self.runs_terminal_program(&path, &words, theirs)?;
+            let new = self.add_scripted(&program, words);
+            self.processes[new as usize].parent = Some(p);
+            self.ends(new, status);
+            return Ok(Answer::Word(self.number_of(new)));
         } else if self.programs.contains(&path) {
             let new = self.add_scripted(&program, arguments.into_iter().map(|a| a.0).collect()) as usize;
             if let Program::Scripted(s) = &mut self.processes[new].program {
@@ -152,6 +161,7 @@ impl Machine {
                 self.disk.canonicalize(&file)
             });
             match found {
+                Err("ENOENT") if self.terminal_program(&file) => return Ok((file, directory)),
                 Ok(file) => return Ok((file, directory)),
                 Err("EACCES") => wrong = "EACCES",
                 Err(e @ ("ENOENT" | "ENOTDIR" | "ELOOP")) if places.is_empty() => return Err(e),

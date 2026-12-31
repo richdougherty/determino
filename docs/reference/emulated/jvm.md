@@ -6,7 +6,8 @@ The machine interprets real, unmodified class files from both the program and th
 
 - The machine models HotSpot behaviour for JDK 21 and 25, tested with 21.0.13 and 25.0.5.
 - Set the JDK with `jdk="DIRECTORY"` in `world.java(...)`, or use `JAVA_HOME` by default. One world can hold both versions.
-- JDK 17 for Linux runs too, tested with 17.0.21: see [JDK 17](#jdk-17). It is the oldest version that runs, and versions 18 to 20 do not run. Versions 22 to 24 count as 25 and have not been tested.
+- A runtime made with `jlink` works too, also with `--compress=zip-N` or `--compress=2`. One made with `--compress=1` is rejected with an error.
+- JDK 17 for Linux runs too, tested with 17.0.9 and 17.0.21: see [JDK 17](#jdk-17). It is the oldest version that runs, and versions 18 to 20 do not run. Versions 22 to 24 count as 25 and have not been tested.
 - One early-access build of the next JDK runs on Linux, 28-ea+29: see [JDK 28](#jdk-28-early-access). Versions 26 and 27 count as 28 and have not been tested.
 - From the JDK, the machine reads `lib/modules`, `lib/tzdb.dat`, and the files under `conf`. It replaces none of the JDK's classes.
 - The JDK's operating system determines the machine's operating system: see [macos.md](macos.md) and [windows.md](windows.md).

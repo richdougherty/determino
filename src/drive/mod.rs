@@ -82,7 +82,7 @@ impl World {
 
     /// Somebody types this at the machine's console.
     pub fn type_text(&mut self, machine: u32, text: &str) {
-        self.machines[machine as usize].typed.extend(text.bytes());
+        self.machines[machine as usize].types(text.as_bytes());
     }
 
     fn has_thread(&self, (m, p, t): Who) -> bool {

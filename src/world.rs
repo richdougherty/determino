@@ -184,7 +184,7 @@ impl World {
                 if way >= machine.ways(p, t, &r) {
                     return Ok(false);
                 }
-                if machine.begins_to_wait_for_the_drive(p, t, &r) {
+                if machine.begins_to_wait_for_the_drive(p, t, &r) || machine.begins_to_wait_for_a_key(p, t, &r) {
                     machine.count_step(p, t);
                     return Ok(true);
                 }

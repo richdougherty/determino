@@ -55,7 +55,8 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 - `world.disconnect(a, b)` and `world.reconnect(a, b)` act in both directions; the steps act one way.
 - `world.partition([a, b], [c])` cuts every link between machines of different groups, in both directions. A machine in no group is alone. `world.heal()` mends every cut link.
 - `world.set_latency(a, b, seconds)` sets the latency in both directions. A sent message can arrive only after that time has elapsed on the sender's monotonic clock, and may still arrive later. Bytes on a connection stay in order; datagrams can overtake each other. A `connect` call takes one round trip. With zero latency, messages can arrive immediately.
-- A link has no bandwidth limit, and a name lookup takes no time.
+- `world.set_bandwidth(a, b, bytes_per_second)` limits the link in each direction; `None` removes the limit. Data waits until the link has sent what was written before it, by any connection, and then takes the link's latency. Headers do not count. A link has no limit by default.
+- A name lookup takes no time by default. `thread.delay(seconds)` makes the lookup that a thread is about to do take longer.
 - A connect call that is given up ends with "Connection timed out".
 - A datagram sent to a group (`MulticastSocket`, `DatagramChannel.join`) goes to every machine as a separate datagram for each: one machine can get it late or never, and another immediately. The sender's machine gets it too, unless `IP_MULTICAST_LOOP` is off. All machines are on one network, so the time to live matters only if it is 0.
 - `InetAddress.isReachable` queries the other machine's port 7, as a JDK does when it cannot ping: an answer that nobody listens there is enough.

@@ -273,8 +273,7 @@ impl Jvm {
     }
 
     fn is_reserved(&self, method: u32) -> bool {
-        // OpenJ9 doesn't heed the annotation.
-        self.flavour == Flavour::HotSpot && self.member_of(&self.methods[method as usize]).is_some_and(|m| m.reserved)
+        self.flavour.heeds_reserved_stack && self.member_of(&self.methods[method as usize]).is_some_and(|m| m.reserved)
     }
 
     /// The classes and the texts of these errors are there before the first of them. Simple: the texts are interned.
@@ -289,7 +288,7 @@ impl Jvm {
     pub(crate) fn error(&mut self, message: i64) -> Result<(i64, bool), Trouble> {
         let text = self.literal(message)?.to_string();
         if self.errors > 0 {
-            self.errors -= 1;
+            self.errors = self.errors.saturating_sub(self.version.errors_for_one);
             return Ok((self.unmade(NO_MEMORY), true));
         }
         Ok((self.shared(&text, NO_MEMORY), false))
@@ -345,7 +344,9 @@ impl Jvm {
             code.add(&[Local(0), Local(1), self.put(THROWABLE, "depth", "I")]).mark(0);
         }
         // HotSpot forgets the bindings of scoped values then; who asks for one looks through the stack again.
-        code.add(&[CurrentThread, Const(0), self.put("java/lang/Thread", "scopedValueBindings", OBJECT)]);
+        if self.version.has_scoped_values {
+            code.add(&[CurrentThread, Const(0), self.put("java/lang/Thread", "scopedValueBindings", OBJECT)]);
+        }
         code.add(&[Local(0), Throw]);
     }
 

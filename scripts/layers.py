@@ -4,6 +4,9 @@
 Between crates (`crates/`) Cargo sees to that. Within the main one, `crates/guest` and `crates/jvm` this does: it goes
 through the paths that begin with `crate::` and stops at each use of a part above. Those that there are already stand in KNOWN, with how many: a
 number may go down and then stays down.
+
+It also stops at code that compares the number of a JDK's version: what differs between versions has a name in
+`crates/jvm/src/jvm/version.rs`.
 """
 import collections
 import pathlib
@@ -51,6 +54,20 @@ def uses():
     return found
 
 
+NUMBERS = re.compile(r"version\.0 *(==|!=|[<>])|(==|!=|[<>]=?) *Version\(|match [\w.()]*version\.0\b")
+
+
+def comparisons():
+    """Where the number of a version is compared outside the file for it. Tests may."""
+    for source, file in [(s, f) for s in SOURCES for f in sorted(s.rglob("*.rs"))]:
+        if file.name == "version.rs":
+            continue
+        text = re.sub(r"//.*", "", file.read_text(encoding="utf-8")).split("#[cfg(test)]\nmod tests {")[0]
+        for number, line in enumerate(text.splitlines(), 1):
+            if NUMBERS.search(line):
+                yield f"{file.relative_to(ROOT)}:{number}: {line.strip()}"
+
+
 def main():
     upwards = {pair: n for pair, n in uses().items() if LEVEL.get(pair[1], -1) > LEVEL[pair[0]]}
     if "--print" in sys.argv:
@@ -66,6 +83,8 @@ def main():
             wrong.append(f"`{pair[0]}` uses `{pair[1]}` in {there} lines only: write that into KNOWN, so that it stays")
     if wrong:
         sys.exit("\n".join(wrong) + f"\nThe layers are in {__file__}.")
+    if numbers := list(comparisons()):
+        sys.exit("\n".join(numbers) + "\nGive what differs a name in crates/jvm/src/jvm/version.rs.")
 
 
 if __name__ == "__main__":

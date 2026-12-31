@@ -9,6 +9,8 @@ use crate::os::partial_io::Half;
 use crate::quirks::Quirk;
 use determino_base::clock::Clock;
 
+const BY_NUMBER: &str = "/proc/self/fd/";
+
 impl Machine {
     /// The calls about files. Each is one step, but for what a thread has done already of a read or a write: `half`.
     pub(super) fn file(&mut self, p: u32, t: u32, r: Request, half: Option<Half>) -> Result<Answer, Error> {
@@ -42,7 +44,10 @@ impl Machine {
             }
             Request::Left { fd } => {
                 let o = &self.open[&self.number(p, fd)?];
-                let Some(place) = o.place() else { return Ok(Answer::Word(self.typed.len() as i64)) };
+                let Some(place) = o.place() else {
+                    let typed = self.typed.len();
+                    return Ok(Answer::Word(self.terminal.as_ref().map_or(typed, |t| t.available(typed)) as i64));
+                };
                 Ok(Answer::Word((self.disk.bytes(place)?.len() as i64 - o.at as i64).max(0)))
             }
             Request::Resize { fd, size } => {
@@ -146,7 +151,11 @@ impl Machine {
             },
             Request::Stat(of) => Ok(match of {
                 IoTarget::Path(path) => {
-                    self.disk.asked(&self.processes[p as usize].whole(self.raw(p, t, &path)), None)?.into()
+                    let path = match self.system {
+                        System::Linux => self.path_given(p, t, &path)?,
+                        _ => self.processes[p as usize].whole(self.raw(p, t, &path)),
+                    };
+                    self.disk.asked(&path, None)?.into()
                 }
                 IoTarget::Itself(path) => {
                     let place = self.disk.find_nofollow(&self.path_given(p, t, &path)?)?;
@@ -158,8 +167,10 @@ impl Machine {
                 },
             }),
             Request::List(path) => {
-                // `opendir` has it open for a moment at least.
-                self.may_open(p, 1)?;
+                // `opendir` has it open for a moment at least; but who has it open already needs no other number.
+                if !self.raw(p, t, &path).starts_with(BY_NUMBER) {
+                    self.may_open(p, 1)?;
+                }
                 let folder = self.path_given(p, t, &path)?;
                 let place = self.disk.find(&folder)?;
                 let names = self.disk.listed(&place).ok_or("ENOTDIR")?;
@@ -196,7 +207,26 @@ impl Machine {
 
     /// A path as the disk has it, from what the process gave.
     pub(super) fn path_given(&self, p: u32, t: u32, b: &Bytes) -> Result<String, Error> {
-        self.disk.here(&self.processes[p as usize].whole(self.raw(p, t, b)))
+        self.path_named(p, self.raw(p, t, b))
+    }
+
+    /// The same of its text. As on Linux, `/proc/self/fd/` with the number of an open directory leads into that one,
+    /// whatever its name is by now.
+    pub(super) fn path_named(&self, p: u32, path: String) -> Result<String, Error> {
+        let process = &self.processes[p as usize];
+        let path = self.disk.here(&process.whole(path))?;
+        let Some(below) = path.strip_prefix(BY_NUMBER).filter(|_| self.system == System::Linux) else {
+            return Ok(path);
+        };
+        let (fd, name) = below.split_once('/').unwrap_or((below, ""));
+        let open = fd.parse().ok().and_then(|fd| process.number(fd)).ok_or("ENOENT")?;
+        let above = match self.open[&open].place() {
+            Some(Place::Node(n)) => self.disk.path_of(*n).ok_or("ENOENT")?,
+            Some(Place::Jdk(path)) => format!("/jdk/{path}"),
+            Some(Place::Device(Device::Folder)) => "/dev".into(),
+            _ => return Err("ENOTDIR"),
+        };
+        Ok(format!("{}/{name}", above.trim_end_matches('/')))
     }
 
     /// Which open file a process means.
@@ -218,6 +248,9 @@ impl Machine {
         let path = self.path_given(p, t, path)?;
         if !matches!(self.disk.find(&path), Ok(place) if is_of_the_jvm(&place)) {
             self.may_open(p, 1)?;
+        }
+        if self.is_terminal(&path) {
+            return Ok(Answer::Word(self.leads_to(p, Thing::Console, flags)? as i64));
         }
         if self.rules().opens_are_shared {
             if let Ok(place) = self.disk.find(&path) {
@@ -251,6 +284,9 @@ impl Machine {
             return Err("EBADF");
         }
         let Some(place) = o.place() else {
+            if let Some(t) = &mut self.terminal {
+                return Ok(Answer::Bytes(t.read(&mut self.typed, max as usize)));
+            }
             // A line at the most, as a terminal gives it.
             let line = self.typed.iter().position(|b| *b == b'\n').map_or(self.typed.len(), |n| n + 1);
             return Ok(Answer::Bytes(self.typed.drain(..line.min(max as usize)).collect()));
@@ -308,7 +344,7 @@ impl Machine {
             // Simple: what is written to the random ones changes nothing.
             Thing::File(Place::Device(_)) if o.flags & 3 != 0 => {}
             Thing::Console => {
-                self.console.extend_from_slice(&bytes);
+                self.puts_on_console(&bytes);
                 self.processes[p as usize].output.extend_from_slice(&bytes);
             }
             Thing::File(Place::Node(f)) if o.flags & 3 != 0 => {
@@ -527,7 +563,7 @@ impl Machine {
         if let PathCall::Real { must } = call {
             return Ok(self.disk.asked(&path, Some(must))?.into());
         }
-        let path = self.disk.here(&path)?;
+        let path = self.path_named(p, path)?;
         match call {
             PathCall::May(what) => {
                 let place = self.disk.find(&path)?;

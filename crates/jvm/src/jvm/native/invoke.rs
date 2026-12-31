@@ -689,7 +689,7 @@ impl Jvm {
             read => {
                 let file = read?;
                 // One that is too new, or has previews without leave, is told so first.
-                if file.version <= self.version.0 + 44 && (!file.is_preview || self.previews) {
+                if file.version <= self.version.class_files() && (!file.is_preview || self.previews) {
                     self.has_legal_flags(&file, bytes)?;
                 }
                 Ok(file)
@@ -699,7 +699,7 @@ impl Jvm {
 
     /// That this JVM is new enough for it, and that it is the class of this name.
     pub(crate) fn is_as_asked_for(&self, file: &ClassFile, name: Option<&str>) -> Result<(), Trouble> {
-        let (newest, is) = (self.version.0 + 44, file.version);
+        let (newest, is) = (self.version.class_files(), file.version);
         if is > newest {
             if self.flavour == Flavour::OpenJ9 {
                 let of = plain(&file.name);

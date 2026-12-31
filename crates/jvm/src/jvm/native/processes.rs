@@ -227,7 +227,7 @@ impl Jvm {
             all.push(format!("{home}/Library/Java/Extensions"));
             all.extend(["", "/Network", "/System"].map(|of| format!("{of}/Library/Java/Extensions")));
             all.extend(["/usr/lib/java".into(), ".".into()]);
-        } else if self.flavour.compiles_statements() {
+        } else if self.flavour.compiles_statements {
             all.push(OF_OPENJ9.into());
             all.extend(set("LD_LIBRARY_PATH"));
             all.push("/usr/lib64:/usr/lib".into());

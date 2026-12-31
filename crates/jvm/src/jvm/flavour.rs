@@ -27,6 +27,104 @@ const STORE: &str = "java/lang/ArrayStoreException";
 /// Where its JVM has its own libraries.
 pub(crate) const OF_OPENJ9: &str = "/jdk/lib/default:/jdk/lib";
 
+/// What the two do in ways of their own, where a yes or no says it: each question has both answers here. Texts, and what takes
+/// more than a line, are functions of [`Flavour`] or stand where they are needed.
+pub struct Rules {
+    /// A monitor that a thread waits for is told among those it has, if it took it more than once.
+    pub tells_what_it_waits_for_again: bool,
+    /// The monitor of a synchronized method that a thread waits to enter is told among those it has.
+    pub tells_what_it_enters: bool,
+    /// Who waits for a thread of a deadlock is always among the deadlocked: in HotSpot it hangs on the order.
+    pub tells_who_waits_for_a_circle: bool,
+    /// What an initializer threw is kept as it is, for who comes to the class later. HotSpot keeps a new object that tells
+    /// of it.
+    pub(crate) keeps_what_an_initializer_threw: bool,
+    /// In the words on what was null, `String` and `Object` stand without their package.
+    pub(crate) shortens_names: bool,
+    /// An identity hash can be negative.
+    pub(crate) hashes_can_be_below_zero: bool,
+    /// Reflection gives methods and constructors as the class file has them. HotSpot's order comes from where their names are
+    /// in memory.
+    pub(crate) gives_methods_in_order: bool,
+    /// Who lets a monitor go chooses whom it will wake before that, and wakes it after; by then that one may wait on something
+    /// else, and wakes from that.
+    pub(crate) can_wake_too_late: bool,
+    /// Its compiler has a method as a list of statements, and not as a graph in which loads and stores float: stores stay in
+    /// their order, and a load is made where its value is first asked for, if nothing holds it before that.
+    pub(crate) compiles_statements: bool,
+    /// A quick compiler runs first, that differs from the other in what others can see.
+    pub has_a_quick_compiler: bool,
+    /// A monitor that a call entered and didn't leave is let go of when the call ends.
+    pub(crate) lets_go_of_what_a_call_left_locked: bool,
+    /// The way into a native method and back has a fence.
+    pub(crate) fences_calls_of_native_methods: bool,
+    /// A method handle that is null is found before the JDK's code for the call runs.
+    pub(crate) looks_at_a_handle_first: bool,
+    /// Of interfaces that declare methods with a body, those above come before those below.
+    pub(crate) has_bodies_above_first: bool,
+    /// The frames that a trace leaves out are among those that a frozen thread tells of.
+    pub(crate) counts_hidden_frames: bool,
+    /// An agent that asks for the classes of a loader is told of `int[]` and the like too.
+    pub(crate) knows_arrays_of_numbers_by_loader: bool,
+    /// `@ReservedStackAccess` is heeded.
+    pub(crate) heeds_reserved_stack: bool,
+    /// An exception holds the classes of the methods in its trace. Otherwise there are only numbers in it.
+    pub(crate) traces_hold_classes: bool,
+}
+
+const HOTSPOT: Rules = Rules {
+    tells_what_it_waits_for_again: true,
+    tells_what_it_enters: false,
+    tells_who_waits_for_a_circle: false,
+    keeps_what_an_initializer_threw: false,
+    shortens_names: true,
+    hashes_can_be_below_zero: false,
+    gives_methods_in_order: false,
+    can_wake_too_late: true,
+    compiles_statements: false,
+    has_a_quick_compiler: true,
+    lets_go_of_what_a_call_left_locked: true,
+    fences_calls_of_native_methods: true,
+    looks_at_a_handle_first: true,
+    has_bodies_above_first: true,
+    counts_hidden_frames: true,
+    knows_arrays_of_numbers_by_loader: false,
+    heeds_reserved_stack: true,
+    traces_hold_classes: true,
+};
+
+const OPENJ9: Rules = Rules {
+    tells_what_it_waits_for_again: false,
+    tells_what_it_enters: true,
+    tells_who_waits_for_a_circle: true,
+    keeps_what_an_initializer_threw: true,
+    shortens_names: false,
+    hashes_can_be_below_zero: true,
+    gives_methods_in_order: true,
+    can_wake_too_late: false,
+    compiles_statements: true,
+    has_a_quick_compiler: false,
+    lets_go_of_what_a_call_left_locked: false,
+    fences_calls_of_native_methods: false,
+    looks_at_a_handle_first: false,
+    has_bodies_above_first: false,
+    counts_hidden_frames: false,
+    knows_arrays_of_numbers_by_loader: true,
+    heeds_reserved_stack: false,
+    traces_hold_classes: false,
+};
+
+impl std::ops::Deref for Flavour {
+    type Target = Rules;
+
+    fn deref(&self) -> &Rules {
+        match self {
+            HotSpot => &HOTSPOT,
+            OpenJ9 => &OPENJ9,
+        }
+    }
+}
+
 impl Flavour {
     pub fn named(name: &str) -> Result<Flavour, String> {
         match name {
@@ -41,21 +139,6 @@ impl Flavour {
             HotSpot => "hotspot",
             OpenJ9 => "openj9",
         }
-    }
-
-    /// Whether a monitor that a thread waits for is told among those it has, if it took it more than once.
-    pub fn tells_what_it_waits_for_again(self) -> bool {
-        self == HotSpot
-    }
-
-    /// Whether the monitor of a synchronized method that a thread waits to enter is told among those it has.
-    pub fn tells_what_it_enters(self) -> bool {
-        self == OpenJ9
-    }
-
-    /// Whether who waits for a thread of a deadlock is always among the deadlocked: in HotSpot it hangs on the order.
-    pub fn tells_who_waits_for_a_circle(self) -> bool {
-        self == OpenJ9
     }
 
     /// Whether this JVM can have it. Those of a system are none of its own.
@@ -150,16 +233,6 @@ impl Flavour {
         (self == HotSpot).then(|| plain(class))
     }
 
-    /// What an initializer threw is kept as it is, for who comes to the class later. HotSpot keeps a new object that tells of it.
-    pub(crate) fn keeps_what_an_initializer_threw(self) -> bool {
-        self == OpenJ9
-    }
-
-    /// In the words on what was null, `String` and `Object` stand without their package.
-    pub(crate) fn shortens_names(self) -> bool {
-        self == HotSpot
-    }
-
     /// So many frames of a trace are kept: HotSpot's MaxJavaStackTraceDepth.
     pub(crate) fn frames_of_a_trace(self) -> usize {
         match self {
@@ -168,37 +241,10 @@ impl Flavour {
         }
     }
 
-    pub(crate) fn hashes_can_be_below_zero(self) -> bool {
-        self == OpenJ9
-    }
-
-    /// Reflection gives methods and constructors as the class file has them. HotSpot's order comes from where their names are
-    /// in memory.
-    pub(crate) fn gives_methods_in_order(self) -> bool {
-        self == OpenJ9
-    }
-
     /// The first thread's own number, and from where on the others are counted: before them came the JVM's own, its compiler's, its
     /// collector's and others, that aren't here. None: as in the JDK's code.
     pub(crate) fn thread_ids(self) -> Option<(i64, i64)> {
         (self == OpenJ9).then_some((2, 24))
-    }
-
-    /// Who lets a monitor go chooses whom it will wake before that, and wakes it after; by then that one may wait on something
-    /// else, and wakes from that.
-    pub(crate) fn can_wake_too_late(self) -> bool {
-        self == HotSpot
-    }
-
-    /// Its compiler has a method as a list of statements, and not as a graph in which loads and stores float: stores stay in
-    /// their order, and a load is made where its value is first asked for, if nothing holds it before that.
-    pub(crate) fn compiles_statements(self) -> bool {
-        self == OpenJ9
-    }
-
-    /// A quick compiler runs first, that differs from the other in what others can see.
-    pub fn has_a_quick_compiler(self) -> bool {
-        self == HotSpot
     }
 
     /// A system property that only HotSpot has.

@@ -17,6 +17,8 @@ echo 'A file beside the classes.' > classes/loads.txt
 javac -nowarn -parameters -g:lines -d classes Told.java
 # With its locals' names.
 javac -g -d classes Evaluates.java
+# At a pseudoterminal.
+python3 terminals.py > Terminals.expected
 for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends Digests Compared Agrees AgreesNoMore Unlinked Modes Copying InheritedFields WideTexts; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
 # Wants was run on a machine without IPv6, as the model's are.
 # FileNames is held against what a real Windows Server 2025 and a macOS 15 printed, in onwindows and onmac.
@@ -72,6 +74,7 @@ if [ -x "$j25/bin/java" ]; then
   "$j25/bin/javac" -g:lines -d on25/classes preview/Arenas.java
   # What is only in the class library of 25.
   "$j25/bin/javac" -g:lines -d on25/classes only25/*.java
+  JAVA_HOME=$j25 python3 terminals.py TerminalCalls > on25/TerminalCalls.expected
   # And with those of 25.
   "$j25/bin/javac" --enable-preview --release 25 -g:lines -d on25/classes preview25/*.java
   for g in Joined Stable Primitives; do

@@ -314,8 +314,19 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
 /// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of
 /// its folders, its disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: digests by OpenSSL,
 /// constraints of a loader that is gone. And one that needs arguments.
-const NOT_COMPARED: [&str; 12] = [
-    "Agrees", "Curves", "Digests", "Edges", "Handles", "Heaps", "Limits", "Loaders", "Names", "Rooms", "Spent",
+const NOT_COMPARED: [&str; 13] = [
+    "Agrees",
+    "Curves",
+    "Digests",
+    "Edges",
+    "Handles",
+    "Heaps",
+    "Limits",
+    "Loaders",
+    "Names",
+    "Rooms",
+    "Spent",
+    "Terminals",
     "Watches",
 ];
 

@@ -132,7 +132,7 @@ impl Jvm {
         let all = all.into_iter().filter(|(.., m)| mine(&m.name) && (!public || m.flags & 1 != 0) && is_named(m));
         let all: Vec<_> = all.collect();
         let mut all = all;
-        if self.salt != 0 && !self.flavour.gives_methods_in_order() {
+        if self.salt != 0 && !self.flavour.gives_methods_in_order {
             all.sort_by_key(|(_, slot, _)| self.mixed(*slot as u64));
         }
         let mirror = Const(self.mirror(c));

@@ -9,6 +9,7 @@
 use crate::jvm::libraries::{Called, C_LIBRARY};
 use crate::jvm::link::{call, INTERFACE, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
+use crate::jvm::native::sys::Sys as Kernel;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Stop, Thread, Trouble, Ty};
 use crate::memory::Order;
 use serde::{Deserialize, Serialize};
@@ -126,18 +127,21 @@ pub(crate) fn is_c_library(file: &str) -> bool {
 pub(crate) const C_FUNCTION: &str = "the C library's ";
 
 /// The functions of the C library that are here.
-const FUNCTIONS: [&str; 20] = [
+const FUNCTIONS: [&str; 26] = [
     "abs",
     "calloc",
     "free",
     "getpagesize",
     "getpid",
+    "ioctl",
+    "isatty",
     "labs",
     "malloc",
     "memcmp",
     "memcpy",
     "memmove",
     "memset",
+    "openpty",
     "posix_madvise",
     "realloc",
     "strcat",
@@ -145,12 +149,22 @@ const FUNCTIONS: [&str; 20] = [
     "strcpy",
     "strlen",
     "strncmp",
+    "tcgetattr",
+    "tcsetattr",
     "tolower",
     "toupper",
+    "ttyname_r",
 ];
 
 /// Those that Windows has none of: a program that looks for one there finds nothing.
-pub(crate) const POSIX: [&str; 2] = ["getpagesize", "posix_madvise"];
+pub(crate) const POSIX: [&str; 8] =
+    ["getpagesize", "ioctl", "isatty", "openpty", "posix_madvise", "tcgetattr", "tcsetattr", "ttyname_r"];
+
+/// The bytes of Linux's `struct termios`: numbers of four, single ones, and the two speeds. POWER has another one.
+fn modes_of_a_terminal() -> impl Iterator<Item = (i64, Element)> {
+    let numbers = |all: [i64; 2]| (all[0]..all[1]).step_by(4).map(|at| (at, Element::Int));
+    numbers([0, 16]).chain((16..49).map(|at| (at, Element::Byte))).chain(numbers([52, 60]))
+}
 
 pub(crate) fn is_here(function: &str) -> bool {
     FUNCTIONS.contains(&function)
@@ -440,6 +454,77 @@ impl Jvm {
                     code.add(&[If(self::If::Ne, label(0))]);
                 }
                 code.mark(1).add(&[Const(0), SetLocal(R)]).mark(0);
+            }
+            "isatty" => {
+                takes(&mut code, 0, Element::Int, A);
+                code.add(&[Local(A), Sys(Kernel::IsTerminal), SetLocal(R)]);
+            }
+            // Simple: errno isn't set, and a number that isn't open is no terminal (EBADF).
+            "ttyname_r" => {
+                const NOT_A_TERMINAL: i64 = 25;
+                const TOO_LONG: i64 = 34;
+                const NAME: &[u8] = b"/dev/pts/0\0";
+                takes(&mut code, 0, Element::Int, A);
+                takes(&mut code, 1, whole, B);
+                takes(&mut code, 2, whole, C);
+                code.add(&[Const(NOT_A_TERMINAL), SetLocal(R), Local(A), Sys(Kernel::IsTerminal)]);
+                code.add(&[If(self::If::Eq, label(0)), Const(TOO_LONG), SetLocal(R)]);
+                code.add(&[Local(C), Const(NAME.len() as i64), IfTwo(self::If::Lt, label(0))]);
+                code.add(&[Const(0), SetLocal(I)]);
+                for byte in NAME {
+                    code.add(&byte_to(B, I, &[Const(*byte as i64)])).add(&[Inc(I, 1)]);
+                }
+                code.add(&[Const(0), SetLocal(R)]).mark(0);
+            }
+            "tcgetattr" | "tcsetattr" | "ioctl" if !self.system.is_mac() && !self.architecture.starts_with("ppc") => {
+                const SIZE: i64 = 0x5413;
+                const NEW_SIZE: i64 = 0x5414;
+                /// Where the size is among the modes, and how many bytes it has.
+                const WINDOW: std::ops::Range<i64> = 60..68;
+                // Which is it there: the second argument of tcsetattr says when, the one of ioctl what.
+                takes(&mut code, 0, Element::Int, A);
+                takes(&mut code, if function == "tcgetattr" { 1 } else { 2 }, whole, B);
+                if function != "tcgetattr" {
+                    takes(&mut code, 1, Element::Int, C);
+                }
+                // One of them: what to load or store, and where it is behind the address in B.
+                let place = |at: i64| [Const(0), Local(B), Const(0), Const(at), Const(0), ADD[0], ADD[1]];
+                let loads = |code: &mut Code, at: i64, mode: i64, e: Element| {
+                    code.add(&place(at)).add(&[Local(A), Const(mode), Sys(Kernel::TerminalMode), PutAt(e, plain)]);
+                };
+                let stores = |code: &mut Code, at: i64, mode: i64, e: Element| {
+                    code.add(&[Local(A), Const(mode)]).add(&place(at)).add(&[GetAt(e, plain)]);
+                    code.add(&[Sys(Kernel::SetTerminalMode), Pop(1)]);
+                };
+                code.add(&[Const(-1), SetLocal(R), Local(A), Sys(Kernel::IsTerminal), If(self::If::Eq, label(0))]);
+                match function {
+                    "tcgetattr" => modes_of_a_terminal().for_each(|(at, e)| loads(&mut code, at, at, e)),
+                    // Simple: another thread can see some of them changed and others not yet.
+                    "tcsetattr" => {
+                        modes_of_a_terminal().for_each(|(at, e)| stores(&mut code, at, at, e));
+                        const FLUSH: i64 = 2;
+                        code.add(&[Local(C), Const(FLUSH), IfTwo(self::If::Ne, label(1))]);
+                        code.add(&[
+                            Local(A),
+                            Const(crate::guest::TYPED_IS_GONE as i64),
+                            Const(0),
+                            Sys(Kernel::SetTerminalMode),
+                            Pop(1),
+                        ]);
+                        code.mark(1);
+                    }
+                    _ => {
+                        let other = self.texts.len() as u32;
+                        self.texts.push("this request of the C function ioctl".into());
+                        code.add(&[Local(C), Const(SIZE), IfTwo(self::If::Eq, label(1))]);
+                        code.add(&[Local(C), Const(NEW_SIZE), IfTwo(self::If::Eq, label(2)), Ins::Stop(other)]).mark(1);
+                        WINDOW.step_by(2).for_each(|m| loads(&mut code, m - WINDOW.start, m, Element::Short));
+                        code.add(&[Goto(label(3))]).mark(2);
+                        WINDOW.step_by(2).for_each(|m| stores(&mut code, m - WINDOW.start, m, Element::Short));
+                        code.mark(3);
+                    }
+                }
+                code.add(&[Const(0), SetLocal(R)]).mark(0);
             }
             _ => return Err(Stop(format!("the C function {function}")).into()),
         }

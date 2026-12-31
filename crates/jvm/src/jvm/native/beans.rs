@@ -220,7 +220,7 @@ impl Jvm {
     /// be changed. Simple: any other of HotSpot's is as one that no JVM has.
     fn vm_options(&self) -> Vec<(&'static str, Value, Result<&'static str, u32>)> {
         // An OpenJ9's options have no such values.
-        if self.flavour.compiles_statements() {
+        if self.flavour.compiles_statements {
             return vec![];
         }
         let is_there = |name: &str| match name {
@@ -259,7 +259,7 @@ impl Jvm {
                 ("UseCompressedOops", Yes(true), Ok("ERGONOMIC")),
             ]);
             if self.version.may_have_long_class_pointers {
-                options.push(("UseCompressedClassPointers", Yes(true), given(true)));
+                options.push(("UseCompressedClassPointers", Yes(true), Ok(self.version.class_pointers_from)));
             }
             if let Some(usual) = self.version.compact_headers {
                 options.push((

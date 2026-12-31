@@ -1358,6 +1358,21 @@ impl PyWorld {
         Ok(self.0.console(m))
     }
 
+    fn screen(&self, m: u32) -> PyResult<Option<Vec<String>>> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].screen().map(|s| s.lines()))
+    }
+
+    fn cursor(&self, m: u32) -> PyResult<Option<(usize, usize)>> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].screen().map(|s| s.cursor()))
+    }
+
+    fn set_terminal(&mut self, m: u32, columns: u16, rows: u16) -> PyResult<()> {
+        self.has(m)?;
+        self.0.machines[m as usize].set_terminal(columns, rows).map_err(wrong)
+    }
+
     fn types(&mut self, m: u32, text: &str) -> PyResult<()> {
         self.has(m)?;
         self.0.type_text(m, text);

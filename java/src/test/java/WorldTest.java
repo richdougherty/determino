@@ -1155,6 +1155,31 @@ public class WorldTest {
         }
     }
 
+    /** Whether JAVA_HOME's JDK, whose system the machines have, is one for Linux. */
+    static boolean isForLinux() {
+        String home = System.getenv("JAVA_HOME");
+        if (home == null) home = System.getProperty("java.home");
+        try {
+            return Files.readString(Path.of(home, "release")).contains("OS_NAME=\"Linux\"");
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    static void aProgramAsksTheTerminalAndItsScreenCanBeRead() {
+        try (World w = new World()) {
+            Machine a = w.java(GUESTS, "CursorAsks").start();
+            if (!isForLinux()) {
+                fails(IllegalArgumentException.class, () -> a.setTerminal(20, 6));
+                return;
+            }
+            a.setTerminal(20, 6);
+            w.run().go();
+            same(List.of("", "  [2;3R", "", "", "", ""), a.screen());
+            same(new Machine.Cursor(2, 0), a.cursor());
+        }
+    }
+
     static void aRunGoesOnUntilAMachineSaysSomethingAndLinksAreCutAndMended() {
         try (World w = new World()) {
             Machine a = w.java(GUESTS, "Echo").start();

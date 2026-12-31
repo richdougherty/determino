@@ -1,0 +1,22 @@
+read: of the first
+a link: java.io.IOException: Too many levels of symbolic links (NOFOLLOW_LINKS specified)
+none: java.nio.file.NoSuchFileException: none
+absolute: of another
+below: [b] below
+not a directory: java.nio.file.NotDirectoryException: a
+full: java.nio.file.DirectoryNotEmptyException
+move: below false
+attributes: rw-r----- 1970-01-01T00:00:05Z 12
+of the link: true
+its own: true
+delete: false true
+again: java.nio.file.NoSuchFileException: a
+closed: java.nio.file.ClosedDirectoryStreamException
+user: root
+group: root
+number: 4711
+nobody: java.nio.file.attribute.UserPrincipalNotFoundException
+no group: java.nio.file.attribute.UserPrincipalNotFoundException
+direct: true
+not aligned: java.io.IOException: Number of remaining bytes (10) is not a multiple of the block size (4096)
+inherited: null

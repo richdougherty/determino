@@ -526,3 +526,36 @@ fn hotspot_throws_where_a_method_leaves_a_blocks_monitor_locked_and_openj9_keeps
         assert_eq!(w.console(0), wanted, "{jvm}");
     }
 }
+
+/// `jlink` packs a JDK's files in one of several ways, `zip` with zlib. Of the others the name is told.
+#[test]
+fn a_jdk_that_jlink_compressed_runs() {
+    let home = std::env::var("JAVA_HOME").unwrap_or("/usr/lib/jvm/java-21-openjdk-amd64".into());
+    let jlink = Path::new(&home).join(format!("bin/jlink{}", std::env::consts::EXE_SUFFIX));
+    if !jlink.exists() || !Path::new(&home).join("jmods").exists() {
+        return eprintln!("not run: no jlink with its modules at {home}");
+    }
+    let made = |way: &str| {
+        let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("jdk-{way}-{}", std::process::id()));
+        let way = format!("--compress={way}");
+        let done = std::process::Command::new(&jlink)
+            .args(["--add-modules", "java.base", &way, "--output"])
+            .arg(&out)
+            .output();
+        let done = done.unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stdout));
+        out
+    };
+    let zip = made("zip-6");
+    let mut w = World::default();
+    w.add(determino::drive::started(new_with(&zip.to_string_lossy(), Memory::plain(), "Appends").unwrap()).unwrap());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Appends.expected"));
+    let other = made("1");
+    let error = Image::of(&other).unwrap_err();
+    assert!(
+        error.ends_with("is compressed with compact-cp; determino reads jlink's --compress=zip-0 to zip-9"),
+        "{error}"
+    );
+    [zip, other].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+}
