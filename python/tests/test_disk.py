@@ -130,12 +130,12 @@ class Disk(unittest.TestCase):
         while not writer.next_step.startswith("write fd"):
             writer.step()
         with self.assertRaises(determino.NotReached):
-            writer.partial_io(12)  # That is all of it.
+            writer.step_io(12)  # That is all of it.
         if "linux-listener-end" not in jvm.quirks:  # JAVA_HOME's JDK is one for macOS or Windows.
             with self.assertRaises(determino.NotReached):
-                writer.partial_io(5)
+                writer.step_io(5)
             return
-        writer.partial_io(5)
+        writer.step_io(5)
         reader.run_alone()
         w.run()
         self.assertEqual(jvm.console, "wrote 12 | bbbbbaaaaaaa | bbbbbbbbbbbb\n")

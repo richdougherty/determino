@@ -8,7 +8,7 @@ import java.util.Map;
 
 /** An object in the emulated heap, as currently stored in memory. A store still waiting in a thread is not included. */
 public final class EmulatedObject {
-    private final EmulatedProcess process;
+    final EmulatedProcess process;
     private final long address;
 
     EmulatedObject(EmulatedProcess process, long address) {

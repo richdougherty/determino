@@ -331,7 +331,7 @@ class Thread(Renamed):
             raise NotReached(f"{self} is not at element {number} of a vector; next step is {self.next_step}") from None
         return self.step()
 
-    def partial_io(self, count: int) -> Thread:
+    def step_io(self, count: int) -> Thread:
         """On Linux, performs the next `count` bytes of the file read or write the thread stands before and pauses in the middle,
         so others see what has been written so far. If that cannot happen, NotReached: there are no more than `count` bytes, or
         an extending file would not end on a page boundary."""

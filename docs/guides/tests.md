@@ -1071,7 +1071,7 @@ print(p)
 Profiling does not change the run. Use the profile `p` to inspect step counts:
 
 - `print(p)` prints a table of the methods with the most steps.
-- `p.by("within")` gives each method's steps including everything it called.
+- `p.by("total")` gives each method's steps including everything it called.
 - `p.save(path)` writes a file for a flame graph.
 
 Hashing, compression, and other work that a real JVM does in a few instructions can take most of the steps. [`machine.intrinsic`](../reference/emulated/compiler.md) executes those at once.

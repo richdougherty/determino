@@ -13,18 +13,22 @@ NAMES = {
     "in_order": "sequentially_consistent", "quick": "fast_forward", "would_clear": "clearable_references",
     # Thread and View
     "alone": "run_alone", "put_off": "defer", "high_first": "access_high_first", "element_first": "access_element_first",
-    "partly": "partial_io", "short": "short_io", "wake": "spurious_wakeup", "forget": "clear_local", "dead_locals": "dead_locals", "inside": "on_stack",
+    "partly": "step_io", "short": "short_io", "wake": "spurious_wakeup", "forget": "clear_local", "dead_locals": "dead_locals", "inside": "on_stack",
     "on_its_way": "pending_stores",
 }
+
+
+#: The same since 0.108.
+LATER = {"partial_io": "step_io"}
 
 
 class Renamed:
     """Python asks `__getattr__` only for a name that a class doesn't have."""
 
     def __getattr__(self, name: str) -> Any:
-        new = NAMES.get(name)
+        new = LATER.get(name) or NAMES.get(name)
         if new and hasattr(type(self), new):
-            hint = f"; it is named '{new}' since 0.92"
+            hint = f"; it is named '{new}' since {'0.108' if name in LATER else '0.92'}"
         else:
             near = difflib.get_close_matches(name, [n for n in dir(type(self)) if not n.startswith("_")], 1)
             hint = f". Did you mean: '{near[0]}'?" if near else ""

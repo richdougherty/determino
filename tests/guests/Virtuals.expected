@@ -1,0 +1,6 @@
+parks WAITING
+sleeps TIMED_WAITING
+enters BLOCKED
+awaits WAITING
+unstarted NEW
+ends TERMINATED

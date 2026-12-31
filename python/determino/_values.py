@@ -24,7 +24,7 @@ def to_native(value: object) -> tuple[str, object]:
 class Call:
     """One active call of a thread."""
 
-    def __init__(self, process: Process, native: tuple, thread: tuple[int, int, int], depth: int):
+    def __init__(self, process: Process, native: tuple, thread: Optional[tuple[int, int, int]], depth: int):
         self._process, self._thread, self._depth = process, thread, depth
         frame, self._names, self._values, self.loader, self.source = native
         (self.class_name, self.method, self.descriptor, self.line, self.bytecode, self.instruction, self.locals,
@@ -48,6 +48,8 @@ class Call:
     def change(self, name: str, value: object) -> None:
         """Sets a local variable to another value: a number, a boolean, a string, an object, or None. No step of the program
         performs this change."""
+        if self._thread is None:
+            raise ValueError("cannot change a local variable of a virtual thread's call; use the calls of its carrier")
         self._process._world._native.change_local(self._thread, self._depth, name, *to_native(value))
 
     def local(self, local: Union[int, str]) -> object:

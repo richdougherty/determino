@@ -1,5 +1,24 @@
 # Changes
 
+## 0.108.0, 31 December 2026
+
+- With `jvm="openj9"`, a loop over arrays in local variables can use [vector instructions](docs/reference/emulated/openj9.md#vector-loops): four turns' stores to one `int` array come before their stores to the next. **Changed:** choice numbers of methods with such loops may stand for other code.
+- **Fixed:** on an OpenJ9 JDK a string constant with a character above `U+00FF` had a wrong `hashCode`, and could compare wrongly, if the program had made no such string before.
+- In Java, `world.profile(() -> world.run().go())` shows which methods took the steps of a run, and `process.views("Box.ready")` how each thread sees a field: what its next load may return, and which of its stores are pending.
+- Also in Java: `thread.stepIo`, `pendingStores` and `fileSyscall`, and `machine.clock`, `diskLatency` and `flushStores`.
+- `machine.virtual_threads` (`virtualThreads` in Java and JavaScript) lists the [virtual threads](docs/reference/emulated/jvm.md#virtual-threads) that have not ended: their state, what they wait for, their carrier, and their calls, also when no carrier runs them.
+- In Java, a test can [play a server](docs/guides/java.md#from-python-to-java) that the program connects to: `world.server(6379).onData((connection, data) -> connection.send("+OK\r\n"))`. A copy of the world has the server too, and `server.eachDroppedReply(outcome)` drops each reply in turn, one per run.
+- In JavaScript, a copy of the world has the servers of the script too, and calls their handlers: `server.on(copy)`.
+- `networkSummary()` in Java and JavaScript shows what became of all data that was sent.
+- **Fixed:** a [profile](docs/guides/tests.md#profile-slow-tests) shows a thread that has exited by its name, not by its number.
+- **Renamed in Python:**
+
+  | Old name | New name |
+  | --- | --- |
+  | `thread.partial_io(n)` | `thread.step_io(n)` |
+  | `profile.by("method")`, `profile.by("within")` | `profile.by("self")`, `profile.by("total")` |
+  | `network_summary().clean` | `network_summary().is_clean` |
+
 ## 0.107.0, 31 December 2026
 
 - Programs run faster again with `memory="plain"` and `memory="x86"`, with the same steps: method calls, strings and maps take 20 to 25% less time, and the start of JUnit, which reads and unpacks classes from a jar, 30% less.

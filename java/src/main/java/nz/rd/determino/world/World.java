@@ -37,6 +37,8 @@ public final class World implements AutoCloseable {
     private final Map<String, List<NativeLibrary>> libraries = new LinkedHashMap<>();
     /** The functions of native libraries that wait for Java: for each thread those it is in, the innermost first. */
     private final Map<String, Deque<JavaCall>> waiting = new HashMap<>();
+    /** The servers that the test plays, by the ids of their processes. */
+    final Map<String, Server> servers = new LinkedHashMap<>();
     /** While a {@link FaultSweep} is made: the system calls of the runs. */
     FaultSweeps.Watch watch;
     /** Of a copy: for each thread how many of those the original had. */
@@ -215,6 +217,42 @@ public final class World implements AutoCloseable {
                     LoggedAccess.value(words.get(i + 7)), Boolean.parseBoolean(words.get(i + 8))));
         }
         return all;
+    }
+
+    /**
+     * Returns what became of all data that was sent while the world was observed ({@link #observe}): for each connection the bytes
+     * written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not delivered. Observe the
+     * world from the start. Connections with the same addresses and ports count as one.
+     */
+    public NetworkSummary networkSummary() {
+        return NetworkSummary.of(ask("network summary"));
+    }
+
+    /**
+     * Profiles the steps of the threads in these runs of this world, however they are run, except by {@link #step} and
+     * {@link EmulatedThread#step}:
+     *
+     * <pre>{@code
+     * System.out.println(world.profile(() -> world.run().go()));
+     * }</pre>
+     *
+     * <p>One of 1009 steps is sampled. The runs are the same as without a profile, and the same runs have the same profile.
+     */
+    public Profile profile(Runnable runs) {
+        ask("profile", 1009);
+        List<String> words;
+        try {
+            runs.run();
+        } finally {
+            words = ask("profiled");
+        }
+        List<Profile.Steps> all = new ArrayList<>();
+        for (int i = 0; i + 3 < words.size();) {
+            int calls = i + 4, end = calls + Integer.parseInt(words.get(i + 3));
+            all.add(new Profile.Steps(words.get(i), words.get(i + 1), List.copyOf(words.subList(calls, end)), Long.parseLong(words.get(i + 2))));
+            i = end;
+        }
+        return new Profile(List.copyOf(all));
     }
 
     /**
@@ -639,9 +677,9 @@ public final class World implements AutoCloseable {
     }
 
     void requireHistory() {
-        if (!libraries.isEmpty()) {
+        if (!libraries.isEmpty() || !servers.isEmpty()) {
             throw new IllegalStateException(
-                    "a world with a native library cannot rewind: copy the world (World.copy) and continue from the copy");
+                    "a world with a " + (servers.isEmpty() ? "native library" : "server that the test plays") + " cannot rewind: copy the world (World.copy) and continue from the copy");
         }
         if (!recordsHistory()) {
             throw new IllegalStateException("this world records no history: call world.recordHistory(true) first");
@@ -969,6 +1007,19 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * A server that the test plays, listening on this port of a new machine: the program connects to {@link Server#address},
+     * and the handlers of the {@link Server} reply. A world with one cannot rewind: copy the world and continue from the copy.
+     */
+    public Server server(int port) {
+        return server(port, machine("server"));
+    }
+
+    /** The same on this machine. */
+    public Server server(int port, Machine machine) {
+        return Server.listen(this, machine, port);
+    }
+
+    /**
      * Connects to a server that listens on this port of the world's only machine, with the test as the client. Time stands still
      * meanwhile. Run the world until the server listens first.
      *
@@ -997,6 +1048,7 @@ public final class World implements AutoCloseable {
         copy.left.putAll(left);
         copy.watch = watch == null ? null : watch.copy();
         waiting.forEach((thread, all) -> copy.left.merge(thread, all.size(), Integer::sum));
+        servers.values().forEach(s -> s.follow(copy));
         return copy;
     }
 
@@ -1355,6 +1407,8 @@ public final class World implements AutoCloseable {
             long steps = 0;
             long gone = 0;
             Map<EmulatedThread, Long> byThread = new LinkedHashMap<>();
+            // What single steps brought.
+            List.copyOf(servers.values()).forEach(Server::serve);
             while (true) {
                 long left = time == Long.MAX_VALUE ? time : Math.max(time - gone, 0);
                 String past = numbers(passes.toArray(EmulatedThread[]::new));
@@ -1367,7 +1421,8 @@ public final class World implements AutoCloseable {
                     words.addAll(s.point.words());
                 }
                 List<String> ended = ask("run", words.toArray());
-                Ended.Reason reason = Ended.Reason.valueOf(ended.get(0).toUpperCase(Locale.ROOT));
+                boolean isServed = ended.get(0).equals("scripted");
+                Ended.Reason reason = isServed ? Ended.Reason.LIMIT : Ended.Reason.valueOf(ended.get(0).toUpperCase(Locale.ROOT));
                 steps += Long.parseLong(ended.get(1));
                 gone += Long.parseLong(ended.get(2));
                 int calls = 7 + Integer.parseInt(ended.get(6));
@@ -1384,6 +1439,17 @@ public final class World implements AutoCloseable {
                 passes = passes.stream().filter(t -> !went.contains(t)).toList();
                 Optional<EmulatedThread> thread =
                         Optional.of(ended.get(3)).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(World.this, t));
+                if (isServed) {
+                    Server server = servers.get(thread.orElseThrow().process().id);
+                    if (server == null) {
+                        throw new IllegalStateException(thread.get() + " waits, but no test plays it");
+                    }
+                    server.serve();
+                    if (steps < maxSteps) {
+                        continue;
+                    }
+                    thread = Optional.empty();
+                }
                 if (reason == Ended.Reason.NATIVE_CALL && play(thread.orElseThrow())) {
                     if (steps < maxSteps) {
                         continue;
@@ -1409,7 +1475,9 @@ public final class World implements AutoCloseable {
                 }
                 Optional<Point> point =
                         Optional.of(ended.get(4)).filter(p -> !p.isEmpty()).map(p -> stops.get(Integer.parseInt(p)).point);
-                return new Ended(reason, thread, point, steps, byThread, held, Duration.ofNanos(gone), ended.get(5).lines().toList());
+                Stream<String> owed = reason == Ended.Reason.REACHED ? Stream.of() : servers.values().stream().flatMap(s -> s.diagnostics().stream());
+                List<String> diagnostics = Stream.concat(ended.get(5).lines(), owed).toList();
+                return new Ended(reason, thread, point, steps, byThread, held, Duration.ofNanos(gone), diagnostics);
             }
         }
 

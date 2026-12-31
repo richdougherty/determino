@@ -1,7 +1,7 @@
 //! Virtual threads and continuations.
 
 use crate::support::*;
-use determino::drive::{started, Who};
+use determino::drive::{started, Point, Run, ThreadState, Value, Who};
 use determino::memory::Memory;
 use determino::world::{Step, World};
 
@@ -25,6 +25,51 @@ fn scoped_values_are_found_on_the_stack_and_in_each_threads_own_cache() {
     let mut w = with_previews("Scoped");
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Scoped.expected"));
+}
+
+/// `getState` of real JVMs, HotSpot's and OpenJ9's 21 and 25, says the same.
+#[test]
+fn the_virtual_threads_of_a_process_are_told_with_their_states_and_calls_wherever_their_frames_are() {
+    let mut open_j9 = from_the_start(CLASSES, "Virtuals", Memory::plain());
+    open_j9.machines[0].set_jvm("openj9").unwrap();
+    let mut all = vec![(false, java("Virtuals", Memory::plain())), (false, start(open_j9))];
+    for jvm in ["hotspot", "openj9"] {
+        let Some(mut m) = new_25(Memory::plain(), "Virtuals") else { continue };
+        m.set_jvm(jvm).unwrap();
+        all.push((true, start(World { machines: vec![m], ..World::default() })));
+    }
+    for (is_25, mut w) in all {
+        assert_eq!(w.virtual_threads((0, 0)), []);
+        let printed = include_str!("../guests/Virtuals.expected");
+        w.run(&Run { points: vec![(vec![], Point::read("outputs ends TERMINATED").unwrap())], ..Run::default() })
+            .unwrap();
+        assert_eq!(w.console(0), printed);
+        let all = w.virtual_threads((0, 0));
+        let told: String = all.iter().map(|t| format!("{} {}\n", t.name, t.state.name())).collect();
+        // Those that haven't begun or have ended aren't there.
+        assert_eq!(told, printed.lines().take(4).map(|l| format!("{l}\n")).collect::<String>());
+        let called = [("OPENED", "await"), ("", "sleep"), ("MONITOR", "lambda$main$"), ("NOTICE", "wait")];
+        for (t, (on, call)) in all.iter().zip(called) {
+            let calls = w.virtual_thread_calls((0, 0), t.object);
+            assert!(calls.iter().any(|c| c.method.starts_with(call)), "{t:?}");
+            assert!(calls.iter().any(|c| c.class == "Virtuals" && c.line.is_some()), "{t:?}");
+            assert!(calls.iter().all(|c| c.class != "java.util.concurrent.ForkJoinPool"), "{t:?}");
+            let object = match w.static_field((0, 0), &format!("Virtuals.{on}")) {
+                Some(Value::Reference(o)) => Some(w.machines[0].processes[0].place(o as u64)),
+                _ => None,
+            };
+            if on != "OPENED" {
+                assert_eq!(t.on, object, "{t:?}");
+            }
+            // With a monitor, 21 keeps the carrier.
+            assert_eq!(t.carrier.is_some(), !is_25 && matches!(on, "MONITOR" | "NOTICE"), "{t:?}");
+            assert!(t.state != ThreadState::Runnable);
+        }
+        // What it is parked for: the latch's own synchronizer.
+        assert!(all[0].on.as_ref().unwrap().contains("CountDownLatch$Sync"), "{:?}", all[0].on);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.virtual_threads((0, 0)), [], "the JVM has ended");
+    }
 }
 
 /// As in OpenJDK 21, and not in 25: the program hangs, though nothing holds the second up but the first's carrier.

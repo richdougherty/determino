@@ -1,6 +1,7 @@
 package nz.rd.determino.world;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,22 @@ abstract class AbstractProcess {
     /** Returns this process's threads that are not gone. */
     List<EmulatedThread> ownThreads() {
         return world.threads().stream().filter(this::owns).toList();
+    }
+
+    /**
+     * The virtual threads of the JVM that were started and have not ended, oldest first, with those that no carrier runs.
+     * {@code threads()} returns only the platform threads, among them the carriers.
+     */
+    public List<VirtualThread> virtualThreads() {
+        List<String> words = world.ask("virtual threads", id);
+        EmulatedProcess process = new EmulatedProcess(world, id);
+        List<VirtualThread> all = new ArrayList<>();
+        for (int i = 0; i + 4 < words.size(); i += 5) {
+            all.add(new VirtualThread(new EmulatedObject(process, Long.parseLong(words.get(i))), words.get(i + 1),
+                    Thread.State.valueOf(words.get(i + 2)), Optional.of(words.get(i + 3)).filter(o -> !o.isEmpty()),
+                    Optional.of(words.get(i + 4)).filter(t -> !t.isEmpty()).map(t -> new EmulatedThread(world, t))));
+        }
+        return all;
     }
 
     public EmulatedThread main() {
@@ -234,6 +251,59 @@ abstract class AbstractProcess {
             throw new IllegalArgumentException("no static field " + name + ", or its class is not loaded yet");
         }
         return value(found.get(0), found.get(1));
+    }
+
+    /**
+     * Returns the static field {@code Class.field} as it is in memory, and as each thread sees it: what its next load may return, and
+     * which of its own stores no other thread can see yet. They differ with {@code x86}, {@code arm} and {@code power} memory.
+     */
+    public Views views(String staticField) {
+        return views(staticField, 0);
+    }
+
+    /** The same of a field of an object, or of an element of an array: {@code views(array, "3")}. */
+    public Views views(EmulatedObject object, String part) {
+        return views(part, object.address());
+    }
+
+    private Views views(String name, long object) {
+        List<String> found = world.ask("views", id, name, object);
+        if (found.isEmpty()) {
+            throw new IllegalArgumentException("no field or element " + name + ", or its class is not loaded yet");
+        }
+        return viewsIn(found);
+    }
+
+    /**
+     * Returns the views of every field and element that the threads may see differently now, by address: a thread has a store to it
+     * that others cannot see yet, or may still load an older value. Always empty with {@code plain} memory.
+     */
+    public List<Views> pendingViews() {
+        List<String> words = world.ask("pending views", id);
+        List<Views> all = new ArrayList<>();
+        for (int i = 0; i < words.size();) {
+            int end = i + 1 + Integer.parseInt(words.get(i));
+            all.add(viewsIn(words.subList(i + 1, end)));
+            i = end;
+        }
+        return all;
+    }
+
+    private Views viewsIn(List<String> words) {
+        List<Views.View> threads = new ArrayList<>();
+        for (int i = 5; i < words.size();) {
+            int loads = Integer.parseInt(words.get(i + 1)), stores = Integer.parseInt(words.get(i + 2));
+            List<Object> values = new ArrayList<>();
+            for (int v = i + 3; v < i + 3 + 2 * (loads + stores); v += 2) {
+                values.add(words.get(v).isEmpty() ? Views.UNKNOWN : value(words.get(v), words.get(v + 1)));
+            }
+            threads.add(new Views.View(new EmulatedThread(world, words.get(i)),
+                    Collections.unmodifiableList(values.subList(0, loads)),
+                    Collections.unmodifiableList(values.subList(loads, loads + stores))));
+            i += 3 + 2 * (loads + stores);
+        }
+        return new Views(words.get(0), Long.parseLong(words.get(1)), Boolean.parseBoolean(words.get(2)),
+                value(words.get(3), words.get(4)), List.copyOf(threads));
     }
 
     /** Returns the address of the static field {@code Class.field}, for {@link World#lastWriter}. */

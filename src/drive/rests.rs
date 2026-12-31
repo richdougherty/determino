@@ -20,6 +20,16 @@ pub enum ThreadState {
 pub(super) const BLOCKED: i64 = 0x400;
 
 impl ThreadState {
+    /// Of JVMTI's bits.
+    pub(super) fn of(status: i64) -> Self {
+        match status {
+            s if s & BLOCKED != 0 => ThreadState::Blocked,
+            s if s & 0x20 != 0 => ThreadState::TimedWaiting,
+            s if s & 0x10 != 0 => ThreadState::Waiting,
+            _ => ThreadState::Runnable,
+        }
+    }
+
     /// As `Thread.State` writes it: `TIMED_WAITING`.
     pub fn name(self) -> &'static str {
         match self {
@@ -98,12 +108,7 @@ impl World {
         for (m, machine) in (0..).zip(&self.machines) {
             for (p, process) in (0..).zip(&machine.processes) {
                 for (t, status, what, owner) in process.threads_waits() {
-                    let state = match status {
-                        s if s & BLOCKED != 0 => ThreadState::Blocked,
-                        s if s & 0x20 != 0 => ThreadState::TimedWaiting,
-                        s if s & 0x10 != 0 => ThreadState::Waiting,
-                        _ => ThreadState::Runnable,
-                    };
+                    let state = ThreadState::of(status);
                     let on = (what != 0).then(|| process.place(what as u64));
                     all.push(Waits { who: (m, p, t), state, on, owner: owner.map(|o| (m, p, o)) });
                 }

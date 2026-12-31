@@ -476,6 +476,31 @@ public final class EmulatedThread {
         world.step("wake " + number);
     }
 
+    /** How many of the thread's stores are not in memory yet. */
+    public int pendingStores() {
+        return Integer.parseInt(world.ask("pending stores", number).get(0));
+    }
+
+    /**
+     * On Linux, performs the next {@code count} bytes of the file read or write the thread stands before and pauses in the middle, so
+     * others see what has been written so far. If that cannot happen, {@link NotReachedException}: there are no more than
+     * {@code count} bytes, or an extending file would not end on a page boundary.
+     */
+    public EmulatedThread stepIo(int count) {
+        if (!world.truth("step", "partly " + number + "/" + count)) {
+            throw new NotReachedException(this + " cannot perform " + count + " bytes of " + nextStep());
+        }
+        return this;
+    }
+
+    /**
+     * What the system call that the thread stands before changes on the disk, or empty if it is none that does. Its number is 1.
+     */
+    public Optional<Syscall> fileSyscall() {
+        List<String> words = world.ask("file syscall", number);
+        return words.isEmpty() ? Optional.empty() : Optional.of(Syscall.of(world, 1, words));
+    }
+
     /** Performs the read or write the thread stands before, but transfers at most this many bytes, as systems may do. */
     public void shortIo(int count) {
         world.step("short " + number + "/" + count);

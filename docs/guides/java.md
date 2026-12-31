@@ -1,6 +1,6 @@
 # Write tests in Java
 
-Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. `views`, profiles, `kept` and the played server (`Server`, `attach`, `Replayed`) are in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
+Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. `kept`, `attach`, `Replayed`, and `each_split` are in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
 
 ## Write a test
 
@@ -140,9 +140,14 @@ The table below maps Python calls to their Java equivalents:
 | `jvm.compile("Main.run", place=1)` | `jvm.compile("Main.run", "place=1")` |
 | `jvm.java("Other", arguments=["a"])`, `process.kill()` | `jvm.java("Other").arguments("a").start()`, `process.kill()` |
 | `client = world.connect_client(7000)`, `client.request(b"PIN 1\n")`, `client.ended` | `client = world.connectClient(7000)`, `client.request("PIN 1\n")`, `client.ended()` |
+| `server = determino.Server(world, 7000)`, `server.on_data = lambda c, data: c.send(b"OK\n")` | `server = world.server(7000).onData((c, data) -> c.send("OK\n"))` |
+| `c.holding = True`, `c.release()`, `c.log` | `c.hold(true)`, `c.release()`, `c.log()` |
+| `server.each_dropped_reply(outcome, close=True)` | `server.eachDroppedReply(outcome, true, reply -> true)` |
+| `c.unread`, then `c.unread = c.unread[4:]` | `c.unread()`, then `c.consume(4)` |
 | `client.on(copy)`, `client.each_exchange([b"a\n", b"b\n"], depth=2)` | `client.on(copy)`, `client.eachExchange(List.of("a\n", "b\n"), 2)`: an `Exchanges` |
 | `p = jvm.scripted_process("backup")`, `f = p.open("/tmp/x", "w")` | `p = jvm.scriptedProcess("backup")`, `f = p.act(Act.open("/tmp/x", "w"))` |
 | `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
+| `jvm.virtual_threads` | `jvm.virtualThreads()` |
 | `world.copy()` | `world.copy()`; close each |
 | `world.run(hold=["pool-*"])` | `world.run().hold("pool-*").go()`; a name without `*`, `?`, or `[...]` that no live thread has throws `IllegalArgumentException`, which lists the names |
 | `world.run(hold_at=p)`, `ended.held` | `world.run().holdAt(p).go()`, `ended.held()` |
@@ -167,6 +172,11 @@ The table below maps Python calls to their Java equivalents:
 | `world.each_spurious_wakeup(outcome, package="org.example")` | `world.eachSpuriousWakeup(outcome, "org.example", 100)`, or without the last two: an `AlteredHits` |
 | `late = thread.detach_call(True)` | `late = thread.detachCall(true)` |
 | `world.each_clock_shift(-3600, outcome)` | `world.eachClockShift(Duration.ofHours(-1), outcome)`: an `AlteredHits` |
+| `thread.step_io(5)`, `thread.pending_stores`, `thread.file_syscall` | `thread.stepIo(5)`, `thread.pendingStores()`, `thread.fileSyscall()`: an `Optional` with a `Syscall` |
+| `machine.clock`, `machine.disk_latency`, `machine.flush_stores()` | `machine.clock()`: a `ClockState`, `machine.diskLatency()`, `machine.flushStores()` |
+| `world.network_summary()` | `world.networkSummary()`: a `NetworkSummary` |
+| `with world.profile() as p: world.run()` | `Profile p = world.profile(() -> world.run().go())` |
+| `jvm.views("Box.ready")`, `jvm.pending_views()` | `jvm.views("Box.ready")`, `jvm.pendingViews()`: `Views` records |
 | `print(world.timeline())` | `System.out.println(world.timeline())`; `timeline().threads()` has the states of each thread |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()`, `world.races_report()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records, `world.racesReport()` |

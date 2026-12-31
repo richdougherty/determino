@@ -72,6 +72,8 @@ pub enum First {
     Volatile,
     /// Bytes of a new array, or of a new String (from where it begins) with its text.
     Fill { at: i64, bytes: Vec<u8>, text: Option<String> },
+    /// This object goes into a static of `String`: see [`Jvm::tells_of_wide_texts`].
+    TellOfWide { at: u64, flag: i64 },
     /// Stores all of these at once.
     Put { at: u64, bytes: Vec<u8> },
     /// Bytes to be stored, so many at once, one after the other: the last comes first here.
@@ -476,6 +478,9 @@ impl Thread {
                 return Ok(Request::Write { fd: *fd, bytes: Bytes::Own(text.clone().into_bytes()), at: None })
             }
             Some(First::Fill { at, bytes, .. }) => return Ok(Request::Fill { at: *at as u64, bytes: bytes.clone() }),
+            Some(First::TellOfWide { at, flag }) => {
+                return Ok(Request::Fill { at: *at, bytes: (*flag as u32).to_le_bytes().to_vec() })
+            }
             Some(First::Put { at, bytes }) => return Ok(Request::Put { at: *at, bytes: bytes.clone() }),
             Some(First::Stores { at, bytes, size, .. }) => {
                 let (address, known) = Default::default();
@@ -971,6 +976,19 @@ impl Thread {
         // The JVM's own texts always have room: what it says when there is none is one of them.
         if jvm.methods[self.frame().method as usize].member.is_some() {
             jvm.room(64 + 2 * text.len() as u64)?;
+        }
+        match jvm.tells_of_wide_texts(text) {
+            Ok(None) => {}
+            Ok(Some((at, flag))) => {
+                self.first = Some(First::TellOfWide { at, flag });
+                self.frame().at -= 1;
+                return Ok(None);
+            }
+            Err(class) => {
+                self.load(class);
+                self.frame().at -= 1;
+                return Ok(None);
+            }
         }
         match jvm.new_text(text)? {
             Ok((at, bytes)) => self.first = Some(First::Fill { at, bytes, text: Some(text.into()) }),
@@ -1686,6 +1704,10 @@ impl Thread {
                 if let Some(text) = text {
                     jvm.interned.entry(text).or_insert(at);
                 }
+                return Ok(());
+            }
+            Some(First::TellOfWide { .. }) => {
+                jvm.knows_of_wide_texts = true;
                 return Ok(());
             }
             Some(First::Put { .. }) => return Ok(()),

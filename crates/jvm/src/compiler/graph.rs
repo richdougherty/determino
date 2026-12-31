@@ -10,6 +10,7 @@ use crate::compiler::flow::{Tree, B};
 use crate::compiler::handles::{ahead, is_for_compilers, is_target};
 use crate::compiler::j9;
 use crate::compiler::leaf::is_leaf;
+use crate::compiler::packed::{packed, Packed};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::compiled::{live, next};
@@ -256,7 +257,7 @@ enum Mark {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Var {
+pub(super) enum Var {
     Local(usize, u32),
     Stack(usize, usize),
     State(Slice),
@@ -271,6 +272,8 @@ struct Piece {
     next: Vec<(u32, usize)>,
     /// If it has the test of a loop whose turns come in groups.
     group: Option<Group>,
+    /// Of a group that vectors make: all that its accesses ask was asked ahead of it.
+    packed: bool,
 }
 
 /// What the test of a turn is in a group of turns of a counted loop.
@@ -317,6 +320,8 @@ pub(crate) struct Graph<'m> {
     pub vectors: BTreeSet<(usize, u32)>,
     /// And those that were chosen not to be.
     pub alone: BTreeSet<(usize, u32)>,
+    /// By a loop's test, what it becomes. Of OpenJ9's compiler only.
+    packed: BTreeMap<(usize, u32), Packed>,
     /// Of each branch the way that it is never thought to go, and of each index whether what throws for a wrong one is
     /// compiled as well. That is chosen once for all copies of an instruction, as C2 goes by what it knows of the bytecode.
     nevers: BTreeMap<(usize, u32), usize>,
@@ -462,6 +467,7 @@ impl<'m> Graph<'m> {
                 whole: BTreeSet::new(),
                 vectors: BTreeSet::new(),
                 alone: BTreeSet::new(),
+                packed: BTreeMap::new(),
                 nevers: BTreeMap::new(),
                 sites: BTreeSet::new(),
                 throws: BTreeMap::new(),
@@ -651,7 +657,7 @@ impl<'m> Graph<'m> {
         self.blocks.len() - 1
     }
 
-    fn after(&mut self, b: B) -> B {
+    pub(super) fn after(&mut self, b: B) -> B {
         let new = self.block();
         self.blocks[new].before.push(b);
         new
@@ -694,7 +700,7 @@ impl<'m> Graph<'m> {
         self.defs.insert((b, v), n);
     }
 
-    fn read(&mut self, b: B, v: Var) -> N {
+    pub(super) fn read(&mut self, b: B, v: Var) -> N {
         if let Some(n) = self.defs.get(&(b, v)) {
             return *n;
         }
@@ -926,8 +932,12 @@ impl<'m> Graph<'m> {
         let name = jvm.methods[self.parts[part].method as usize].name.clone();
         let code = self.parts[part].code.clone();
         let mut pieces = pieces(jvm, &code, entry);
-        let turns =
-            turns(&mut pieces, &code, draw, &name, self.by_statements, |i| part == 0 && self.again.contains(&i))?;
+        let is_call = |i| part == 0 && self.again.contains(&i);
+        let (turns, packed) = turns(&mut pieces, &code, draw, &name, self.by_statements, is_call)?;
+        for (at, of) in packed {
+            self.vectors.extend(of.accesses.iter().map(|i| (part, *i)));
+            self.packed.insert((part, at), of);
+        }
         let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
         let tree = Tree::of(&next)?;
         let mut left = vec![0; pieces.len()];
@@ -1125,8 +1135,11 @@ impl<'m> Graph<'m> {
                 }
                 Ins::GetElement(e) => {
                     let of = last!(2);
-                    let mut guards = self.not_null(&mut b, &of, at, depth);
-                    b = self.index(b, draw, &of, at, depth, || named(jvm));
+                    let mut guards = vec![];
+                    if !piece.packed {
+                        guards = self.not_null(&mut b, &of, at, depth);
+                        b = self.index(b, draw, &of, at, depth, || named(jvm));
+                    }
                     guards.push(b);
                     depth -= 2;
                     let n = self.load(jvm, b, ins, of, guards, at, 0)?;
@@ -1150,8 +1163,10 @@ impl<'m> Graph<'m> {
                 }
                 Ins::PutElement(e) => {
                     let of = last!(3 + e.wide());
-                    self.not_null(&mut b, &of, at, depth);
-                    b = self.index(b, draw, &of, at, depth, || named(jvm));
+                    if !piece.packed {
+                        self.not_null(&mut b, &of, at, depth);
+                        b = self.index(b, draw, &of, at, depth, || named(jvm));
+                    }
                     if matches!(e, Element::Reference | Element::Any) {
                         b = self.check_or_throw(b, Check::Takes, vec![of[0], of[2]], at, depth, 3);
                     }
@@ -1426,6 +1441,11 @@ impl<'m> Graph<'m> {
                         (self.blocks[on.0].end, self.blocks[on.0].at) = (end, at);
                         on.0 = yes;
                         out.push((no, REST, depth - n));
+                        if let (true, Some(of)) = (piece.packed, self.packed.get(&at).cloned()) {
+                            let (on, to) = (yes, c.on);
+                            let on = self.packs(on, part, at, &of, c, |no| out.push((no, REST, depth - n)));
+                            out.iter_mut().find(|o| o.1 == to).expect("the way on").0 = on;
+                        }
                     }
                     return Ok(out);
                 }
@@ -2095,13 +2115,15 @@ fn pieces(jvm: &Jvm, code: &[Ins], entry: u32) -> Vec<Piece> {
                 all.push((n, from.iter().position(|f| *f == n).expect("a piece begins there")));
             }
         }
-        Piece { from: f, to, next: all, group: None }
+        Piece { from: f, to, next: all, group: None, packed: false }
     };
     from.iter().map(|f| piece(*f)).collect()
 }
 
-/// What is done with the loops as such. Gives whether there is a poll on the way back, by its last instruction and the
-/// loop's first.
+/// Whether there is a poll on the way back of a loop, by its last instruction and the loop's first.
+type Polls = BTreeMap<(u32, u32), bool>;
+
+/// What is done with the loops as such. Gives the polls too, and by a loop's test what vectors make of it.
 fn turns(
     pieces: &mut Vec<Piece>,
     code: &[Ins],
@@ -2109,11 +2131,11 @@ fn turns(
     name: &str,
     by_statements: bool,
     is_call: impl Fn(u32) -> bool,
-) -> Result<BTreeMap<(u32, u32), bool>, Stop> {
+) -> Result<(Polls, BTreeMap<u32, Packed>), Stop> {
     let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
     let mut loops = Tree::of(&next)?.loops;
     loops.sort_by_key(|l| (l.1.len(), l.0));
-    let mut polls = BTreeMap::new();
+    let (mut polls, mut packed) = (BTreeMap::new(), BTreeMap::new());
     for i in 0..loops.len() {
         let (first, all) = loops[i].clone();
         let from = pieces[first].from;
@@ -2146,12 +2168,20 @@ fn turns(
         }
         if let (5.., Some(step)) = (way, step) {
             let turns = [2, 4, 8][way - 5];
+            // OpenJ9 has no vectors in a loop with a poll, nor for some of its accesses only.
+            let is_one = by_statements && !poll;
+            let of = is_one.then(|| packed_of(pieces, code, first, &all, step, turns)).flatten();
+            let is_packed = of.is_some() && draw.pick(About::Vector, 2, what) == 1;
+            if let (Some(of), true) = (of, is_packed) {
+                packed.insert(pieces[first].to - 1, of);
+            }
             let was = pieces.len();
             let copies: Vec<BTreeMap<usize, usize>> =
                 (0..turns).map(|t| all.iter().copied().zip(was + t * all.len()..).collect()).collect();
             for (t, copy) in copies.iter().enumerate() {
                 for p in &all {
                     let mut piece = pieces[*p].clone();
+                    piece.packed = is_packed;
                     for (_, n) in &mut piece.next {
                         *n = if *n == first {
                             copies[(t + 1) % turns][&first]
@@ -2216,11 +2246,40 @@ fn turns(
             }
         }
     }
-    Ok(polls)
+    Ok((polls, packed))
 }
 
 /// Stands for the instruction where the turns that are left over of a group go on.
 const REST: u32 = u32::MAX;
+
+/// What vectors make of the loop, if its turns go straight from the test to the way back.
+fn packed_of(
+    pieces: &[Piece],
+    code: &[Ins],
+    first: usize,
+    all: &BTreeSet<usize>,
+    step: Counted,
+    turns: usize,
+) -> Option<Packed> {
+    let asks = |i: u32| {
+        matches!(
+            code[i as usize],
+            Ins::Local(_) | Ins::Const(_) | Ins::Length | Ins::Do(..) | Ins::If(..) | Ins::IfTwo(..)
+        )
+    };
+    if step.by != 1 || !(pieces[first].from..pieces[first].to).all(asks) {
+        return None;
+    }
+    let mut p = pieces[first].next.iter().find(|n| n.0 == step.on)?.1;
+    let (mut turn, mut count) = (vec![], 1);
+    while p != first {
+        turn.extend(pieces[p].from..pieces[p].to);
+        count += 1;
+        let [next] = pieces[p].next[..] else { return None };
+        p = next.1;
+    }
+    (count == all.len()).then(|| packed(code, &turn, step.local, turns)).flatten()
+}
 
 /// Which piece of the loop this is a copy of; itself if it is none.
 fn back(copies: &[BTreeMap<usize, usize>], p: usize) -> usize {
@@ -2249,10 +2308,10 @@ fn begins_with(pieces: &mut [Piece], loops: &mut [(usize, BTreeSet<usize>)], fir
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Counted {
-    local: u16,
+pub(super) struct Counted {
+    pub local: u16,
     /// In a turn; in a group's test, in all but one of its turns.
-    by: i64,
+    pub by: i64,
     /// What the test asks of the local for a turn, and where that begins.
     how: If,
     on: u32,

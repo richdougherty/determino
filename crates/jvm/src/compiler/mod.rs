@@ -15,6 +15,7 @@ mod handles;
 mod j9;
 mod joins;
 mod leaf;
+mod packed;
 mod quick;
 mod regions;
 pub(crate) mod rewrite;
@@ -343,13 +344,11 @@ impl Writer<'_> {
                 }
             }
         }
-        // By statements the stores stay in their order, no load goes up past one, and none past a lock's exit.
-        for &n in left.iter().filter(|_| g.by_statements) {
-            let stay = |m: &&N| **m < n && matches!(g.nodes[**m].op, Op::Store(..) | Op::Free);
-            needs.get_mut(&n).expect("it acts here").extend(left.iter().filter(stay));
-        }
         let mut others = needs.clone();
-        self.without_other_elements(&left, &mut others);
+        if g.by_statements {
+            self.in_statements(&left, &[], &mut needs);
+        }
+        self.without_other_elements(b, &left, &mut others);
         for (n, all) in values {
             needs.get_mut(&n).expect("it acts here").extend(&all);
             others.get_mut(&n).expect("it acts here").extend(&all);
@@ -357,6 +356,9 @@ impl Writer<'_> {
         let vectors = self.vectors(&left, &others);
         if !vectors.is_empty() {
             needs = others;
+            if g.by_statements {
+                self.in_statements(&left, &vectors, &mut needs);
+            }
         }
         let barrier = self.barrier_of_new(jvm, b);
         if barrier.is_some() {
@@ -407,6 +409,19 @@ impl Writer<'_> {
         }
     }
 
+    /// By statements the stores stay in their order, no load goes up past one, and none past a lock's exit. A vector is where
+    /// the first of its accesses was.
+    fn in_statements(&self, left: &[N], vectors: &[Vec<N>], needs: &mut BTreeMap<N, BTreeSet<N>>) {
+        let first = |n: N| vectors.iter().find(|v| v.contains(&n)).map_or(n, |v| *v.iter().min().expect("two or more"));
+        let first: BTreeMap<N, N> = left.iter().map(|n| (*n, first(*n))).collect();
+        let stays: Vec<N> =
+            left.iter().copied().filter(|n| matches!(self.g.nodes[*n].op, Op::Store(..) | Op::Free)).collect();
+        for &n in left {
+            let before = stays.iter().filter(|m| first[*m] < first[&n]);
+            needs.get_mut(&n).expect("it acts here").extend(before);
+        }
+    }
+
     /// Where the block before has made an object that other threads can come by, C2 has a barrier of stores behind the
     /// allocation, which the stores of the object's making are part of. On x86 that is nothing. There is none if the
     /// constructor ends in one of its own. Simple: any such constructor in the method counts, and an object that is only
@@ -449,7 +464,8 @@ impl Writer<'_> {
         // An access has no check of its own to choose about if another's stands for it. Then it goes as those of its array do.
         let is_chosen = |n: &N| g.vectors.contains(&g.nodes[*n].at);
         let arrays: BTreeSet<N> = accesses().filter(is_chosen).map(|n| g.nodes[n].of[0]).collect();
-        let goes_along = |n: &N| arrays.contains(&g.nodes[*n].of[0]) && !g.alone.contains(&g.nodes[*n].at);
+        let goes_along =
+            |n: &N| !g.by_statements && arrays.contains(&g.nodes[*n].of[0]) && !g.alone.contains(&g.nodes[*n].at);
         for n in accesses().filter(|n| is_chosen(n) || goes_along(n)) {
             all.entry((g.nodes[n].at, g.nodes[n].of[0])).or_default().push(n);
         }
@@ -469,6 +485,12 @@ impl Writer<'_> {
             // C2 packs only numbers: a reference has barriers of its own to go through.
             let is_number = !matches!(each, Element::Reference | Element::Any);
             let fits = is_number && v.len().is_power_of_two() && (8..=64).contains(&bytes) && v.len() > 1;
+            if g.by_statements {
+                let elements = packed::elements(each.size() as u64);
+                let is_whole = |c: &&[(i32, N)]| c.len() == elements && c.windows(2).all(|p| p[0].0 + 1 == p[1].0);
+                vectors.extend(places.chunks(elements).filter(is_whole).map(|c| c.iter().map(|p| p.1).collect()));
+                continue;
+            }
             if fits && places.windows(2).all(|p| p[0].0 + 1 == p[1].0) {
                 v = places.into_iter().map(|p| p.1).collect();
                 vectors.push(v);
@@ -476,6 +498,11 @@ impl Writer<'_> {
         }
         // One goes after the other if there is a way at all. If not, the last isn't one.
         loop {
+            let mut ordered = None;
+            if g.by_statements && !vectors.is_empty() {
+                self.in_statements(left, &vectors, ordered.insert(needs.clone()));
+            }
+            let needs = ordered.as_ref().unwrap_or(needs);
             let mut units: Vec<Vec<N>> =
                 left.iter().filter(|n| !vectors.iter().any(|v| v.contains(n))).map(|n| vec![*n]).collect();
             units.extend(vectors.iter().cloned());
@@ -492,10 +519,13 @@ impl Writer<'_> {
     }
 
     /// What each needs if two accesses to different elements of an array don't hold each other.
-    fn without_other_elements(&self, left: &[N], needs: &mut BTreeMap<N, BTreeSet<N>>) {
+    fn without_other_elements(&self, b: B, left: &[N], needs: &mut BTreeMap<N, BTreeSet<N>>) {
         let g = self.g;
         let here: BTreeSet<N> = left.iter().copied().collect();
         let of_array = |n: N| of_array(g, n);
+        let are_apart =
+            |n: N, m: N| g.by_statements && g.are_asked_apart(&self.placed.tree, b, g.nodes[n].of[0], g.nodes[m].of[0]);
+        let are_others = |n: N, m: N| g.are_others(n, m) || are_apart(n, m);
         // By `Unsafe` it may be any of the elements.
         let may_be_any = |n: N| {
             matches!(
@@ -516,7 +546,7 @@ impl Writer<'_> {
             for &(mut state) in states {
                 loop {
                     let slice = of_array(state).filter(|_| here.contains(&state));
-                    let holds = |m: N| of_array(n).is_none() || !g.are_others(n, m);
+                    let holds = |m: N| of_array(n).is_none() || !are_others(n, m);
                     let all = needs.get_mut(&n).expect("it acts here");
                     if writes {
                         let reads = self.placed.users.get(&state).into_iter().flatten().filter_map(|u| match u {
@@ -549,7 +579,7 @@ impl Writer<'_> {
         }
         // A load no longer comes before a store of another element.
         for &n in left.iter().filter(|n| matches!(g.nodes[**n].op, Op::Store(..)) && of_array(**n).is_some()) {
-            let is_other = |m: &N| of_array(*m) == of_array(n) && g.are_others(n, *m) && !g.nodes[n].of.contains(m);
+            let is_other = |m: &N| of_array(*m) == of_array(n) && are_others(n, *m) && !g.nodes[n].of.contains(m);
             needs.get_mut(&n).expect("it acts here").retain(|m| !is_other(m));
         }
     }

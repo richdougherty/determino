@@ -4,6 +4,7 @@
 use determino::compiler::graph::{About, Choice};
 use determino::drive::change::Given;
 use determino::drive::history::History;
+use determino::drive::profile::Profile;
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
 use determino::drive::{Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value};
 use determino::guest::scripted::{Call, CallResult};
@@ -25,6 +26,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// The worlds by their numbers: a number that Java kept too long finds none, and nothing else goes wrong.
 /// Each by its number. A number is never given twice: whoever still has a closed world's is told so.
 static WORLDS: Mutex<BTreeMap<i64, Arc<Mutex<History>>>> = Mutex::new(BTreeMap::new());
+
+/// Those of the worlds whose runs are profiled.
+static PROFILES: Mutex<BTreeMap<i64, Profile>> = Mutex::new(BTreeMap::new());
 static MADE: AtomicI64 = AtomicI64::new(0);
 /// Reading a JDK takes a moment, so each is read once.
 static JDKS: Mutex<Option<HashMap<String, Image>>> = Mutex::new(None);
@@ -109,6 +113,19 @@ fn value_words(v: Value) -> [String; 2] {
         Value::Reference(r) => ("reference", r.to_string()),
     };
     [kind.into(), v]
+}
+
+/// Its name, address, whether it is volatile, and what is in memory; then of each thread how many values it may load and how many
+/// stores it has on their way, and these: without a kind if it isn't known.
+fn views_words(v: determino::drive::views::Views) -> Vec<String> {
+    let mut words = vec![v.name, v.address.to_string(), v.is_volatile.to_string()];
+    words.extend(value_words(v.in_memory));
+    for t in v.threads {
+        words.extend([thread_id(t.who), t.may_load.len().to_string(), t.on_its_way.len().to_string()]);
+        let all = t.may_load.into_iter().map(Some).chain(t.on_its_way);
+        words.extend(all.flat_map(|v| v.map_or(Default::default(), value_words)));
+    }
+    words
 }
 
 /// As text whose characters are the bytes.
@@ -283,7 +300,7 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
     Ok(vec![format!("{m}/{p}")])
 }
 
-fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
+fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result<Vec<String>, Failure> {
     let [hold, hold_named, only, turn, most, time, arrives, disk, chaos, past, fails, fault, points @ ..] = words
     else {
         return Err("how to run".into());
@@ -310,14 +327,15 @@ fn run(w: &mut History, words: &[&str]) -> Result<Vec<String>, Failure> {
         fails: if fails.is_empty() { None } else { Some((number(fails)?, fault.parse()?)) },
     };
     let mut told = Told::default();
-    let (ended, n) = w.run_told(&run, None, &mut told)?;
+    let (ended, n) = w.run_told(&run, profile, &mut told)?;
     let (reason, who, point) = match ended {
         Ended::At(who, i) => ("reached", thread_id(who), i.to_string()),
         Ended::Rests => ("idle", String::new(), String::new()),
         Ended::Blocked => ("blocked", String::new(), String::new()),
         Ended::Native(who) => ("native_call", thread_id(who), String::new()),
-        // Nothing interrupts one from Java, and no process waits there for a script.
-        Ended::Long | Ended::Interrupted | Ended::Scripted(_) => ("limit", String::new(), String::new()),
+        Ended::Scripted(who) => ("scripted", thread_id(who), String::new()),
+        // Nothing interrupts one from Java.
+        Ended::Long | Ended::Interrupted => ("limit", String::new(), String::new()),
     };
     let spinning = if ended == Ended::Long { w.spinning(&run, &told) } else { vec![] };
     let calls: Vec<String> = std::mem::take(&mut told.calls).into_iter().flat_map(call_words).collect();
@@ -419,6 +437,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
     match (what, words) {
         ("close", _) => {
             locked(&WORLDS).remove(&world);
+            locked(&PROFILES).remove(&world);
             return Ok(vec![]);
         }
         // Not both locked at once: two threads could each hold one.
@@ -739,13 +758,71 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("can go", [t]) => truth(w.can_go(who(t)?)?),
         ("name", [t]) => w.thread_name(who(t)?).into_iter().collect(),
         ("calls", [t]) => w.calls(who(t)?).into_iter().flat_map(call).collect(),
+        // Of each virtual thread: its object, name, state, what it waits for, and its carrier.
+        ("virtual threads", [p]) => {
+            let words = |t: determino::drive::VirtualThread| {
+                let carrier = t.carrier.map_or(String::new(), thread_id);
+                [t.object.to_string(), t.name, t.state.name().into(), t.on.unwrap_or_default(), carrier]
+            };
+            w.virtual_threads(of_process(w, p)?).into_iter().flat_map(words).collect()
+        }
+        ("virtual thread calls", [p, at]) => {
+            w.virtual_thread_calls(of_process(w, p)?, number(at)?).into_iter().flat_map(call).collect()
+        }
         ("thing", [p, at]) => w.heap_object(of_process(w, p)?, number(at)?).map(thing).unwrap_or_default(),
         ("static", [p, name]) => {
             w.static_field(of_process(w, p)?, name).map(|v| value_words(v).to_vec()).unwrap_or_default()
         }
+        ("clock", [m]) => {
+            let m: u32 = number(m)?;
+            w.machines.get(m as usize).ok_or("no such machine")?;
+            let c = w.clock(m);
+            [
+                c.cycles.into(),
+                c.hertz.into(),
+                c.cycles_per_step.into(),
+                i128::from(c.monotonic),
+                i128::from(c.wall_clock),
+            ]
+            .map(|n: i128| n.to_string())
+            .into()
+        }
+        ("disk latency", [m]) => {
+            let machine = w.machines.get(number::<usize>(m)?).ok_or("no such machine")?;
+            vec![machine.disk_latency.to_string()]
+        }
+        ("pending stores", [t]) => vec![w.pending_store_count(who(t)?).to_string()],
+        ("views", [p, name, object]) => {
+            let (of, object) = (of_process(w, p)?, number(object)?);
+            let at = if object == 0 { w.address_of_static(of, name) } else { w.address_in(of, object, name) };
+            at.and_then(|at| w.views(of, at)).map_or(vec![], views_words)
+        }
+        // Of each its number of words first.
+        ("pending views", [p]) => {
+            let all = w.pending_views(of_process(w, p)?).into_iter().map(views_words);
+            all.flat_map(|v| std::iter::once(v.len().to_string()).chain(v)).collect()
+        }
         ("in", [t, method]) => truth(w.is_in(who(t)?, method)),
         ("at", [t, words @ ..]) => truth(w.is_at(who(t)?, &[Point::parse(words)?])?.is_some()),
-        ("run", _) => run(w, words)?,
+        ("run", _) => {
+            let mut profile = locked(&PROFILES).remove(&world);
+            let ended = run(w, words, profile.as_mut());
+            profile.into_iter().for_each(|p| drop(locked(&PROFILES).insert(world, p)));
+            ended?
+        }
+        // From now on, one of so many steps is taken for all.
+        ("profile", [every]) => {
+            locked(&PROFILES).insert(world, Profile::new(number(every)?));
+            vec![]
+        }
+        // It ends. Of the same steps in the same calls: the thread, the kind, how many, and how many calls, and these.
+        ("profiled", _) => {
+            let words = |s: determino::drive::profile::Steps| {
+                [s.thread, s.kind.into(), s.steps.to_string(), s.calls.len().to_string()].into_iter().chain(s.calls)
+            };
+            let all = locked(&PROFILES).remove(&world);
+            all.iter().flat_map(|p| p.steps()).flat_map(words).collect()
+        }
         ("touches", [t, most, points @ ..]) => touches(w, who(t)?, number(most)?, points)?,
         // Of each read or write of a connection: the thread, the step, both in words, whether it wrote, the socket's
         // own address and the other end's, and the bytes.
@@ -760,6 +837,21 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
                 [who, step, shown, sent, t.local.to_string(), remote, as_text(&t.bytes)]
             };
             w.traffic().into_iter().flat_map(words).collect()
+        }
+        // In words, how many flows, and each; then each datagram.
+        ("network summary", _) => {
+            let all = w.network_summary()?;
+            let mut words = vec![all.to_string(), all.flows.len().to_string()];
+            for f in &all.flows {
+                words.extend([f.sender.to_string(), f.receiver.to_string()]);
+                words.extend([f.written, f.read, f.unread, f.in_flight, f.dropped].map(|n| n.to_string()));
+            }
+            for d in &all.datagrams {
+                words.extend([d.sender.to_string(), d.receiver.to_string(), as_text(&d.data)]);
+                words.extend([d.sent, d.failed, d.received, d.pending].map(|n| n.to_string()));
+                words.push(d.is_undelivered().to_string());
+            }
+            words
         }
         ("file syscall", [t]) => w.file_syscall(who(t)?)?.map_or(vec![], |c| call_words(c).into()),
         ("can fail", [t, what]) => truth(w.run_until_failable(who(t)?, what.parse()?)?.0),
@@ -884,6 +976,17 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("answer", [p]) => {
             let (m, p) = of_process(w, p)?;
             result_words(w.machines[m as usize].scripted(p).and_then(|t| t.result()))
+        }
+        // Between its calls it waits for what this watcher has to tell.
+        ("waits on", [p, watcher]) => {
+            let (m, p) = of_process(w, p)?;
+            w.scripted_waits(m, p, Some(number(watcher)?))?;
+            vec![]
+        }
+        // What woke it is taken, and it waits again.
+        ("woken", [p]) => {
+            let (m, p) = of_process(w, p)?;
+            truth(w.scripted_woken(m, p).is_some())
         }
         ("processes", [m]) => vec![w.machines[of_machine(w, m)? as usize].processes.len().to_string()],
         ("java on", [m, words @ ..]) => {

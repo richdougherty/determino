@@ -15,7 +15,7 @@ from ._errors import NotReached
 from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTransfers, each_failed_syscall,
                       each_short_io)
 from ._machine import Machine, environment_lines, strings
-from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
+from ._network import InFlight, NetworkSummary, Sockets, SocketState
 from ._altered import AlteredHit, AlteredHits, each_altered_hit
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit, Sweep, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
 from ._happens_before import HappensBeforeChain, happens_before
@@ -838,7 +838,7 @@ class World(Renamed):
         """Returns what became of all data that was sent while the world was observed (`observe`): for each connection the
         bytes written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not
         delivered. Observe the world from the start. Connections with the same addresses and ports count as one."""
-        return summary(self)
+        return NetworkSummary(self)
 
     def detect_races(self, on: bool = True, *, package: Union[str, Iterable[str]] = (), include_potential: bool = False,
                      exclusive_calls: Union[str, Iterable[Union[str, tuple[str, ...]]]] = ()) -> None:

@@ -28,6 +28,22 @@ class Served(unittest.TestCase):
         self.assertEqual(theirs.log, [("in", b"ping"), ("out", b"+PING")])
         self.assertEqual(server.transcript(), "0 <- b'ping'\n0 -> b'+PING'")
 
+    def test_the_network_summary_counts_what_the_server_read_and_wrote(self):
+        for kept in (False, True):  # The history done again is without the server's calls.
+            with self.subTest(kept=kept):
+                world = determino.World()
+                world.history = kept
+                world.observe(not kept)
+                server = determino.Server(world, 6379)
+                server.on_data = lambda connection, data: connection.send(b"+" + data)
+                mine, theirs = connected(world, server)
+                mine.write(b"ping")
+                world.run(hold=["time"])
+                self.assertEqual(mine.read(), b"+ping")
+                summary = world.network_summary()
+                self.assertTrue(summary.is_clean, summary)
+                self.assertLessEqual({(f.written, f.read) for f in summary.flows}, {(4, 4), (5, 5)}, summary)
+
     def test_a_run_that_misses_its_point_says_what_the_server_owes(self):
         world = determino.World()
         server = determino.Server(world, 6379)

@@ -716,6 +716,23 @@ impl Jvm {
         self.architecture != "arm"
     }
 
+    /// OpenJ9's library takes every String for one of Latin letters until its `String.compressionFlag` isn't null. Its
+    /// constructors put an object there with the first String that isn't, and the JVM does with the first such constant.
+    /// Where that field is and a new object for it, if this text is that one; or the class to load first.
+    pub fn tells_of_wide_texts(&mut self, text: &str) -> Result<Option<(u64, i64)>, String> {
+        const FLAG: &str = "java/lang/String$StringCompressionFlag";
+        if !self.is_semeru || self.knows_of_wide_texts || text.chars().all(|c| (c as u32) < 256) {
+            return Ok(None);
+        }
+        let string = self.known("java/lang/String")?;
+        let of = &self.classes[string as usize];
+        let field = of.statics.iter().find(|f| f.name == "compressionFlag").filter(|_| of.statics_at != 0);
+        let Some(at) = field.map(|f| of.statics_at + f.at as u64) else { return Ok(None) };
+        let class = self.known(FLAG)?;
+        let size = self.classes[class as usize].size as u64;
+        Ok(Some((at, self.make(class, size, Kind::Instance))))
+    }
+
     /// A new String of a text, with its bytes: where it is, and all its bytes from there on. Or the class to load first.
     #[allow(clippy::type_complexity)]
     pub fn new_text(&mut self, text: &str) -> Result<Result<(i64, Vec<u8>), String>, Stop> {

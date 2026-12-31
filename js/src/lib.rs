@@ -59,6 +59,28 @@ pub fn class_file(bytes: &[u8]) -> Result<JsValue> {
 #[wasm_bindgen]
 pub struct Jdk(Image);
 
+/// Calls as plain objects, the innermost first.
+fn calls(all: Vec<determino::drive::Call>) -> JsValue {
+    list(all.into_iter().map(|c| {
+        let locals = c.names.iter().zip(c.values).map(|((name, _), v)| {
+            let v = value(v);
+            js_sys::Reflect::set(&v, &"name".into(), &name.into()).expect("a plain object");
+            v
+        });
+        object([
+            ("class", c.class.into()),
+            ("method", c.method.into()),
+            ("descriptor", c.descriptor.into()),
+            ("line", c.line.into()),
+            ("bytecode", c.bytecode.into()),
+            ("source", c.source.into()),
+            ("instruction", c.instruction.into()),
+            ("locals", list(locals)),
+            ("operands", list(c.operands.into_iter().map(whole))),
+        ])
+    }))
+}
+
 #[wasm_bindgen]
 impl Jdk {
     /// `home` names it, as a path would. `files` are those of the JDK's directory by their paths: `lib/modules`, and as many
@@ -341,24 +363,27 @@ impl World {
 
     /// What a thread is in, the innermost first: `[{class, method, descriptor, line, source, instruction, locals, operands}]`.
     pub fn calls(&self, thread: &str) -> Result<JsValue> {
-        Ok(list(self.0.calls(who(thread)?).into_iter().map(|c| {
-            let locals = c.names.iter().zip(c.values).map(|((name, _), v)| {
-                let v = value(v);
-                js_sys::Reflect::set(&v, &"name".into(), &name.into()).expect("a plain object");
-                v
-            });
+        Ok(calls(self.0.calls(who(thread)?)))
+    }
+
+    /// The virtual threads that were started and haven't ended: `[{address, name, state, on, carrier}]`.
+    #[wasm_bindgen(js_name = virtualThreads)]
+    pub fn virtual_threads(&self, m: u32, p: u32) -> JsValue {
+        list(self.0.virtual_threads((m, p)).into_iter().map(|t| {
             object([
-                ("class", c.class.into()),
-                ("method", c.method.into()),
-                ("descriptor", c.descriptor.into()),
-                ("line", c.line.into()),
-                ("bytecode", c.bytecode.into()),
-                ("source", c.source.into()),
-                ("instruction", c.instruction.into()),
-                ("locals", list(locals)),
-                ("operands", list(c.operands.into_iter().map(whole))),
+                ("address", whole(t.object)),
+                ("name", t.name.into()),
+                ("state", t.state.name().into()),
+                ("on", t.on.into()),
+                ("carrier", t.carrier.map_or(JsValue::NULL, id)),
             ])
-        })))
+        }))
+    }
+
+    /// What a virtual thread is in, by its address, as `calls` has it.
+    #[wasm_bindgen(js_name = virtualThreadCalls)]
+    pub fn virtual_thread_calls(&self, m: u32, p: u32, address: f64) -> JsValue {
+        calls(self.0.virtual_thread_calls((m, p), address as i64))
     }
 
     /// The static fields that a class declares: `[{name, kind, value}]`.
@@ -729,6 +754,37 @@ impl World {
                 ("data", Uint8Array::from(&t.bytes[..]).into()),
             ])
         })))
+    }
+
+    /// What became of all data that was sent: `{flows, datagrams, text}`. Of the whole history, or since `observe`.
+    #[wasm_bindgen(js_name = networkSummary)]
+    pub fn network_summary(&mut self) -> Result<JsValue> {
+        let all = self.0.network_summary().map_err(stopped)?;
+        let count = |n: usize| JsValue::from(n as f64);
+        let flows = all.flows.iter().map(|f| {
+            object([
+                ("sender", f.sender.to_string().into()),
+                ("receiver", f.receiver.to_string().into()),
+                ("written", count(f.written)),
+                ("read", count(f.read)),
+                ("unread", count(f.unread)),
+                ("inFlight", count(f.in_flight)),
+                ("dropped", count(f.dropped)),
+            ])
+        });
+        let datagrams = all.datagrams.iter().map(|d| {
+            object([
+                ("sender", count(d.sender.into())),
+                ("receiver", count(d.receiver.into())),
+                ("data", Uint8Array::from(&d.data[..]).into()),
+                ("sent", count(d.sent)),
+                ("failed", count(d.failed)),
+                ("received", count(d.received)),
+                ("pending", count(d.pending)),
+                ("isUndelivered", d.is_undelivered().into()),
+            ])
+        });
+        Ok(object([("flows", list(flows)), ("datagrams", list(datagrams)), ("text", all.to_string().into())]))
     }
 
     /// Each load and store of these fields since the history began, the first first: `[{place, thread, name, kind, location, step,
