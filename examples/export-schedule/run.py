@@ -1,4 +1,4 @@
-"""Takes three small programs to their bugs in a world, and writes each schedule for a JVM without determino.
+"""Takes four small programs to their bugs in a world, and writes each schedule for a JVM without determino.
 
     python3 run.py FOLDER"""
 import os
@@ -37,10 +37,17 @@ def price(schedule):
     schedule.release("reader")
 
 
+def transfer(schedule):
+    schedule.go("ann", "Transfer.move:10")
+    schedule.waits("bob")
+    schedule.waits("ann")
+
+
 #: The program, the threads that are held from their beginnings, the schedule, and what the program should print.
 EXAMPLES = [("shop.Till", ["ann", "bob"], till, "balance 15\n"),
             ("shop.Counter", ["ann", "bob"], counter, "count 5\n"),
-            ("shop.Price", [], price, "price 12\n")]
+            ("shop.Price", [], price, "price 12\n"),
+            ("shop.Transfer", ["ann", "bob"], transfer, "left 95, right 105\n")]
 
 
 def main(folder: pathlib.Path) -> None:
@@ -52,7 +59,8 @@ def main(folder: pathlib.Path) -> None:
         world.java(str(classes), program)
         schedule = Schedule(world, *threads, main=program)
         steer(schedule)
-        print(f"{program} prints {schedule.done().strip()!r} and should print {right.strip()!r}\n{schedule}")
+        printed = schedule.done().strip()
+        print(f"{program} {'never ends' if schedule.is_stuck else f'prints {printed!r}'} and should print {right.strip()!r}\n{schedule}")
         out = folder / program.rpartition(".")[2]
         out.mkdir(parents=True, exist_ok=True)
         files = {"Replay.java": breakpoints.write(schedule, right)}

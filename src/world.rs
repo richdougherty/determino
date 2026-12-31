@@ -111,6 +111,10 @@ impl World {
     pub fn step(&mut self, s: Step) -> Result<bool, Stop> {
         let seen = if self.outside.ledgers.is_some() { self.sees(s) } else { None };
         let looks = if self.outside.races.is_some() { self.looks(s) } else { None };
+        let who = match s {
+            Step::Thread(m, p, t) | Step::Older(m, p, t, _) if self.counts_calls() => Some((m, p, t)),
+            _ => None,
+        };
         let done = self.try_step(s);
         self.stamps_what_was_sent();
         self.outside.steps += matches!(done, Ok(true)) as u64;
@@ -121,6 +125,9 @@ impl World {
         }
         if let (Some(looks), Ok(true)) = (looks, &done) {
             self.notes_race(looks);
+        }
+        if let (Some(who), Ok(true)) = (who, &done) {
+            self.notes_calls(who);
         }
         done
     }

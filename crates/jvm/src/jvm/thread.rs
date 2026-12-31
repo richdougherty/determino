@@ -13,6 +13,7 @@ use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
 use crate::jvm::loaders::{kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
 use crate::jvm::mains::MainOf;
 use crate::jvm::modules::Told;
+use crate::jvm::native::beans::SAYS_WHAT_WAS_NULL;
 use crate::jvm::native::sys::Left;
 use crate::jvm::native_memory::Site;
 use crate::jvm::slots::Slots;
@@ -49,7 +50,7 @@ pub struct Thread {
     /// Something to do before the next instruction.
     pub first: Option<First>,
     /// What a [`Ins::Find`] became for this thread, once.
-    found: Option<Ins>,
+    pub(crate) found: Option<Ins>,
     /// Its stack is at its end, but this frame may finish: then the error comes.
     pub(crate) reserved: Option<u32>,
     /// What it is telling the program.
@@ -193,6 +194,18 @@ pub struct Frame {
     pub(crate) fences: bool,
 }
 
+impl Frame {
+    /// Whether it stands before the first instruction of its method, with the lock of a synchronized one.
+    pub fn is_at_its_beginning(&self) -> bool {
+        self.at == 0 && !self.enters
+    }
+
+    /// Whether it has the lock of a synchronized method. No more once it is about to let it go.
+    pub fn has_its_monitor(&self) -> bool {
+        self.monitor != 0 && !self.enters
+    }
+}
+
 /// Why an instruction can't be done.
 #[derive(Debug)]
 pub enum Trouble {
@@ -288,9 +301,19 @@ impl Thread {
 
     /// The JVM has started, and what comes next is of the main class: its loading, or its call.
     pub fn before_main(&self, jvm: &Jvm) -> bool {
+        self.is_before_main(jvm, 0)
+    }
+
+    /// The JVM has done all that is the same whatever its main class. Next it is told how it was started: the property
+    /// `sun.java.command`, in this many instructions.
+    pub fn before_its_command(&self, jvm: &Jvm) -> bool {
+        self.is_before_main(jvm, 4)
+    }
+
+    fn is_before_main(&self, jvm: &Jvm, by: u32) -> bool {
         let [f] = &self.frames[..] else { return false };
         // From there on what is thrown is `main`'s, and that is where its handler begins.
-        jvm.is_what_starts(f.method) && jvm.methods[f.method as usize].handlers[0].from == f.at
+        jvm.is_what_starts(f.method) && jvm.methods[f.method as usize].handlers[0].from == f.at + by
     }
 
     /// The lock of a class's initialization isn't one that the program holds: nobody counts it when it is let go.
@@ -320,6 +343,13 @@ impl Thread {
         let innermost = self.frames.len() as u32 - 1;
         let last = self.locked.last().filter(|l| l.0 >= innermost && jvm.flavour == Flavour::HotSpot)?;
         Some(last.1)
+    }
+
+    /// The same whatever the JVM.
+    pub(crate) fn has_locked_in_a_block(&self) -> bool {
+        let n = self.frames.len();
+        let own = self.frames.last().map_or(0, |f| (f.monitor != 0 && !f.enters) as usize);
+        self.locked.iter().filter(|l| l.0 as usize + 1 >= n).count() > own
     }
 
     /// The virtual thread as which it takes monitors.
@@ -1916,6 +1946,13 @@ impl Thread {
                 jvm.waits.values_mut().flatten().for_each(|w| (w.nanos, w.since) = (0, None));
             }
             Ins::TimesWaits => jvm.times_waits = self.pop() != 0,
+            Ins::Setting(n) => self.push_of(true, jvm.settings.get(&n).copied().unwrap_or(0)),
+            Ins::IsSet(n) => self.slots.push(jvm.settings.contains_key(&n) as i64),
+            Ins::Sets(n) => {
+                let to = self.top(1);
+                self.drop(2);
+                jvm.settings.insert(n, to);
+            }
             Ins::Peak => self.slots.push(jvm.peak as i64),
             Ins::SetPeak => jvm.peak = self.pop() as u32,
             Ins::OpenNumbers | Ins::MostOpen => self.slots.push(answer.word()?),
@@ -2453,7 +2490,8 @@ impl Thread {
                 self.slots.push(jvm.identity(o));
             }
             Ins::WhatWasNull => {
-                let says = match jvm.what_was_null(self.top(0)) {
+                let is_silent = jvm.settings.get(&SAYS_WHAT_WAS_NULL) == Some(&0);
+                let says = match if is_silent { None } else { jvm.what_was_null(self.top(0)) } {
                     Some(says) => self.text(jvm, &says)?,
                     None => Some(0),
                 };

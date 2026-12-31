@@ -124,7 +124,9 @@ class DelayedHit(NamedTuple):
     outcome: what `outcome` returned for this run, or its exception in words.
     other_steps: how many steps the other threads took while it was held. A run with many more than the others had threads that were busy
     all the while, such as two that send each other the same message again and again, even if its outcome is the baseline's.
-    shown: what `show` returned for the thread at the point."""
+    shown: what `show` returned for the thread at the point.
+    blocked_threads: the names of the threads that could not go on at the end of the delay, because they waited for a lock of the held thread, or for
+    a lock of a thread that did."""
 
     number: int
     thread: Optional[str]
@@ -132,6 +134,7 @@ class DelayedHit(NamedTuple):
     outcome: object
     other_steps: int
     shown: object = None
+    blocked_threads: tuple[str, ...] = ()
 
     def __str__(self) -> str:
         return f"{self._held()}: {self.outcome!r}"
@@ -142,8 +145,9 @@ class DelayedHit(NamedTuple):
 
 class DelayedHits(Compared[DelayedHit]):
     """The results of `World.each_delayed_hit`: `baseline`, the outcome without a wait; `runs`, one for each time the point was reached;
-    `different`, those whose outcome is not the baseline's; `outliers`, those in which the other threads stayed busy. Printed, it lists
-    the different ones and the outliers."""
+    `different`, those whose outcome is not the baseline's; `outliers`, those in which the other threads stayed busy; `blocking_hits`, those in
+    which the held thread had a lock that others waited for. Printed, it lists the different ones and the outliers, and counts the blocking
+    ones."""
 
     def __init__(self, baseline: object, runs: list[DelayedHit], cut: bool, max_steps: int):
         super().__init__(baseline, runs)
@@ -160,11 +164,39 @@ class DelayedHits(Compared[DelayedHit]):
         usual = steps[len(steps) // 2] if steps else 0
         return [run for run in self.runs if run.other_steps >= self._max_steps or run.other_steps > 10 * max(usual, 1_000_000)]
 
+    @property
+    def blocking_hits(self) -> list[DelayedHit]:
+        """The runs in which the held thread had a lock that other threads waited for (`DelayedHit.blocked_threads`). They could not go on during the
+        delay, so such a run says little about this hit arriving late. Choose a point before the lock is taken or after it is released."""
+        return [run for run in self.runs if run.blocked_threads]
+
     def __str__(self) -> str:
         lines = [f"{len(self.runs)} run{'s' * (len(self.runs) != 1)} with one hit delayed, {self._differ()}"
                  + (", and the point was reached more often than was tried (most)" if self.cut else "")]
         lines += [f"  {run}" for run in self.different]
-        return "\n".join(lines + [f"  {run._held()}: other threads took {run.other_steps:,} steps" for run in self.outliers])
+        lines += [f"  {run._held()}: other threads took {run.other_steps:,} steps" for run in self.outliers]
+        if blocking := self.blocking_hits:
+            names = list(dict.fromkeys(name for run in blocking for name in run.blocked_threads))
+            lines.append(f"  in {len(blocking)} of {len(self.runs)} runs, the delayed thread held a lock that other threads waited for (blocking_hits): "
+                         f"{_some([str(run.number) for run in blocking], 'hit')}; {_some(names, 'thread')}")
+        return "\n".join(lines)
+
+
+def _some(words: list[str], what: str) -> str:
+    more = f" and {len(words) - 5} more" if len(words) > 5 else ""
+    return f"{what}{'s' * (len(words) != 1)} {', '.join(words[:5])}{more}"
+
+
+def _blocked_by(world: World, held: Thread) -> tuple[str, ...]:
+    """The threads that wait for a lock of this one, or for a lock of one that does."""
+    waits = [(w.thread, w.owner.who) for w in world.thread_states() if w.owner is not None]
+    found: dict[tuple[int, int, int], str] = {}
+    owners = {held.who}
+    while owners:
+        new = {t.who: t.name or "/".join(map(str, t.who)) for t, owner in waits if owner in owners and t.who not in found and t.who != held.who}
+        found.update(new)
+        owners = set(new)
+    return tuple(found.values())
 
 
 class ThrownException(NamedTuple):
@@ -205,12 +237,14 @@ class ThrownExceptions(Compared[ThrownException]):
 def each_delayed_hit(world: World, sweep: Sweep, outcome: Callable[[World], object], seconds: Optional[float]) -> DelayedHits:
     def delayed(late: World, thread: Thread, shown: object, *where: Any) -> DelayedHit:
         steps: list[int] = []
+        blocked: list[str] = []
 
         def run() -> object:
             steps.append(late.run(hold=[thread], seconds=seconds, max_steps=sweep.max_steps).steps)
+            blocked.extend(_blocked_by(late, thread))
             return outcome(late)
 
-        return DelayedHit(*where, came_to(run), sum(steps), shown)
+        return DelayedHit(*where, came_to(run), sum(steps), shown, tuple(blocked))
 
     baseline = came_to(lambda: outcome(world.copy()))
     return DelayedHits(baseline, *_each_hit(world, sweep, delayed), sweep.max_steps)

@@ -49,6 +49,8 @@ class HappensBeforeChain:
 
 
 def happens_before(world: World, first: Access, second: Access) -> Optional[HappensBeforeChain]:
+    if "call" in (first.op, second.op):
+        raise ValueError("happens_before takes accesses, not calls: world.races() lists two calls only if nothing orders them")
     if second.step < first.step:
         first, second = second, first
     found = world._native.happens_before((first.thread, first.step), (second.thread, second.step))

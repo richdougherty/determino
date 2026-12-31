@@ -51,6 +51,7 @@ If a check in compiled code fails (null, index, division by zero, cast, or a bra
 - The same goes for the ordered and compare-and-set methods of `Unsafe`, and so for `AtomicInteger`, `ConcurrentHashMap`, and the other classes in `java.util.concurrent` that use either.
 - Plain accesses by `Unsafe` are single instructions as well. Which accesses can move past one depends on the place: see [Plain accesses by `Unsafe`](#plain-accesses-by-unsafe).
 - A `static final` field of an initialized class is a constant.
+- A call through a `MethodHandle` in a `static final` field is inlined down to the method or field behind it, also through handles made of others, such as `insertArguments` and `guardWithTest`. A getter becomes the field's own load, so a loop that waits for a plain field this way may run forever. A handle in any other field or variable is a call.
 - `getAndAdd`, `getAndSet`, and related methods on `VarHandle`, the atomic classes, and `Unsafe` are inlined as one atomic instruction. If nobody uses the return value of an addition, C2 in JDK 25 uses a form that does not acquire on 64-bit ARM with atomic instructions, against what Java promises: the quirk `c2-unused-add`.
 - Loops stay as written, or have the test moved to the end, the first iteration peeled, two or four iterations unrolled in a row, or groups of two or four iterations combined under one test (in which case only the group's last store to a field is emitted). Counted loops may have no poll.
 - Where iterations are grouped (the three highest values of `loop`: by two, four, then eight), C2 can turn their accesses to an array into [vector instructions](#vector-instructions) with `vector=1`. The index checks of a group are then made before its first access. Accesses to different elements of one array no longer hold each other, so whole instructions can change places too (the choice `next`).
@@ -103,9 +104,11 @@ Our model cannot reproduce some things that real C2 may do:
 - an object that stays in its method but is stored in an array, merged with another value, or locked across a call: it counts as escaping;
 - compiled exception handlers: here execution continues in the interpreter;
 - counted loops other than an `int` stepping up or down by a constant to a fixed limit: here they keep their polls and their iterations are not grouped;
-- inlining of an access by a `VarHandle` that is not a constant (C2 leaves a call there as well), of the bitwise modes and the acquire and release forms of `getAndAdd` and `getAndSet`, and of `getAndAdd` for types other than `int` and `long`: each stays a call, which nothing moves past;
 - a store by `Unsafe` to an array or outside the heap that moves out of its loop: here it stays in the loop;
-- inlining of a method that finds its caller, such as `Class.forName`, or of one that a `MethodHandle` calls.
+- inlining of a method that finds its caller, such as `Class.forName`, and of `Field.get`, `Method.invoke`, and other reflection;
+- inlining of an interface method that a `MethodHandle` calls, and of the target of a `MutableCallSite`.
+
+These stay calls, which gives nothing new to observe: the bitwise modes of a `VarHandle`, the acquire and release forms of `getAndAdd` and `getAndSet`, and `getAndAdd` for types other than `int` and `long`. C2 inlines them as the JDK's loops around a compare-and-set, which no load or store crosses either. An access by a `VarHandle` that is not a constant is a call in C2 as well.
 
 - Adjacent small stores are not merged into one wide store. That gives nothing new to observe (they would be seen together instead of one by one).
 - A method can have more choices than one number holds: those at the end of the list always take the usual option.

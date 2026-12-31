@@ -14,6 +14,7 @@ use crate::jvm::link::NATIVE;
 use crate::jvm::loaders::is_lambda;
 use crate::jvm::mains::MainOf;
 use crate::jvm::native::files::{label, Code};
+use crate::jvm::thread::Frame;
 use crate::jvm::{First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
 use serde::{Deserialize, Serialize};
 use Ins::*;
@@ -503,16 +504,105 @@ impl Thread {
         }
     }
 
+    /// Whether it stands before an instruction, or before the lock of a method that it enters: not within something, and it waits
+    /// for nothing that it is on a list for.
+    fn is_at_an_instruction(&self, jvm: &Jvm) -> Result<bool, Stop> {
+        use crate::guest::Request::*;
+        let Some(f) = self.frames.last().filter(|_| !self.begins && self.first.is_none()) else { return Ok(false) };
+        Ok(f.enters || matches!(self.next(jvm)?, Own | Load { .. } | Store { .. } | Swap(_)))
+    }
+
+    /// The type that the method returns in which it could return now, as a descriptor has it. None: it can't.
+    pub fn could_return(&self, jvm: &Jvm) -> Result<Option<String>, Stop> {
+        if !self.is_at_an_instruction(jvm)? || self.has_locked_in_a_block() {
+            return Ok(None);
+        }
+        let name = &jvm.methods[self.frames.last().expect("a frame").method as usize].name;
+        Ok(name.rsplit_once(')').map(|(_, returns)| returns.to_string()))
+    }
+
+    /// It goes on in a copy of the method that has nothing but a return with this value, where [`Thread::could_return`]. A
+    /// synchronized method that it hasn't got the lock of yet does without it.
+    pub fn returns_instead(&mut self, jvm: &mut Jvm, value: i64) -> Result<bool, Stop> {
+        let Some(returns) = self.could_return(jvm)? else { return Ok(false) };
+        let f = self.frame();
+        if std::mem::take(&mut f.enters) {
+            f.monitor = 0;
+        }
+        let ins = match &*returns {
+            "V" => Ins::Return,
+            "J" | "D" => Ins::ReturnWide,
+            _ => Ins::ReturnValue,
+        };
+        match ins {
+            Ins::Return => {}
+            Ins::ReturnWide => self.slots.extend([value, 0]),
+            _ => self.slots.push(value),
+        }
+        self.found = None;
+        let f = *self.frames.last().expect("a frame");
+        let m = &jvm.methods[f.method as usize];
+        let bytecode = m.bytecode.get(f.at as usize).map_or(vec![], |b| vec![*b; 2]);
+        // Not its first instruction: the thread doesn't stand at the beginning of the method any more.
+        let copy = Method { code: vec![Ins::Goto(1), ins], bytecode, handlers: vec![], ..m.clone() };
+        jvm.methods.push(copy);
+        let method = jvm.methods.len() as u32 - 1;
+        *self.frame() = Frame { method, at: 1, again: false, ..f };
+        Ok(true)
+    }
+
+    /// At the beginning of a method: the call is made twice, one after the other, with the same arguments, and returns what the
+    /// second does. If the first throws something, that is all. False: it is somewhere else, or in a constructor.
+    pub fn calls_twice(&mut self, jvm: &mut Jvm) -> Result<bool, Stop> {
+        if !self.is_at_an_instruction(jvm)? {
+            return Ok(false);
+        }
+        let f = *self.frames.last().expect("a frame");
+        let m = &jvm.methods[f.method as usize];
+        let has_begun = f.at != 0 || self.found.is_some() || f.monitor != 0 && !f.enters;
+        let Some((name, returns)) = m.name.rsplit_once(')') else { return Ok(false) };
+        if has_begun || m.member.is_none() || name.contains(".<") {
+            return Ok(false);
+        }
+        let (n, class) = (m.arguments, m.class);
+        let (drops, returns) = match returns {
+            "V" => (0, Ins::Return),
+            "J" | "D" => (2, Ins::ReturnWide),
+            _ => (1, Ins::ReturnValue),
+        };
+        let name = format!("{} twice", m.name);
+        let twice = match jvm.method_names.get(name.as_str()) {
+            Some(m) => *m,
+            None => {
+                let calls = || (0..n as u16).map(Ins::Local).chain([Ins::Call(f.method)]);
+                let drops = (drops > 0).then_some(Ins::Pop(drops));
+                let code = calls().chain(drops).chain(calls()).chain([returns]).collect();
+                let made = jvm.made(&name, n, n, code);
+                jvm.methods[made as usize].class = class;
+                made
+            }
+        };
+        let before = self.clone();
+        self.frames.pop();
+        self.slots.truncate(f.base as usize + n as usize);
+        match self.call(jvm, twice) {
+            Ok(()) => Ok(true),
+            Err(trouble) => {
+                *self = before;
+                match trouble {
+                    super::thread::Trouble::Stop(s) => Err(s),
+                    _ => Ok(false),
+                }
+            }
+        }
+    }
+
     /// Throws an exception in place of the instruction that it stands before. The class is found as the method would find it,
     /// and made by its constructor with a message, or with nothing. False, and nothing was done: it waits, or has yet to enter
     /// the method.
     pub fn throw(&mut self, jvm: &mut Jvm, class: &str, message: Option<String>) -> Result<bool, Stop> {
-        use crate::guest::Request;
         let Some(f) = self.frames.last() else { return Ok(false) };
-        if self.begins || self.first.is_some() || f.enters {
-            return Ok(false);
-        }
-        if !matches!(self.next(jvm)?, Request::Own | Request::Load { .. } | Request::Store { .. } | Request::Swap(_)) {
+        if f.enters || !self.is_at_an_instruction(jvm)? {
             return Ok(false);
         }
         let known = |name: &str| jvm.class_names.get(name).copied();

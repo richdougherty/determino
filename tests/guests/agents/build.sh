@@ -6,12 +6,15 @@ unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 mkdir -p files
-javac -g:lines -d "$work/agent" Teller.java
-javac -g:lines -cp "$work/agent" -d files Changing.java Kept.java Attaching.java Attaches.java OfTheJdks.java Hidden.java
+# What a JDK 17 runs, too, is for that.
+for17='--release 17'
+javac $for17 -g:lines -d "$work/agent" Teller.java
+javac $for17 -g:lines -cp "$work/agent" -d files Changing.java Kept.java Attaching.java Attaches.java
+javac -g:lines -cp "$work/agent" -d files OfTheJdks.java Hidden.java
 version() { # NAME, and what sed does to Kept.java
   mkdir -p "$work/$1" "files/versions/$1"
   sed "$2" Kept.java > "$work/$1/Kept.java"
-  javac -g:none -d "files/versions/$1" "$work/$1/Kept.java"
+  javac $for17 -g:none -d "files/versions/$1" "$work/$1/Kept.java"
 }
 version old ''
 version new 's/"old/"new/; s/the old/the new/; s/count = 7/count = 9/'
@@ -27,7 +30,7 @@ printf 'Premain-Class: Teller\nAgent-Class: Teller\nCan-Retransform-Classes: tru
 jar --create --date $date --file files/agent.jar --manifest "$work/agent.txt" -C "$work/agent" .
 printf 'Premain-Class: Hidden\n' > "$work/hidden.txt"
 jar --create --date $date --file files/hidden.jar --manifest "$work/hidden.txt" -C files Hidden.class -C files 'Hidden$1.class'
-javac -g:none -d "$work/boot" beside/Boot.java
+javac $for17 -g:none -d "$work/boot" beside/Boot.java
 jar --create --date $date --file files/versions/boot.jar -C "$work/boot" .
 java -Xshare:off -javaagent:files/agent.jar=opts=1 -Dversions=files/versions -cp files Changing > Changing.expected 2>&1 || true
 java -Xshare:off -javaagent:files/agent.jar=opts=1 -cp files OfTheJdks > OfTheJdks.expected 2>&1
@@ -54,7 +57,7 @@ if [ -n "${SEMERU21:-}" ]; then
   "$SEMERU21/bin/java" -Xshareclasses:none -javaagent:files/agent.jar=opts=1 -Dversions=files/versions -cp files Changing > Changing.openj9.expected 2>&1 || true
 fi
 mkdir -p on-openj9
-for v in 21 25; do
+for v in 17 21 25; do
   eval "home=\${SEMERU$v:-}"
   [ -n "$home" ] || continue
   attach "$home/bin/java" Attaching agent.jar > on-openj9/Attaching-$v.expected

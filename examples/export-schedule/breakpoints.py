@@ -36,6 +36,7 @@ def write(schedule: Schedule, right: Optional[str] = None, shows: Optional[str] 
     static final List<Step> STEPS = List.of(
 {listed});
     static final String PRINTED = {json.dumps(schedule.console if shows is None else shows)};
+    static final boolean STUCK = {json.dumps(schedule.is_stuck)};
     static final boolean WHOLE = {json.dumps(shows is None)};
     static final String RIGHT = {json.dumps(right)};
 ''' + END + rest.split(END)[1]

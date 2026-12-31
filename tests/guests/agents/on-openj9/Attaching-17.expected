@@ -1,0 +1,29 @@
+no agent yet
+plain words
+agentmain from inside in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+other words
+agentmain throw in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+Exception in thread "Attachment portNumber: N" java.lang.reflect.InvocationTargetException
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:575)
+	at java.instrument/sun.instrument.InstrumentationImpl.loadClassAndStartAgent(InstrumentationImpl.java:491)
+	at java.instrument/sun.instrument.InstrumentationImpl.loadClassAndCallAgentmain(InstrumentationImpl.java:513)
+	at java.base/openj9.internal.tools.attach.target.Attachment.loadAgentLibraryImpl(Native Method)
+	at java.base/openj9.internal.tools.attach.target.Attachment.loadAgentLibrary(Attachment.java:359)
+	at java.base/openj9.internal.tools.attach.target.Attachment.parseLoadAgent(Attachment.java:337)
+	at java.base/openj9.internal.tools.attach.target.Attachment.doCommand(Attachment.java:203)
+	at java.base/openj9.internal.tools.attach.target.Attachment.run(Attachment.java:162)
+Caused by: java.lang.IllegalStateException: from agentmain
+	at Teller.begins(Unknown Source)
+	at Teller.agentmain(Unknown Source)
+	... 11 more
+Agent failed to start!
+JVMJ9TI064E Agent initialization function Agent_OnAttach failed for library instrument, return code 102
+ATTACH_ERR AgentInitializationException102 102
+agentmain from outside in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+the other ended with 0

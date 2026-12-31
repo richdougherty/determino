@@ -46,11 +46,7 @@ impl Jvm {
             ("jdk/internal/util/SystemProps$Raw", "vmProperties()[Ljava/lang/String;") => {
                 let (path, version) = (self.class_path.clone(), self.version.to_string());
                 let there = |path: &str| path.split(':').map(|p| self.absolute(p)).collect::<Vec<_>>().join(";");
-                let windows = [
-                    ("java.home", there("/jdk")),
-                    ("sun.boot.library.path", there("/jdk/bin")),
-                    ("java.library.path", LIBRARIES.into()),
-                ];
+                let windows = [("java.home", there("/jdk")), ("sun.boot.library.path", there("/jdk/bin"))];
                 let is_windows = self.system.is_windows();
                 let path = if is_windows { there(&path) } else { path };
                 let only_64 = |p: &&(&str, &str)| self.width == Width::Bits64 || p.0 != "java.vm.compressedOopsMode";
@@ -66,6 +62,7 @@ impl Jvm {
                 let bits = if self.width == Width::Bits64 { "64-Bit " } else { "" };
                 let [whole_version, vendor] = self.build.clone();
                 let own = [
+                    ("java.library.path", self.library_path()),
                     ("java.vm.name", format!("OpenJDK {bits}Server VM")),
                     ("java.vm.version", whole_version),
                     ("java.vm.vendor", vendor),
@@ -77,6 +74,8 @@ impl Jvm {
                 let all = all.chain(of_flavour.iter().map(|o| (o.0, &*o.1)));
                 let options = self.options.clone();
                 let all = all.chain(options.iter().map(|o| (&*o.0, &*o.1)));
+                // From the `java` command, as is `sun.java.command`, which comes later here.
+                let all = all.chain([("sun.java.launcher", "SUN_STANDARD")]);
                 let all = all.flat_map(|p| [p.0, p.1]).enumerate();
                 let all: Vec<_> = all.map(|(i, t)| (i as i64, t)).collect();
                 // A null after the last.

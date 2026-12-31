@@ -7,6 +7,7 @@ mod chaos;
 mod diagnostics;
 mod differs;
 pub mod evaluate;
+mod exclusive;
 mod faults;
 mod file_calls;
 mod files;
@@ -241,14 +242,24 @@ impl World {
     /// Lets a JVM's first thread go on alone until its next step is the main class's, telling of each request before it is
     /// done, but for loads, stores and what the thread does by itself. Its stores reach memory only when it can't go on
     /// without. False: it waits, or it is gone, before that. And how many steps.
-    pub fn run_until_main(&mut self, who: Who, mut before: impl FnMut(&World, &Request)) -> Result<(bool, u64), Stop> {
+    pub fn run_until_main(&mut self, who: Who, before: impl FnMut(&World, &Request)) -> Result<(bool, u64), Stop> {
+        self.run_start(who, crate::jvm::Thread::before_main, before)
+    }
+
+    /// The same up to where this holds.
+    pub(crate) fn run_start(
+        &mut self,
+        who: Who,
+        is_there: fn(&crate::jvm::Thread, &Jvm) -> bool,
+        mut before: impl FnMut(&World, &Request),
+    ) -> Result<(bool, u64), Stop> {
         let (m, p, t) = who;
         let mut n = 0;
         loop {
             let process = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize));
             let there = process.and_then(|p| Some((&p.program, &p.threads.get(t as usize)?.body)));
             let Some((Program::Jvm(j), Body::Jvm(thread))) = there else { return Ok((false, n)) };
-            if thread.before_main(j) {
+            if is_there(thread, j) {
                 return Ok((true, n));
             }
             // What starts it is looked at after each step: from there it goes on to the main class.

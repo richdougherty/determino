@@ -416,6 +416,12 @@ pub enum Ins {
     Waited,
     /// From now on it is measured how long threads wait, or it isn't.
     TimesWaits,
+    /// What the program has set one of its options to, by the option's place among `native::beans::SETTABLE`, or 0. As
+    /// long as a long, whatever it is.
+    Setting(u32),
+    IsSet(u32),
+    /// From now on it is this.
+    Sets(u32),
     /// Each time so far is forgotten, also of who waits now.
     ForgetsTimes,
     /// The most threads at one time.

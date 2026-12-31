@@ -94,6 +94,18 @@ class Traced(unittest.TestCase):
         self.assertEqual([r.number for r in runs.outliers], [2])
         self.assertRegex(str(runs), r"0 differ from .*\n  hit 2, \w+ held at Delays\.record:\d+: other threads took 300,000 steps$")
 
+    def test_a_sweep_says_that_the_held_thread_had_the_lock_of_the_others(self):
+        w = determino.World()
+        w.java(CLASSES, "Delays")
+        said = lambda world: (world.run(), world.machines[0].console.strip())[1]
+        # The first clerk is alone; the second has the shop's lock at this store, and the other clerk can't even look at the stock.
+        runs = w.each_delayed_hit("store Delays.sold", said, when=lambda t: t.name != "main")
+        self.assertEqual((runs.different, [(len(r.blocked_threads), r.thread in r.blocked_threads) for r in runs.runs]), ([], [(0, False), (1, False)]))
+        self.assertEqual(runs.blocking_hits, runs.runs[1:])
+        self.assertRegex(str(runs), r"\n  in 1 of 2 runs, the delayed thread held a lock that other threads waited for \(blocking_hits\): hit \d; thread (ann|bob)$")
+        # Between the two locks nobody has it.
+        self.assertEqual(w.each_delayed_hit("Delays.record", said).blocking_hits, [])
+
     def test_a_sweep_shows_each_hit_tells_as_it_goes_and_is_divided_among_processes(self):
         w = determino.World()
         w.java(CLASSES, "Delays")

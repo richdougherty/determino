@@ -434,12 +434,6 @@ impl Jvm {
         self.made("the JVM's start of an agent for OpenJ9's library", 0, 1, code.end())
     }
 
-    /// How another JVM's list of JVMs shows this one.
-    pub fn shown_to_others(&self) -> String {
-        let main = if self.main.ends_with(".jar") { self.main.clone() } else { self.main.replace('/', ".") };
-        [main].into_iter().chain(self.arguments.iter().cloned()).collect::<Vec<_>>().join(" ")
-    }
-
     /// The method in which a thread begins that has OpenJ9's library call back who attaches.
     pub fn calls_back(&mut self, port: u16, key: &str) -> u32 {
         let handler = self.refer(call(STATICALLY, HANDLER, &format!("getMainHandler()L{HANDLER};")));

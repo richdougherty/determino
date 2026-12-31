@@ -656,13 +656,16 @@ impl PyWorld {
     }
 
     /// From now on the data races of each run are noted, or no longer.
-    fn detect_races(&mut self, on: bool, packages: Vec<String>, through_locks: bool) {
+    fn detect_races(&mut self, on: bool, packages: Vec<String>, through_locks: bool, exclusive: Vec<Vec<String>>) {
         match on && !packages.is_empty() {
             true => self.0.detect_races_in(&packages),
             false => self.0.detect_races(on),
         }
         if through_locks {
             self.0.detect_races_through_locks();
+        }
+        if !exclusive.is_empty() {
+            self.0.detect_races_of_calls(exclusive);
         }
     }
 
@@ -990,6 +993,17 @@ impl PyWorld {
     fn change_local(&mut self, who: Who, call: usize, name: &str, kind: &str, v: Bound<PyAny>) -> PyResult<()> {
         let v = from_python(kind, v)?;
         self.0.change_local(who, call, name, v).map_err(PyValueError::new_err)
+    }
+
+    /// The thread returns from its method now, with this value if there is a kind.
+    fn force_return(&mut self, who: Who, kind: Option<&str>, v: Bound<PyAny>) -> PyResult<()> {
+        let v = kind.map(|kind| from_python(kind, v)).transpose()?;
+        self.0.force_return(who, v).map_err(PyValueError::new_err)
+    }
+
+    /// The thread makes the call that it is at the beginning of twice.
+    fn repeat_call(&mut self, who: Who) -> PyResult<()> {
+        self.0.repeat_call(who).map_err(PyValueError::new_err)
     }
 
     /// From now on the script plays the native methods of a library of this name.

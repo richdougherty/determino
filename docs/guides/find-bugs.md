@@ -9,13 +9,16 @@ To [steer a program to a fault](tests.md), you must know the fault: which thread
 | What does the program do in the library's own terms: each message handled, each connection returned? | [`world.trace(point, show=)`](tests.md#list-every-hit-of-a-point) |
 | Stop when *this* message, key, or customer arrives | `world.run(until=point, when=lambda thread: ...)`, also with [`hold_at`](tests.md#hold-each-thread-at-a-point) |
 | Does it matter if this step arrives late? | [`world.each_delayed_hit(point, outcome)`](tests.md#delay-each-hit-of-a-point) |
+| Does it matter if this message is lost, or arrives twice? | [`world.each_skipped_call(method, outcome)`, `world.each_repeated_call(method, outcome)`](tests.md#skip-or-repeat-each-call-of-a-method) |
 | Does it matter if this call fails once: a pool that refuses a task, a listener that throws? | [`world.each_thrown_exception(point, outcome, exception)`](tests.md#throw-an-exception-at-each-hit-of-a-point) |
 | Which fields do two threads access without a common lock? | [`world.detect_races()`, then `world.races_report("org.example")`](tests.md#list-the-data-races-of-a-run) |
+| Do two threads call an object at the same time that is meant for one? | [`world.detect_races(exclusive_calls="Ring.poll")`](tests.md#list-calls-that-only-one-thread-at-a-time-may-make) |
 | Which updates can another thread's write undo, even though every access is locked or volatile? | [`world.lost_updates()`](tests.md#list-the-updates-that-can-be-lost) |
 | What does this race do in its other orders? | [`world.try_race(race, outcome)`](tests.md#try-the-other-orders-of-a-race) |
 | Why is this pair of accesses not a race? | [`world.happens_before(access, access)`](tests.md#find-out-what-orders-two-accesses) |
 | Which threads read and write this field, and in what order? | [`world.access_log(field)`](tests.md#list-every-access-to-a-field) |
 | Does it matter if this file call fails, or the power goes? | [`world.each_failed_syscall`](failures.md#fail-each-file-call-in-turn), [power cuts](power-cuts.md) |
+| Does it matter if somebody sets the clock: a lease, a token, an id made of the time? | [`world.each_clock_shift`](failures.md#shift-the-clock-at-each-read-in-turn) |
 | Does it matter if this answer is lost, or arrives in pieces? | [`server.each_dropped_reply`](played-server.md#drop-each-reply-in-turn), [`socket.each_split`](played-server.md#split-a-request-at-every-byte) |
 | Does a thread wait for something that can never happen, such as a future nobody completes? | [`world.leaked_threads()`](tests.md#find-threads-that-nothing-can-wake) |
 | Why does the run not end? | [What a run at its limit says](tests.md#find-out-why-a-run-does-not-end) |

@@ -321,3 +321,13 @@ fn on_a_mac_a_process_is_told_of_its_arguments() {
 fn on_a_mac_groups_are_as_on_linux() {
     gives("Rally", &[]);
 }
+
+#[test]
+fn a_jvm_looks_for_libraries_where_one_on_a_mac_does() {
+    for mut w in macs("Launched", Memory::plain(), &[]) {
+        w.run_cooperative(u64::MAX).unwrap();
+        let all = ["/", "", "/Network", "/System"].map(|of| format!("{of}/Library/Java/Extensions")).join(":");
+        let said = w.console(0);
+        assert!(said.contains(&format!("java.library.path={all}:/usr/lib/java:.\n")), "{said}");
+    }
+}

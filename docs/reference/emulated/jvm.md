@@ -86,7 +86,7 @@ Simpler than on a real JVM: a transformer gets no `ProtectionDomain` for a class
 
 A JVM **attaches** an agent to another JVM on its machine, or with `-Djdk.attach.allowAttachSelf=true` to itself, via `com.sun.tools.attach.VirtualMachine`. A thread named "Attach Listener" calls `agentmain` alongside the program's threads. It prints HotSpot's warning first unless the JVM has `-XX:+EnableDynamicAgentLoading`. Simpler: there is a separate thread for each agent without files, signals, or sockets, and `load` is the only command a JVM supports. The target JVM needs a class path of a jar or multiple entries. `VirtualMachine.list()` lists the JVMs of the machine.
 
-On a Semeru JDK, attaching uses OpenJ9's own Java code: the two JVMs talk over a socket, and the agent runs on the target's thread "Attachment portNumber: N". Compared with Semeru 21 and 25. Simpler: the JVMs find each other without files or a semaphore, so the target's thread "Attach API wait loop" exists only briefly. An agent in native code stops the run. Byte Buddy 1.17.5 and Mockito 5.18.0 attach themselves there.
+On a Semeru JDK, attaching uses OpenJ9's own Java code: the two JVMs talk over a socket, and the agent runs on the target's thread "Attachment portNumber: N". Compared with Semeru 17, 21 and 25. Simpler: the JVMs find each other without files or a semaphore, so the target's thread "Attach API wait loop" exists only briefly. An agent in native code stops the run. Byte Buddy 1.17.5 and Mockito 5.18.0 attach themselves there.
 
 ## Verification
 
@@ -210,6 +210,7 @@ A `NullPointerException` thrown by the JVM prints what HotSpot prints, for examp
 - For some Java methods marked `@IntrinsicCandidate`, the machine uses its own code, matching HotSpot: see [HotSpot's intrinsics](compiler.md#hotspots-intrinsics). OpenJ9 has [fewer](openj9.md#its-intrinsics).
 - The JDK's native libraries count as linked into the JVM. A native method that is not implemented stops the run with `NotModelled`.
 - The native methods of other libraries are [supplied by a script](../../guides/native-libraries.md). `System.loadLibrary` and `System.load` find a library whose name the script gave, and its thread stays in the call until the script returns a value or throws. A garbage collection can run meanwhile, as on a real JVM.
+- `sun.java.command` and `sun.java.launcher` are set as the `java` command sets them. `java.library.path` has the folders that OpenJDK's own builds use on each system, after those of `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS, `PATH` on Windows). The OpenJDK packages of a Linux distribution can have other folders there.
 
 ## The Vector API
 

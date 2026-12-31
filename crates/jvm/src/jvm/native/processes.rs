@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::guest::calls::flags;
+use crate::jvm::flavour::OF_OPENJ9;
 use crate::jvm::native::sys::{Sys, What};
 
 /// Signals by name on Linux, macOS and Windows; 0: there is none.
@@ -206,21 +207,54 @@ impl Jvm {
         self.texts_in_bytes(all)
     }
 
+    /// Where the JVM looks for the libraries of native methods, as `java.library.path` has it unless an option says so.
+    /// As OpenJDK's own builds have it: a Linux distribution may have folders of its own there.
+    pub(super) fn library_path(&self) -> String {
+        let set = |name: &str| {
+            let is = |n: &str| if self.system.is_windows() { n.eq_ignore_ascii_case(name) } else { n == name };
+            self.environment.iter().find_map(|e| e.split_once('=').filter(|e| is(e.0)).map(|e| e.1.to_string()))
+        };
+        if self.system.is_windows() {
+            // Beside the program, in its own folders, and where one is.
+            let first =
+                [r"C:\jdk\bin", r"C:\Windows\Sun\Java\bin", r"C:\Windows\system32", r"C:\Windows"].map(String::from);
+            return first.into_iter().chain(set("PATH")).chain([".".into()]).collect::<Vec<_>>().join(";");
+        }
+        let mut all = vec![];
+        if self.system.is_mac() {
+            let home = self.here.get("user_home").map_or("/", |h| h);
+            all.extend(set("DYLD_LIBRARY_PATH").into_iter().chain(set("JAVA_LIBRARY_PATH")));
+            all.push(format!("{home}/Library/Java/Extensions"));
+            all.extend(["", "/Network", "/System"].map(|of| format!("{of}/Library/Java/Extensions")));
+            all.extend(["/usr/lib/java".into(), ".".into()]);
+        } else if self.flavour.compiles_statements() {
+            all.push(OF_OPENJ9.into());
+            all.extend(set("LD_LIBRARY_PATH"));
+            all.push("/usr/lib64:/usr/lib".into());
+        } else {
+            all.extend(set("LD_LIBRARY_PATH"));
+            all.push("/usr/java/packages/lib".into());
+            all.push(
+                if self.width == Width::Bits64 { "/usr/lib64:/lib64:/lib:/usr/lib" } else { "/lib:/usr/lib" }.into(),
+            );
+        }
+        all.join(":")
+    }
+
     /// Of an OpenJ9 with its own library: what it was started with, and what it added. Simple: without the options that
     /// its file of default options holds.
     pub(super) fn arguments_of_semeru(&mut self) -> Vec<Ins> {
-        let libraries = "/jdk/lib/default:/jdk/lib";
+        let libraries = OF_OPENJ9;
         let mut all: Vec<_> = vec![
             "-Xoptionsfile=/jdk/lib/options.default".into(),
             format!("-Dcom.ibm.oti.vm.bootstrap.library.path={libraries}"),
             format!("-Dsun.boot.library.path={libraries}"),
-            format!("-Djava.library.path={libraries}:/usr/lib64:/usr/lib"),
+            format!("-Djava.library.path={}", self.library_path()),
             "-Djava.home=/jdk".into(),
             format!("-Duser.dir={}", self.directory),
         ];
         all.extend(self.given.iter().cloned());
-        let main = if self.main.ends_with(".jar") { self.main.clone() } else { self.main.replace('/', ".") };
-        let command = [&[main][..], &self.arguments].concat().join(" ");
+        let command = self.program_line();
         all.push(format!("-Djava.class.path={}", self.class_path));
         all.extend([format!("-Dsun.java.command={command}"), "-Dsun.java.launcher=SUN_STANDARD".into()]);
         self.texts_in_bytes(all)

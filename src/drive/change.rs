@@ -3,7 +3,8 @@
 
 use crate::drive::Value;
 use crate::drive::Who;
-use crate::jvm::Element;
+use crate::guest::Stop;
+use crate::jvm::{Element, Jvm, Thread};
 use crate::os::{Body, Program};
 use crate::world::World;
 
@@ -43,6 +44,50 @@ impl World {
         let base = thread.frames[thread.frames.len() - 1 - call].base as usize;
         thread.slots.set(base + slot, v);
         Ok(())
+    }
+
+    /// The thread returns from the method that it is in, without the rest of it, as "Force Return" in a debugger does. Without a
+    /// value: null, 0 or false, or nothing. An error says why it can't, and nothing has changed.
+    pub fn force_return(&mut self, (m, p, t): Who, value: Option<Given>) -> Result<(), String> {
+        let calls = self.calls((m, p, t));
+        let name =
+            calls.first().map_or("the thread has no call".into(), |c| format!("what {}.{} returns", c.class, c.method));
+        let returns = self.with_thread((m, p, t), |jvm, thread| thread.could_return(jvm))?;
+        let returns = returns.ok_or("the thread is mid-step, waiting, or holding the lock of a synchronized block")?;
+        let value = match value {
+            None => 0,
+            Some(_) if returns == "V" => {
+                return Err(format!(
+                    "{} returns nothing",
+                    name.trim_start_matches("what ").trim_end_matches(" returns")
+                ))
+            }
+            Some(v) => self.fits((m, p), &name, Element::of(&returns), &returns, v)?,
+        };
+        self.with_thread((m, p, t), |jvm, thread| thread.returns_instead(jvm, value)).map(|_| ())
+    }
+
+    /// At the beginning of a method: the thread makes this call twice, one after the other, with the same arguments, and goes on with
+    /// what the second returns.
+    pub fn repeat_call(&mut self, who: Who) -> Result<(), String> {
+        match self.with_thread(who, |jvm, thread| thread.calls_twice(jvm))? {
+            true => Ok(()),
+            false => Err("the thread is not at the beginning of a method other than a constructor".into()),
+        }
+    }
+
+    fn with_thread<T>(
+        &mut self,
+        (m, p, t): Who,
+        does: impl FnOnce(&mut Jvm, &mut Thread) -> Result<T, Stop>,
+    ) -> Result<T, String> {
+        let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
+        let process = process.ok_or("there is no such process")?;
+        let body = process.threads.get_mut(t as usize).filter(|t| !t.gone).map(|t| &mut t.body);
+        let (Program::Jvm(jvm), Some(Body::Jvm(thread))) = (&mut process.program, body) else {
+            return Err("the thread is gone".into());
+        };
+        does(jvm, thread).map_err(|s| s.0)
     }
 
     /// The bits of a value as one of this type has them.

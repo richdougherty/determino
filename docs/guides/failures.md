@@ -247,6 +247,50 @@ After the short read, the program treats the second byte of the body as the leng
 
 To divide what the program *receives*, whatever it reads, [split the request](played-server.md#split-a-request-at-every-byte).
 
+## Shift the clock at each read in turn
+
+The wall clock can jump: NTP corrects it, or somebody sets it. `world.each_clock_shift(seconds, outcome)` tests each place where the program reads the wall clock. It runs the program once without a change. Then, for each read, it runs a fresh copy of the world in which the clock is shifted just before that read. In this program, a lease lasts 30 seconds:
+
+```java
+public class Lease {
+    static long until;
+    static void take() { until = System.currentTimeMillis() + 30_000; }
+    static boolean isMine() { return System.currentTimeMillis() < until; }
+    public static void main(String[] args) throws Exception {
+        take();
+        Thread.sleep(1000);
+        System.out.println(isMine() ? "mine" : "lost");
+        long started = System.currentTimeMillis();
+        Thread.sleep(1000);
+        System.out.println(System.currentTimeMillis() - started < 0 ? "negative time" : "done");
+    }
+}
+```
+
+```python
+def outcome(world):
+    world.run()
+    return world.machines[0].console.split("\n")[:2]
+
+world = determino.World()
+world.java("classes", "Lease")
+print(world.each_clock_shift(40, outcome))
+print(world.each_clock_shift(-3600, outcome))
+```
+
+```text
+4 runs with the wall clock shifted by +40 s at one read each, 1 differs from the baseline ['mine', 'done']
+  read 2, main at Lease.isMine:4: ['lost', 'done']
+4 runs with the wall clock shifted by -3600 s at one read each, 1 differs from the baseline ['mine', 'done']
+  read 4, main at Lease.main:11: ['mine', 'negative time']
+```
+
+- Every way to read the wall clock counts: `System.currentTimeMillis`, `Instant.now`, `new Date()`. `System.nanoTime`, `Thread.sleep`, and timeouts use the monotonic clock, which does not jump. A program that measures elapsed time with `System.nanoTime` is unaffected.
+- The shift persists for the rest of the run. Call `machine.shift_clock(-60)` to shift the clock at a single point that you choose.
+- `package="org.example"` targets only the reads made by that package. Reads that the JDK makes for itself are ignored.
+- Return only what matters from `outcome`. If it contains a time or a log line with one, all runs differ.
+- `when`, `show`, `shard`, and `on_run` work as for [`each_delayed_hit`](tests.md#delay-each-hit-of-a-point).
+
 ## List the faults that can happen now
 
 `world.faults()` returns every fault that can be triggered at this moment. Each fault has the part of the world it belongs to (`network`, `call`, `thread`, `process`, or `machine`), a step for `world.step`, and a description. The thread in `Save` is stopped before its write again:

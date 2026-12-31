@@ -80,6 +80,9 @@ impl Jvm {
             ("com/sun/management/internal/Flag", m) if m.starts_with("getFlags([Ljava/lang/String;[L") => {
                 self.finds_options()
             }
+            ("com/sun/management/internal/Flag", m) if m.starts_with("set") => {
+                self.sets_option(m.split("Value(").next()?.strip_prefix("set")?)
+            }
             ("sun/management/MemoryImpl", m) if m.starts_with("getMemoryManagers0()") => self.memory_managers(),
             ("sun/management/MemoryImpl", "getMemoryUsage0(Z)Ljava/lang/management/MemoryUsage;") => {
                 self.memory_usage(&[], Used)
