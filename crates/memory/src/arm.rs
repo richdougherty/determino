@@ -392,7 +392,60 @@ impl Arm {
             return vec![read];
         }
         let read = c.read(part);
-        self.ways(t, c.put_off.len(), part, how, floor, read, &[], last)
+        let mut ways = self.ways(t, c.put_off.len(), part, how, floor, read, &[], last);
+        ways.retain(|r| self.leaves_all_a_way(t, c.put_off.len(), part, r, last));
+        ways
+    }
+
+    /// Whether each load over some of these bytes that was put off can still be done some time, if the one in this place, or a new
+    /// one behind all, takes that. Say a long was put off, the int before it read the new lower half, and the int after it now
+    /// takes the old upper half, though memory had the new one first: no moment has what the long would need. A processor
+    /// does the last load again then, so it never took that.
+    fn leaves_all_a_way(&self, t: u32, n: usize, part: Part, r: &Read, last: u64) -> bool {
+        #[cfg(test)]
+        if tests::OFFERS_ALL.get() {
+            return true;
+        }
+        let put_off = self.put_off(t);
+        put_off.iter().enumerate().all(|(i, l)| {
+            let (Deferred::Load(o) | Deferred::Swap { load: o, .. }) = l else { return true };
+            // With one size the other can always take the same.
+            if i == n || !o.part.over(part) || o.part == part && o.passed.iter().all(|p| p.0 == part) {
+                return true;
+            }
+            // What it waits for itself, or whose value is still to come, is not known yet.
+            let is_open = |l: &Deferred| match l {
+                Deferred::Swap { load, .. } => load.part.over(o.part),
+                Deferred::Store { part, known, .. } => part.over(o.part) && known.open().is_some(),
+                _ => false,
+            };
+            if put_off[..i].iter().any(is_open) {
+                return true;
+            }
+            let (mut read, mut passed) = (o.read, o.passed.clone());
+            match i > n {
+                true => read = read.max(r.moment),
+                false => passed.push((part, r.from, r.moment)),
+            }
+            let ways = self.ways(t, i, o.part, Loads::Plain, o.floor, read, &passed, last);
+            match l {
+                // It stores on the last value there is, or finds another than it wants.
+                Deferred::Swap { swap: s, .. } => {
+                    let old = o.part.cut(o.part.put(0, s.old));
+                    ways.iter().any(|w| w.value != old || s.how.weak || self.is_the_last(o.part, w))
+                }
+                _ => !ways.is_empty(),
+            }
+        })
+    }
+
+    /// Whether nothing has been stored to these bytes since what was read of them.
+    fn is_the_last(&self, part: Part, r: &Read) -> bool {
+        let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
+        part.bytes().all(|b| {
+            let to_it = history.iter().rev().find(|h| h.mask >> b & 1 != 0);
+            r.from[b] & OPEN != 0 || r.from[b] == to_it.map_or(0, |h| h.moment)
+        })
     }
 
     /// Of a load in this place among what was put off.
@@ -533,14 +586,8 @@ impl Arm {
         let old = part.cut(part.put(0, s.old));
         let mut out = vec![];
         // Nothing comes between its load and its store: it takes the last value that there is.
-        let takes_last = |r: &&Read| {
-            let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
-            part.bytes().all(|b| {
-                let to_it = history.iter().rev().find(|h| h.mask >> b & 1 != 0);
-                r.from[b] & OPEN != 0 || r.from[b] == to_it.map_or(0, |h| h.moment)
-            })
-        };
-        let stores = reads.iter().find(takes_last).filter(|r| r.value == old && !self.is_kept(t, part));
+        let stores =
+            reads.iter().find(|r| self.is_the_last(part, r)).filter(|r| r.value == old && !self.is_kept(t, part));
         if let Some(&r) = stores {
             let own = &self.put_off(t)[..before];
             let held = own.iter().any(|l| l.holds(part, s.how.releases));
@@ -866,7 +913,10 @@ impl Arm {
         if c.put_off[..n].iter().any(|l| matches!(l, Deferred::Barrier(b) if *b != Barrier::Stores)) {
             return vec![];
         }
-        self.ways(t, n, o.part, Loads::Plain, o.floor, o.read, &o.passed, last(o.part.cell))
+        let last = last(o.part.cell);
+        let mut ways = self.ways(t, n, o.part, Loads::Plain, o.floor, o.read, &o.passed, last);
+        ways.retain(|r| self.leaves_all_a_way(t, n, o.part, r, last));
+        ways
     }
 
     /// Does it, and tells what came of it. If that is a number, whoever has the thread says by [`Arm::resolve_register`] what it is to
@@ -1183,7 +1233,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::{BTreeSet, HashSet};
+    use std::collections::{BTreeSet, HashMap, HashSet};
 
     /// An instruction of a small program. Each names earlier ones, of its own thread, that its address or its value is
     /// from.
@@ -1201,6 +1251,8 @@ mod tests {
     thread_local! {
         /// How many moments the loads of a test looked at.
         pub(super) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// Also what leaves another load without a way.
+        pub(super) static OFFERS_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
     /// As a stream does with its position, before anything holds the thread's loads back. Each load looked at all the stores.
@@ -1363,13 +1415,10 @@ mod tests {
     }
 
     fn outcomes(code: &Code, places: u64, width: u8) -> (BTreeSet<String>, usize) {
-        let mut arm = Arm::default();
-        (0..code.len() as u32).for_each(|t| arm.begin(t, t));
-        let first =
-            State { arm, cells: vec![0; places as usize], got: vec![vec![]; code.len()], failed: BTreeSet::new() };
+        let first = first(code.len() as u32, places as usize);
         let (mut seen, mut to_do, mut out) = (HashSet::from([first.clone()]), vec![first], BTreeSet::new());
         while let Some(s) = to_do.pop() {
-            let ended = (0..).zip(code).all(|(t, c)| s.got[t as usize].len() == c.len() && s.arm.put_off(t).is_empty());
+            let ended = has_ended(code, &s);
             if ended {
                 let mut o = String::new();
                 for (t, c) in code.iter().enumerate() {
@@ -1414,38 +1463,55 @@ mod tests {
         println!("{} programs, {states} states", all.lines().count());
     }
 
-    /// Threads that go one way through long programs of accesses of all sizes to two cells. With debug assertions, each load holds
-    /// the moments it looks at against all there are.
-    #[test]
-    fn a_load_that_skips_moments_gives_the_same_ways_in_the_same_order() {
-        let mut seed = 1u64;
-        let mut any = |n: u64| {
+    /// Numbers that look random, below the one that is asked for.
+    fn random(mut seed: u64) -> impl FnMut(u64) -> u64 {
+        move |n| {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (seed >> 33) % n
-        };
-        let (mut several, mut stuck) = (0, 0);
-        for program in 0..3000 {
-            let mut code: Code = vec![vec![], vec![]];
-            for n in 0..80 {
-                let size = if program % 2 == 0 { 4 } else { 1 << any(4) };
-                let at = any(16) & !(size as u64 - 1);
-                let how = Atomic { acquires: any(2) == 0, releases: any(2) == 0, single: any(2) == 0, weak: false };
-                let loads = if any(4) == 0 { Loads::Acquires } else { Loads::Plain };
-                code[n % 2].push(match any(20) {
-                    0 => Does::Barrier([Barrier::Full, Barrier::Loads, Barrier::Stores][any(3) as usize]),
-                    1..=2 => {
-                        Does::Swap { at, size, address: None, old: any(2) as i64, from: None, new: any(3) as i64, how }
-                    }
-                    3..=10 => Does::Load { at, size, how: loads, address: None },
-                    _ => {
-                        let value = any(100) as i64;
-                        Does::Store { at, size, releases: any(6) == 0, address: None, from: None, value }
-                    }
-                });
-            }
-            let mut arm = Arm::default();
-            (0..2).for_each(|t| arm.begin(t, t));
-            let mut s = State { arm, cells: vec![0; 2], got: vec![vec![]; 2], failed: BTreeSet::new() };
+        }
+    }
+
+    /// Two threads with so many accesses each to the first `bytes`, of all sizes or of four bytes. Some store what an earlier one loaded.
+    fn random_program(any: &mut impl FnMut(u64) -> u64, each: usize, bytes: u64, all_sizes: bool) -> Code {
+        let mut code: Code = vec![vec![], vec![]];
+        for n in 0..2 * each {
+            let size = if all_sizes { 1 << any(4) } else { 4 };
+            let at = any(bytes) & !(size as u64 - 1);
+            let how = Atomic { acquires: any(2) == 0, releases: any(2) == 0, single: any(2) == 0, weak: false };
+            let loads = if any(4) == 0 { Loads::Acquires } else { Loads::Plain };
+            let code = &mut code[n % 2];
+            let earlier: Vec<usize> = (0..code.len()).filter(|i| matches!(code[*i], Does::Load { .. })).collect();
+            let from = (!earlier.is_empty() && any(3) == 0).then(|| earlier[any(earlier.len() as u64) as usize]);
+            code.push(match any(20) {
+                0 => Does::Barrier([Barrier::Full, Barrier::Loads, Barrier::Stores][any(3) as usize]),
+                1..=2 => Does::Swap { at, size, address: None, old: any(2) as i64, from, new: any(3) as i64, how },
+                3..=10 => Does::Load { at, size, how: loads, address: None },
+                _ => Does::Store { at, size, releases: any(6) == 0, address: None, from, value: any(100) as i64 },
+            });
+        }
+        code
+    }
+
+    fn first(threads: u32, places: usize) -> State {
+        let mut arm = Arm::default();
+        (0..threads).for_each(|t| arm.begin(t, t));
+        State { arm, cells: vec![0; places], got: vec![vec![]; threads as usize], failed: BTreeSet::new() }
+    }
+
+    fn has_ended(code: &Code, s: &State) -> bool {
+        (0..).zip(code).all(|(t, c)| s.got[t as usize].len() == c.len() && s.arm.put_off(t).is_empty())
+    }
+
+    /// Threads that go one way through long programs. With debug assertions, each load holds the moments it looks at against all there
+    /// are. And no thread is left before a load that nothing in memory's past can answer: of programs with several sizes, one
+    /// in 150 stood still.
+    #[test]
+    fn a_load_that_skips_moments_gives_the_same_ways_in_the_same_order() {
+        let mut any = random(1);
+        let mut several = 0;
+        for program in 0..5000 {
+            let code = random_program(&mut any, 40, 16, program % 3 > 0);
+            let mut s = first(2, 2);
             loop {
                 let mut all = next(&code, &s);
                 if all.is_empty() {
@@ -1454,15 +1520,91 @@ mod tests {
                 several += (all.len() > 4) as usize;
                 s = all.swap_remove(any(all.len() as u64) as usize);
             }
-            // Simple: a load that was put off can be left without a way, if smaller ones before and after it took halves of it that no
-            // moment has together. A processor would load again. With one size it doesn't happen.
-            if s.got.iter().any(|g| g.len() < 40) || (0..2).any(|t| !s.arm.put_off(t).is_empty()) {
-                assert!(program % 2 == 1);
-                stuck += 1;
+            assert!(has_ended(&code, &s), "program {program} stands still: {:#?}", s.arm.cores);
+        }
+        assert!(several > 10_000, "{several}");
+    }
+
+    /// The states that a program comes to, each with those after it.
+    fn states(code: &Code, places: usize) -> HashMap<State, Vec<State>> {
+        let (mut all, mut to_do) = (HashMap::new(), vec![first(code.len() as u32, places)]);
+        while let Some(s) = to_do.pop() {
+            if let std::collections::hash_map::Entry::Vacant(new) = all.entry(s) {
+                let after = next(code, new.key());
+                to_do.extend(after.iter().cloned());
+                new.insert(after);
             }
         }
-        println!("{several} times more than four ways, {stuck} programs stood still");
-        assert!(several > 10_000 && stuck < 300, "{several} {stuck}");
+        all
+    }
+
+    /// Of all the ways that small programs can go: a choice that isn't offered, as it leaves a load without a way, never comes to an
+    /// end, whatever is chosen after it.
+    #[test]
+    fn a_choice_that_isnt_offered_leads_nowhere_and_all_that_are_lead_to_an_end() {
+        let mut any = random(2);
+        let mut left_out = 0;
+        for _ in 0..60 {
+            // It takes two stores of one thread and three loads of the other, so that there are enough of these.
+            let mut code = random_program(&mut any, 1, 8, true);
+            code[0] = [0, 4]
+                .map(|at| Does::Store { at, size: 4, releases: any(2) == 0, address: None, from: None, value: 1 })
+                .into();
+            for n in 0..3 {
+                let size = if n == 1 || any(3) == 0 { 8 } else { 4 };
+                let at = if size == 4 { 4 * any(2) } else { 0 };
+                code[1].insert(any(n + 1) as usize, Does::Load { at, size, how: Loads::Plain, address: None });
+            }
+            OFFERS_ALL.set(true);
+            let all = states(&code, 1);
+            OFFERS_ALL.set(false);
+            // Backwards from the ends.
+            let mut before: HashMap<&State, Vec<&State>> = HashMap::new();
+            all.iter().for_each(|(s, after)| after.iter().for_each(|a| before.entry(a).or_default().push(s)));
+            let mut to_do: Vec<&State> = all.keys().filter(|s| has_ended(&code, s)).collect();
+            let mut ends: HashSet<&State> = to_do.iter().copied().collect();
+            while let Some(s) = to_do.pop() {
+                to_do.extend(before.get(s).into_iter().flatten().filter(|b| ends.insert(b)));
+            }
+            for s in states(&code, 1).keys() {
+                assert!(ends.contains(s), "stands still: {code:#?}\n{:#?}", s.arm.cores);
+                let offered: HashSet<State> = next(&code, s).into_iter().collect();
+                for o in all[s].iter().filter(|o| !offered.contains(o)) {
+                    left_out += 1;
+                    assert!(!ends.contains(o), "left out, but it leads to an end: {code:#?}\n{:#?}", o.arm.cores);
+                }
+            }
+        }
+        println!("{left_out} choices left out");
+        assert!(left_out > 30, "{left_out}");
+    }
+
+    /// The writer stores the upper half and then the lower one. The reader loads the lower half, the whole, and the upper half; the
+    /// whole is put off. Once the first has the new lower half, the last can't have the old upper one.
+    #[test]
+    fn a_load_takes_nothing_that_leaves_one_before_it_without_a_way() {
+        let load = |at, size| Does::Load { at, size, how: Loads::Plain, address: None };
+        let store = |at| Does::Store { at, size: 4, releases: at == 0, address: None, from: None, value: 1 };
+        let code = vec![vec![store(4), store(0)], vec![load(0, 4), load(0, 8), load(4, 4)]];
+        let mut s = first(2, 1);
+        let arm = &mut s.arm;
+        for at in [4, 0] {
+            s.cells[0] = arm.store(0, Part::of(at, 4), 1, Known::at(0), false, None, s.cells[0]);
+        }
+        let (low, whole, high) = (Part::of(0, 4), Part::of(0, 8), Part::of(4, 4));
+        let values = |arm: &Arm, part| {
+            let ways = arm.reads(1, part, Known::at(0), &[], Loads::Plain, s.cells[0]);
+            ways.iter().map(|r| r.value).collect::<Vec<_>>()
+        };
+        let newest = arm.reads(1, low, Known::at(0), &[], Loads::Plain, s.cells[0])[0];
+        arm.load(1, low, Loads::Plain, newest);
+        assert_eq!(values(arm, high), [1, 0]);
+        arm.leave_open(1, whole, Known::at(0));
+        assert_eq!(values(arm, high), [1]);
+        // The low half can be old with the new upper one: that is how memory was in between.
+        let (outcomes, _) = outcomes(&code, 1, 8);
+        assert!(outcomes.iter().any(|o| o.starts_with("1:0=0 1:1=4294967296 1:2=1 ")), "{outcomes:?}");
+        assert!(!outcomes.iter().any(|o| o.starts_with("1:0=1 ") && o.contains("1:2=0")), "{outcomes:?}");
     }
 
     /// In `arm-programs.txt`, a line each: the name, how many places of how many bytes, the threads, the outcomes. They

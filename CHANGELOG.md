@@ -1,5 +1,16 @@
 # Changes
 
+## 0.105.0, 31 December 2026
+
+- `world.each_spurious_wakeup(outcome)` runs a program once for each time a thread waits in `Object.wait` or `LockSupport.park`, and [ends that wait for no reason](docs/guides/tests.md#wake-each-waiting-thread-for-no-reason), as Java allows. It finds a wait under an `if` where a loop belongs.
+- In compiled code, a load can now move past [calls that have to do with no Java memory](docs/reference/emulated/compiler.md#what-it-does), such as `System.nanoTime()`, `getClass()` and `Math.sin()`, and out of a loop with them. `while (!done && System.nanoTime() < end)` with a plain field `done` can then run until its time is up, as on real HotSpot 21 and 25. With `jvm="openj9"` the clocks still hold loads, as on a real one. **Changed:** choice numbers of methods with such calls may stand for other code than before.
+- Points name a nested class as Java code does, `Feed.Listener.onItem`, or as the JVM does, `Feed$Listener.onItem`. The second was the only way before.
+- `each_delayed_hit` and the other sweeps over the hits of a point say why the point was never reached, such as a misspelt method: in `unreached`, and when printed. Java's `eachDelayedHit` and `eachAlteredHit` do too.
+- The guide shows how to [check that your listener is never called by two threads at once](docs/guides/tests.md#check-that-your-listener-is-never-called-by-two-threads-at-once).
+- `detect_races` is faster, most of all with `package`: the start of a program with a signed jar takes 19 seconds instead of 29, and 35 instead of 43 without `package`.
+- With `memory="arm"`, a thread no longer stops for good at a deferred load of a `long` when smaller loads around it, for example through `Unsafe`, took its halves from different times. No processor does that, and the run ended as if the program hung.
+- In JavaScript, [`world.tryRace(race, outcome)`](js/README.md) runs the other orders of the two accesses of a race, a potential race or a lost update, and lists what the program came to in each, as `try_race` does in Python.
+
 ## 0.104.0, 31 December 2026
 
 - `machine.compile_quickly` inlines [methods with branches and methods that can throw](docs/reference/emulated/compiler.md#the-quick-compiler-c1) too, as C1 does. They were calls, and a load after a call is always a new one; now `a = x; check(i); b = x` can give the old `x` twice.

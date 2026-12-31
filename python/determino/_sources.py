@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from ._determino import first_lines_of, lines_of
 from ._errors import NotModelled
+from ._points import is_class
 
 if TYPE_CHECKING:
     from ._points import Point
@@ -90,7 +91,7 @@ class Sources:
             return None
         name = words[0].split("(")[0].replace("/", ".")
         for of, method in ((name, None), name.rpartition(".")[::2]):
-            found = [c for c in self.classes if c == of or c.endswith(("." + of, "$" + of))] if of else []
+            found = [c for c in self.classes if is_class(c, of)] if of else []
             if not found or method is None and kind == "method":
                 continue
             file, methods = self.classes[min(found, key=len)]

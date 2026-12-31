@@ -1083,6 +1083,9 @@ public class WorldTest {
             same("sold 2, stock -1", delayed.different().get(0).outcome());
             same(true, delayed.toString().startsWith("2 runs with one hit delayed, 1 differs from the baseline sold 1, stock 0"));
             same(true, w.eachDelayedHit(record, said, t -> true, 1).cut());
+            same(Optional.empty(), delayed.unreached());
+            same("0 runs with one hit delayed, 0 differ from the baseline sold 1, stock 0; the point was not reached; "
+                    + "Delays has no method recort: did you mean record?", w.eachDelayedHit(Point.method("Delays.recort"), said).toString());
             same(0, w.eachDelayedHit(record, said, t -> false, 1).runs().size());
 
             Ended ended = w.run().until(record).when(t -> !t.evaluate("customer").equals("ann's customer")).go();

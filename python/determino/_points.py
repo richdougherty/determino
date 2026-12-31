@@ -204,3 +204,9 @@ def points_by_thread(until: Any) -> list[tuple[Any, Point]]:
     if isinstance(until, dict):
         return [(t if isinstance(t, str) else [t.who], p) for t, points in until.items() for p in as_points(points)]
     return [([], p) for p in as_points(until)]
+
+
+def is_class(name: str, wanted: str) -> bool:
+    """`java.util.Map$Entry` is `java.util.Map$Entry`, `Map$Entry` and `Entry`, and `Map.Entry` as Java's code has it."""
+    ends = ("." + wanted, "$" + wanted)
+    return any(n == wanted or n.endswith(ends) for n in (name, name.replace("$", ".")))

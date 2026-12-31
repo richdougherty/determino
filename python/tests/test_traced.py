@@ -80,6 +80,22 @@ class Traced(unittest.TestCase):
         few = w.each_delayed_hit("Delays.record", said, most=1)
         self.assertEqual((len(few.runs), few.cut), (1, True))
         self.assertEqual(machine.console, "")
+        # A sweep whose point is never reached says why; one whose hits were not wanted has nothing to say.
+        self.assertEqual((runs.unreached, w.each_delayed_hit("Delays.record", said, when=lambda t: False).unreached), (None, None))
+        wrong = w.each_delayed_hit("Delays.recort", said)
+        self.assertEqual(wrong.unreached, "the point was not reached; Delays has no method recort: did you mean record?; "
+                         "the program on machine 0 has exited with status 0")
+        self.assertEqual(str(wrong), f"0 runs with one hit delayed, 0 differ from the baseline 'sold 1, stock 0'; {wrong.unreached}")
+
+    def test_a_nested_class_is_named_with_a_dot_or_a_dollar_sign(self):
+        w = determino.World()
+        w.java(CLASSES, "Escapes")
+        for name in ("Escapes$Late", "Escapes.Late", "Late"):
+            ended = w.copy().run(until=f"new {name}")
+            self.assertIsNotNone(ended.thread, name)
+            at = ended.thread.until(f"{name}.<init>")
+            self.assertTrue(at.on_stack(f"{name}.<init>"), name)
+            self.assertIsNotNone(w.copy().run(until=f"store {name}.limit").thread, name)
 
     def test_a_run_whose_other_threads_are_busy_during_the_delay_shows_in_its_steps(self):
         w = determino.World()

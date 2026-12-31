@@ -640,12 +640,12 @@ public final class World implements AutoCloseable {
             Point point, Function<? super World, ? extends O> outcome, Predicate<EmulatedThread> when, int most) {
         O baseline = onACopy(outcome);
         List<DelayedHit<O>> runs = new ArrayList<>();
-        boolean cut = eachHit(point, when, most, (late, thread, number, location) -> {
+        Hits hits = eachHit(point, when, most, (late, thread, number, location) -> {
             long steps = late.run().hold(thread).go().steps();
             FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", late, outcome);
             runs.add(new DelayedHit<>(number, thread.name(), location, came.outcome(), came.error(), steps));
         });
-        return new DelayedHits<>(baseline, List.copyOf(runs), cut);
+        return new DelayedHits<>(baseline, List.copyOf(runs), hits.cut(), hits.unreached());
     }
 
     /**
@@ -671,13 +671,13 @@ public final class World implements AutoCloseable {
             Function<? super World, ? extends O> outcome, Predicate<EmulatedThread> when, int most) {
         O baseline = onACopy(outcome);
         List<AlteredHit<O>> runs = new ArrayList<>();
-        boolean cut = eachHit(point, when, most, (copy, thread, number, location) -> {
+        Hits hits = eachHit(point, when, most, (copy, thread, number, location) -> {
             Optional<String> name = thread.name();
             change.accept(thread);
             FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", copy, outcome);
             runs.add(new AlteredHit<>(number, name, location, came.outcome(), came.error()));
         });
-        return new AlteredHits<>(baseline, List.copyOf(runs), cut);
+        return new AlteredHits<>(baseline, List.copyOf(runs), hits.cut(), hits.unreached());
     }
 
     /**
@@ -737,22 +737,25 @@ public final class World implements AutoCloseable {
         void happens(World copy, EmulatedThread thread, int number, String location);
     }
 
-    /** Returns whether there were more hits than so many. */
-    private boolean eachHit(Point point, Predicate<EmulatedThread> when, int most, OneHit hit) {
+    /** Whether there were more hits than so many, and why there was none. */
+    private record Hits(boolean cut, Optional<String> unreached) {}
+
+    private Hits eachHit(Point point, Predicate<EmulatedThread> when, int most, OneHit hit) {
         int runs = 0;
         try (World walks = copy()) {
             for (int number = 1; ; number++) {
                 Run run = walks.run().until(point);
                 Ended ended = (number == 1 ? run : run.nextHit()).go();
                 if (ended.thread().isEmpty()) {
-                    return false;
+                    Stream<String> why = Stream.concat(Stream.of("the point was not reached"), ended.diagnostics().stream());
+                    return new Hits(false, number == 1 ? Optional.of(why.collect(Collectors.joining("; "))) : Optional.empty());
                 }
                 EmulatedThread at = ended.at();
                 if (!when.test(at)) {
                     continue;
                 }
                 if (runs++ == most) {
-                    return true;
+                    return new Hits(true, Optional.empty());
                 }
                 try (World copy = walks.copy()) {
                     hit.happens(copy, new EmulatedThread(copy, at.id()), number, standsAt(at));

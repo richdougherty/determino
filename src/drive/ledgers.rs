@@ -303,15 +303,15 @@ impl World {
     ///
     /// [`Machine::stretch`]: crate::os::Machine::stretch
     pub(crate) fn stretch(&mut self, (m, p, t): Who, of: Stretch) -> Result<u64, Stop> {
-        // Races are looked for step by step.
-        if self.outside.races.is_some() {
+        // A call can begin with any step.
+        if self.counts_calls() {
             return Ok(0);
         }
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
         let mut noted = vec![];
         let Stretch { most, memory, room, defines, through, .. } = of;
-        // An access that is logged is a step of its own.
-        let memory = memory && self.outside.accesses.is_none();
+        // An access that is logged, or that can race, is a step of its own. Between them no step makes a race.
+        let memory = memory && self.outside.accesses.is_none() && self.outside.races.is_none();
         let notes = self.outside.ledgers.is_some().then_some(&mut noted);
         let through = &mut |j: &Jvm, method: u32| through(j, method);
         let went = machine.stretch(p, t, Stretch { most, memory, room, defines, through, notes })?;
@@ -403,6 +403,44 @@ mod tests {
     fn a_place_is_told_without_its_class_loader() {
         assert_eq!(without_loader("shop/Till//12.pay"), "shop/Till.pay");
         assert_eq!(without_loader("shop/Till.pay"), "shop/Till.pay");
+    }
+
+    /// Two of three steps are a thread's own. One by one they made a run that looks for races a fifth slower.
+    #[test]
+    fn a_threads_own_steps_go_together_while_races_are_looked_for_and_its_accesses_dont() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let machine = crate::drive::java_machine("m0", crate::memory::Memory::plain(), &classes, "Loop").unwrap();
+        let mut w = World::default();
+        w.add(crate::drive::started(machine).unwrap());
+        w.run_cooperative(20_000).unwrap();
+        w.detect_races(true);
+        let (mut together, mut alone) = (0, 0);
+        while together + alone < 10_000 {
+            let of = Stretch {
+                most: 1000,
+                memory: true,
+                room: usize::MAX,
+                defines: false,
+                through: &mut |_, _| true,
+                notes: None,
+            };
+            let went = w.stretch((0, 0, 0), of).unwrap();
+            together += went;
+            alone += (went == 0 && w.step(Step::Thread(0, 0, 0)).unwrap()) as u64;
+            assert!(went > 0 || alone < 10_000);
+        }
+        assert!(together > alone, "{together} together, {alone} alone");
+        // A call can begin with any of them.
+        w.detect_races_of_calls(vec![vec!["Loop".into()]]);
+        let of = Stretch {
+            most: 1000,
+            memory: true,
+            room: usize::MAX,
+            defines: false,
+            through: &mut |_, _| true,
+            notes: None,
+        };
+        assert_eq!(w.stretch((0, 0, 0), of).unwrap(), 0);
     }
 
     /// However many entries there are, a copy shares all but the newest, and the newest entry of a place is found.

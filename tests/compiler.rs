@@ -321,7 +321,7 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
     for t in [A, B] {
         assert!(w.run_until(t, "$").unwrap());
         // Its lambda's own calls name the class as well.
-        while ![" Moves$", " Handled$", " Directly$", " BufferAccess$", " Calling$", " Joined$"]
+        while ![" Moves$", " Handled$", " Directly$", " BufferAccess$", " Calling$", " Joined$", " Passes$"]
             .iter()
             .any(|c| w.describe(step(t)).contains(c))
         {
@@ -1511,6 +1511,42 @@ fn a_loop_that_waits_by_a_constant_method_handle_never_ends() {
             w.must_step(step(B)).unwrap();
         }
         assert!(w.describe(step(B)).contains(&format!("{name}.b")), "{jvm}: {}", w.describe(step(B)));
+    }
+}
+
+/// Loads pass a call that has to do with no memory: a clock, the class of an object, a sine. HotSpot 21 and 25 and Semeru 21
+/// and 25 were seen to load once ahead of a loop with one of these; on a Semeru a loop that reads the clock ended.
+#[test]
+fn loads_pass_calls_that_have_to_do_with_no_memory() {
+    let given = |jvm: &str, name: &str| {
+        let name = format!("Passes${name}");
+        compiled_in(two_threads_of(jvm, &name, "plain"), &name, "b", &[About::Next, About::Call])
+    };
+    for (name, on_openj9) in [("Clock", false), ("Above", false), ("Asks", true), ("Sine", true), ("Hash", false)] {
+        assert_eq!(given("hotspot", name).contains("0,10 11"), name != "Hash", "{name}");
+        assert_eq!(given("openj9", name).contains("0,10 11"), on_openj9, "{name}");
+    }
+}
+
+/// `while (!done && System.nanoTime() < end)` loads `done` once in C2's code. Seen on HotSpot 21 and 25.
+#[test]
+fn a_loop_that_looks_at_the_clock_never_sees_a_plain_field_change() {
+    for jvm in ["hotspot", "openj9"] {
+        let name = "Passes$Until";
+        let mut w = two_threads_of(jvm, name, "plain");
+        compile(&mut w, &format!("{name}.b()I"), 0, 0);
+        while !w.describe(step(B)).contains(&format!("{name}.b")) {
+            w.must_step(step(B)).unwrap();
+        }
+        for _ in 0..300 {
+            w.must_step(step(B)).unwrap();
+        }
+        while w.step(step(A)).unwrap() {}
+        for _ in 0..600 {
+            w.step(step(B)).unwrap();
+        }
+        let is_in = (0..100).any(|_| w.step(step(B)).unwrap() && w.describe(step(B)).contains(&format!("{name}.b")));
+        assert_eq!(is_in, jvm == "hotspot", "{}", w.describe(step(B)));
     }
 }
 

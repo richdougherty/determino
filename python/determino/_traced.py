@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, Iterable, NamedTuple, Optional, Union
 
-from ._compared import Compared, came_to
+from ._compared import HitRuns, came_to
 from ._points import Point
 
 if TYPE_CHECKING:
@@ -143,16 +143,14 @@ class DelayedHit(NamedTuple):
         return f"hit {self.number}, {self.thread or 'a thread'} held at {self.location}{_in_brackets(self.shown)}"
 
 
-class DelayedHits(Compared[DelayedHit]):
+class DelayedHits(HitRuns[DelayedHit]):
     """The results of `World.each_delayed_hit`: `baseline`, the outcome without a wait; `runs`, one for each time the point was reached;
     `different`, those whose outcome is not the baseline's; `outliers`, those in which the other threads stayed busy; `blocking_hits`, those in
-    which the held thread had a lock that others waited for. Printed, it lists the different ones and the outliers, and counts the blocking
-    ones."""
+    which the held thread had a lock that others waited for; `cut`, whether there were more hits than `most`; `unreached`, why there was
+    none, or None. Printed, it lists the different ones and the outliers, and counts the blocking ones."""
 
-    def __init__(self, baseline: object, runs: list[DelayedHit], cut: bool, max_steps: int):
-        super().__init__(baseline, runs)
-        #: Whether the point was reached more often than `most`, so that later times were not tried.
-        self.cut = cut
+    def __init__(self, baseline: object, runs: list[DelayedHit], cut: bool, unreached: Optional[str], max_steps: int):
+        super().__init__(baseline, runs, cut, unreached)
         self._max_steps = max_steps
 
     @property
@@ -171,9 +169,7 @@ class DelayedHits(Compared[DelayedHit]):
         return [run for run in self.runs if run.blocked_threads]
 
     def __str__(self) -> str:
-        lines = [f"{len(self.runs)} run{'s' * (len(self.runs) != 1)} with one hit delayed, {self._differ()}"
-                 + (", and the point was reached more often than was tried (most)" if self.cut else "")]
-        lines += [f"  {run}" for run in self.different]
+        lines = self._shown("one hit delayed")
         lines += [f"  {run._held()}: other threads took {run.other_steps:,} steps" for run in self.outliers]
         if blocking := self.blocking_hits:
             names = list(dict.fromkeys(name for run in blocking for name in run.blocked_threads))
@@ -218,20 +214,17 @@ class ThrownException(NamedTuple):
         return f"hit {self.number}, {self.thread or 'a thread'} at {self.location}{_in_brackets(self.shown)}: {self.outcome!r}"
 
 
-class ThrownExceptions(Compared[ThrownException]):
+class ThrownExceptions(HitRuns[ThrownException]):
     """The results of `World.each_thrown_exception`: `baseline`, the outcome without an exception; `runs`, one for each time the point was
-    reached; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones."""
+    reached; `different`, those whose outcome is not the baseline's; `cut`, whether there were more hits than `most`; `unreached`, why there
+    was none, or None. Printed, it lists the different ones."""
 
-    def __init__(self, baseline: object, runs: list[ThrownException], cut: bool, exception: str):
-        super().__init__(baseline, runs)
-        #: Whether the point was reached more often than `most`, so that later times were not tried.
-        self.cut = cut
+    def __init__(self, baseline: object, runs: list[ThrownException], cut: bool, unreached: Optional[str], exception: str):
+        super().__init__(baseline, runs, cut, unreached)
         self._exception = exception
 
     def __str__(self) -> str:
-        lines = [f"{len(self.runs)} run{'s' * (len(self.runs) != 1)} with {self._exception} thrown, one per run, {self._differ()}"
-                 + (", and the point was reached more often than was tried (most)" if self.cut else "")]
-        return "\n".join(lines + [f"  {run}" for run in self.different])
+        return "\n".join(self._shown(f"{self._exception} thrown, one per run"))
 
 
 def each_delayed_hit(world: World, sweep: Sweep, outcome: Callable[[World], object], seconds: Optional[float], detach: bool,
@@ -263,8 +256,8 @@ def each_thrown_exception(world: World, sweep: Sweep, outcome: Callable[[World],
     return ThrownExceptions(baseline, *_each_hit(world, sweep, thrown), exception)
 
 
-def _each_hit(world: World, sweep: Sweep, happens: Callable[..., Any]) -> tuple[list[Any], bool]:
-    """What `happens` returns for each hit that the sweep wants, and whether there were more than `most`. It gets a copy of the world at
+def _each_hit(world: World, sweep: Sweep, happens: Callable[..., Any]) -> tuple[list[Any], bool, Optional[str]]:
+    """What `happens` returns for each hit that the sweep wants, whether there were more than `most`, and why there was no hit at all. It gets a copy of the world at
     that moment, the thread, what `show` says of it, the hit's number, the thread's name and where it stands."""
     part, parts = sweep.shard
     if not 1 <= part <= parts:
@@ -276,7 +269,7 @@ def _each_hit(world: World, sweep: Sweep, happens: Callable[..., Any]) -> tuple[
     while True:
         ended = walker.run(sweep.point, next_hit=number > 0, max_steps=sweep.max_steps)
         if ended.thread is None:
-            return runs, False
+            return runs, False, None if number else "; ".join(["the point was not reached", *ended.diagnostics])
         number += 1
         if sweep.when is not None and not sweep.when(ended.thread):
             continue
@@ -284,7 +277,7 @@ def _each_hit(world: World, sweep: Sweep, happens: Callable[..., Any]) -> tuple[
         if (wanted - part) % parts != 0:
             continue
         if len(runs) == sweep.most:
-            return runs, True
+            return runs, True, None
         copy = walker.copy()
         thread = next(t for t in copy.threads if t.who == ended.thread.who)
         calls = thread.calls

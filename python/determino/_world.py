@@ -21,7 +21,7 @@ from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions,
 from ._happens_before import HappensBeforeChain, happens_before
 from ._client import Client, connect_client
 from ._clock_shifted import READS, ClockShift, ClockShifts, each_clock_shift
-from ._points import Point, as_place, as_point, points_by_thread
+from ._points import Point, as_place, as_point, blocks, points_by_thread
 from ._process import Process
 from ._profile import Profile
 from ._native_library import Calls, NativeLibrary
@@ -30,6 +30,7 @@ from ._scripted import ScriptedProcess
 from ._thread import Hold, Thread, is_pattern, several
 from ._tried import TriedRace, try_race
 from ._usage import MonitorState
+from ._woken import each_spurious_wakeup
 
 
 class Ended:
@@ -1189,6 +1190,29 @@ class World(Renamed):
         shard, on_run: as for `each_delayed_hit`.
         most: the number of reads tried at most; `ClockShifts.cut` says whether there were more."""
         return each_clock_shift(self, Sweep(READS, when, show, shard, on_run, most, max_steps), seconds, outcome, package)
+
+    def each_spurious_wakeup(self, outcome: Callable[[World], object], *, package: Optional[str] = None,
+                             when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
+                             shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
+                             most: int = 100, max_steps: int = 100_000_000) -> AlteredHits:
+        """Runs a copy of this world once for each time a thread waits in `Object.wait` or `LockSupport.park`, and in that run the
+        wait ends at once for no reason; then `outcome` finishes the run. It lists the runs whose outcome differs. Java allows such
+        a wake-up at any time, and a permit left over from an earlier `unpark` has the same effect, so every wait belongs in a loop
+        that checks its condition and the time that is left:
+
+            print(world.each_spurious_wakeup(lambda world: (world.run(), world.machines[0].console)[1]))
+
+        Waits inside the JDK count too when the program called it: for a lock, a condition, a queue, a future. `Thread.sleep` and
+        entering a `synchronized` block do not end early and are left out.
+
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
+            called once on a copy without a wake-up first.
+        package: only waits whose innermost method that is not the JDK's is in this package or class.
+        when: only the waits for which this returns true of the thread there (see `run`).
+        show: called with the thread there; what it returns is the entry's `shown`, as for `trace`.
+        shard, on_run: as for `each_delayed_hit`.
+        most: the number of waits tried at most; `AlteredHits.cut` says whether there were more."""
+        return each_spurious_wakeup(self, Sweep(blocks(), when, show, shard, on_run, most, max_steps), outcome, package)
 
     def partition(self, *groups: Iterable[Machine]) -> None:
         """Cuts every link between machines of different groups, in both directions. A machine in no group is alone."""

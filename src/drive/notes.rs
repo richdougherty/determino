@@ -2,8 +2,8 @@
 //! step is the same for many accesses, as for a loop over an array, and is kept once; and a list that nearly always has one entry
 //! has room for one, without memory of its own.
 
+use super::quick_map::QuickMap;
 use super::races::Access;
-use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ type Doing = (usize, Option<(u32, u32)>, bool, bool);
 
 /// The last access of each thread at each place, for the next one there.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Shared(HashMap<Doing, Arc<Access>>);
+pub(super) struct Shared(QuickMap<Doing, Arc<Access>>);
 
 impl Shared {
     pub fn note(&mut self, a: &Access) -> Note {

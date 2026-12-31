@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** A thread of a machine. It identifies one thread, and each query checks its current state. */
 public final class EmulatedThread {
@@ -80,7 +81,9 @@ public final class EmulatedThread {
         String wanted = name.substring(dot + 1);
         for (Call c : calls()) {
             String in = c.className();
-            boolean isClass = in.equals(of) || in.endsWith("." + of) || in.endsWith("$" + of);
+            // `Map.Entry` is as good as `Map$Entry`.
+            boolean isClass = Stream.of(in, in.replace('$', '.'))
+                    .anyMatch(n -> n.equals(of) || n.endsWith("." + of) || n.endsWith("$" + of));
             boolean isLine = line.isEmpty() || (c.line().isPresent() && Integer.toString(c.line().getAsInt()).equals(line));
             if (isClass && c.method().equals(wanted) && isLine) {
                 return true;

@@ -136,9 +136,12 @@ impl Free {
     }
 }
 
-/// `java.util.Map` for `java.util.Map` and for `Map`; `Map$Entry` for `Map$Entry`, and `Entry` too.
+/// `java.util.Map` for `java.util.Map` and for `Map`; `java.util.Map$Entry` for `Map$Entry`, for `Map.Entry` as Java's code has it, and
+/// for `Entry` too.
 pub(super) fn is_class(name: &str, wanted: &str) -> bool {
-    let ends = name.len().checked_sub(wanted.len()).filter(|_| name.ends_with(wanted));
+    // From the end: there most names differ at once.
+    let is_end = || name.bytes().rev().zip(wanted.bytes().rev()).all(|(a, b)| a == b || a == b'$' && b == b'.');
+    let ends = name.len().checked_sub(wanted.len()).filter(|_| is_end());
     ends.is_some_and(|n| n == 0 || matches!(name.as_bytes()[n - 1], b'.' | b'$'))
 }
 
@@ -790,10 +793,11 @@ mod tests {
 
     #[test]
     fn a_class_is_known_with_its_package_or_without() {
-        for wanted in ["java.util.Map$Entry", "Map$Entry", "Entry"] {
+        for wanted in ["java.util.Map$Entry", "Map$Entry", "Entry", "java.util.Map.Entry", "Map.Entry"] {
             assert!(is_class("java.util.Map$Entry", wanted), "{wanted}");
         }
-        assert!(!is_class("java.util.HashMap", "Map"));
+        assert!(!is_class("java.util.HashMap", "Map") && !is_class("java.util.Map", "java$util$Map"));
+        assert!(is_place("a.Map$Node@24.next", "Map.Node.next") && is_method("a/Map$Node.next()V", "a.Map.Node.next"));
         assert!(is_place("a.Node@24.next", "Node.next") && is_place("a.Node@24.next", "Node@24.next"));
         for name in ["a.Node of loader 1.next", "a.Node of loader 1@24.next"] {
             assert!(is_place(name, "Node.next") && !is_place(name, "Node of loader 2.next"));

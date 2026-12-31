@@ -137,6 +137,19 @@ class Altered(unittest.TestCase):
         lost = start.each_skipped_call("Letters.send", lambda w: (said(w), len(w.threads))[1], return_value=True)
         self.assertEqual([r.number for r in lost.different], [4])
 
+    def test_each_wait_ends_for_no_reason_in_a_run_of_its_own(self):
+        w, _ = world("Letters")
+        ways = []
+        runs = w.each_spurious_wakeup(lambda w: said(w)[0].split(",")[0], package="Letters", on_run=ways.append)
+        # The program waits in loops, so it bears each. Those of the JVM's own threads are left out.
+        self.assertEqual([], runs.different)
+        self.assertGreater(len(runs.runs), 0)
+        self.assertEqual(ways, runs.runs)
+        self.assertTrue(all(r.location.startswith("Letters.") for r in runs.runs), runs.runs)
+        nobody = w.each_spurious_wakeup(said, package="Nobody")
+        self.assertEqual([], nobody.runs)
+        self.assertEqual("no thread waited in Nobody in Object.wait or LockSupport.park", nobody.unreached)
+
     def test_each_call_is_late_without_its_thread(self):
         start, _ = world("Letters")
         # Held with its thread, each letter still comes before the next: nothing differs.

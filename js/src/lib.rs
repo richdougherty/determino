@@ -853,6 +853,12 @@ impl World {
         self.0.steps() as f64
     }
 
+    /// How many steps threads have done since the world began, as `step` of an access counts them.
+    #[wasm_bindgen(getter, js_name = stepsDone)]
+    pub fn steps_done(&self) -> f64 {
+        self.0.steps_done() as f64
+    }
+
     /// Goes back over the last run, change or row of steps. False: there is nothing.
     pub fn undo(&mut self) -> Result<bool> {
         self.0.undo().map_err(stopped)

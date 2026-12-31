@@ -259,6 +259,69 @@ Ring call ann | call bob
 - A `synchronized` method serializes its own calls. A lock acquired inside the method body does not order the calls themselves.
 - To see what two such calls lead to, delay a thread within the method with [`world.each_delayed_hit`](#delay-each-hit-of-a-point) and a line, such as `Ring:12`.
 
+#### Check that your listener is never called by two threads at once
+
+Many libraries promise that they call your listener, subscriber, or handler from one thread at a time. A single run rarely shows whether they keep the promise, because the calls are short and seldom meet. Hold a thread inside the callback instead, and let the others continue:
+
+```java
+import java.util.concurrent.atomic.AtomicReference;
+
+class Feed {
+    interface Listener {
+        void onItem(String item);
+        void onClose();
+    }
+
+    static class Printer implements Listener {
+        public void onItem(String item) { System.out.println(item); }
+        public void onClose() { System.out.println("closed"); }
+    }
+
+    final AtomicReference<String> state = new AtomicReference<>("idle");
+    final Listener listener = new Printer();
+
+    void send(String item) {
+        if (state.compareAndSet("idle", "busy")) {
+            listener.onItem(item);
+            state.compareAndSet("busy", "idle");
+        }
+    }
+
+    /** Doesn't look at whether another thread is in `onItem`. */
+    void close() {
+        state.getAndSet("closed");
+        listener.onClose();
+    }
+
+    public static void main(String[] args) throws Exception {
+        Feed feed = new Feed();
+        new Thread(() -> feed.send("news"), "ann").start();
+        Thread.sleep(1000);
+        new Thread(feed::close, "bob").start();
+    }
+}
+```
+
+```python
+CALLBACKS = ("Feed.Listener.onItem", "Feed.Listener.onClose")
+
+def calls_at_once(world):
+    world.run()
+    return [f"{r.first.name} and {r.second.name}: {r.name.split('.')[-1]}" for r in world.races()]
+
+world = determino.World()
+world.java("classes", "Feed")
+world.detect_races(package="Feed", exclusive_calls=[CALLBACKS])
+for hit in world.each_delayed_hit("Feed.Listener.onItem", calls_at_once).different:
+    print(f"{hit.thread} held in onItem:", *hit.outcome)
+```
+
+```text
+ann held in onItem: ann and bob: onClose()
+```
+
+Here, a plain run has no such calls: `ann` sets the state after `onItem`, and `bob` takes it over before `onClose`, so the calls are in order. The delay shows that `close` never waits. The tuple makes the callbacks exclude each other, and an interface covers all of its implementations. Without `seconds`, the others' time-outs fire during the delay. This also covers a library that ends a slow listener when time is up.
+
 ### List races that a lock hides by chance
 
 A lock can order two accesses that it does not guard. In this program, `first` writes `count` outside its lock and `second` reads it outside the lock:
@@ -558,7 +621,7 @@ Choose a point where a step of the program may arrive late: putting a message in
 
 A held thread also delays everything that it does afterwards. In a program that passes messages, the thread that sends one often runs the sender's next steps too, so no other message can overtake this one. Pass `detach=True` to delay the call alone: a new thread makes it later, and the sender goes on as if the call were done. The point is then a method, and `return_value` is what the call returns to the sender. There is an example [below](#skip-or-repeat-each-call-of-a-method). `thread.detach_call(return_value)` does this once, and returns the new thread.
 
-While the thread is held, time advances as far as the other threads need, so their timeouts expire. Pass `seconds=0` to see only what the other threads can do immediately. Use `when` to select hits, and `most` to limit their number (100 by default).
+While the thread is held, time advances as far as the other threads need, so their timeouts expire. Pass `seconds=0` to see only what the other threads can do immediately. Use `when` to select hits, and `most` to limit their number (100 by default). If no thread reaches the point, `unreached` says why, and so does `print`: `0 runs …; the point was not reached; Shop has no method recort: did you mean record?`
 
 Check `other_steps` of each entry in `runs` too: it is the number of steps that the other threads took while the thread was held. A run with many more steps than the rest had threads that stayed busy, for example two that resend each other the same message without a pause. Its outcome can still equal the baseline. `outliers` lists these runs, and `print` shows them after the ones that differ.
 
@@ -718,6 +781,58 @@ print(start.each_altered_hit("Warehouse.book", wrong, said))
 ```
 
 `thread.force_return(value)` and `thread.repeat_call()` do the same once, to a thread that you have stopped at the start of a method. `force_return` also works further on in a method, where it skips the rest.
+
+### Wake each waiting thread for no reason
+
+Java allows `Object.wait`, `Condition.await`, and `LockSupport.park` to return at any time for no reason. A `park` also returns at once if an `unpark` for an earlier wait of the same thread came too late. A wait therefore belongs in a loop that checks the condition and the remaining time. A test on a real JVM rarely shows that the loop is missing. `world.each_spurious_wakeup(outcome)` runs the program once for each wait and ends that wait at once:
+
+```java
+class Gate {
+    private boolean open;
+
+    synchronized void open() { open = true; notifyAll(); }
+
+    synchronized boolean await(long millis) throws InterruptedException {
+        if (!open) wait(millis);
+        return open;
+    }
+
+    synchronized boolean awaitInLoop(long millis) throws InterruptedException {
+        long end = System.nanoTime() + millis * 1_000_000;
+        for (long left; !open && (left = end - System.nanoTime()) > 0; ) wait(left / 1_000_000 + 1);
+        return open;
+    }
+
+    public static void main(String[] args) throws Exception {
+        Gate gate = new Gate();
+        Thread ann = new Thread(() -> {
+            try {
+                System.out.println(args.length == 0 ? gate.await(5000) : gate.awaitInLoop(5000));
+            } catch (InterruptedException e) {
+                System.out.println(e);
+            }
+        }, "ann");
+        ann.start();
+        Thread.sleep(1000);
+        gate.open();
+    }
+}
+```
+
+```python
+for arguments in ([], ["loop"]):
+    world = determino.World()
+    world.java("classes", "Gate", arguments=arguments)
+    print(world.each_spurious_wakeup(lambda world: (world.run(), world.machines[0].console.strip())[1], package="Gate"))
+```
+
+```text
+1 run with one spurious wake-up, 1 differs from the baseline 'true'
+  hit 2, ann at Gate.await:7: 'false'
+1 run with one spurious wake-up, 0 differ from the baseline 'true'
+```
+
+The hit numbers count every place where a thread blocks, including those left out. Include the elapsed time in the outcome if a limit matters: a wait that starts again with its full limit returns the right value too late. `package` selects the waits that your code or the library under test makes, directly or through the JDK. `thread.spurious_wakeup()` does the same once.
 
 ### What it costs
 
