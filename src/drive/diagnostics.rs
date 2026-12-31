@@ -1,6 +1,7 @@
 //! What a run that came to none of its points may have wrong: a name that nothing loaded has, or a thread that what is held
 //! keeps from going on.
 
+use super::exclusive::is_the_class;
 use super::*;
 use crate::jvm::loaders::told;
 use crate::jvm::{Class, Method};
@@ -38,9 +39,29 @@ impl World {
                 "cannot load {file}: no script supplies this native library (the program got an UnsatisfiedLinkError)"
             )
         }));
+        all.extend(self.exclusive_calls().iter().filter_map(|name| self.misses_call(name)));
         let mut told = BTreeSet::new();
         all.retain(|d| told.insert(d.clone()));
         all
+    }
+
+    /// What of a name for [`World::detect_races_of_calls`] is nowhere. A method that a class inherits is there.
+    fn misses_call(&self, wanted: &str) -> Option<String> {
+        let jvms: Vec<&Jvm> = self.machines.iter().flat_map(|m| &m.processes).filter_map(|p| p.jvm()).collect();
+        let (class, name, _) = parted(wanted);
+        let is = |jvm: &Jvm, c: u32, wanted: &str| is_the_class(&jvm.classes[c as usize].name, wanted);
+        let has = |jvm: &Jvm, m: &Method| {
+            let above = |c: &Class| c.all.contains(&m.class);
+            let all = || (0..).zip(&jvm.classes).filter(|(_, c)| above(c)).map(|(c, _)| c);
+            parted(&m.name).1 == name && (is(jvm, m.class, class) || all().any(|c| is(jvm, c, class)))
+        };
+        let is_there = |jvm: &&Jvm| {
+            (0..jvm.classes.len() as u32).any(|c| is(jvm, c, wanted)) || jvm.methods.iter().any(|m| has(jvm, m))
+        };
+        if jvms.iter().any(is_there) {
+            return None;
+        }
+        misses_method(&jvms, wanted, None)
     }
 
     /// Is each thread that a point is for blocked by one that stands still, or by one that is blocked so itself? Only a

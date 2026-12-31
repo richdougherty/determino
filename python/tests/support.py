@@ -31,7 +31,8 @@ def said(machine):
     return machine.console.replace("\r\n", "\n")
 
 
-def _jdk_is_for(system):
+def is_for(system):
+    """Whether JAVA_HOME's JDK, whose system the machines have, is one for this system."""
     try:
         with open(os.path.join(os.environ.get("JAVA_HOME", ""), "release"), encoding="utf-8") as f:
             return f'OS_NAME="{system}"' in f.read()
@@ -41,14 +42,14 @@ def _jdk_is_for(system):
 
 def is_for_windows():
     """Whether JAVA_HOME's JDK, whose system the machines have, is one for Windows."""
-    return _jdk_is_for("Windows")
+    return is_for("Windows")
 
 
 def is_for_linux():
     """Whether JAVA_HOME's JDK, whose system the machines have, is one for Linux: OpenJ9 and 32 bits need that."""
-    return _jdk_is_for("Linux")
+    return is_for("Linux")
 
 
 def temporary_directory():
     """The path of /tmp in a listing of files: macOS has a link there."""
-    return "/private/tmp" if _jdk_is_for("Darwin") else "/tmp"
+    return "/private/tmp" if is_for("Darwin") else "/tmp"

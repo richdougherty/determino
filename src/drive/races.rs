@@ -36,13 +36,15 @@ pub struct Access {
     pub origin: Origin,
     pub stores: bool,
     pub loads: bool,
+    /// No access, but a call of a method that only one thread at a time may be in: [`World::detect_races_of_calls`].
+    pub calls: bool,
     /// Where the thread stands in the innermost method that isn't the JDK's own.
     pub own: Option<(u32, u32)>,
     pub(super) is_plain: bool,
     /// While it initialized a class.
     pub(super) initializes: bool,
     pub(super) thread: usize,
-    clock: u32,
+    pub(super) clock: u32,
     /// What it had locked.
     pub(super) held: Arc<Vec<Held>>,
     /// What is before it whatever the schedule, by who started or joined whom.
@@ -60,9 +62,10 @@ pub(super) struct Held {
 }
 
 impl Access {
-    /// `load`, `store`, or `swap` for a compare-and-swap.
+    /// `load`, `store`, `swap` for a compare-and-swap, or `call`.
     pub fn op(&self) -> &'static str {
         match (self.loads, self.stores) {
+            _ if self.calls => "call",
             (true, true) => "swap",
             (_, true) => "store",
             _ => "load",
@@ -137,6 +140,8 @@ pub struct Races {
     /// For each class and method that was asked for, by its process and number.
     counts: HashMap<((u32, u32), Named), bool>,
     pub(super) updates: super::lost_updates::Updates,
+    /// The calls that count too, if somebody asked.
+    pub(super) exclusive: Option<super::exclusive::Exclusive>,
     /// Whom an access is before, if somebody asked.
     pub(super) follows: Option<super::order::Follows>,
 }
@@ -213,7 +218,7 @@ fn joins(clock: &mut Clock, other: &Clock) {
 }
 
 impl Races {
-    fn number(&mut self, who: Who) -> usize {
+    pub(super) fn number(&mut self, who: Who) -> usize {
         let threads = &mut self.threads;
         *self.numbers.entry(who).or_insert_with(|| {
             let n = threads.len();
@@ -222,6 +227,49 @@ impl Races {
             threads.push(Thread { family: Arc::new(clock.clone()), clock, ..Default::default() });
             n
         })
+    }
+
+    pub(super) fn clock_of(&self, thread: usize) -> u32 {
+        self.threads[thread].clock[thread]
+    }
+
+    /// Whether a thread knows of what another one did.
+    pub(super) fn is_before(&self, a: &Access, thread: usize) -> bool {
+        self.threads[thread].clock.get(a.thread).is_some_and(|n| a.clock <= *n)
+    }
+
+    /// A call that a thread begins, as an access.
+    pub(super) fn call(&mut self, origin: Origin, thread: usize, own: Option<(u32, u32)>) -> Access {
+        let without_locks =
+            if self.through_locks.is_some() { self.knows_without_locks(thread) } else { Arc::default() };
+        let known = &self.threads[thread];
+        Access {
+            origin,
+            stores: true,
+            loads: false,
+            calls: true,
+            own,
+            is_plain: true,
+            initializes: known.initializes > 0,
+            thread,
+            clock: known.clock[thread],
+            held: known.held.clone(),
+            family: known.family.clone(),
+            without_locks,
+        }
+    }
+
+    /// Two calls that nothing orders.
+    pub(super) fn finds_calls(&mut self, of: (u32, u32), name: &str, first: Access, second: Access) {
+        let places = [(first.origin.place, first.stores), (second.origin.place, second.stores)];
+        match self.known.get(&(of, places)) {
+            Some(Some(n)) => self.found[*n].times += 1,
+            Some(None) => {}
+            None => {
+                self.known.insert((of, places), Some(self.found.len()));
+                self.found.push(Race { of, name: name.into(), first, second, times: 1 });
+            }
+        }
     }
 
     fn takes(&mut self, thread: usize, at: At) {
@@ -571,6 +619,7 @@ impl World {
                     origin,
                     stores,
                     loads,
+                    calls: false,
                     own,
                     is_plain,
                     initializes,
@@ -646,6 +695,9 @@ impl World {
         races.read.retain(|at, _| is_there(at));
         if let Some(l) = &mut races.through_locks {
             l.told.retain(|at, _| is_there(at));
+        }
+        if let Some(e) = &mut races.exclusive {
+            e.retain(is_live);
         }
         races.updates.forgets(|of, object| !is_live(of, object));
         races.sweeps_at = CELLS.max(2 * races.cells.len());
@@ -760,6 +812,11 @@ impl Process {
 
     /// Where a thread stands in the innermost method that isn't the JDK's own.
     pub(super) fn stands_in_own(&self, t: u32) -> Option<(u32, u32)> {
+        self.own_below(t, 0)
+    }
+
+    /// The same without so many of the innermost.
+    pub(super) fn own_below(&self, t: u32, but: usize) -> Option<(u32, u32)> {
         let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
         let own = |method: u32| {
             let name = self.method_name(method);
@@ -767,7 +824,7 @@ impl Process {
         };
         // A method that has called another stands after its call.
         let last = b.frames.len().saturating_sub(1);
-        let all = b.frames.iter().enumerate().rev();
+        let all = b.frames.iter().enumerate().rev().skip(but);
         all.map(|(n, f)| (f.method, if n == last { f.at } else { f.at.saturating_sub(1) })).find(|f| own(f.0))
     }
 
@@ -867,6 +924,7 @@ mod tests {
             stores: false,
             loads: true,
             own: None,
+            calls: false,
             is_plain: true,
             initializes: false,
             thread,

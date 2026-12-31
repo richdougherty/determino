@@ -371,3 +371,19 @@ fn on_windows_what_happens_in_a_directory_can_be_too_much_to_keep() {
         assert_eq!(w.console(0), told);
     }
 }
+
+#[test]
+fn a_jvm_looks_for_libraries_where_one_on_windows_does() {
+    for mut w in windows("Launched", &["a", "b c"]) {
+        w.run_cooperative(u64::MAX).unwrap();
+        let path = r"C:\jdk\bin;C:\Windows\Sun\Java\bin;C:\Windows\system32;C:\Windows;.";
+        let expected = [
+            "sun.java.command=Launched a b c".into(),
+            "sun.java.launcher=SUN_STANDARD".into(),
+            r"sun.boot.library.path=C:\jdk\bin".into(),
+            format!("java.library.path={path}"),
+            format!("no missing in java.library.path: {path}"),
+        ];
+        assert_eq!(w.console(0).lines().collect::<Vec<_>>(), expected);
+    }
+}

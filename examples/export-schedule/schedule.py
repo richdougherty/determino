@@ -28,6 +28,9 @@ import determino
 
 JDK = ("java.", "javax.", "jdk.", "sun.", "com.sun.")
 
+#: So many steps of a thread are looked at for a line at which it can be held in place of its beginning.
+MOST_BEFORE_A_LINE = 20_000
+
 
 class NotWritable(ValueError):
     """The format can't express this schedule."""
@@ -60,6 +63,8 @@ class Kind(enum.Enum):
     PASS = "passes"
     #: The thread ends.
     END = "runs to its end"
+    #: The thread comes to where it waits for something, such as a lock that another has. If it is woken, it is held until its next step.
+    WAIT = "goes on until it waits"
     #: The thread is no longer held.
     RELEASE = "is released"
 
@@ -68,8 +73,8 @@ class Step(NamedTuple):
     """One step of a schedule. The steps are over in this order: a thread that comes to its place early waits there.
 
     place, times: for GO and PASS, where the thread comes to, and for which time since it left the place of its own step before, or since it began.
-    line, line_times: the beginning of the place's line, if standing there is the same: the thread touches no shared memory from there to
-        the place. None if it does."""
+    line, line_times: the beginning of the program's line that the thread is in, if standing there is the same: the thread touches no shared
+        memory from there to the place. None if it does. For a place in the JDK it is the line that calls it."""
 
     kind: Kind
     thread: str
@@ -117,6 +122,10 @@ class Schedule:
         self._who = dict(self._held)
         #: Before each step: the world, and who was held then.
         self._before: list[tuple[determino.World, dict[str, tuple[int, int, int]]]] = []
+        self.is_stuck = False
+        #: The threads that wait, by the number of that step, and those of these steps whose thread was woken while it was held.
+        self._waiting: dict[str, int] = {}
+        self.woken: set[int] = set()
         #: How many of the world's steps each step took.
         self._took: list[int] = []
         self.steps: list[Step] = []
@@ -143,6 +152,19 @@ class Schedule:
         self._took.append(ended.steps)
         self.steps.append(Step(Kind.END, name))
 
+    def waits(self, name: str) -> None:
+        """Lets this thread, which is held, go on alone until it waits: for a lock, a notification, another thread, or the time. If another thread
+        wakes it, it is held where it is until its next step."""
+        self._must_be_held(name)
+        self._note()
+        thread = determino.Thread(self.world, self._who[name])
+        ended = self.world.run(only=[thread], hold=["time"], max_steps=self.max_steps)
+        if thread.is_gone or ended.reason == "limit":
+            raise determino.NotReached(f"{name} doesn't wait: {'it ran to its end, use finish' if thread.is_gone else ended}")
+        self._waiting[name] = len(self.steps)
+        self._took.append(ended.steps)
+        self.steps.append(Step(Kind.WAIT, name))
+
     def release(self, name: str) -> None:
         """Lets this thread run freely from now on."""
         self._must_be_held(name)
@@ -152,10 +174,12 @@ class Schedule:
         self.steps.append(Step(Kind.RELEASE, name))
 
     def done(self) -> str:
-        """Lets all threads go on, and returns what the program has printed. Finish the threads one by one first if their order
+        """Lets all threads go on, and returns what the program has printed. If it can't end, `is_stuck` is true. Finish the threads one by one first if their order
         matters: here nothing orders those that are left."""
+        self._see_who_was_woken()
         self.world.run(max_steps=self.max_steps)
         self.console = self.world.machines[0].console
+        self.is_stuck = self.world.machines[0].status is None
         return self.console
 
     def lines_of(self, name: str) -> Iterator[Place]:
@@ -164,7 +188,9 @@ class Schedule:
         world = (self.world if number is None else self._before[number][0]).copy()
         place = None if number is None else self.steps[number].place
         thread, last = determino.Thread(world, self._who[name]), None
-        while not thread.is_gone and thread.can_go:
+        for _ in range(MOST_BEFORE_A_LINE):
+            if thread.is_gone or not thread.can_go:
+                return
             if thread.calls and thread.calls[0].bytecode is not None and not thread.calls[0].class_name.startswith(JDK):
                 if _is_before_its_lock(thread):
                     return    # A thread that waits at a line after this has the lock.
@@ -187,7 +213,11 @@ class Schedule:
         if name not in self._held:
             raise ValueError(f"{name} is not held; held are: {', '.join(self._held) or 'none'}")
 
+    def _see_who_was_woken(self) -> None:
+        self.woken |= {n for name, n in self._waiting.items() if name in self._held and determino.Thread(self.world, self._held[name]).can_go}
+
     def _note(self) -> None:
+        self._see_who_was_woken()
         self._before.append((self.world.copy(), dict(self._held)))
 
     @staticmethod
@@ -209,17 +239,25 @@ class Schedule:
         self._took.append(ended.steps)
         if _is_in_a_call(ended.thread):
             place = self._call(name, place, until)
-        line = place if place.starts_line else self._line_before(name, place)
+        line = self._line_before(name, place, ended.thread)
         self.steps.append(Step(kind, name, place, self._times(name, place), line, self._times(name, line) if line else 0))
         return place
 
     def _arrivals(self, name: str, until: object) -> Iterator[determino.World]:
         """Copies of the world, each time that the thread comes to a point since its own step before the last one."""
         first = next((n + 1 for n in reversed(range(len(self.steps))) if self.steps[n].thread == name and self.steps[n].place), 0)
-        for (before, held), steps in zip(self._before[first:], self._took[first:]):
-            if name in held and held is not self._before[-1][1]:
+        for number, ((before, held), steps) in enumerate(zip(self._before[first:], self._took[first:]), first):
+            # In a step in which it waits, a thread goes on alone; the last step isn't in the list yet.
+            step = self.steps[number] if number < len(self.steps) else None
+            if step and step.thread != name and (step.kind is Kind.WAIT or name in held):
                 continue
             world = before.copy()
+            if step and step.kind is Kind.WAIT:
+                only = [determino.Thread(world, self._who[name])]
+                while (ended := world.run(until, only=only, hold=["time"], next_hit=True, max_steps=steps)).thread:
+                    steps -= ended.steps
+                    yield world
+                continue
             while (ended := self._to(world, name, until, held, steps)).thread:
                 steps -= ended.steps
                 yield world
@@ -232,7 +270,7 @@ class Schedule:
         if found is None:
             raise NotWritable(f"{name} was already in the call at {place} when this step began")
         thread = determino.Thread(found, self._who[name])
-        accesses = thread.accesses(until)
+        accesses = thread.accesses(*([until] if isinstance(until, (str, determino.Point)) else until))
         if not accesses.reached or accesses.places:
             raise NotWritable(f"{name} has touched shared memory in the call at {place}")
         return place_of(thread)
@@ -240,12 +278,15 @@ class Schedule:
     def _times(self, name: str, place: Place) -> int:
         return sum(1 for _ in self._arrivals(name, place.point))
 
-    def _line_before(self, name: str, place: Place) -> Optional[Place]:
-        """The beginning of the place's line, if the thread came from there to the place without touching shared memory."""
-        if place.line is None:
+    def _line_before(self, name: str, place: Place, stopped: determino.Thread) -> Optional[Place]:
+        """The beginning of the program's line, if the thread came from there to the place without touching shared memory."""
+        if place.starts_line and not place.class_name.startswith(JDK):
+            return place
+        own = next((c for c in stopped.calls if c.line and not c.class_name.startswith(JDK)), None)
+        if own is None:
             return None
         found = None
-        for world in self._arrivals(name, determino.line(f"{place.class_name}.{place.method}", place.line)):
+        for world in self._arrivals(name, determino.line(f"{own.class_name}.{own.method}", own.line)):
             found = world.copy()
         if found is None:
             return None

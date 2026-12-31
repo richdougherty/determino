@@ -363,6 +363,28 @@ class Thread(Renamed):
         such as `fail("EIO")`, and has no effect; `possible_errors` lists the usual ones."""
         self._world.step(f"fail {self._step_id}" + (f"/{error}" if error else ""))
 
+    def force_return(self, value: object = None) -> None:
+        """Makes the thread return from the method that it is in, without the rest of it, as "Force Return" in a debugger does. At the
+        start of a method, the call does nothing:
+
+            world.run_to("Mailbox.offer").force_return(True)
+
+        value: what the method returns: a number, a boolean, a string, an object, or None for null. A method with a primitive type
+            returns 0 or false for None.
+
+        The lock of a `synchronized` method is released, or not taken at the start of one. `finally` blocks do not run, and the
+        thread cannot return from within a `synchronized` block. `world.each_skipped_call` tries it at each call of a method."""
+        self._world._native.force_return(self.who, *((None, None) if value is None else to_native(value)))
+
+    def repeat_call(self) -> None:
+        """At the start of a method: the thread makes this call twice, one after the other, with the same arguments, and goes on with what
+        the second returns. If the first throws an exception, there is no second.
+
+            world.run_to("Orders.receive").repeat_call()
+
+        A constructor cannot be repeated. `world.each_repeated_call` tries it at each call of a method."""
+        self._world._native.repeat_call(self.who)
+
     def throw_exception(self, exception: str, message: Optional[str] = None) -> None:
         """Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a
         debugger does: at the start of a method, the method throws it and does nothing.

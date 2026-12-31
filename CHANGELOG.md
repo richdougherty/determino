@@ -1,5 +1,17 @@
 # Changes
 
+## 0.102.0, 31 December 2026
+
+- `world.each_clock_shift(seconds, outcome)` runs a program once for each time it reads the wall clock, [with the clock shifted just before](docs/guides/failures.md#shift-the-clock-at-each-read-in-turn), and lists the runs whose outcome differs: a lease that ends early, a duration below zero.
+- `world.detect_races(exclusive_calls="org.example.Ring.poll")` also lists [calls that only one thread at a time may make](docs/guides/tests.md#list-calls-that-only-one-thread-at-a-time-may-make), such as `poll` of a queue for one consumer, when two threads make them with nothing to order the calls.
+- `each_delayed_hit` says in which runs [the delayed thread held a lock that others waited for](docs/guides/tests.md#delay-each-hit-of-a-point), so that they could not go on during the delay: `DelayedHits.blocking_hits` and `DelayedHit.blocked_threads`.
+- On ARM and POWER, `world.try_race` also tries [the reader's side](docs/guides/tests.md#try-the-other-orders-of-a-race): the load returns the value from before the store, though its thread has seen what was stored later. A flag that is read before the data then lets old data through, even if the writer stores both in order.
+- `world.try_race` needs much less memory and time for a large program: the runs of the other orders no longer look for races themselves, so `world.races()` is empty in the outcome function.
+- Programs can read [`sun.java.command` and `sun.java.launcher`](docs/reference/emulated/jvm.md), and `java.library.path` has the folders of a real JVM, on Linux, macOS and Windows, with HotSpot and OpenJ9. It was empty. A JVM's start takes a few more steps, so runs that older versions saved don't have the same step numbers.
+- `HotSpotDiagnosticMXBean` knows about 50 [options](docs/reference/limits.md) instead of 13, such as `HeapDumpOnOutOfMemoryError`, and a program can set those that HotSpot lets it set. With `jvm="openj9"` it knows none, as on a real one.
+- Compiled code inlines calls through a [`MethodHandle` in a `static final` field](docs/reference/emulated/compiler.md#what-it-does), with HotSpot and OpenJ9: a getter becomes the field's own load, which can be reordered or moved out of a loop, and the target of `findStatic`, `findVirtual`, or `guardWithTest` becomes code of its caller. They were calls, which no load passes.
+- `world.each_skipped_call(method, outcome)` and `world.each_repeated_call(method, outcome)` run a program once for each call of a method, [with that one call left out or made twice](docs/guides/tests.md#skip-or-repeat-each-call-of-a-method): a message that is lost, or arrives twice. `thread.force_return(value)` and `thread.repeat_call()` do it once.
+
 ## 0.101.0, 31 December 2026
 
 - `world.connect_client(port)` connects the script to a server under test, [as its client](docs/guides/played-server.md#play-the-client-of-a-server). `client.request(data)` sends a request, runs the world, and returns what came back, while the server's timeouts stand still. `client.on(copy)` tries another request from the same moment.

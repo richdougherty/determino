@@ -253,6 +253,9 @@ pub struct Jvm {
     pub waits: BTreeMap<i64, [Waited; 2]>,
     /// The program wants to know how long, too.
     pub times_waits: bool,
+    /// What the program has set options of the JVM to: a number, the bits of one, or an interned String.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) settings: BTreeMap<u32, i64>,
     /// The most threads that there were at one time, since that was last forgotten.
     pub peak: u32,
     /// The exceptions that were made in a method that their traces leave out.
@@ -404,6 +407,8 @@ pub enum Ref {
     /// be given its main class until then.
     Main,
     MainMethod,
+    /// What `sun.java.command` says, as a String.
+    Command,
     /// Who is given the Thread and what nothing took in it: this method, or the launcher's own words if there is no main class.
     UncaughtOfMain {
         usual: u32,
@@ -583,6 +588,7 @@ impl Jvm {
             reports: BTreeMap::new(),
             waits: BTreeMap::new(),
             times_waits: false,
+            settings: BTreeMap::new(),
             peak: 0,
             hidden_tops: BTreeSet::new(),
             unloaded: BTreeSet::new(),
@@ -676,6 +682,13 @@ impl Jvm {
         }
         all.extend(self.arguments.iter().cloned());
         all
+    }
+
+    /// The program and its arguments, as `sun.java.command` has them and another JVM's list of JVMs shows them.
+    pub fn program_line(&self) -> String {
+        let is_a_path = self.main.ends_with(".jar") || self.has_main_module();
+        let main = if is_a_path { self.main.clone() } else { self.main.replace('/', ".") };
+        [&[main][..], &self.arguments].concat().join(" ")
     }
 
     /// Another main class, while the thread that runs it hasn't come to it. Gives the one it had. None if either is a jar,

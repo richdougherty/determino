@@ -46,6 +46,8 @@ from ._tried import TriedOrder, TriedRace
 from ._usage import ClockState, HeapUsage, Instruction, MonitorState
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
+from ._clock_shifted import ClockShift, ClockShifts
+from ._altered import AlteredCall, AlteredCalls
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit
 from ._world import Access, Ended, Fault, LoggedAccess, LostUpdate, Race, Rest, Traffic, Waits, World
 
@@ -75,6 +77,8 @@ __all__ = [
     "CHOICES",
     "COMPONENTS",
     "Call",
+    "ClockShift",
+    "ClockShifts",
     "Client",
     "Exchange",
     "Exchanges",
@@ -113,6 +117,8 @@ __all__ = [
     "LostUpdate",
     "DelayedHit",
     "DelayedHits",
+    "AlteredCall",
+    "AlteredCalls",
     "ThrownException",
     "ThrownExceptions",
     "Hit",

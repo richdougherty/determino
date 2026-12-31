@@ -86,9 +86,10 @@ fn who_attaches_is_told_of_what_isnt_there() {
 #[test]
 fn an_agent_is_attached_on_a_semeru_as_on_a_real_one() {
     let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/agents");
-    for version in ["21", "25"] {
+    for version in ["17", "21", "25"] {
         let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
-            return println!("not run: no SEMERU{version}");
+            println!("not run: no SEMERU{version}");
+            continue;
         };
         for (main, arguments) in [("Attaching", &["agent.jar"][..]), ("Attaches", &["agent.jar", "versions/boot.jar"])]
         {
@@ -144,8 +145,11 @@ fn a_java_agent_changes_classes_of_jdk_25() {
 /// without a Semeru, whose folder the environment tells.
 #[test]
 fn a_java_agent_changes_classes_on_a_semeru_as_on_a_real_one() {
-    for version in ["SEMERU21", "SEMERU25"] {
-        let Ok(home) = std::env::var(version) else { return println!("not run: no {version}") };
+    for version in ["SEMERU17", "SEMERU21", "SEMERU25"] {
+        let Ok(home) = std::env::var(version) else {
+            println!("not run: no {version}");
+            continue;
+        };
         let mut w = World::default();
         let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/agents/files");
         let jdk = Image::of(Path::new(&home)).unwrap();

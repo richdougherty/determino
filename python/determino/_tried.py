@@ -17,7 +17,8 @@ class TriedOrder(NamedTuple):
     thread: the name of the thread that was held.
     place: where it was held: `before its store at shop.Till.pay:15`, for a lost update `between its load at ... and its store
         at ...`, and for a long or a double on a 32-bit machine also `between the two halves of its store at ...`. On ARM and POWER also
-        `defers its store at ...`: no thread is held, but the processor does the store after what follows it.
+        `defers its store at ...`: no thread is held, but the processor does the store after what follows it; and
+        `loads a stale value (1 store older) at ...`: the load returns what was there before the store.
     others: what the others did meanwhile: `past the other access`, or `until they all wait`: for the held thread, for one another, or for
         time to pass.
     outcome: what the run came to. None if the order was not reached.
@@ -30,7 +31,7 @@ class TriedOrder(NamedTuple):
     unreached: Optional[str] = None
 
     def __str__(self) -> str:
-        held = "" if self.place.startswith("defers") else "held "
+        held = "" if self.place.startswith(("defers", "loads")) else "held "
         end = f"not reached: {self.unreached}" if self.unreached else repr(self.outcome)
         return f"{self.thread} {held}{self.place}, the others go {self.others}: {end}"
 
@@ -65,7 +66,12 @@ PAST, FAR = "past the other access", "until they all wait"
 
 def try_race(world: World, race: Union[Race, LostUpdate], outcome: Callable[[World], object], max_steps: int) -> TriedRace:
     from ._world import LostUpdate
-    baseline = came_to(lambda: outcome(world.copy()))
+    if not isinstance(race, LostUpdate) and race.first.op == "call":
+        raise ValueError("try_race takes races of fields and lost updates, not calls: try the entries of world.lost_updates(), or "
+                         "world.each_delayed_hit with a line within " + race.name.split("@")[0].removesuffix("()"))
+    quiet = world.copy()
+    quiet.detect_races(False)
+    baseline = came_to(lambda: outcome(quiet))
     if isinstance(race, LostUpdate):
         load, store = race.load, race.store
         place = f"between its load at {load.location} and its store at {store.location}"
@@ -87,6 +93,9 @@ def try_race(world: World, race: Union[Race, LostUpdate], outcome: Callable[[Wor
         for copy, unreached, place in _of_the_processor(accesses, first, race.second, max_steps):
             runs.append(TriedOrder(first.name or "/".join(map(str, first.thread)), f"{place} at {first.location}", PAST,
                                    None if unreached else came_to(lambda: outcome(copy)), unreached))
+        for copy, unreached, place in _older_values(accesses, first, race.second):
+            runs.append(TriedOrder(race.second.name or "/".join(map(str, race.second.thread)), f"{place} at {race.second.location}",
+                                   PAST, None if unreached else came_to(lambda: outcome(copy)), unreached))
     return TriedRace(race, baseline, runs)
 
 
@@ -120,6 +129,59 @@ def _of_the_processor(accesses: _Accesses, held: Access, other: Access,
         else:
             unreached = forced
     yield far, unreached, "defers its store"
+
+
+def _older_values(accesses: _Accesses, store: Access, load: Access) -> Iterator[tuple[World, Optional[str], str]]:
+    """The other side of what ARM and POWER do: the load, which came after the store, gives a value from before it, though its thread
+    may have seen what the other thread stored later."""
+    if (store.op, load.op) != ("store", "load"):
+        return
+    copy, thread, unreached = accesses.before(load)
+    if unreached:
+        return
+    older = f"older {thread._step_id}/"
+    ways = [int(s.removeprefix(older)) for s in copy.possible_steps() if s.startswith(older)]
+    if not ways and f"later {thread._step_id}" in copy.possible_steps():
+        # Once a thread has seen what was stored later and then does a fence, its loads give nothing older.
+        fence = _last_fence(copy, accesses.name, load, store)
+        yield copy, (f"the thread observed a newer value before its {fence}, which orders its later loads" if fence else
+                     "no older value is available to it"), "loads a stale value"
+    # The nearest one, and the one furthest back: a field that is stored in a loop has many.
+    for back in sorted({min(ways), max(ways)} if ways else ()):
+        far = copy.copy()
+        Thread(far, load.thread).load_older(back)
+        yield far, None, f"loads a stale value ({back} {'stores' if back > 1 else 'store'} older)"
+
+
+def _last_fence(world: World, name: str, load: Access, store: Access) -> Optional[str]:
+    """The thread's last step between the store and its load that keeps its loads in order, if it is near the load."""
+    if not world.history:
+        return None
+    back = min(NEAR, load.step - 1 - store.step)
+    start = world.copy()
+    start.reverse_steps(back)
+
+    def fence_before_the_load(step: Callable[[World, Thread], object], steps: int) -> tuple[bool, Optional[str]]:
+        copy, fence, reached, found = start.copy(), None, False, None
+        thread = Thread(copy, load.thread)
+        for _ in range(steps):
+            if not thread.is_gone and _is_about_to(thread, name, "load"):
+                reached, found = True, fence
+            if thread.is_gone or not thread.can_go and step is alone:
+                break
+            if thread.next_step.split(" ")[0] in ORDER:
+                fence = _next_shown(thread)
+            step(copy, thread)
+        return reached, found
+
+    def alone(copy: World, thread: Thread) -> None:
+        thread.step()
+    # The threads mostly ran one after the other, so these are the thread's own steps. If not, the history has them all, but going
+    # along it step by step takes long.
+    reached, found = fence_before_the_load(alone, back + 1)
+    if not reached and back <= MOST_REPLAYED:
+        _, found = fence_before_the_load(lambda copy, thread: copy.replay_steps(1), back + 1)
+    return found
 
 
 def _next_shown(thread: Thread) -> str:
@@ -200,6 +262,8 @@ class _Accesses:
 
 def _to_the_access(world: World, name: str, held: Access) -> tuple[World, Thread, Optional[str]]:
     copy = world.copy()
+    # Nobody asks the copy for its races. With the notes for them it would take several times as long, and gigabytes.
+    copy.detect_races(False)
     thread = Thread(copy, held.thread)
     before = held.step - 1 - copy._native.steps_done()
     if before < 0:
@@ -229,6 +293,13 @@ def _gives_a_lock_back(thread: Thread, name: str, store: Access) -> bool:
             return True
     return False
 
+
+#: The steps that keep a thread's later loads in order.
+ORDER = ("fence", "loadfence", "lock", "try")
+
+#: So many steps before a load are looked at for what keeps the load in order.
+NEAR = 3000
+MOST_REPLAYED = 300
 
 #: So many steps of a thread between its load and its store are looked at.
 MOST_BETWEEN = 100_000

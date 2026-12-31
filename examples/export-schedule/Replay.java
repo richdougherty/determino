@@ -10,12 +10,13 @@ import java.util.*;
 /**
  * Runs a program in a JVM of its own and takes its threads through one schedule, with breakpoints. The program's class files run as they are. Needs a JDK:
  * <pre>java Replay.java CLASSPATH</pre>
- * Exits with 0 if the program printed what it printed when the schedule was recorded, with 1 if something else, and with 2 if a step
+ * If the program can't end, it is stopped after a while. Exits with 0 if the program printed what it printed when the schedule was recorded, with 1 if something else, and with 2 if a step
  * wasn't reached. Written by determino's examples/export-schedule.
  */
 public class Replay {
-    /** GO: the thread comes to a place and is held there. PASS: it comes to a place and goes on. END: it ends. RELEASE: it goes on. */
-    enum Kind { GO, PASS, END, RELEASE }
+    /** GO: the thread comes to a place and is held there. PASS: it comes to a place and goes on. END: it ends.
+     * WAIT: it waits for something, and is held there if it is woken. RELEASE: it goes on. */
+    enum Kind { GO, PASS, END, WAIT, RELEASE }
 
     /** For GO and PASS: the thread comes to this bytecode of the method for the n-th time since it left the place of its own step before. */
     record Step(Kind kind, String thread, String type, String method, String descriptor, long bytecode, int times) {
@@ -34,11 +35,12 @@ public class Replay {
     static final Set<String> THREADS = Set.of();
     static final List<Step> STEPS = List.of();
     static final String PRINTED = "";
+    static final boolean STUCK = false;
     static final boolean WHOLE = true;
     static final String RIGHT = null;
     // The end of the schedule.
 
-    /** How long to wait for each step. */
+    /** How long to wait for each step, and for the program's end after the last. */
     static final long MILLISECONDS = Long.getLong("replay.seconds", 10) * 1000;
 
     final VirtualMachine vm;
@@ -52,7 +54,10 @@ public class Replay {
     final Map<String, Integer> times = new HashMap<>();
     /** The steps before this one are over. */
     int next;
-    boolean gaveUp;
+    boolean gaveUp, isStuck;
+    /** The thread of a WAIT step while it is under way, and how often in a row it was seen waiting. */
+    ThreadReference waiting;
+    int seen;
 
     Replay(VirtualMachine vm) {
         this.vm = vm;
@@ -84,7 +89,9 @@ public class Replay {
         }
         String recorded = PRINTED.replace("\r\n", "\n");
         boolean same = WHOLE ? console.equals(recorded) : console.contains(recorded);
-        System.out.println(same ? "the same as recorded" : "recorded was: " + PRINTED.strip());
+        if (replay.isStuck) System.out.println("it did not end");
+        same &= replay.isStuck == STUCK;
+        System.out.println(same ? "the same as recorded" : "recorded was: " + PRINTED.strip() + (STUCK ? ", and it did not end" : ""));
         System.exit(same ? 0 : 1);
     }
 
@@ -113,7 +120,11 @@ public class Replay {
                 gaveUp = true;
                 release();
             }
-            EventSet events = vm.eventQueue().remove(200);
+            if (over() && System.currentTimeMillis() > deadline + MILLISECONDS) {
+                isStuck = true;
+                vm.exit(0);
+            }
+            EventSet events = vm.eventQueue().remove(waiting == null ? 200 : 20);
             if (events == null) continue;
             boolean resume = true;
             for (Event event : events) {
@@ -166,9 +177,32 @@ public class Replay {
             ThreadReference thread = held.remove(step.thread);
             if (there || step.kind == Kind.RELEASE) next++;
             if (thread != null) thread.resume();
+            if (step.kind == Kind.WAIT) {
+                if (!waits(step.thread, thread)) return;
+                next++;
+                continue;
+            }
             if (!there && step.kind != Kind.RELEASE) return;
         }
         release();
+    }
+
+    /** Whether the thread waits: seen so several times in a row, as it may also wait shortly for the JVM. */
+    boolean waits(String name, ThreadReference resumed) {
+        if (waiting == null) {
+            for (ThreadReference thread : vm.allThreads()) if (thread.name().equals(name)) waiting = resumed != null ? resumed : thread;
+            seen = 0;
+            return false;
+        }
+        int status = waiting.status();
+        boolean now = status == ThreadReference.THREAD_STATUS_WAIT || status == ThreadReference.THREAD_STATUS_MONITOR
+                || status == ThreadReference.THREAD_STATUS_SLEEPING;
+        seen = now ? seen + 1 : 0;
+        if (seen < 5) return false;
+        waiting.suspend();
+        held.put(name, waiting);
+        waiting = null;
+        return true;
     }
 
     void stopIn(ReferenceType type) {

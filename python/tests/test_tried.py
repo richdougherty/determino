@@ -2,6 +2,7 @@
 import unittest
 import unittest.mock
 
+import determino
 import support
 from support import world
 
@@ -81,9 +82,23 @@ class TriedRaces(unittest.TestCase):
         ran.detect_races(package="Fenced")
         ran.run()
         race = next(r for r in ran.races() if r.name.endswith(".size"))
-        with unittest.mock.patch.object(type(ran), "reverse_steps", autospec=True, side_effect=type(ran).reverse_steps) as goes_back:
+        with unittest.mock.patch("determino._tried._to_the_access", side_effect=determino._tried._to_the_access) as goes_back:
             self.assertGreaterEqual(len(ran.try_race(race, said).runs), 4)
         self.assertEqual(goes_back.call_count, 2)
+
+    def test_the_copies_do_not_look_for_races(self):
+        # It takes several times the time, and gigabytes for a large program.
+        ran = self.start.copy()
+        ran.history = True
+        ran.detect_races()
+        ran.run()
+
+        def looks(world):
+            world.run()
+            return len(world.races())
+        tried = ran.try_race(next(r for r in ran.races() if r.name == "Tills.name"), looks)
+        self.assertEqual({tried.baseline, *(r.outcome for r in tried.runs if not r.unreached)}, {0})
+        self.assertTrue(ran.races())
 
     def test_an_access_before_the_history_began_says_so(self):
         ran = self.start.copy()
@@ -123,6 +138,27 @@ class TriedRaces(unittest.TestCase):
         race = next(r for r in watched.races() if r.name.endswith(".size"))
         run = next(r for r in watched.try_race(race, said).runs if r.place.startswith("defers"))
         self.assertRegex(run.unreached, r"^the processor does the store at the latest before .* at Fenced\.fill:\d+, and until then looks ")
+
+    def test_a_load_gives_an_older_value(self):
+        for memory, printed in (("arm", {"value 0"}), ("power", {"value 0"}), ("x86", set())):
+            ran, _ = world("Stale", memory=memory)
+            ran.history = True
+            ran.detect_races(package="Stale")
+            ran.run(hold=["looks*"])
+            ran.run()
+            race = next(r for r in ran.races() if r.name == "Stale.value")
+            older = [r for r in ran.try_race(race, said).runs if "stale value" in r.place]
+            self.assertEqual({" ".join(r.outcome) for r in older}, printed, memory)
+
+    def test_what_keeps_a_load_from_an_older_value_is_named(self):
+        ran, _ = world("Stale", memory="arm", arguments=["fence"])
+        ran.history = True
+        ran.detect_races(package="Stale")
+        ran.run(hold=["looks*"])
+        ran.run()
+        race = next(r for r in ran.races() if r.name == "Stale.value")
+        older = next(r for r in ran.try_race(race, said).runs if "stale value" in r.place)
+        self.assertRegex(older.unreached, r"observed a newer value before its loadfence at .* from Stale\.")
 
     @unittest.skipUnless(support.is_for_linux(), "32 bits need a JDK for Linux")
     def test_a_long_is_torn_on_32_bits(self):

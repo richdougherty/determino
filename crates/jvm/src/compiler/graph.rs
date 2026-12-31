@@ -7,6 +7,7 @@
 use crate::compiler::anywhere::{HEAP, NATIVE};
 use crate::compiler::directly::Base;
 use crate::compiler::flow::{Tree, B};
+use crate::compiler::handles::{ahead, is_for_compilers};
 use crate::compiler::j9;
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
@@ -240,6 +241,8 @@ pub(crate) struct Part {
     pub(super) monitor: Option<N>,
     /// What it was called with, if it was taken in.
     given: Vec<N>,
+    /// It is of the JDK's code between a method handle and what that calls.
+    pub(super) is_between: bool,
 }
 
 /// What [`Graph::at_guards`] goes by.
@@ -673,7 +676,8 @@ impl<'m> Graph<'m> {
             return stop(format!("{} isn't compiled: it is too long", m.name));
         }
         let (live, catches) = (live(jvm, method), !m.handlers.is_empty());
-        self.parts.push(Part { method, code: m.code.clone(), live, catches, caller, parent, monitor, given });
+        let code = m.code.clone();
+        self.parts.push(Part { method, code, live, catches, caller, parent, monitor, given, is_between: false });
         Ok(self.parts.len() - 1)
     }
 
@@ -1039,6 +1043,10 @@ impl<'m> Graph<'m> {
                 }
                 let of = last!(n);
                 depth -= n;
+                if let Some(v) = self.is_known_as(ins, &of) {
+                    push_of!(wide, self.constant(v));
+                    continue;
+                }
                 let n = self.node(Op::Pure(ins), of, b, at);
                 self.nodes[n].guards = guards;
                 push_of!(wide, n);
@@ -1084,7 +1092,10 @@ impl<'m> Graph<'m> {
                 }
                 Ins::Cast(k) => {
                     let of = last!(1);
-                    b = self.check_or_throw(b, Check::Is(k), of, at, depth, 1);
+                    let known = self.number(of[0]);
+                    if !known.is_some_and(|o| o == 0 || jvm.object(o).is_ok_and(|o| jvm.is_a(o.class, k))) {
+                        b = self.check_or_throw(b, Check::Is(k), of, at, depth, 1);
+                    }
                 }
                 Ins::Length => {
                     let of = last!(1);
@@ -1103,6 +1114,14 @@ impl<'m> Graph<'m> {
                         }
                     }
                     let of = last!(matches!(ins, Ins::GetField(..)) as usize);
+                    if let Some(object) = of.first().and_then(|o| self.number(*o)).filter(|o| *o != 0) {
+                        let s = self.slice(jvm, at, ins, 0)?;
+                        if let Some(v) = self.constant_field(jvm, s, e, object) {
+                            depth -= 1;
+                            push_of!(e.wide() > 0, self.constant(v));
+                            continue;
+                        }
+                    }
                     let guards = self.not_null(&mut b, &of, at, depth);
                     depth -= of.len();
                     let own = of.first().map_or(0, |o| self.is_own(*o));
@@ -1200,7 +1219,12 @@ impl<'m> Graph<'m> {
                 | Ins::LinkedOn(m, _) => {
                     let own = matches!(ins, Ins::Linked(_, w) | Ins::LinkedOn(_, w) if w != 0) as usize;
                     let given = jvm.methods[m as usize].arguments as usize - own;
-                    let of = last!(given);
+                    let mut of = last!(given);
+                    // What a method handle calls, if the compiler knows the handle.
+                    let (mut ins, mut m) = (ins, m);
+                    if let Some(to) = self.behind(jvm, ins, &of) {
+                        (ins, m, of) = to;
+                    }
                     if !matches!(ins, Ins::Call(_) | Ins::Linked(..)) {
                         self.not_null(&mut b, &of, at, depth);
                     }
@@ -1216,6 +1240,11 @@ impl<'m> Graph<'m> {
                         b = self.exchanges(jvm, b, own, of, at, &mut depth)?;
                         continue;
                     }
+                    if let Some(n) = self.instead_of(jvm, m, &of) {
+                        depth -= given;
+                        push!(n);
+                        continue;
+                    }
                     if &*jvm.methods[m as usize].name == CURRENT_THREAD {
                         push!(self.node(Op::Pure(Ins::CurrentThread), vec![], b, at));
                         continue;
@@ -1228,7 +1257,12 @@ impl<'m> Graph<'m> {
                     }
                     depth = before;
                     let mut others = Others::Leave;
-                    let to = match (ins, self.only_method(jvm, ins)) {
+                    // Only what is behind a handle: a form with the object that its call has been linked to.
+                    let mut with = of.clone();
+                    let form = self.form_for(jvm, ins, &mut with);
+                    let is_sure = form.is_some() || self.is_sure(jvm, part, m);
+                    let to = match (ins, form.or(self.only_method(jvm, ins))) {
+                        (_, Some(m)) if is_sure && self.count_of(part, m) == 0 => self.fits_in(jvm, m, part)?,
                         (Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _), None) => {
                             let all = each_one(jvm, s, m);
                             // OpenJ9's code has a call for the others.
@@ -1290,9 +1324,13 @@ impl<'m> Graph<'m> {
                     if self.by_statements {
                         self.marks.push((b, Mark::TakenIn));
                     }
-                    let to = self.part(jvm, m, caller, part, monitor, of.clone())?;
+                    let to = self.part(jvm, m, caller, part, monitor, with.clone())?;
+                    if is_sure {
+                        self.parts[to].is_between = true;
+                        self.parts[to].code = ahead(jvm, m);
+                    }
                     for l in 0..jvm.methods[m as usize].locals {
-                        let n = if let Some(n) = of.get(l as usize) { *n } else { self.constant(0) };
+                        let n = if let Some(n) = with.get(l as usize) { *n } else { self.constant(0) };
                         self.write(b, Var::Local(to, l), n);
                     }
                     if let Some(on) = monitor {
@@ -1340,7 +1378,11 @@ impl<'m> Graph<'m> {
                         let to = piece.next[0].0;
                         return Ok(vec![(b, to, depth - n)]);
                     }
-                    let never = match self.by_statements {
+                    let known = self.is_known_way(ins, &of).filter(|_| piece.group.is_none());
+                    if let Some(goes) = known {
+                        return Ok(vec![(b, if goes { to } else { i + 1 }, depth - n)]);
+                    }
+                    let never = match self.by_statements || self.parts[part].is_between {
                         true => 0,
                         false => self.has_seen(draw, at, 3, || named(jvm)),
                     };
@@ -1821,7 +1863,11 @@ fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
         Ins::LinkedOn(..) => name.starts_with("java/lang/invoke/VarHandleGuards."),
         _ => {
             let is_ordered = crate::compiler::access::is_ordered(name, jvm.flavour.compiles_statements());
-            is_ordered || name == CURRENT_THREAD || fence(name).is_some() || exchange_named(jvm, m).is_some()
+            is_ordered
+                || name == CURRENT_THREAD
+                || is_for_compilers(name)
+                || fence(name).is_some()
+                || exchange_named(jvm, m).is_some()
         }
     }
 }
@@ -1885,7 +1931,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
         return Ok(Fits::Not);
     }
     // Simple: the JVM looks for the frames of these.
-    let looked_for = jvm.member_of(of).is_some_and(|m| m.reserved || m.veiled || m.of_form);
+    let looked_for = jvm.member_of(of).is_some_and(|m| m.reserved);
     if looked_for || of.name.contains(".runWith(") {
         return Ok(Fits::Not);
     }

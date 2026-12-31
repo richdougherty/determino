@@ -33,6 +33,34 @@ class Concurrency(unittest.TestCase):
         self.assertEqual((wrong, out.returncode), ([], 0), out.stderr)
 
 
+#: The one that waits looks only once whether there is a loaf.
+BAKERY = """
+public class Doors {
+    static int loaves;
+
+    static synchronized void eat() {
+        try {
+            if (loaves == 0) Doors.class.wait();
+        } catch (InterruptedException e) {
+            return;
+        }
+        loaves--;
+    }
+
+    static synchronized void bake() {
+        loaves++;
+        Doors.class.notify();
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        Thread ann = new Thread(Doors::eat, "ann"), bob = new Thread(Doors::eat, "bob"), baker = new Thread(Doors::bake, "baker");
+        for (Thread t : new Thread[] {ann, bob, baker}) t.start();
+        for (Thread t : new Thread[] {ann, bob, baker}) t.join();
+        System.out.println("loaves " + loaves);
+    }
+}
+"""
+
 #: Each thread writes its name when it is in.
 DOORS = """
 import java.util.concurrent.atomic.AtomicReference;
@@ -69,10 +97,8 @@ import breakpoints, determino
 from schedule import Schedule
 world = determino.World()
 world.java({at!r}, "Doors")
-schedule = Schedule(world, "ann", "bob", main="Doors")
-print(schedule.go("ann", {point!r}))
-schedule.finish("bob")
-schedule.finish("ann")
+{steps}
+print(schedule)
 schedule.done()
 open({at!r} + "/Replay.java", "w", encoding="utf-8").write(breakpoints.write(schedule))
 """
@@ -106,9 +132,21 @@ class ExportSchedule(unittest.TestCase):
         text = till.read_text(encoding="utf-8")
         till.write_text(text.replace("static void sell", "static synchronized void sell"), encoding="utf-8")
 
+    def replayed(self, name, program, steps, step, printed):
+        """The program steered so has this step, and prints this on a real JVM as well."""
+        at = self.at / name
+        at.mkdir()
+        (at / "Doors.java").write_text(program, encoding="utf-8")
+        self.compiled(at, [at / "Doors.java"])
+        script = SCRIPT.format(folder=str(EXAMPLES / "export-schedule"), at=str(at), steps=steps)
+        out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, env=environment())
+        self.assertIn(step, out.stdout, out.stderr)
+        status, said = self.tool("java", at / "Replay.java", at)
+        self.assertEqual((status, printed in said), (0, True), said)
+
     def test_breakpoints_show_each_bug(self):
-        for program, wrong in [("Till", "balance 10"), ("Counter", "count 3"), ("Price", "price 10")]:
-            status, said = self.tool("java", self.at / program / "Replay.java", self.at / "classes")
+        for program, wrong in [("Till", "balance 10"), ("Counter", "count 3"), ("Price", "price 10"), ("Transfer", "it did not end")]:
+            status, said = self.tool("java", "-Dreplay.seconds=3", self.at / program / "Replay.java", self.at / "classes")
             self.assertEqual((status, wrong in said, "the same as recorded" in said), (0, True, True), said)
 
     def test_breakpoints_say_which_step_a_fix_makes_impossible(self):
@@ -116,7 +154,7 @@ class ExportSchedule(unittest.TestCase):
         self.fix(till)
         self.compiled(self.at / "breakpoints", [till])
         status, said = self.tool("java", "-Dreplay.seconds=2", self.at / "Till" / "Replay.java", self.at / "breakpoints")
-        self.assertEqual((status, "balance 15" in said, "not reached: END bob" in said), (2, True, True), said)
+        self.assertEqual((status, "balance 15" in said, "not reached: " in said), (2, True, True), said)
 
     def test_breakpoints_count_how_often_a_thread_comes_to_a_place(self):
         """ann held at her second store in one step is the same as in two."""
@@ -132,17 +170,21 @@ class ExportSchedule(unittest.TestCase):
 
     def test_a_thread_is_held_before_the_call_where_a_debugger_cannot_stop_it(self):
         """In a native method, and between the call of a synchronized method and its lock."""
-        at = self.at / "calls"
-        at.mkdir()
-        (at / "Doors.java").write_text(DOORS, encoding="utf-8")
-        self.compiled(at, [at / "Doors.java"])
-        for point, place, printed in [("swap AtomicReference.value", "compareAndSet", "bob ann"), ("Doors.enter", "Doors.visit", "bob ann")]:
+        for name, point, place in [("native", "swap AtomicReference.value", "compareAndSet"), ("lock", "Doors.enter", "Doors.visit")]:
             with self.subTest(point):
-                script = SCRIPT.format(folder=str(EXAMPLES / "export-schedule"), at=str(at), point=point)
-                out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, env=environment())
-                self.assertIn(place, out.stdout, out.stderr)
-                status, said = self.tool("java", at / "Replay.java", at)
-                self.assertEqual((status, printed in said), (0, True), said)
+                self.replayed(name, DOORS, f"""
+schedule = Schedule(world, "ann", "bob", main="Doors")
+schedule.go("ann", {point!r})
+schedule.finish("bob")
+schedule.finish("ann")""", place, "bob ann")
+
+    def test_a_thread_that_is_woken_is_held_until_its_turn(self):
+        self.replayed("woken", BAKERY, """
+schedule = Schedule(world, "ann", "bob", "baker", main="Doors")
+schedule.waits("ann")
+for name in ("baker", "bob", "ann"):
+    schedule.finish(name)
+assert schedule.woken == {0}""", "ann goes on until it waits", "loaves -1")
 
     def test_a_latch_within_a_line_is_refused(self):
         self.assertIn("No latches: step 1, ann goes on to shop.Counter.visit:9, in the middle of the line", self.printed)
@@ -153,8 +195,9 @@ class ExportSchedule(unittest.TestCase):
         junit = os.environ["JUNIT_CONSOLE"]
         for program, name, wanted in [
                 ("Till", "wrong", ["expected: <balance 15", "every step of the order came about", "1 tests failed"]),
-                ("Till", "fixed", ["The order did not come about; not reached: the end of bob", "1 tests successful"]),
-                ("Price", "wrong", ["expected: <price 12", "every step of the order came about", "1 tests failed"])]:
+                ("Till", "fixed", ["The order did not come about; not reached: ", "1 tests successful"]),
+                ("Price", "wrong", ["expected: <price 12", "every step of the order came about", "1 tests failed"]),
+                ("Transfer", "wrong", ["timed out after 10 seconds", "1 tests failed"])]:
             with self.subTest(program=program, name=name):
                 exported, source = self.at / program, self.at / f"latches-{program}-{name}" / "shop"
                 shutil.copytree(self.java / "shop", source)

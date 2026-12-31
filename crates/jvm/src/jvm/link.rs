@@ -751,6 +751,7 @@ impl Jvm {
         let site = r;
         let r = match self.refs[r as usize].clone() {
             Ref::Main => Ref::Text(self.main.clone()),
+            Ref::Command => Ref::Text(self.program_line()),
             Ref::UncaughtOfMain { usual } => {
                 let is_there = self.java_loads || self.known(&self.main.replace('.', "/")).is_ok();
                 let m = if is_there { usual } else { self.tells_of_no_main_class(usual) };
@@ -781,7 +782,9 @@ impl Jvm {
                 })
             }
             Ref::Lambda { interface, .. } => interface,
-            Ref::Main | Ref::MainMethod | Ref::UncaughtOfMain { .. } | Ref::Arguments => unreachable!("above"),
+            Ref::Main | Ref::Command | Ref::MainMethod | Ref::UncaughtOfMain { .. } | Ref::Arguments => {
+                unreachable!("above")
+            }
             // What follows returns.
             Ref::Constant { class, index } => {
                 let file = self.classes[*class as usize].file.clone().expect("it has a constant");
@@ -942,6 +945,7 @@ impl Jvm {
                 }
             }
             Ref::Main
+            | Ref::Command
             | Ref::MainMethod
             | Ref::UncaughtOfMain { .. }
             | Ref::Arguments

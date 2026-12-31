@@ -2,7 +2,7 @@
 //! class, name and signature, for all JDKs together (see `jvm/version.rs`); one that isn't here stops the run by its name. A
 //! few of the JDK's methods with a body are here too, and say why.
 
-mod beans;
+pub(crate) mod beans;
 mod classes;
 pub mod files;
 pub mod foreign;
@@ -35,20 +35,16 @@ const GROUP: &str = "java/lang/ThreadGroup";
 const STRING: &str = "Ljava/lang/String;";
 
 /// What the JVM says of itself and of the machine it is on: the emulated one, never the one this runs on.
-const JVM_PROPERTIES: [(&str, &str); 9] = [
+const JVM_PROPERTIES: [(&str, &str); 8] = [
     ("java.home", "/jdk"),
     ("java.vm.specification.name", "Java Virtual Machine Specification"),
     ("java.vm.specification.vendor", "Oracle Corporation"),
     ("java.vm.info", "mixed mode, sharing"),
     ("java.vm.compressedOopsMode", "Zero based"),
-    ("java.library.path", ""),
     ("sun.boot.library.path", "/jdk/lib"),
     ("sun.nio.MaxDirectMemorySize", "-1"),
     ("jdk.debug", "release"),
 ];
-
-/// Where Windows looks for libraries: beside the program, in its own folders, and where one is.
-const LIBRARIES: &str = r"C:\jdk\bin;C:\Windows\Sun\Java\bin;C:\Windows\system32;C:\Windows;.";
 
 /// By the names that `SystemProps.Raw` has for their numbers. Those differ between versions and vendors, who add some.
 /// A name that a JDK doesn't have is left out.
@@ -250,6 +246,10 @@ impl Jvm {
         let last = self.made("the JVM's end", 2, 3, code);
 
         let mut code = if self.is_semeru { self.starts_semeru() } else { self.starts_the_jdk() };
+        // Not with the others: what comes before is the same for all main classes, and is done only once for them.
+        let set = "setProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;";
+        code.extend([self.refer(Ref::Text("sun.java.command".into())), self.refer(Ref::Command)]);
+        code.extend([self.refer(call(STATICALLY, "java/lang/System", set)), Pop(1)]);
         let from = code.len() as u32;
         if !self.agents.is_empty() {
             code.extend([Call(self.premains()), Pop(1)]);

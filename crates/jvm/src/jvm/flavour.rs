@@ -22,6 +22,8 @@ use Flavour::*;
 
 pub(crate) const INDEX: &str = "java/lang/ArrayIndexOutOfBoundsException";
 const STORE: &str = "java/lang/ArrayStoreException";
+/// Where its JVM has its own libraries.
+pub(crate) const OF_OPENJ9: &str = "/jdk/lib/default:/jdk/lib";
 
 impl Flavour {
     pub fn named(name: &str) -> Result<Flavour, String> {
@@ -219,6 +221,7 @@ impl Flavour {
         // Its own library puts the version before it.
         all.push(("java.fullversion", if is_semeru { info.clone() } else { format!("{version}\n{info}") }));
         all.push(("java.vm.info", info));
+        all.push(("sun.boot.library.path", OF_OPENJ9.into()));
         let others = [
             (if is_17 { "java.compiler" } else { "openj9.compiler" }, "j9jit29"),
             ("com.ibm.cpu.endian", if is_big { "big" } else { "little" }),

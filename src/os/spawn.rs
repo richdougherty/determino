@@ -298,7 +298,7 @@ impl Machine {
         let running = all.filter(|(_, p)| p.ended.is_none());
         running
             .filter_map(|(n, p)| match &p.program {
-                Program::Jvm(j) => Some(format!("{n}\n{}\n", j.shown_to_others())),
+                Program::Jvm(j) => Some(format!("{n}\n{}\n", j.program_line())),
                 _ => None,
             })
             .collect()

@@ -13,10 +13,65 @@ use Ins::*;
 const THREAD: &str = "java/lang/Thread";
 
 /// An option's value.
-enum Value {
+#[derive(Clone, Copy)]
+pub(crate) enum Value {
     Yes(bool),
     Long(i64),
+    Double(f64),
+    Text(&'static str),
 }
+
+use Value::{Double, Long, Text, Yes};
+
+/// HotSpot's options that a program can change, with what they are at first. The last is in 25 only. Simple: but for the
+/// words of a `NullPointerException` they change nothing here.
+pub(crate) const SETTABLE: [(&str, Value); 13] = [
+    ("G1PeriodicGCInterval", Long(0)),
+    ("G1PeriodicGCSystemLoadThreshold", Double(0.0)),
+    ("HeapDumpAfterFullGC", Yes(false)),
+    ("HeapDumpBeforeFullGC", Yes(false)),
+    ("HeapDumpGzipLevel", Long(0)),
+    ("HeapDumpOnOutOfMemoryError", Yes(false)),
+    ("HeapDumpPath", Text("")),
+    ("MaxHeapFreeRatio", Long(70)),
+    ("MinHeapFreeRatio", Long(40)),
+    ("PrintClassHistogram", Yes(false)),
+    ("PrintConcurrentLocks", Yes(false)),
+    ("ShowCodeDetailsInExceptionMessages", Yes(true)),
+    ("FullGCHeapDumpLimit", Long(0)),
+];
+
+/// Whether a `NullPointerException` says what was null, by its place there.
+pub(crate) const SAYS_WHAT_WAS_NULL: u32 = 11;
+
+/// Others that programs ask for, as they are unless the `java` command says otherwise.
+const USUAL: [(&str, Value); 25] = [
+    ("AllowRedefinitionToAddDeleteMethods", Yes(false)),
+    ("AlwaysPreTouch", Yes(false)),
+    ("CrashOnOutOfMemoryError", Yes(false)),
+    ("DisableAttachMechanism", Yes(false)),
+    ("DisableExplicitGC", Yes(false)),
+    ("ErrorFile", Text("")),
+    ("ExitOnOutOfMemoryError", Yes(false)),
+    ("FlightRecorder", Yes(false)),
+    ("MaxGCPauseMillis", Long(200)),
+    ("MaxJavaStackTraceDepth", Long(1024)),
+    ("MaxMetaspaceSize", Long(-1)),
+    ("NativeMemoryTracking", Text("off")),
+    ("OmitStackTraceInFastThrow", Yes(true)),
+    ("OnError", Text("")),
+    ("OnOutOfMemoryError", Text("")),
+    ("PerfDisableSharedMem", Yes(false)),
+    ("PreserveFramePointer", Yes(false)),
+    ("StackTraceInThrowable", Yes(true)),
+    ("StartFlightRecording", Text("")),
+    ("TieredCompilation", Yes(true)),
+    ("UseContainerSupport", Yes(true)),
+    ("UseLargePages", Yes(false)),
+    ("UseNUMA", Yes(false)),
+    ("UsePerfData", Yes(true)),
+    ("UseStringDeduplication", Yes(false)),
+];
 
 impl Jvm {
     /// Returns what the memory's usage is, of the heap if the first local is 1: what it began with, what is used, what
@@ -149,24 +204,30 @@ impl Jvm {
         code.add(&[Local(1), ReturnValue]).end()
     }
 
-    /// The options that say something about this JVM; one of HotSpot's that isn't here is as one that no JVM has.
-    fn vm_options(&self) -> Vec<(&'static str, Value, &'static str)> {
+    /// The options that this JVM says something of, with where the value is from, or else the place among those that can
+    /// be changed. Simple: any other of HotSpot's is as one that no JVM has.
+    fn vm_options(&self) -> Vec<(&'static str, Value, Result<&'static str, u32>)> {
+        // An OpenJ9's options have no such values.
+        if self.flavour.compiles_statements() {
+            return vec![];
+        }
+        let is_there = |o: &&(&str, Value)| self.version.0 >= 25 || o.0 != "FullGCHeapDumpLimit";
+        let settable = (0..).zip(SETTABLE.iter().filter(is_there)).map(|(n, o)| (o.0, o.1, Err(n)));
+        let given = |is_usual: bool| Ok(if is_usual { "DEFAULT" } else { "VM_CREATION" });
         let most = self.heap_limit() as i64;
-        let mut options = vec![
-            ("CompactStrings", Value::Yes(self.strings_are_compact()), "DEFAULT"),
-            (
-                "MaxDirectMemorySize",
-                Value::Long(self.direct as i64),
-                if self.direct == 0 { "DEFAULT" } else { "VM_CREATION" },
-            ),
-            ("MaxHeapSize", Value::Long(most), if self.heap == 0 { "ERGONOMIC" } else { "VM_CREATION" }),
-        ];
-        options.extend(self.collector_options().into_iter().map(|(name, is, origin)| (name, Value::Yes(is), origin)));
+        let mut options: Vec<_> = settable.collect();
+        options.extend(USUAL.iter().map(|o| (o.0, o.1, given(true))));
+        options.extend([
+            ("CompactStrings", Yes(self.strings_are_compact()), given(true)),
+            ("MaxDirectMemorySize", Long(self.direct as i64), given(self.direct == 0)),
+            ("MaxHeapSize", Long(most), Ok(if self.heap == 0 { "ERGONOMIC" } else { "VM_CREATION" })),
+        ]);
+        options.extend(self.collector_options().into_iter().map(|(name, is, origin)| (name, Yes(is), Ok(origin))));
         if self.width == Width::Bits64 {
             options.extend([
-                ("ObjectAlignmentInBytes", Value::Long(8), "DEFAULT"),
-                ("UseCompressedClassPointers", Value::Yes(true), "DEFAULT"),
-                ("UseCompressedOops", Value::Yes(true), "ERGONOMIC"),
+                ("ObjectAlignmentInBytes", Long(8), given(true)),
+                ("UseCompressedClassPointers", Yes(true), given(true)),
+                ("UseCompressedOops", Yes(true), Ok("ERGONOMIC")),
             ]);
         }
         options
@@ -177,7 +238,7 @@ impl Jvm {
     }
 
     /// Puts into the array in local 1 a new Flag for each name in local 0 that is an option's, or for all if that is null.
-    /// Returns how many. None can be changed.
+    /// Returns how many.
     pub(crate) fn finds_options(&mut self) -> Vec<Ins> {
         const FLAG: &str = "com/sun/management/internal/Flag";
         const ORIGIN: &str = "com/sun/management/VMOption$Origin";
@@ -185,32 +246,63 @@ impl Jvm {
         let new = [self.refer(Ref::New(FLAG.into())), Dup(1, 0)];
         let init = self.refer(call(SPECIAL, FLAG, &made));
         let equals = self.refer(call(VIRTUAL, "java/lang/String", "equals(Ljava/lang/Object;)Z"));
+        let origin = |jvm: &mut Jvm, name: &str| jvm.field_of(0xb2, ORIGIN, name, &format!("L{ORIGIN};"));
         // Locals 3: at which it is; 4: how many were found.
         let mut code = Code::new(&[Const(0), SetLocal(3), Const(0), SetLocal(4)]);
         code.mark(0).add(&[Local(3), Local(2), IfTwo(self::If::Ge, label(1))]);
-        for (n, (name, value, origin)) in (0..).zip(self.vm_options()) {
-            let (all, found, next) = (label(3 * n + 2), label(3 * n + 3), label(3 * n + 4));
+        for (n, (name, value, from)) in (0..).zip(self.vm_options()) {
+            let [all, found, next, usual, on] = [2, 3, 4, 5, 6].map(|i| label(5 * n + i));
             let name = self.refer(Ref::Text(name.into()));
             code.add(&[Local(0), If(self::If::Eq, all), name, Local(0), Local(3), GetElement(Element::Reference)]);
             code.add(&[equals, If(self::If::Eq, next), Goto(found)]);
-            code.mark(3 * n + 2).add(&[Local(3), Const(n as i64), IfTwo(self::If::Ne, next)]);
-            code.mark(3 * n + 3).add(&[Local(1), Local(3)]).add(&new).add(&[name]);
-            match value {
-                Value::Yes(yes) => {
-                    let boxed = call(STATICALLY, "java/lang/Boolean", "valueOf(Z)Ljava/lang/Boolean;");
-                    code.add(&[Const(yes as i64), self.refer(boxed)]);
+            code.mark(5 * n + 2).add(&[Local(3), Const(n as i64), IfTwo(self::If::Ne, next)]);
+            code.mark(5 * n + 3).add(&[Local(1), Local(3)]).add(&new).add(&[name]);
+            // What it is set to, or else what it was at first.
+            let (first, boxes) = match value {
+                Yes(yes) => (vec![Const(yes as i64)], Some(("java/lang/Boolean", "valueOf(Z)Ljava/lang/Boolean;"))),
+                Long(long) => (vec![ConstWide(long)], Some(("java/lang/Long", "valueOf(J)Ljava/lang/Long;"))),
+                Double(d) => {
+                    (vec![ConstWide(d.to_bits() as i64)], Some(("java/lang/Double", "valueOf(D)Ljava/lang/Double;")))
                 }
-                Value::Long(long) => {
-                    let boxed = call(STATICALLY, "java/lang/Long", "valueOf(J)Ljava/lang/Long;");
-                    code.add(&[ConstWide(long), self.refer(boxed)]);
+                Text(text) => (vec![self.refer(Ref::Text(text.into()))], None),
+            };
+            let boxes = boxes.map(|(class, method)| self.refer(call(STATICALLY, class, method)));
+            if let Err(place) = from {
+                let set = origin(self, "MANAGEMENT");
+                code.add(&[IsSet(place), If(self::If::Eq, usual), Setting(place)]);
+                if matches!(value, Yes(_) | Text(_)) {
+                    code.add(&[Pop(1)]);
                 }
+                code.add(boxes.as_slice()).add(&[Const(1), Const(1), set, Goto(on)]).mark(5 * n + 5);
             }
-            let origin = self.field_of(0xb2, ORIGIN, origin, &format!("L{ORIGIN};"));
-            // Not to be changed, and there for everyone.
-            code.add(&[Const(0), Const(1), origin, init, PutElement(Element::Reference), Inc(4, 1)]);
-            code.mark(3 * n + 4);
+            let first_from = origin(self, from.unwrap_or("DEFAULT"));
+            // Whether it can be changed; and it is there for everyone.
+            code.add(&first).add(boxes.as_slice()).add(&[Const(from.is_err() as i64), Const(1), first_from]);
+            if from.is_err() {
+                code.mark(5 * n + 6);
+            }
+            code.add(&[init, PutElement(Element::Reference), Inc(4, 1)]).mark(5 * n + 4);
         }
         code.add(&[Inc(3, 1), Goto(label(0))]).mark(1).add(&[Local(4), ReturnValue]).end()
+    }
+
+    /// Sets the option that local 0 names to what stands from local 1 on. The library has asked before whether there is one
+    /// of this kind that can be changed.
+    pub(crate) fn sets_option(&mut self, kind: &str) -> Vec<Ins> {
+        let equals = self.refer(call(VIRTUAL, "java/lang/String", "equals(Ljava/lang/Object;)Z"));
+        let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
+        let mut code = Code::new(&[]);
+        for (n, (name, value)) in (0..).zip(SETTABLE) {
+            let to: &[Ins] = match (kind, value) {
+                ("Boolean", Yes(_)) => &[Local(1), Const(0)],
+                ("Long", Long(_)) | ("Double", Double(_)) => &[LocalWide(1)],
+                ("String", Text(_)) => &[Local(1), intern, Const(0)],
+                _ => continue,
+            };
+            let name = self.refer(Ref::Text(name.into()));
+            code.add(&[name, Local(0), equals, If(self::If::Eq, label(n))]).add(to).add(&[Sets(n), Return]).mark(n);
+        }
+        code.add(&[Return]).end()
     }
 
     /// Calls what returns the platform threads that live. OpenJ9's library has no method for it.

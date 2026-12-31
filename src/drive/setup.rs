@@ -354,7 +354,7 @@ pub fn started(m: Machine) -> Result<Machine, String> {
         _ => None,
     };
     let mut key = m.clone();
-    let Some(main) = another(&mut key, "") else { return Ok(start_of(m)?.machine) };
+    let Some(main) = another(&mut key, "") else { return goes_to_main(start_of(m)?.machine) };
     key.disk = Disk::default();
     key.disk.jdk = m.disk.jdk.clone();
     key.console.clear();
@@ -373,7 +373,7 @@ pub fn started(m: Machine) -> Result<Machine, String> {
     if let Some(s) = known.iter().find(same) {
         let mut given = Machine { disk: m.disk, console: m.console, starts: m.starts, ..s.machine.clone() };
         another(&mut given, &main);
-        return Ok(given);
+        return goes_to_main(given);
     }
     let (disk, console) = (m.disk.clone(), m.console.clone());
     let s = start_of(m)?;
@@ -381,7 +381,7 @@ pub fn started(m: Machine) -> Result<Machine, String> {
     if s.only_asked && machine.disk == disk && machine.console == console {
         known.push(s);
     }
-    Ok(machine)
+    goes_to_main(machine)
 }
 
 /// What was started, by what it was before without what doesn't matter.
@@ -397,21 +397,34 @@ struct Start {
     only_asked: bool,
 }
 
+/// With collection other threads are there before the main class, and none of them runs yet: what they could see of the
+/// stores till then would fill the computer's memory.
+fn in_order(w: &mut World, on: bool) {
+    for p in w.machines[0].processes.iter_mut().filter(|p| p.memory.has_views()) {
+        if p.jvm().is_some_and(|j| j.collects == Collects::Always) {
+            p.in_order(on);
+        }
+    }
+}
+
+/// From where a start is the same for all main classes to where the main class's own part begins.
+fn goes_to_main(m: Machine) -> Result<Machine, String> {
+    let mut w = World { machines: vec![m], ..World::default() };
+    in_order(&mut w, true);
+    let (there, _) = w.run_until_main((0, 0, 0), |_, _| {}).map_err(|e| e.to_string())?;
+    if !there {
+        return Err(format!("JVM did not reach main class: {}", w.console(0)));
+    }
+    in_order(&mut w, false);
+    Ok(w.machines.remove(0))
+}
+
 fn start_of(m: Machine) -> Result<Start, String> {
     let mut w = World { machines: vec![m], ..World::default() };
-    // With collection other threads are there before the main class, and none of them runs yet: what they could see of the
-    // stores till now would fill the computer's memory.
-    let in_order = |w: &mut World, on| {
-        for p in w.machines[0].processes.iter_mut().filter(|p| p.memory.has_views()) {
-            if p.jvm().is_some_and(|j| j.collects == Collects::Always) {
-                p.in_order(on);
-            }
-        }
-    };
     in_order(&mut w, true);
     let (mut asked, mut only_asked) = (Vec::new(), true);
     let (there, _) = w
-        .run_until_main((0, 0, 0), |w, r| {
+        .run_start((0, 0, 0), crate::jvm::Thread::before_its_command, |w, r| {
             let (path, real) = match r {
                 Request::Stat(IoTarget::Path(path)) => (path, Some(None)),
                 Request::Path { path, call: PathCall::Real { must } } => (path, Some(Some(*must))),

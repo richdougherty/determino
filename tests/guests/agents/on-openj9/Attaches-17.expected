@@ -1,0 +1,15 @@
+Attaches agent.jar versions/boot.jar true IBM
+com.sun.tools.attach.AttachNotSupportedException: target 999999 not found
+com.sun.tools.attach.AttachNotSupportedException: target abc not found
+Error opening zip file or JAR manifest missing: absent.jar
+JVMJ9TI064E Agent initialization function Agent_OnAttach failed for library instrument, return code 100
+com.sun.tools.attach.AgentInitializationException: ATTACH_ERR AgentInitializationException100
+Failed to find Agent-Class manifest attribute from versions/boot.jar
+JVMJ9TI064E Agent initialization function Agent_OnAttach failed for library instrument, return code 100
+com.sun.tools.attach.AgentInitializationException: ATTACH_ERR AgentInitializationException100
+agentmain  in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+it has it
+agentmain again in Attachment portNumber: N, loader AppClassLoader
+retransform true, redefine true, prefix false
+it has it

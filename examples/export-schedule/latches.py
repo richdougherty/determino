@@ -10,7 +10,9 @@ from typing import NamedTuple, Optional
 from schedule import Kind, NotWritable, Place, Schedule
 
 ORDER = '''\
-{package}import java.util.concurrent.CompletableFuture;
+{package}import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -28,6 +30,7 @@ public final class {name} {{
     private static volatile {name} running;
 
 {fields}
+    private final Set<Thread> waitHere = ConcurrentHashMap.newKeySet();
     private volatile String gaveUp;
 
     static {name} start() {{
@@ -53,12 +56,15 @@ public final class {name} {{
     private void await(String what, Wait wait) {{
         if (gaveUp != null) return;
         boolean came = false;
+        waitHere.add(Thread.currentThread());
         try {{
             came = wait.comes();
         }} catch (InterruptedException e) {{
             Thread.currentThread().interrupt();
         }} catch (Exception e) {{
             // A time-out: the thread never began.
+        }} finally {{
+            waitHere.remove(Thread.currentThread());
         }}
         if (!came && gaveUp == null) gaveUp = "not reached: " + what;
     }}
@@ -76,6 +82,30 @@ AWAIT_END = '''\
 
 '''
 
+AWAIT_WAITING = '''\
+    private final Set<Integer> waited = ConcurrentHashMap.newKeySet();
+
+    /** Until the thread waits for something else than its turn here: seen so several times in a row, as it may also wait shortly for the JVM. */
+    private void awaitWaiting(int step, CompletableFuture<Thread> thread, String what) {
+        await(what, () -> {
+            if (waited.contains(step)) return true;    // It may have been woken since.
+            Thread t = thread.get(SECONDS, TimeUnit.SECONDS);
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(SECONDS);
+            for (int seen = 0; seen < 5 && System.nanoTime() < end; Thread.sleep(10)) {
+                Thread.State state = t.getState();
+                boolean waits = state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING || state == Thread.State.BLOCKED;
+                seen = waits && !waitHere.contains(t) ? seen + 1 : 0;
+                if (seen == 5) {
+                    waited.add(step);
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+
+'''
+
 TEST = '''\
 {package}import static org.junit.jupiter.api.Assertions.assertEquals;
 {imports}
@@ -87,7 +117,7 @@ import org.junit.jupiter.api.Timeout;
 class {name}Test {{
     /** {about} */
     @Test
-    @Timeout(60)
+    @Timeout({timeout})
     void {method}() throws Exception {{
         PrintStream console = System.out;
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
@@ -129,12 +159,16 @@ def write(schedule: Schedule, sources: str, right: Optional[str] = None) -> dict
         the program printed in this schedule."""
     if schedule.console is None:
         raise ValueError("call schedule.done() first")
+    kinds = {step.kind for step in schedule.steps}
     package, _, main = schedule.main.rpartition(".")
     name = f"{main}Order"
     gates = _gates(schedule, sources)
+    if not package and any("." in gate.place.class_name for gate in gates):
+        raise NotWritable(f"{main} is in no package, and the latches would be neither, so code in a package can't call them. Use breakpoints.py")
     named = _names(schedule)
     package = f"package {package};\n\n" if package else ""
-    order = ORDER.format(package=package, await_end=AWAIT_END if _threads(schedule) else "", main=main, name=name, steps="\n".join(f" * <li>{step}</li>" for step in schedule.steps),
+    helpers = (AWAIT_END if schedule.names or Kind.END in kinds else "") + (AWAIT_WAITING if Kind.WAIT in kinds else "")
+    order = ORDER.format(package=package, await_end=helpers, main=main, name=name, steps="\n".join(f" * <li>{step}</li>" for step in schedule.steps),
                          fields=_fields(schedule, gates, named), methods=_methods(schedule, gates, named, name),
                          ends=_ends(schedule, named))
     about = ("Fails until the bug is fixed. A fix may make the order impossible; the threads then go on freely." if right is not None
@@ -142,7 +176,7 @@ def write(schedule: Schedule, sources: str, right: Optional[str] = None) -> dict
     given_up = ('        if (gaveUp != null) System.out.println("The order did not come about; " + gaveUp);' if right is not None
                 else '        assertNull(gaveUp);')
     imports = "" if right is not None else "import static org.junit.jupiter.api.Assertions.assertNull;\n"
-    test = TEST.format(package=package, given_up=given_up, imports=imports, name=name, main=main, about=about, method=_word("-".join(dict.fromkeys(step.thread for step in schedule.steps))) + "InThisOrder",
+    test = TEST.format(package=package, timeout=10 if schedule.is_stuck else 60, given_up=given_up, imports=imports, name=name, main=main, about=about, method=_word("-".join(dict.fromkeys(step.thread for step in schedule.steps))) + "InThisOrder",
                        arguments=", ".join(map(json.dumps, schedule.arguments)), expected=json.dumps(schedule.console if right is None else right))
     owner = f"{schedule.main.rpartition('.')[0]}.{name}".lstrip(".")
     return {f"{name}.java": order, f"{name}Test.java": test, f"{name}.patch": _patch(gates, sources, owner)}
@@ -156,14 +190,22 @@ def _last_event(schedule: Schedule, before: int) -> Optional[int]:
 def _gates(schedule: Schedule, sources: str) -> list[Gate]:
     steps, gates = schedule.steps, []
     for name in schedule.names:
-        begins = next((place for place in schedule.lines_of(name) if _refusal(place, 1, sources) is None), None)
+        begins, refusals = None, []
+        for place in schedule.lines_of(name):
+            if (refusal := _refusal(place, 1, sources)) is None:
+                begins = place
+                break
+            refusals.append(refusal)
         if begins is None:
-            raise NotWritable(f"{name} comes to no line of the program's own where a call can be added, before it takes a lock or its first step is over")
+            raise NotWritable(f"{name} comes to no line of the program's own where a call can be added, before it takes a lock or its first step "
+                              f"is over{''.join(f'; {r}' for r in dict.fromkeys(refusals))}. Use breakpoints.py")
         if shared := schedule.before_line(name, begins):
             raise NotWritable(f"{name} can first be held at {begins}, and before that it shares {'; '.join(shared)}. Use breakpoints.py")
         first = next((n for n, step in enumerate(steps) if step.thread == name), len(steps))
         gates.append(Gate(name, begins, 1, None, None, _last_event(schedule, first)))
     for n, step in enumerate(steps):
+        if n in schedule.woken:
+            raise NotWritable(f"step {n + 1}, {step}: another thread wakes it before its next step, and a latch can't hold it then. Use breakpoints.py")
         if step.place is None:
             continue
         if step.line is None:
@@ -195,7 +237,7 @@ def _refusal(place: Place, time: int, sources: str) -> Optional[str]:
     if first in ("for", "while", "do") and time > 1:
         return f"line {place.line} begins a loop, and a call before it is outside the loop"
     if place.method.startswith("lambda$") and "->" in lines[place.line - 1]:
-        return f"line {place.line} makes the lambda, and also runs in the thread that makes it"
+        return f"line {place.line} makes the lambda, and also runs in the thread that makes it: give the lambda's body lines of its own"
     code = (re.sub(r"//.*", "", line).strip() for line in reversed(lines[:place.line - 1]))
     if not next((line for line in code if line and not line.startswith("*")), "").endswith((";", "{", "}", ":", "*/")):
         return f"line {place.line} continues the statement of the line before"
@@ -226,14 +268,14 @@ def _ends(schedule: Schedule, named: dict[int, str]) -> str:
     """The test waits for the last step, and for the threads that were held from their beginnings."""
     last = _last_event(schedule, len(schedule.steps))
     waits = [f'awaitEnd({_word(t)}, "the end of {t}");' for t in schedule.names]
-    if last is not None:
+    if last is not None and schedule.steps[last].kind is not Kind.WAIT:
         waits.append(_waits(schedule, named, last))
     return "\n".join(f"        {w}" for w in dict.fromkeys(waits))
 
 
 def _threads(schedule: Schedule) -> list[str]:
-    """The threads whose ends matter."""
-    return list(dict.fromkeys([*schedule.names, *(step.thread for step in schedule.steps if step.kind is Kind.END)]))
+    """The threads that others wait for as threads: until they end, or wait."""
+    return list(dict.fromkeys([*schedule.names, *(step.thread for step in schedule.steps if step.kind in (Kind.END, Kind.WAIT))]))
 
 
 def _counter(gate: Gate, named: dict[int, str]) -> str:
@@ -258,6 +300,8 @@ def _waits(schedule: Schedule, named: dict[int, str], number: int) -> str:
     step = schedule.steps[number]
     if step.kind is Kind.END:
         return f'awaitEnd({_word(step.thread)}, "the end of {step.thread}");'
+    if step.kind is Kind.WAIT:
+        return f'awaitWaiting({number + 1}, {_word(step.thread)}, "{step.thread} waits");'
     return f'await({named[number]}, "{step.thread} at {step.line}");'
 
 

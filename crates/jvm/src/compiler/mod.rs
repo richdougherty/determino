@@ -11,6 +11,7 @@ mod anywhere;
 mod directly;
 pub(crate) mod flow;
 pub mod graph;
+mod handles;
 mod j9;
 mod quick;
 mod regions;

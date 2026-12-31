@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import unittest
 
-from support import CLASSES, GUESTS
+from support import CLASSES, GUESTS, is_for, said
 
 import determino
 from determino.java import Command, main
@@ -39,6 +39,31 @@ class Java(unittest.TestCase):
             self.assertIn('"two"\n    at Embrace.takes:13', wrong)
             world = determino.World.load(file)
             self.assertEqual(world.reverse_continue("Embrace.takes:9").calls[0].line, 9)
+
+    def test_a_program_is_told_how_it_was_started_and_where_libraries_are(self):
+        def says(*words, main="Launched", **options):
+            w = determino.World()
+            machine = w.java(options.pop("files", CLASSES), main, arguments=words, **options)
+            w.run()
+            command, launcher, boot, path, wrong = said(machine).splitlines()
+            self.assertEqual(launcher, "sun.java.launcher=SUN_STANDARD")
+            own = "Can't load missing" if options.get("jdk") else "no missing in java.library.path: " + path.split("=")[1]
+            self.assertEqual(wrong, own)
+            return command.split("=")[1], boot.split("=")[1], path.split("=")[1]
+
+        if not is_for("Linux"):
+            self.skipTest("the paths are Linux's")
+        usual = "/usr/java/packages/lib:/usr/lib64:/lib64:/lib:/usr/lib"
+        self.assertEqual(says("a", "b c"), ("Launched a b c", "/jdk/lib", usual))
+        self.assertEqual(says(environment={"LD_LIBRARY_PATH": "/opt/x:/y"})[2], "/opt/x:/y:" + usual)
+        self.assertEqual(says(options=["-Djava.library.path=/a"])[2], "/a")
+        self.assertEqual(says(bits=32)[2], "/usr/java/packages/lib:/lib:/usr/lib")
+        own = "/jdk/lib/default:/jdk/lib"
+        for jdk in [None, *filter(None, [os.environ.get("SEMERU21")])]:
+            with self.subTest(jdk=jdk):
+                self.assertEqual(says(jvm="openj9", jdk=jdk), ("Launched", own, own + ":/usr/lib64:/usr/lib"))
+                path = says(jvm="openj9", jdk=jdk, environment={"LD_LIBRARY_PATH": "/opt/x"})[2]
+                self.assertEqual(path, own + ":/opt/x:/usr/lib64:/usr/lib")
 
     def test_a_run_under_chaos(self):
         status, out, wrong = self.runs("--chaos", "3", "-cp", CLASSES, "Sound")

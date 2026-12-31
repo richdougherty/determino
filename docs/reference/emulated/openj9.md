@@ -92,6 +92,7 @@ Calls, objects and monitors:
 - `get` and `set` of a plain field or an array element are the field's or element's own access, and the rules above apply to them.
 - `getVolatile` and `setVolatile` of a volatile field are the field's own access too.
 - Plain accesses by `Unsafe`, and `get` and `set` of a static or a volatile field, depend on what the compiler knows of the place. See [Plain accesses by `Unsafe`](#plain-accesses-by-unsafe).
+- A call through a `MethodHandle` in a `static final` field is [inlined](compiler.md#what-it-does) down to the method or field behind it, as with HotSpot.
 - Every other access mode, and the same methods of `Unsafe`, are an instruction that no plain load or store crosses. Two loads of one place with the same mode, such as two `getOpaque`, can be one if only plain loads and stores are between them, and a load whose value nobody takes is not made. HotSpot's C2 does neither for these.
 - A compare-and-set of an `int`, a `long` or a reference is an instruction, and so are `getAndAdd` and `getAndSet` of an `int` or a `long`. All other atomic updates are loops of the JDK's Java code, which stay calls.
 - A call that ignores the result of an access that has one, such as `X.getAndAdd(this, 1);`, stays a call.
@@ -283,7 +284,7 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 - One turn of a loop made ahead of the loop.
 - Plain accesses by `Unsafe` of 1 or 2 bytes to a field. They count as an access to any place.
 - Stores by `Unsafe` that a loop gathers. Each turn makes its own.
-- Inlining of the JDK's Java loops for the smaller types and the bitwise access modes of a `VarHandle`. They stay calls.
+- Inlining of the JDK's Java loops for the smaller types and the bitwise access modes of a `VarHandle`. They stay calls, which gives nothing new to observe.
 - Vector instructions in OpenJ9's compiled code.
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.

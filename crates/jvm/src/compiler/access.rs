@@ -120,7 +120,7 @@ fn by_mode(mode: i64, e: Element, kind: char) -> Option<Handled> {
 }
 
 /// A field of an object that never changes once the object is made.
-fn field(jvm: &Jvm, memory: &Memory, object: i64, name: &str) -> Option<i64> {
+pub(super) fn field(jvm: &Jvm, memory: &Memory, object: i64, name: &str) -> Option<i64> {
     let o = jvm.object(object).ok()?;
     let f = jvm.classes[o.class as usize].fields.iter().find(|f| f.name == name)?;
     let e = Element::of(&f.descriptor);

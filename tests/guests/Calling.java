@@ -1,0 +1,150 @@
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+
+/** Two threads each, for the compiler: what is behind a MethodHandle. Every one has run once before,
+ * so that all is linked. */
+public class Calling {
+    abstract static class Call extends Moves.Move {
+        static final MethodHandles.Lookup IN = MethodHandles.lookup();
+
+        static MethodHandle getter(String name) {
+            try {
+                return IN.findGetter(Shapes.Shape.class, name, int.class);
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+
+        static MethodHandle method(String name) {
+            try {
+                return IN.findStatic(Call.class, name, MethodType.methodType(int.class, Shapes.Shape.class));
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+
+        static int loadsX(Shapes.Shape s) { return s.x; }
+        static int loadsY(Shapes.Shape s) { return s.y; }
+        int a() { x = 1; y = 1; return 0; }
+    }
+
+    /** The field's own loads. */
+    static final class ByGetter extends Call {
+        static final MethodHandle X = getter("x"), Y = getter("y");
+        int b() {
+            try { int i = (int) Y.invokeExact((Shapes.Shape) this), j = (int) X.invokeExact((Shapes.Shape) this); return 10 * i + j; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new ByGetter().run(new ByGetter()); }
+    }
+
+    static final class ByMethod extends Call {
+        static final MethodHandle X = method("loadsX"), Y = method("loadsY");
+        int b() {
+            try { int i = (int) Y.invokeExact((Shapes.Shape) this), j = (int) X.invokeExact((Shapes.Shape) this); return 10 * i + j; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new ByMethod().run(new ByMethod()); }
+    }
+
+    /** One of two, by a test that is a handle, too. */
+    static final class ByTest extends Call {
+        static boolean is(Shapes.Shape s) { return s instanceof Call; }
+        static MethodHandle either(String one, String other) {
+            try {
+                MethodHandle is = IN.findStatic(ByTest.class, "is", MethodType.methodType(boolean.class, Shapes.Shape.class));
+                MethodHandle all = MethodHandles.guardWithTest(is, getter(one), getter(other));
+                // The JDK counts the first calls of either.
+                for (int i = 0; i < 40; i++) {
+                    int n = (int) all.invokeExact((Shapes.Shape) new ByGetter()) + (int) all.invokeExact((Shapes.Shape) new Moves.TwoAndTwo());
+                }
+                return all;
+            } catch (Throwable e) {
+                throw new Error(e);
+            }
+        }
+        static final MethodHandle X = either("x", "y"), Y = either("y", "x");
+        int b() {
+            try { int i = (int) Y.invokeExact((Shapes.Shape) this), j = (int) X.invokeExact((Shapes.Shape) this); return 10 * i + j; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new ByTest().run(new ByTest()); }
+    }
+
+    /** Of a field that isn't final nobody knows which handle is in it. */
+    static final class ByAnyHandle extends Call {
+        static MethodHandle x = getter("x"), y = getter("y");
+        int b() {
+            try { int i = (int) y.invokeExact((Shapes.Shape) this), j = (int) x.invokeExact((Shapes.Shape) this); return 10 * i + j; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new ByAnyHandle().run(new ByAnyHandle()); }
+    }
+
+    /** An instance's method, one argument of which is in the handle. */
+    static final class ByBoundHandle extends Call {
+        static final MethodHandle X = bound(1), Y = bound(0);
+        int which(int n) { return n == 0 ? y : x; }
+        static MethodHandle bound(int n) {
+            try {
+                return MethodHandles.insertArguments(IN.findVirtual(ByBoundHandle.class, "which", MethodType.methodType(int.class, int.class)), 1, n);
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+        int b() {
+            try { int i = (int) Y.invokeExact(this), j = (int) X.invokeExact(this); return 10 * i + j; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new ByBoundHandle().run(new ByBoundHandle()); }
+    }
+
+    /** A volatile field's. */
+    static final class ByVolatileGetter extends Call {
+        static final MethodHandle V = getter("v"), X = getter("x");
+        int a() { x = 1; v = 1; return 0; }
+        int b() {
+            try { int i = (int) V.invokeExact((Shapes.Shape) this), j = (int) X.invokeExact((Shapes.Shape) this); return 10 * i + j; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new ByVolatileGetter().run(new ByVolatileGetter()); }
+    }
+
+    /** Each turn asks by a handle. */
+    static final class Waits extends Call {
+        static final MethodHandle X = getter("x");
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while ((int) X.invokeExact((Shapes.Shape) this) == 0) { } return 1; } catch (Throwable t) { throw new Error(t); }
+        }
+        void run(Shapes.Shape first) throws Exception {
+            first.x = 1;
+            super.run(first);
+        }
+        public static void main(String[] args) throws Exception { new Waits().run(new Waits()); }
+    }
+
+    /** What is behind a handle throws, and is asked for the stack. */
+    static final class Throws extends Call {
+        static final MethodHandle M = method("fails"), OF = method("asks");
+        static String asked;
+        static int fails(Shapes.Shape s) { if (s.x == 0) { throw new IllegalStateException("x is 0"); } return s.x; }
+        static int asks(Shapes.Shape s) {
+            StringBuilder all = new StringBuilder();
+            for (StackTraceElement e : new Throwable().getStackTrace()) { all.append(e.getMethodName()).append(':').append(e.getLineNumber()).append(' '); }
+            asked = all.toString();
+            return 5;
+        }
+        static MethodHandle method(String name) {
+            try {
+                return IN.findStatic(Throws.class, name, MethodType.methodType(int.class, Shapes.Shape.class));
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+        int a() { return 0; }
+        int b() {
+            try {
+                int n = (int) OF.invokeExact((Shapes.Shape) this);
+                return n + (int) M.invokeExact((Shapes.Shape) this);
+            } catch (IllegalStateException e) { return e.getStackTrace().length; } catch (Throwable t) { throw new Error(t); }
+        }
+        String end() { return s + " " + asked; }
+        public static void main(String[] args) throws Exception { new Throws().run(new Throws()); }
+    }
+}

@@ -42,6 +42,37 @@ class Races(unittest.TestCase):
         self.assertEqual(found[()], {"byChance", "byChanceOfReentrant", "halfGuarded"})
         self.assertEqual(found["ThroughLocks"], found[()])
 
+    def test_calls_that_must_take_turns_race_though_every_field_is_volatile(self):
+        def calls(*exclusive, on=True):
+            w = determino.World()
+            w.java(CLASSES, "OneConsumer")
+            w.detect_races(on, package="OneConsumer", exclusive_calls=exclusive)
+            self.assertEqual(w.run().reason, "idle")
+            return w, [r for r in w.races() if r.first.op == "call"]
+
+        # The two in turns, and those with a lock, synchronized or the caller's, are ordered. The method is the interface's.
+        w, found = calls("OneConsumer.Takes.poll")
+        race, = found
+        self.assertRegex(race.name, r"^OneConsumer\$Named@\d+\.poll\(\)$")
+        self.assertEqual({race.first.name, race.second.name}, {"one", "two"})
+        self.assertRegex(str(race.second), r"^call by \w+ at OneConsumer\.lambda\$takes\$0:42, step \d+$")
+        self.assertEqual([r for r in w.races() if "Ring" in r.name], [])
+        with self.assertRaisesRegex(ValueError, "takes accesses, not calls"):
+            w.happens_before(race.first, race.second)
+        with self.assertRaisesRegex(ValueError, r"world.each_delayed_hit with a line within OneConsumer\$Named$"):
+            w.try_race(race, lambda w: None)
+        # A static method, on its own, and a class for all its methods.
+        self.assertEqual([r.name for r in calls("OneConsumer.next")[1]], ["OneConsumer.next()"])
+        self.assertEqual([r.name.split("@")[0] for r in calls("Ring")[1]], ["OneConsumer$Named"])
+        # `offer` and `poll` by the same threads: only as a group do the calls of the two exclude one another.
+        self.assertEqual(len(calls(("Ring.offer", "Ring.poll"))[1]), 1)
+        self.assertEqual(calls()[1], [])
+        # A name that nothing has is said at the end of the run.
+        w = determino.World()
+        w.java(CLASSES, "OneConsumer")
+        w.detect_races(exclusive_calls=["Ring.pol", ("Locked.offer", "OneConsumer.Takes")])
+        self.assertEqual(w.run().diagnostics, ["Ring has no method pol: did you mean poll?"])
+
     def test_races_are_found_and_what_is_ordered_is_none(self):
         w = determino.World()
         w.java(CLASSES, "Races")

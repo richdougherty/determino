@@ -207,6 +207,55 @@ world.detect_races()
 world.run()
 ```
 
+### List calls that only one thread at a time may make
+
+Some classes allow only one caller at a time: a single-consumer queue, an iterator, a parser. If every field of such a class is volatile, concurrent calls from two threads cause no data race on a field. List those methods with `exclusive_calls`, and `world.races()` also reports any pair of calls on the same object, from two threads, with nothing ordering them:
+
+```java
+import java.util.concurrent.atomic.AtomicReferenceArray;
+
+class Ring {
+    final AtomicReferenceArray<String> slots = new AtomicReferenceArray<>(4);
+    volatile int head, tail;
+
+    void offer(String s) { slots.set(tail, s); tail = tail + 1; }
+
+    /** For one consumer thread. */
+    String poll() {
+        String s = slots.get(head);
+        if (s != null) { slots.set(head, null); head = head + 1; }
+        return s;
+    }
+
+    public static void main(String[] args) {
+        Ring ring = new Ring();
+        ring.offer("a");
+        ring.offer("b");
+        new Thread(() -> System.out.println(ring.poll()), "ann").start();
+        new Thread(() -> System.out.println(ring.poll()), "bob").start();
+    }
+}
+```
+
+```python
+world = determino.World()
+world.java("classes", "Ring")
+world.detect_races(package="Ring", exclusive_calls="Ring.poll")
+world.run()
+for race in world.races():
+    print(race.name.split("@")[0], race.first.op, race.first.name, "|", race.second.op, race.second.name)
+```
+
+```text
+Ring call ann | call bob
+```
+
+- `exclusive_calls` takes a single name or a list: a method, or a class for all its methods. Methods of subclasses and implementations count as well. Constructors are excluded. If no loaded class has the method, the result of `world.run` says so.
+- Each method excludes itself. To make methods mutually exclusive with each other, group them in a tuple: `exclusive_calls=[("Ring.poll", "Ring.clear")]`.
+- A call lasts until the method returns. Calls that follow each other are ordered as accesses are: by a lock around them, by a `join`, or by a volatile field that one thread writes after its call and the other reads before its own.
+- A `synchronized` method serializes its own calls. A lock acquired inside the method body does not order the calls themselves.
+- To see what two such calls lead to, delay a thread within the method with [`world.each_delayed_hit`](#delay-each-hit-of-a-point) and a line, such as `Ring:12`.
+
 ### List races that a lock hides by chance
 
 A lock can order two accesses that it does not guard. In this program, `first` writes `count` outside its lock and `second` reads it outside the lock:
@@ -336,7 +385,7 @@ For a lost update, the thread is held after its load, at a moment when it does n
 
 `races` lists the same races for every memory model, because it follows the Java memory model and not the processor. What a race can do depends on the processor, so run the program with the [memory model](memory-order.md) and word size you want to test:
 
-- With `memory="arm"` or `"power"`, `try_race` also lets the processor defer the first store past the code that follows it. An object shared without synchronization can then appear before the stores of its constructor.
+- With `memory="arm"` or `"power"`, `try_race` also lets the processor defer the first store past the code that follows it. An object shared without synchronization can then appear before the stores of its constructor. It also lets the load return an older value, though its thread has already seen a later store: a flag that is set, and the data from before it. A lock or a volatile load between the two loads prevents this, and the order then names it as the reason.
 - With `bits=32`, it also lets the other thread run between the two halves of a `long` or `double`, so the other thread reads a torn value.
 
 ```java
@@ -508,6 +557,8 @@ While the thread is held, time advances as far as the other threads need, so the
 
 Check `other_steps` of each entry in `runs` too: it is the number of steps that the other threads took while the thread was held. A run with many more steps than the rest had threads that stayed busy, for example two that resend each other the same message without a pause. Its outcome can still equal the baseline. `outliers` lists these runs, and `print` shows them after the ones that differ.
 
+If the delayed thread holds a lock that the other threads need, they cannot go on during the delay, and the run says little about a late step. `print` then adds a line, such as `in 7 of 30 runs, the delayed thread held a lock that other threads waited for (blocking_hits)`. `blocking_hits` lists these runs, and `blocked_threads` in each entry names the threads. Choose a point before the lock is taken or after it is released.
+
 In a large program, a sweep can take many minutes. Three options help:
 
 - `show` works as in `world.trace`: its value is stored as `shown` in each entry and printed, so that you see which message or customer was delayed.
@@ -566,6 +617,73 @@ print(start.each_thrown_exception("Kitchen.cook", said, "java.util.concurrent.Re
 In every run the refused order is lost, and nobody serves the ones after it. Such a failure is hard to bring about from outside, as a pool refuses a task only at certain moments. Choose a point where the exception can really occur: the call of an executor, of a listener, of a driver.
 
 `thread.throw_exception(exception, message)` throws one exception in a thread that you have stopped.
+
+### Skip or repeat each call of a method
+
+A message can be lost, and it can arrive twice. `world.each_skipped_call(method, outcome)` runs the program once for each call of a method, and in that run the call does nothing and returns at once. `world.each_repeated_call(method, outcome)` makes the call twice in a row instead, with the same arguments. In this program, a warehouse books deliveries from a queue:
+
+```java
+import java.util.concurrent.LinkedBlockingQueue;
+
+class Warehouse {
+    static final LinkedBlockingQueue<Integer> deliveries = new LinkedBlockingQueue<>();
+    static int stock;
+
+    static boolean announce(int boxes) {
+        return deliveries.offer(boxes);
+    }
+
+    static void book(int boxes) {
+        stock += boxes;
+    }
+
+    public static void main(String[] args) throws Exception {
+        Thread clerk = new Thread(() -> {
+            try {
+                for (int boxes; (boxes = deliveries.take()) > 0; ) {
+                    book(boxes);
+                }
+                System.out.println("stock " + stock);
+            } catch (InterruptedException e) {
+                System.out.println("interrupted");
+            }
+        }, "clerk");
+        clerk.start();
+        for (int boxes : new int[] {5, 20, 0}) {
+            if (!announce(boxes)) {
+                System.out.println("not announced: " + boxes);
+            }
+        }
+    }
+}
+```
+
+```python
+def said(world):
+    world.run()
+    return world.machines[0].console.strip()
+
+start = determino.World()
+start.java("classes", "Warehouse")
+print(start.each_repeated_call("Warehouse.book", said))
+print(start.each_skipped_call("Warehouse.announce", said, return_value=True))
+```
+
+```text
+2 runs with one call repeated, 2 differ from the baseline 'stock 25'
+  hit 1, clerk at Warehouse.book:12: 'stock 30'
+  hit 2, clerk at Warehouse.book:12: 'stock 45'
+3 runs with one call skipped, 3 differ from the baseline 'stock 25'
+  hit 1, main at Warehouse.announce:8: 'stock 20'
+  hit 2, main at Warehouse.announce:8: 'stock 5'
+  hit 3, main at Warehouse.announce:8: ''
+```
+
+The clerk does not notice a delivery that arrives twice, and waits forever if the last message is lost. `return_value` is what the skipped call returns. Here the sender is told that all went well, as it would be if the message were lost later. Without `return_value`, the call returns `null`, 0 or `false`.
+
+Not every difference is a bug: compare each one with what the program promises. A method that must be idempotent, such as the handler of a queue that delivers at least once, should show no difference when it is repeated.
+
+`thread.force_return(value)` and `thread.repeat_call()` do the same once, to a thread that you have stopped at the start of a method. `force_return` also works further on in a method, where it skips the rest.
 
 ### What it costs
 

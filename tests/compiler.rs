@@ -321,7 +321,9 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
     for t in [A, B] {
         assert!(w.run_until(t, "$").unwrap());
         // Its lambda's own calls name the class as well.
-        while ![" Moves$", " Handled$", " Directly$", " BufferAccess$"].iter().any(|c| w.describe(step(t)).contains(c))
+        while ![" Moves$", " Handled$", " Directly$", " BufferAccess$", " Calling$"]
+            .iter()
+            .any(|c| w.describe(step(t)).contains(c))
         {
             w.must_step(step(t)).unwrap();
         }
@@ -1401,6 +1403,70 @@ fn an_object_is_given_out_before_it_is_filled_if_the_method_that_makes_it_is_tak
     let name = "Handled$MakesAndGives";
     gives(name, "a", &[About::Next], &["0,1 00", "0,2 00"]);
     gives(name, "a", &[About::Nested, About::Next], &["0,0 00", "0,1 00", "0,2 00"]);
+}
+
+/// Behind a `MethodHandle` in a `static final` field the compiler finds the field's own load, or the method. In any other
+/// field nobody knows which handle there is, so its call stays, which no load passes; nor does one pass a volatile load.
+#[test]
+fn what_is_behind_a_constant_method_handle_is_compiled_where_it_is_called() {
+    let in_order = ["0,0 11", "0,1 11", "0,11 11"];
+    for jvm in ["hotspot", "openj9"] {
+        let given = |name: &str| {
+            let name = format!("Calling${name}");
+            compiled_in(two_threads_of(jvm, &name, "plain"), &name, "b", &[About::Next, About::Call])
+        };
+        for name in ["ByGetter", "ByMethod", "ByBoundHandle", "ByTest"] {
+            assert!(given(name).contains("0,10 11"), "{name} on {jvm}");
+        }
+        assert_eq!(given("ByAnyHandle").iter().collect::<Vec<_>>(), in_order, "{jvm}");
+        assert!(!given("ByVolatileGetter").contains("0,10 10"), "{jvm}");
+    }
+}
+
+/// A loop that asks for a plain field by a constant handle asks once. HotSpot 21 and 25 and Semeru 21 and 25 were seen to
+/// do so.
+#[test]
+fn a_loop_that_waits_by_a_constant_method_handle_never_ends() {
+    for jvm in ["hotspot", "openj9"] {
+        let name = "Calling$Waits";
+        let mut w = two_threads_of(jvm, name, "plain");
+        compile(&mut w, &format!("{name}.b()I"), 0, 0);
+        while !w.describe(step(B)).contains(&format!("{name}.b")) {
+            w.must_step(step(B)).unwrap();
+        }
+        for _ in 0..300 {
+            w.must_step(step(B)).unwrap();
+        }
+        while w.step(step(A)).unwrap() {}
+        for _ in 0..300 {
+            w.must_step(step(B)).unwrap();
+        }
+        assert!(w.describe(step(B)).contains(&format!("{name}.b")), "{jvm}: {}", w.describe(step(B)));
+    }
+}
+
+/// Code behind a handle throws, and asks for the stack, as if it had been called.
+#[test]
+fn a_trace_from_behind_a_method_handle_is_the_same_in_compiled_code() {
+    for jvm in ["hotspot", "openj9"] {
+        let name = "Calling$Throws";
+        let w = two_threads_of(jvm, name, "plain");
+        let said = |mut w: World| {
+            w.run_cooperative(u64::MAX).unwrap();
+            w.console(0)
+        };
+        let expected = said(w.clone());
+        assert!(expected.starts_with("4 asks:"), "{expected}");
+        let b = format!("{name}.b()I");
+        for takes in [false, true] {
+            let way = |c: &Choice| (takes && c.about == About::Nested && c.what.contains("linkToStatic(")) as u32;
+            let number = w.number_for((0, 0), method(&w, &b), 0, way).unwrap();
+            assert_eq!(number > 0, takes, "{jvm}");
+            let mut w = w.clone();
+            compile(&mut w, &b, 0, number);
+            assert_eq!(said(w), expected, "{jvm}, {takes}");
+        }
+    }
 }
 
 /// Of the methods taken in, a trace and a walk of the stack still tell.
