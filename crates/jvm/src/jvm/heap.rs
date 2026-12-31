@@ -156,9 +156,12 @@ impl Jvm {
     }
 
     pub(super) fn room_for_array(&self, class: u32, count: i64) -> Result<(), Trouble> {
-        // The most that HotSpot's sizes allow; it doesn't look for room then. Simple: so with OpenJ9.
+        // The most that HotSpot's sizes allow; it doesn't look for room then. OpenJ9 says no more of it than of a full heap.
         if count > i32::MAX as i64 - 2 {
-            return Err(Trouble::Exhausted(crate::jvm::limits::ARRAY));
+            return Err(Trouble::Exhausted(match self.flavour {
+                Flavour::HotSpot => crate::jvm::limits::ARRAY,
+                Flavour::OpenJ9 => crate::jvm::limits::HEAP,
+            }));
         }
         self.room(self.size_of_array(class, count as u32))
     }

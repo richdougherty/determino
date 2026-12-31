@@ -126,10 +126,31 @@ pub(crate) fn is_c_library(file: &str) -> bool {
 pub(crate) const C_FUNCTION: &str = "the C library's ";
 
 /// The functions of the C library that are here.
-const FUNCTIONS: [&str; 18] = [
-    "abs", "calloc", "free", "getpid", "labs", "malloc", "memcmp", "memcpy", "memmove", "memset", "realloc", "strcat",
-    "strcmp", "strcpy", "strlen", "strncmp", "tolower", "toupper",
+const FUNCTIONS: [&str; 20] = [
+    "abs",
+    "calloc",
+    "free",
+    "getpagesize",
+    "getpid",
+    "labs",
+    "malloc",
+    "memcmp",
+    "memcpy",
+    "memmove",
+    "memset",
+    "posix_madvise",
+    "realloc",
+    "strcat",
+    "strcmp",
+    "strcpy",
+    "strlen",
+    "strncmp",
+    "tolower",
+    "toupper",
 ];
+
+/// Those that Windows has none of: a program that looks for one there finds nothing.
+pub(crate) const POSIX: [&str; 2] = ["getpagesize", "posix_madvise"];
 
 pub(crate) fn is_here(function: &str) -> bool {
     FUNCTIONS.contains(&function)
@@ -398,6 +419,27 @@ impl Jvm {
             }
             "getpid" => {
                 code.add(&[Sys(crate::jvm::native::sys::Sys::Me), SetLocal(R)]);
+            }
+            "getpagesize" => {
+                code.add(&[Const(self.system.page(&self.architecture)), SetLocal(R)]);
+            }
+            // Advice changes nothing that a program sees. It is EINVAL if there is none of that number, and on Linux if the
+            // address isn't a page's, except with POSIX_MADV_DONTNEED, for which glibc doesn't ask the system. Simple:
+            // whether the memory is the process's isn't looked at.
+            "posix_madvise" => {
+                const INVALID: i64 = 22;
+                const DONTNEED: i64 = 4;
+                takes(&mut code, 0, whole, A);
+                takes(&mut code, 2, Element::Int, C);
+                code.add(&[Const(INVALID), SetLocal(R), Local(C), If(self::If::Lt, label(0))]);
+                code.add(&[Local(C), Const(DONTNEED), IfTwo(self::If::Gt, label(0))]);
+                if !self.system.is_mac() {
+                    let within = self.system.page(&self.architecture) - 1;
+                    code.add(&[Local(C), Const(DONTNEED), IfTwo(self::If::Eq, label(1))]);
+                    code.add(&[Local(A), Const(0), Const(within), Const(0), Do(Ty::Long, self::Do::And), Pop(1)]);
+                    code.add(&[If(self::If::Ne, label(0))]);
+                }
+                code.mark(1).add(&[Const(0), SetLocal(R)]).mark(0);
             }
             _ => return Err(Stop(format!("the C function {function}")).into()),
         }

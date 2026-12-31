@@ -36,7 +36,7 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 - A volatile `long` in two pieces, as some 32-bit ARM processors could produce; here it is always one piece.
 - Everything a compiler may do. HotSpot's C1 and C2 are present only where the script asks for them, and C2 only with [these choices](emulated/compiler.md).
 - HotSpot 21's code for looping over multiple blocks of a SHA-2 digest: in HotSpot 21 no collection occurs between two blocks of one `update`, whereas here one can. Its [intrinsics](emulated/compiler.md#hotspots-intrinsics) for one block are present.
-- Memory of older processors or other vendors than [the ones available](emulated/memory.md): there is no RISC-V.
+- Memory of older processors or other vendors than [the ones available](emulated/memory.md). RISC-V is there for HotSpot only.
 - On POWER and 32-bit ARM, two processes that see two stores to a mapped file in opposite orders: a store reaches all threads of all processes [at the same step](emulated/files.md#mapped-files). A load can still read a value from before it.
 
 ## Libraries
@@ -45,4 +45,6 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 
 ## Speed
 
-About ten million steps (bytecodes and system calls) per second on a 2.1 GHz server core, and fewer with `x86` or `arm` memory. HotSpot's interpreter is about fifty times faster. The programs above take 1 to 100 seconds here, compared to 0.1 to 1.7 seconds on a real JVM.
+On a 2.8 GHz server core, a world runs 10 to 20 million steps (bytecodes and system calls) per second in library code, and up to 50 million in a simple loop. With `x86` or `arm` memory it runs about half as many.
+
+Of 111 test programs, each with a Java library, half finish within 6 seconds and nine in ten within 30 seconds; the longest takes 4 minutes. On a real JVM, half finish within a second. A typical program takes about six times as long as with `java`, including the start of the JVM. One that computes for a long time can take more than a hundred times as long, because a real JVM compiles its loops to machine code.

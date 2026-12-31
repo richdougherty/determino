@@ -248,6 +248,13 @@ impl Thread {
         ahead(jvm, &self.frames, &self.slots)
     }
 
+    /// The frame of the synchronized method that it waits to enter, and the object with the monitor.
+    pub fn method_ahead(&self, jvm: &Jvm) -> Option<(u32, i64)> {
+        let [.., f, blocked] = &self.frames[..] else { return None };
+        let waits = blocked.method == jvm.blocked && f.at == 0 && f.monitor != 0;
+        waits.then_some((self.frames.len() as u32 - 2, f.monitor))
+    }
+
     /// How many of its frames, from the innermost out, are those of a virtual thread with this continuation. None: it doesn't
     /// run that.
     pub fn carries(&self, continuation: i64) -> Option<usize> {

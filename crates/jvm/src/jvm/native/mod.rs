@@ -113,6 +113,7 @@ fn about(method: &str) -> Option<About> {
         "getRawTypeAnnotations()[B" => About::Typed,
         "isRecord0()Z" => About::IsRecord,
         "getClassAccessFlagsRaw0()I" => About::Flags,
+        "getClassFileVersion0()I" => About::Version,
         _ => return None,
     })
 }

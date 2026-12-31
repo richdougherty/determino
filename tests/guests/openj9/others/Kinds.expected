@@ -1,0 +1,18 @@
+Kinds: [PUBLIC, SUPER] 1
+Kinds$Colour: [STATIC, ENUM] 16392
+Kinds$Colour$1: [FINAL, ENUM] 16400
+Kinds$Pair: [STATIC, FINAL] 24
+Kinds$Shape: [STATIC, INTERFACE, ABSTRACT] 1544
+Kinds$Inner: [STATIC] 8
+Kinds$1: [] 0
+[I: [PUBLIC, FINAL, ABSTRACT] 1041
+[[Ljava.lang.String;: [PUBLIC, FINAL, ABSTRACT] 1041
+int: [PUBLIC, FINAL, ABSTRACT] 1041
+void: [PUBLIC, FINAL, ABSTRACT] 1041
+java.lang.Override: [PUBLIC, INTERFACE, ABSTRACT, ANNOTATION] 9729
+java.util.Map$Entry: [PUBLIC, STATIC, INTERFACE, ABSTRACT] 1545
+java.lang.String: [PUBLIC, FINAL, SUPER] 17
+java.lang.Runnable: [PUBLIC, INTERFACE, ABSTRACT] 1537
+defined twice: java.lang.LinkageError: A duplicate class definition for Kinds$Inner is found
+hidden: java.lang.IncompatibleClassChangeError: incompatible InnerClasses attribute between "Kinds$Inner/0x" and "Kinds"
+too long: java.lang.OutOfMemoryError: Java heap space

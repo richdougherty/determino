@@ -118,7 +118,7 @@ impl Jvm {
                 }
                 "-cp" | "-classpath" | "--class-path" => path = value()?.into(),
                 "-p" | "--module-path" => modules = Some(value()?.to_string()),
-                "--add-exports" | "--add-opens" | "--add-reads" | "--add-modules" => {
+                "--add-exports" | "--add-opens" | "--add-reads" | "--add-modules" | "--enable-native-access" => {
                     options.push(format!("{word}={}", value()?));
                 }
                 _ if !word.starts_with('-') => break word,

@@ -22,6 +22,7 @@ pub enum Quirk {
     Openj9RemoveNull,
     Openj9StoreOverFence,
     LargeCopyStreams,
+    RiscvFullFence,
 }
 
 use Quirk::*;
@@ -40,7 +41,7 @@ enum Of {
     Openj9,
     /// OpenJ9's, of one level of its compiler only. The compiler here has no levels, so a machine has it only if asked.
     Openj9Asked,
-    /// HotSpot's, on processors that the machine here has no choice of: only if asked.
+    /// HotSpot's, on some processors, or where C2's code would be another than the pages here describe: only if asked.
     JdkAsked,
 }
 
@@ -57,7 +58,7 @@ pub struct About {
 
 const ALL_JDKS: (u16, u16) = (21, u16::MAX);
 
-pub const QUIRKS: [About; 13] = [
+pub const QUIRKS: [About; 14] = [
     About {
         quirk: C1KeepsOwnStores,
         name: "c1-keeps-own-stores",
@@ -161,6 +162,14 @@ pub const QUIRKS: [About; 13] = [
         ticket: "",
         of: Of::JdkAsked,
         can: (25, u16::MAX),
+    },
+    About {
+        quirk: RiscvFullFence,
+        name: "riscv-full-fence",
+        what: "on RISC-V a full fence in C2's code keeps only earlier stores before later loads",
+        ticket: "JDK-8379260",
+        of: Of::JdkAsked,
+        can: (21, 26),
     },
 ];
 

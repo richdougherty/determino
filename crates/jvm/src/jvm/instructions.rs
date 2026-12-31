@@ -77,6 +77,10 @@ pub enum About {
     /// The annotations of the types that it is made of.
     Typed,
     IsRecord,
+    /// The flag SUPER of a class that is in no other.
+    Super,
+    /// Its class file's version. Simple: without the minor one.
+    Version,
     Flags,
     /// Whether it is the program's, not the JDK's.
     Program,

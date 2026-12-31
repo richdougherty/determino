@@ -354,7 +354,10 @@ impl Writer<'_> {
             others.get_mut(&n).expect("it acts here").extend(&all);
         }
         let copies_only = &*jvm.architecture == "s390x" && !g.by_statements;
-        let vectors = self.vectors(&left, &others, copies_only);
+        let vectors = match &*jvm.architecture {
+            "riscv64" => vec![],
+            _ => self.vectors(&left, &others, copies_only),
+        };
         if !vectors.is_empty() {
             needs = others;
             if g.by_statements {

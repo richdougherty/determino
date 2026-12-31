@@ -44,7 +44,7 @@ fn after_settling_all_see_the_last_values_and_from_there_on_older_ones_again() {
 
 #[test]
 fn what_a_debugger_stores_is_there_for_all_and_nothing_older() {
-    for name in ["plain", "views", "jam", "arm", "power"] {
+    for name in ["plain", "views", "jam", "arm", "riscv", "power"] {
         let mut m = Memory::named(name).unwrap();
         (1..4).for_each(|t| m.begin(0, t));
         m.write(0, X, 4, 1, Plain, Known::default(), Known::default(), 0);
@@ -467,7 +467,7 @@ fn what_the_kernel_puts_somewhere_is_the_newest_there_for_every_thread_of_arm_an
 /// `write` to a file that the thread has mapped too: its own call is behind it when it looks there.
 #[test]
 fn what_a_threads_own_call_put_there_it_sees() {
-    for name in ["views", "arm", "power", "armv7"] {
+    for name in ["views", "arm", "riscv", "power", "armv7"] {
         let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
         (1..3).for_each(|t| m.begin(0, t));
         let x = m.space.map(determino_base::places::Place::Node(1), &[0; 8], None, true, (0, 8)).unwrap();
@@ -620,7 +620,7 @@ fn what_differs_from_the_rules_of_javas_access_modes() {
 #[test]
 fn what_was_there_before_a_constructors_end_is_seen_through_two_references() {
     let (published, object, array) = (X, Y, Y + 0x100);
-    for name in ["views", "jam", "arm", "power", "armv7"] {
+    for name in ["views", "jam", "arm", "riscv", "power", "armv7"] {
         let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
         (1..3).for_each(|t| m.begin(0, t));
         m.write(1, array, 4, 7, Plain, none, none, 0);
@@ -756,7 +756,7 @@ fn on_32_bit_arm_only_jdk_25_has_a_barrier_at_entering_a_monitor_again() {
 }
 
 fn openj9s(runs: Runs, cpu: Cpu) -> Code {
-    Code { runs, jdk: 21, cpu, bare: false, openj9: true }
+    Code { runs, jdk: 21, cpu, openj9: true, ..Code::default() }
 }
 
 /// Once the JVM is OpenJ9 the memory asks OpenJ9's table, and HotSpot's again when it is that again.
@@ -820,7 +820,7 @@ fn on_arm_openj9s_interpreter_lets_a_monitor_go_while_a_load_is_open_and_its_com
         assert!(m.can_put_off_leaving(1, false, false), "{memory}");
         // One that a thread waits on is left by a compare-and-swap, which isn't put off.
         assert!(!m.can_put_off_leaving(1, true, false), "{memory}");
-        m.put_off_leaving(1, 100);
+        m.put_off_leaving(1, 100, false);
         assert!(m.has_deferred_unlock(100), "{memory}");
         assert_eq!(m.late(1, 1), ways, "{memory}");
     }
@@ -973,7 +973,7 @@ fn across(name: &str, stored: Order, loaded: Order, calls: bool) -> BTreeSet<(i6
 #[test]
 fn a_thread_can_load_another_processs_stores_out_of_order_unless_its_own_barriers_or_a_call_forbid_it() {
     let has = |all: &[(i64, i64)]| all.iter().copied().collect::<BTreeSet<_>>();
-    for name in ["arm", "power", "armv7", "views"] {
+    for name in ["arm", "riscv", "power", "armv7", "views"] {
         assert_eq!(across(name, Volatile, Plain, false), has(&[(0, 0), (0, 1), (1, 0), (1, 1)]), "{name}");
         assert!(!across(name, Volatile, Volatile, false).contains(&(1, 0)), "{name}");
         assert_eq!(across(name, Volatile, Plain, true).iter().map(|o| o.1).collect::<Vec<_>>(), [1, 1], "{name}");

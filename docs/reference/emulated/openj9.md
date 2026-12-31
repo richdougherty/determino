@@ -294,7 +294,6 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 ## Not built
 
 - The barrier that compiled code has after `new`.
-- s390x.
 - The 4 bytes by which an object grows for its hash code when a collection moves it. `Unsafe`'s offsets of static fields are not OpenJ9's.
 - The options of a Semeru's `options.default` in `RuntimeMXBean.getInputArguments()`.
 - Attaching an agent in native code. [Java agents](jvm.md#java-agents) can be attached.

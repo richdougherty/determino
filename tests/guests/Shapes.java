@@ -638,4 +638,10 @@ public class Shapes {
         int b() { y = 1; VarHandle.fullFence(); return x; }
         public static void main(String[] args) throws Exception { new StoreBufferingOpaque().run(new StoreBufferingOpaque()); }
     }
+
+    static final class MessagePassingFences extends Shape {
+        int a() { x = 1; VarHandle.fullFence(); y = 1; return 0; }
+        int b() { int i = y; VarHandle.fullFence(); int j = x; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new MessagePassingFences().run(); }
+    }
 }

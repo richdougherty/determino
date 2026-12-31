@@ -31,7 +31,9 @@ class Vectors(unittest.TestCase):
 
     def test_the_widest_vector_is_the_processors(self):
         for memory, options, wanted in [("x86", [], "256 4"), ("x86", ["-XX:MaxVectorSize=64"], "512 8"),
-                                        ("arm", [], "128 2"), ("power", [], "128 2")]:
+                                        ("arm", [], "128 2"), ("power", [], "128 2"),
+                                        # Without the extension V there are none, and the library takes its smallest shape.
+                                        ("riscv", [], "64 1")]:
             with self.subTest(memory=memory, options=options):
                 w, jvm = world("Vectors", memory=memory, options=[MODULE, *options], arguments=["widest"])
                 w.run_to(determino.outputs("\n40819"), max_steps=100_000_000)

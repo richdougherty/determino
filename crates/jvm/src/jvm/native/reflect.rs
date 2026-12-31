@@ -10,7 +10,7 @@ use crate::jvm::classfile::ClassFile;
 use crate::jvm::link::{call, class_in, descriptor_of, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::plain;
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::{About, Do, Element, Handler, If, Ins, Jvm, Ref, Ty};
+use crate::jvm::{About, Do, Element, Flavour, Handler, If, Ins, Jvm, Ref, Ty};
 use Ins::*;
 
 const STATIC: u16 = 8;
@@ -474,7 +474,15 @@ impl Jvm {
             (About::Holds(inner), f) => {
                 const DISAGREE: &str = "java/lang/IncompatibleClassChangeError";
                 let (outer, name) = (self.shown_class(c), self.shown_class(inner));
-                let says = format!("{outer} and {name} disagree on InnerClasses attribute");
+                // A hidden class has a number in its name, which both tell after a slash.
+                let name = if self.classes[inner as usize].is_hidden() { name.replace('+', "/") } else { name };
+                let says = match self.flavour {
+                    Flavour::HotSpot => format!("{outer} and {name} disagree on InnerClasses attribute"),
+                    Flavour::OpenJ9 => {
+                        let [outer, name] = [c, inner].map(|c| plain(&self.classes[c as usize].name).replace('+', "/"));
+                        format!("incompatible InnerClasses attribute between \"{name}\" and \"{outer}\"")
+                    }
+                };
                 let throws = Call(self.thrower(DISAGREE, Some(says)));
                 let own = self.classes[inner as usize].name.to_string();
                 let same = f.iter().flat_map(|f| &f.inner).find(|n| plain(n) == plain(&own));
@@ -487,7 +495,22 @@ impl Jvm {
                 code.mark(0).add(&[throws, Const(0)]).end()
             }
             (About::Domain, _) => vec![Const(self.domains.get(&c).copied().unwrap_or(0))],
-            (About::Flags, f) => vec![Const(f.as_ref().map_or(flags, |f| f.flags) as i64)],
+            (About::Flags, f) => {
+                // Only `int` and its like have none here. They are public, final and abstract.
+                let flags = f.as_ref().map_or(flags, |f| f.flags);
+                vec![Const(if f.is_none() && flags == 0 { 0x411 } else { flags as i64 })]
+            }
+            // What a class within another says of itself stands with that one, without this flag.
+            (About::Super, f) => {
+                let is_outer = |f: &&Arc<ClassFile>| f.inner_flags.is_none();
+                vec![Const(f.as_ref().filter(is_outer).map_or(0, |f| f.flags & 0x20) as i64)]
+            }
+            (About::Version, Some(f)) => vec![Const(f.version as i64)],
+            // `int` and arrays have that of the JDK's classes.
+            (About::Version, None) => {
+                let object = self.classes.iter().find(|k| &*k.name == "java/lang/Object");
+                vec![Const(object.and_then(|k| k.file.as_ref()).map_or(0, |f| f.version) as i64)]
+            }
             (About::Parts, Some(f)) => {
                 const PART: &str = "java/lang/reflect/RecordComponent";
                 const CLASS: &str = "java/lang/Class";

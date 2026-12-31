@@ -1812,6 +1812,16 @@ fn on_s390x_there_are_vectors_of_fewer_loops() {
     assert_eq!((filled("s390x").as_str(), calculated("s390x").as_str()), ("over: Int, 2", ""));
 }
 
+/// As HotSpot has it for a RISC-V processor without the extension V.
+#[test]
+fn on_riscv_there_are_no_vectors() {
+    let names = "over(LCompiles$Box;I)I";
+    assert_eq!(vectors_stored("hotspot", "riscv", "Compiles", names, 4 * METHODS.len() + 1), "");
+    let mut w = java("Compiles", "riscv");
+    let said = w.machines[0].add_option("-XX:MaxVectorSize=16").unwrap_err();
+    assert!(said.contains("this processor has no vectors"), "{said}");
+}
+
 /// C2 packs loads and stores of numbers only, so an array of references is filled one element after the other.
 #[test]
 fn a_vector_loop_stores_references_one_by_one() {

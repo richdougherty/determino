@@ -14,6 +14,7 @@ Each machine has one memory model, chosen with `memory=` in `world.java(...)`. T
 | `"arm-8.0"`, `"arm-8.0-interpreted"` | ARMv8.0, no atomic instructions | as `arm` | `aarch64` |
 | `"arm-neoverse"`, `"arm-neoverse-interpreted"` | where JDK 25 builds some barriers from two weaker ones | as `arm` | `aarch64` |
 | `"arm-mixed"`, `"arm-8.0-mixed"`, `"arm-neoverse-mixed"` | each thread by how its method runs | as `arm` | `aarch64` |
+| `"riscv"`, `"riscv-interpreted"`, `"riscv-mixed"` | 64-bit RISC-V, the same three ways of running; HotSpot only | as `arm` | `riscv64` |
 | `"power"`, `"power-interpreted"`, `"power-mixed"` | 64-bit POWER, the same three ways of running | as `arm`, and reach one thread before another | `ppc64le` |
 | `"armv7"`, `"armv7-interpreted"`, `"armv7-mixed"` | 32-bit ARMv7, the same three ways; always [32 bits](#32-bits) | as `arm`, and reach one thread before another | `arm` |
 
@@ -131,6 +132,40 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 - Processor alone: 73 named small programs and 6,200 random ones (3,200 mixing 4-byte and 8-byte accesses) give the same outcomes as an earlier model of ours, which was compared with Arm's published model (herd7). With compare-and-swaps of every kind, 110 named and 4,561 random programs were compared, and one differs: the first of `arm`'s [differences](#not-modelled-or-simpler). Larger programs are not covered.
 - Through the JVM: small two-thread Java programs (store buffering, message passing, load buffering, and variants with volatiles, monitors, `final` fields, compare-and-swaps, and arithmetic) run in all orders of their loads and stores, with everything that can be put off or seen old, and the result sets are compared. In two cases that ask only whether `0,0` or `0,10` can occur, the search stops when that result is found. The JDK's own code is not varied: its loads and stores act in program order in these tests.
 - JDK library, thread pools, timed waits, virtual threads, and JDK 25 monitors: output was compared against a real JVM in 60 random schedules each on `arm`. The test suite runs 2 or 3 schedules of each.
+
+## `riscv`
+
+A 64-bit RISC-V processor (RVWMO, the memory model of the unprivileged manual, not the stricter Ztso) running the instructions that HotSpot of JDK 21 or 25 uses. OpenJ9 on RISC-V is not modelled: `jvm="openj9"` with this memory is an error.
+
+RVWMO orders the same pairs of accesses as 64-bit ARM. What [`arm`](#what-can-happen) can do, `riscv` can do too, with the same steps. HotSpot uses different instructions on RISC-V: it puts a fence beside a plain load or store, where on ARM it uses a load that acquires or a store that releases.
+
+| Java | C2 (`riscv`) | Interpreter (`riscv-interpreted`) |
+|---|---|---|
+| Volatile load, `getAcquire` | load, `fence r,rw` | the same |
+| Volatile store | `fence rw,w`, store, `fence w,r` | `fence rw,w`, store, `fence w,rw` |
+| `setRelease` | `fence rw,w`, store | as a volatile store |
+| `acquireFence`, `releaseFence`, `storeStoreFence` | `fence r,rw`, `fence rw,w`, `fence w,w` | the same |
+| End of a constructor with `final` fields | JDK 21 `fence rw,w`, JDK 25 `fence w,w` | `fence w,w` |
+
+C1 puts `fence rw,rw` behind a volatile store, which orders the same accesses as the interpreter's fences.
+
+Programs can therefore behave differently from `arm`:
+
+- A plain load after a volatile store stays behind it in compiled code too. On `arm`, it can pass the volatile store.
+- A plain store after a volatile store can pass it in compiled code, as on `arm`.
+- After the constructor of an object with a `final` field, a later load can run early on JDK 21 too. JDK 21's code for ARM has a full barrier there.
+- A store after a monitor stays behind what was stored inside it. The monitor is left with a store-conditional, and a branch on its result holds later stores back. On `arm`, the store can pass. Only JDK 21's compiled code, where threads wait on the monitor or have met at it, leaves the monitor with a plain store that a later store can pass.
+- Compare-and-swaps are pairs of a load-reserved and a store-conditional. The store always releases. A volatile compare-and-swap keeps everything before it ahead of everything after it. A weak compare-and-swap can fail for no reason in compiled code.
+- A thread cannot load the value that its own compare-and-swap stored before all others can. On `arm-8.0`, it can.
+- There are no vectors, as on a processor without the extension V: loops have single accesses, and `SPECIES_PREFERRED` has 64 bits.
+
+Simplifications: `getAndAdd` and `getAndSet` are pairs here, whereas HotSpot uses a single instruction. HotSpot merges two adjacent fences into one combined fence, which can be stronger; here they remain two. Stack frames are counted as on ARM.
+
+### How it was checked
+
+- Processor alone: 47 named small programs and 12,600 random ones, covering every kind of fence, dependencies, branches, load-reserved and store-conditional pairs, and atomic instructions, have the exact outcomes that RVWMO allows. Another program lists those outcomes and was compared with herd7. 647 of the programs are in the test suite.
+- Through the JVM: 25 two-thread Java programs in all orders of their loads and stores, in compiled code and in the interpreter, have the outcomes that follow from HotSpot's sources and RVWMO, worked out by hand.
+- Nothing was compared with a real RISC-V machine.
 
 ## `power`
 

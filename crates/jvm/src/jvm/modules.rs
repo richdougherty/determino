@@ -97,6 +97,8 @@ pub enum Told {
     Finds,
     /// Where the package is from, if the first loader has found a class in it.
     Location,
+    /// The packages that have a location: a line for each.
+    Packages,
 }
 
 impl Told {
@@ -108,6 +110,7 @@ impl Told {
             Told::Reads => 3,
             Told::Has | Told::ExportsToAll | Told::ExportsToAllUnnamed | Told::Finds => 2,
             Told::Unnamed | Told::ReadsAllUnnamed | Told::Of | Told::LoaderOf | Told::Location => 1,
+            Told::Packages => 0,
         }
     }
 }
@@ -136,12 +139,17 @@ impl Table {
 }
 
 /// The options of `java` for modules, and the properties that tell the JDK's code of them.
-const OPTIONS: [(&str, &str); 4] = [
+const OPTIONS: [(&str, &str); 5] = [
     ("--add-exports=", "jdk.module.addexports"),
     ("--add-opens=", "jdk.module.addopens"),
     ("--add-reads=", "jdk.module.addreads"),
     ("--add-modules=", "jdk.module.addmods"),
+    ("--enable-native-access=", "jdk.module.enable.native.access"),
 ];
+
+/// What happens when a module without that access calls native code: from JDK 24 on, whose code reads the property.
+const ILLEGAL_NATIVE: (&str, &str) = ("--illegal-native-access=", "jdk.module.illegal.native.access");
+const HAS_ILLEGAL_NATIVE: u16 = 24;
 
 /// Where a program's modules are, and which of them has the main class: `--module=NAME/CLASS`.
 const MODULE_PATH: &str = "--module-path=";
@@ -175,7 +183,7 @@ pub fn is_option(text: &str) -> bool {
         || PLAIN.contains(&text)
         || is_of_memory(text)
         || crate::jvm::vectors::is_of_vectors(text)
-        || [MODULE_PATH, MAIN_MODULE].iter().any(|o| text.starts_with(o))
+        || [MODULE_PATH, MAIN_MODULE, ILLEGAL_NATIVE.0].iter().any(|o| text.starts_with(o))
         || OPTIONS.iter().any(|o| text.starts_with(o.0))
 }
 
@@ -222,6 +230,11 @@ impl Jvm {
         }
         if let Some(path) = text.strip_prefix(MODULE_PATH) {
             self.options.push(("jdk.module.path".into(), path.into()));
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if let Some(way) = text.strip_prefix(ILLEGAL_NATIVE.0).filter(|_| self.version.0 >= HAS_ILLEGAL_NATIVE) {
+            self.options.push((ILLEGAL_NATIVE.1.into(), way.into()));
             self.given.push(text.into());
             return Ok(());
         }
@@ -513,7 +526,7 @@ impl Jvm {
                 };
                 return Ok(Some(finds as i64));
             }
-            Told::Location => return Err(Stop("the place of a package is a text".into()).into()),
+            Told::Location | Told::Packages => return Err(Stop("the place of a package is a text".into()).into()),
         }
         Ok(None)
     }
@@ -529,6 +542,11 @@ impl Jvm {
             .take_while(|c| c.starts_with(&begins));
         let found = m.loader == 0 && classes.any(|c| !c[begins.len()..].contains('/'));
         m.location.clone().filter(|_| found)
+    }
+
+    pub(crate) fn located_packages(&self) -> String {
+        let all = self.modules.packages.keys().filter(|p| p.0 == 0 && self.package_location(&p.1).is_some());
+        all.map(|p| &*p.1).collect::<Vec<_>>().join("\n")
     }
 
     pub(crate) fn modules_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
@@ -568,6 +586,10 @@ impl Jvm {
             }
             ("jdk/internal/loader/BootLoader", "getSystemPackageLocation") => {
                 vec![Local(0), intern, Modules(Told::Location), ReturnValue]
+            }
+            ("jdk/internal/loader/BootLoader", "getSystemPackageNames") => {
+                let split = self.refer(call(VIRTUAL, "java/lang/String", &format!("split({TEXT})[{TEXT}")));
+                vec![Modules(Told::Packages), self.refer(Ref::Text("\n".into())), split, ReturnValue]
             }
             // It reads a field that the JVM would have filled.
             ("java/lang/Class", "getModule") => {

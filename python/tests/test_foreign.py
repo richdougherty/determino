@@ -78,6 +78,39 @@ class ForeignFunctions(unittest.TestCase):
                 w.run()
                 self.assertTrue(said(jvm).endswith("\n8\n4\n109 9\n5\n"), jvm.console)
 
+    def test_advice_about_memory_is_taken_as_by_glibc(self):
+        # Lucene gives it for its mapped files: with 0.91 to 0.109 such a program stopped.
+        told = "true true\n4096\n-1: 22 22\n" + "".join(f"{i}: 0 22\n" for i in range(4)) + "4: 0 0\n5: 22 22\n"
+        jdks = [({"jdk": os.environ.get("JDK25", "/usr/lib/jvm/java-25-openjdk-amd64")}, told)]
+        jdks.append(({"jvm": "openj9", "jdk": os.environ.get("SEMERU25", "")}, told))
+        jdks.append(({"jdk": os.environ.get("JDK25_WINDOWS", "")}, "false false\n"))
+        for options, expected in jdks:
+            if not options["jdk"] or not os.path.exists(options["jdk"]):
+                continue
+            with self.subTest(options):
+                w = World()
+                jvm = w.java(os.path.join(ROOT, "tests/guests/on25/classes"), "Advises",
+                             options=["--enable-native-access=ALL-UNNAMED"], **options)
+                w.run()
+                self.assertTrue(said(jvm).endswith(expected), jvm.console)
+
+    def test_a_module_without_access_to_native_code_is_refused(self):
+        jdks = [({"jdk": os.environ.get("JDK25", "/usr/lib/jvm/java-25-openjdk-amd64")}, "java.lang.System$1")]
+        jdks.append(({"jvm": "openj9", "jdk": os.environ.get("SEMERU25", "")}, "java.lang.Access"))
+        for options, by in jdks:
+            if not options["jdk"] or not os.path.exists(options["jdk"]):
+                continue
+            with self.subTest(options):
+                w = World()
+                jvm = w.java(os.path.join(ROOT, "tests/guests/on25/classes"), "Advises",
+                             options=["--illegal-native-access=deny"], **options)
+                w.run()
+                self.assertIn('java.lang.IllegalCallerException: Illegal native access from an unnamed module (', said(jvm))
+                self.assertIn(f"at java.base/{by}.ensureNativeAccess(", said(jvm))
+        # As a real JDK 21, which has no such option.
+        with self.assertRaisesRegex(ValueError, "not an option that this JVM has: --illegal-native-access=deny"):
+            World().java(os.path.join(ROOT, "tests/guests/classes"), "Hello", options=["--illegal-native-access=deny"])
+
     def test_c_code_calls_java(self):
         def qsort(call, array, count, size, compare):
             items = [call.allocate(size) for _ in range(count)]

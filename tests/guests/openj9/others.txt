@@ -5,8 +5,10 @@ Contended
 CopiedWhole
 Cut
 Drives
+Entering
 Full
 Itself
+Kinds
 Layout
 Library
 LinkFacts

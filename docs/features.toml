@@ -88,7 +88,7 @@ about = "See [memory](reference/emulated/memory.md)."
 "Views" = "done: weaker than x86, for quick checks"
 "Java access modes (JAM)" = "part: plain, opaque, acquire and release, volatile; no load buffering"
 "Java's own memory model" = "todo: all orders permitted by Java on any processor"
-"RISC-V" = "todo"
+"RISC-V" = "part: for HotSpot; no vectors, and OpenJ9 stops with an error"
 
 [areas."Operating systems"]
 about = "Each can be emulated from any host OS. See [macOS](reference/emulated/macos.md) and [Windows](reference/emulated/windows.md)."

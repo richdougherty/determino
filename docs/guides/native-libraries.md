@@ -193,7 +193,7 @@ When you perform a native call by hand, `call.upcall(...)` starts the Java metho
 
 ## Supply C functions for java.lang.foreign
 
-A program that calls C through `Linker.nativeLinker()` needs no script for these functions of the C library: `abs`, `calloc`, `free`, `getpid`, `labs`, `malloc`, `memcmp`, `memcpy`, `memmove`, `memset`, `realloc`, `strcat`, `strcmp`, `strcpy`, `strlen`, `strncmp`, `tolower`, and `toupper`. The script supplies all others in `functions`:
+A program that calls C through `Linker.nativeLinker()` needs no script for these functions of the C library: `abs`, `calloc`, `free`, `getpagesize`, `getpid`, `labs`, `malloc`, `memcmp`, `memcpy`, `memmove`, `memset`, `posix_madvise`, `realloc`, `strcat`, `strcmp`, `strcpy`, `strlen`, `strncmp`, `tolower`, and `toupper`. The script supplies all others in `functions`:
 
 ```java
 import java.lang.foreign.*;
