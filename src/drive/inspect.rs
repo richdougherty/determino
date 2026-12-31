@@ -4,6 +4,7 @@ use super::*;
 use crate::drive::Who;
 use crate::guest::Stop;
 use crate::jvm::loaders::{shown, told};
+use crate::jvm::thread::Frame;
 use crate::jvm::{Element, Field, Jvm, Kind};
 use crate::memory::Memory;
 use crate::os::{Body, Process};
@@ -132,37 +133,7 @@ impl World {
         let process = self.process_of((m, p));
         let thread = process.and_then(|p| p.threads.get(t as usize)).map(|t| &t.body);
         let (Some(jvm), Some(Body::Jvm(thread))) = (process.and_then(Process::jvm), thread) else { return vec![] };
-        let (mut all, mut end) = (Vec::new(), thread.slots.len());
-        for (i, f) in thread.frames.iter().rev().enumerate() {
-            let method = &jvm.methods[f.method as usize];
-            let at = f.at as usize - (i > 0 && f.at > 0) as usize;
-            let base = f.base as usize;
-            let operands = (base + method.locals as usize).min(end);
-            let (class, name, descriptor) = parted(&method.name);
-            let bytecode = method.bytecode.get(at).copied();
-            let file = jvm.classes[method.class as usize].file.as_ref();
-            let code = method.member.and_then(|n| file?.methods[n as usize].code.as_ref());
-            let here = |from: u16, n: u16| bytecode.is_some_and(|b| b >= from && b as u32 <= from as u32 + n as u32);
-            let named: Vec<_> = code.into_iter().flat_map(|c| &c.names).filter(|n| here(n[0], n[1])).collect();
-            let text = |i: u16| file.and_then(|f| f.text(i).ok()).unwrap_or_default().to_string();
-            all.push(Call {
-                class: shown(class),
-                loader: class.rsplit_once("//").and_then(|c| c.1.parse().ok()),
-                method: name.into(),
-                descriptor: descriptor.into(),
-                line: jvm.line(method, at),
-                bytecode,
-                instruction: method.code.get(at).map_or(String::new(), |i| jvm.named(*i)),
-                locals: thread.slots[base..operands].to_vec(),
-                operands: thread.slots[operands..end].to_vec(),
-                names: named.iter().map(|n| (text(n[2]), n[4])).collect(),
-                descriptors: named.iter().map(|n| text(n[3])).collect(),
-                values: named.iter().map(|n| typed(&text(n[3]), thread.slots[base + n[4] as usize])).collect(),
-                source: jvm.source(method.class),
-            });
-            end = base;
-        }
-        all
+        calls_in(jvm, &thread.frames, &thread.slots)
     }
 
     /// Whether a thread of a JVM is within a call of this method, of whatever loader's class, named as for
@@ -286,6 +257,41 @@ impl Process {
             _ => None,
         }
     }
+}
+
+/// The calls of these frames, whose slots these are: the innermost frame is the last, and the first call.
+pub(super) fn calls_in(jvm: &Jvm, frames: &[Frame], slots: &[i64]) -> Vec<Call> {
+    let (mut all, mut end) = (Vec::new(), slots.len());
+    for (i, f) in frames.iter().rev().enumerate() {
+        let method = &jvm.methods[f.method as usize];
+        let at = f.at as usize - (i > 0 && f.at > 0) as usize;
+        let base = f.base as usize;
+        let operands = (base + method.locals as usize).min(end);
+        let (class, name, descriptor) = parted(&method.name);
+        let bytecode = method.bytecode.get(at).copied();
+        let file = jvm.classes[method.class as usize].file.as_ref();
+        let code = method.member.and_then(|n| file?.methods[n as usize].code.as_ref());
+        let here = |from: u16, n: u16| bytecode.is_some_and(|b| b >= from && b as u32 <= from as u32 + n as u32);
+        let named: Vec<_> = code.into_iter().flat_map(|c| &c.names).filter(|n| here(n[0], n[1])).collect();
+        let text = |i: u16| file.and_then(|f| f.text(i).ok()).unwrap_or_default().to_string();
+        all.push(Call {
+            class: shown(class),
+            loader: class.rsplit_once("//").and_then(|c| c.1.parse().ok()),
+            method: name.into(),
+            descriptor: descriptor.into(),
+            line: jvm.line(method, at),
+            bytecode,
+            instruction: method.code.get(at).map_or(String::new(), |i| jvm.named(*i)),
+            locals: slots[base..operands].to_vec(),
+            operands: slots[operands..end].to_vec(),
+            names: named.iter().map(|n| (text(n[2]), n[4])).collect(),
+            descriptors: named.iter().map(|n| text(n[3])).collect(),
+            values: named.iter().map(|n| typed(&text(n[3]), slots[base + n[4] as usize])).collect(),
+            source: jvm.source(method.class),
+        });
+        end = base;
+    }
+    all
 }
 
 pub(super) fn value(f: &Field, object: u64, memory: &Memory) -> Value {

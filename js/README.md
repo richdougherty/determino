@@ -36,6 +36,7 @@ console.log(machine.console);                 // left: -60
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
 | `world.timeline()` | when each thread ran, and the state it was in otherwise, over the history |
+| `machine.virtualThreads` | list the virtual threads that were started and haven't ended, with their states, what they wait for and their calls |
 | `world.leakedThreads()` | list the threads that nothing can wake, such as one that waits for a future the program lost |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.potentialRaces()` | lists the pairs that a lock put in order only by chance |

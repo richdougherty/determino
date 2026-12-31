@@ -81,6 +81,9 @@ pub struct Jvm {
     /// The JDK has OpenJ9's own class library, as IBM's Semeru has, and no other JVM can run it. See `native/semeru.rs`.
     #[serde(default)]
     pub is_semeru: bool,
+    /// That library's `String` has been told that not all have Latin letters only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub knows_of_wide_texts: bool,
     /// What that library's finalizer thread is to know.
     #[serde(default)]
     pub(crate) finalizing: crate::jvm::native::semeru::Finalizing,
@@ -500,6 +503,7 @@ impl Jvm {
             version,
             flavour,
             is_semeru,
+            knows_of_wide_texts: false,
             finalizing: Default::default(),
             quirks: BTreeSet::new(),
             ways: BTreeMap::new(),

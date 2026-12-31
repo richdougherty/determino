@@ -2,6 +2,7 @@ package nz.rd.determino.world;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -455,6 +456,22 @@ public final class Machine extends AbstractProcess {
      */
     public void setDiskLatency(Duration latency) {
         world.step("disk-latency " + number + "/" + latency.toNanos());
+    }
+
+    /** Returns the latency that {@link #setDiskLatency} has set. */
+    public Duration diskLatency() {
+        return Duration.ofNanos(Long.parseLong(world.ask("disk latency", number).get(0)));
+    }
+
+    /** Returns the machine's processor cycles, monotonic clock and wall clock. */
+    public ClockState clock() {
+        long[] all = world.ask("clock", number).stream().mapToLong(Long::parseLong).toArray();
+        return new ClockState(all[0], all[1], all[2], Duration.ofNanos(all[3]), Instant.EPOCH.plusNanos(all[4]));
+    }
+
+    /** Flushes all pending stores to memory, so that all threads see them. */
+    public void flushStores() {
+        world.step("settle " + number);
     }
 
     /**

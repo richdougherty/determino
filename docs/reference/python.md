@@ -37,6 +37,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Ended](#ended) ·
 [Rest](#rest) ·
 [Waits](#waits) ·
+[VirtualThread](#virtualthread) ·
 [MonitorState](#monitorstate) ·
 [NativeBlock](#nativeblock) ·
 [NativeSite](#nativesite) ·
@@ -813,6 +814,14 @@ The heap of the process's JVM: bytes used, their peak, the limit, and what was a
 
 Live threads across all processes on this machine.
 
+**`virtual_threads`**
+
+The virtual threads of the JVM that were started and have not ended, oldest first, with those that no carrier runs.
+`threads` has only the platform threads, among them the carriers:
+
+    for t in jvm.virtual_threads:
+        print(t, t.calls[:3])
+
 **`thread(name)`**
 
 The live thread with this name. For a thread that has not started yet, see `begin`; if several share a name, select
@@ -1198,7 +1207,7 @@ The working directory of the process.
 
 The environment variables that the process was started with.
 
-And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views()`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `disassemble(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `virtual_threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views()`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `disassemble(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -1966,7 +1975,7 @@ Within a vector instruction, loads or stores this element now instead of the low
 vector. If the thread is in no vector instruction or the element is done, NotReached. Vector instructions come from
 `Machine.compile` with `vector=1` and from `Machine.intrinsic` with `steps="vector"`.
 
-**`partial_io(count)`**
+**`step_io(count)`**
 
 On Linux, performs the next `count` bytes of the file read or write the thread stands before and pauses in the middle,
 so others see what has been written so far. If that cannot happen, NotReached: there are no more than `count` bytes, or
@@ -2141,6 +2150,20 @@ on: the monitor or lock that it waits for, such as `java.lang.Object@4711`, if a
     another thread is initializing the class A, which it needs. The state is then RUNNABLE, as a JVM has it.
 owner: the thread that has that monitor or lock, or that initializes the class, if one does.
 
+## VirtualThread
+
+A virtual thread that was started and has not ended, as it was when it was listed.
+
+object: its `java.lang.VirtualThread`.
+name: empty if the program gave it none.
+state: RUNNABLE, BLOCKED, WAITING or TIMED_WAITING, as its `getState` returns it.
+on: the monitor that it enters or waits on, or the object that it is parked for, such as `java.lang.Object@4711`, if any.
+carrier: the thread that runs it now, or `None`.
+
+**`calls`**
+
+The virtual thread's active calls now, innermost first, without those of its carrier. Empty before it first runs.
+
 ## MonitorState
 
 A monitor that is owned, contended or waited on: one entry of `World.monitors`.
@@ -2255,13 +2278,13 @@ never_sent: datagrams that failed to send and that the program did not send agai
 resent: datagrams that were sent more than once. Protocols that resend dropped packets do this on purpose.
 undelivered: datagrams that were sent, that no program received, and that are not pending.
 dropped: flows with dropped bytes.
-clean: whether `dropped`, `never_sent`, `resent`, and `undelivered` are all empty.
+is_clean: whether `dropped`, `never_sent`, `resent`, and `undelivered` are all empty.
 
 `print` shows the flows, the totals of the datagrams, and each datagram in one of the lists. The summary covers sockets only:
 data that a program kept in its own queue and never wrote is not included. Compare `written` with what the program should
 have written to find that.
 
-**`clean`**
+**`is_clean`**
 
 ## Flow
 
@@ -2499,9 +2522,9 @@ All sampled step groups, most steps first. Kinds: "own", "load", "store", "swap"
 
 Estimated total step count based on the sampled steps.
 
-**`by(what='method')`**
+**`by(what='self')`**
 
-Aggregates steps by a key, most first: "method" (innermost call), "within" (each method including its callees),
+Aggregates steps by a key, most first: "self" (the steps of each method itself), "total" (with everything it called),
 "thread", or "kind".
 
 **`save(path)`**

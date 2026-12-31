@@ -46,6 +46,7 @@ CLASSES = [
     "Ended",
     "Rest",
     "Waits",
+    "VirtualThread",
     "MonitorState",
     "NativeBlock",
     "NativeSite",

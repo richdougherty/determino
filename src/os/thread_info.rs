@@ -88,9 +88,10 @@ impl Process {
         class.fields.iter().find(|f| f.name == name).map(|f| object as u64 + f.at as u64)
     }
 
-    fn word(&self, j: &Jvm, object: i64, class: &str, name: &str) -> i64 {
+    pub(crate) fn word(&self, j: &Jvm, object: i64, class: &str, name: &str) -> i64 {
         let class = j.class_names.get(class).map(|c| &j.classes[*c as usize]);
-        let Some(f) = class.and_then(|c| c.fields.iter().find(|f| f.name == name)) else { return 0 };
+        // Its own come after those of the classes above it, which may have the same names: Thread and VirtualThread have a `cont`.
+        let Some(f) = class.and_then(|c| c.fields.iter().rfind(|f| f.name == name)) else { return 0 };
         self.memory.at(object as u64 + f.at as u64, Element::of(&f.descriptor).size())
     }
 
@@ -110,7 +111,8 @@ impl Process {
         }
     }
 
-    fn status(&self, j: &Jvm, object: i64) -> i64 {
+    /// What a Thread object says of itself, in JVMTI's bits.
+    pub(crate) fn status(&self, j: &Jvm, object: i64) -> i64 {
         j.state_of_status(self.held(j, object, "threadStatus"))
     }
 

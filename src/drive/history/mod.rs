@@ -519,6 +519,11 @@ impl History {
         self.goes_on(world, near, (i, n))
     }
 
+    /// Whether something was done to the world that can't be done again as steps: a script's calls for a process that it plays.
+    pub(super) fn has_unknown(&self) -> bool {
+        self.done.iter().any(|d| matches!(d.does, Does::Unknown))
+    }
+
     /// The world that the history begins with. What was done in the real world isn't done there again.
     fn begins(&self) -> Result<World, Stop> {
         match self.now.is_live() {

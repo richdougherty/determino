@@ -33,11 +33,11 @@ class Profile:
         """Estimated total step count based on the sampled steps."""
         return sum(s.steps for s in self.samples)
 
-    def by(self, what: str = "method") -> dict[str, int]:
-        """Aggregates steps by a key, most first: "method" (innermost call), "within" (each method including its callees),
+    def by(self, what: str = "self") -> dict[str, int]:
+        """Aggregates steps by a key, most first: "self" (the steps of each method itself), "total" (with everything it called),
         "thread", or "kind"."""
         keys: dict[str, Callable[[Steps], Iterable[str]]] = {
-            "method": lambda s: s.calls[-1:], "within": lambda s: set(s.calls),
+            "self": lambda s: s.calls[-1:], "total": lambda s: set(s.calls),
             "thread": lambda s: [s.thread], "kind": lambda s: [s.kind],
         }
         if what not in keys:
@@ -58,7 +58,7 @@ class Profile:
             f.writelines(f"{line} {steps}\n" for line, steps in sorted(totals.items()))
 
     def __str__(self) -> str:
-        total, own, within = self.steps, self.by("method"), self.by("within")
+        total, own, total_of = self.steps, self.by("self"), self.by("total")
         if not total:
             return "no steps"
 
@@ -66,6 +66,6 @@ class Profile:
             return f"{100 * steps / total:5.1f}%"
 
         lines = [f"{total:,} steps: " + ", ".join(f"{share(n).strip()} {kind}" for kind, n in self.by("kind").items()),
-                 "  itself  with calls  method"]
-        lines += [f"  {share(n)}      {share(within[name])}  {name}" for name, n in list(own.items())[:25]]
+                 "    self   total  method"]
+        lines += [f"  {share(n)}  {share(total_of[name])}  {name}" for name, n in list(own.items())[:25]]
         return "\n".join(lines)

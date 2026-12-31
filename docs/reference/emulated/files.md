@@ -75,7 +75,7 @@ The disk models are tested in all interleavings of their steps with a few calls 
 
 ## In the middle of a write
 
-On Linux, a read can see part of what another thread is writing in a single call. `thread.partial_io(n)` (the step `partly 0/0/2/4096`) performs the next `n` bytes of the read or write the thread stands before, leaving it mid-way:
+On Linux, a read can see part of what another thread is writing in a single call. `thread.step_io(n)` (the step `partly 0/0/2/4096`) performs the next `n` bytes of the read or write the thread stands before, leaving it mid-way:
 
 ```java
 import java.io.*;
@@ -117,7 +117,7 @@ jvm = world.java("classes", "Tail")
 writer, reader = jvm.begin_all("Thread-0", "Thread-1")
 while not writer.next_step.startswith("write fd"):
     writer.step()
-writer.partial_io(4096)
+writer.step_io(4096)
 reader.run_alone()
 print(jvm.console, end="")
 ```

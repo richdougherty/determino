@@ -180,7 +180,12 @@ impl World {
     pub(crate) fn makes_text(&mut self, (m, p): (u32, u32), text: &str) -> Result<i64, String> {
         let process = &mut self.machines[m as usize].processes[p as usize];
         let Program::Jvm(jvm) = &mut process.program else { return Err("there is no JVM".into()) };
-        let (at, bytes) = jvm.new_text(text).map_err(|s| s.0)?.map_err(|c| format!("{c} does not exist yet"))?;
+        let missing = |c| format!("{c} does not exist yet");
+        if let Some((at, flag)) = jvm.tells_of_wide_texts(text).map_err(missing)? {
+            jvm.knows_of_wide_texts = true;
+            process.memory.debugger_stores(at, &(flag as u32).to_le_bytes());
+        }
+        let (at, bytes) = jvm.new_text(text).map_err(|s| s.0)?.map_err(missing)?;
         process.memory.fill(at as u64, &bytes);
         Ok(at)
     }

@@ -15,6 +15,7 @@ from ._thread import Hold, Thread, several
 from ._usage import HeapUsage, Instruction
 from ._values import Array, Object, to_native
 from ._views import View, Views
+from ._virtual_thread import VirtualThread
 
 if TYPE_CHECKING:
     from ._machine import Machine
@@ -61,6 +62,16 @@ class _ProcessBase(Renamed):
     def threads(self) -> list[Thread]:
         """Threads that have not finished."""
         return self._own_threads()
+
+    @property
+    def virtual_threads(self) -> list[VirtualThread]:
+        """The virtual threads of the JVM that were started and have not ended, oldest first, with those that no carrier runs.
+        `threads` has only the platform threads, among them the carriers:
+
+            for t in jvm.virtual_threads:
+                print(t, t.calls[:3])"""
+        return [VirtualThread(self, self.object_at(at), name, state, on, Thread(self._world, carrier) if carrier else None)
+                for at, name, state, on, carrier in self._world._native.virtual_threads(self._id)]
 
     def _own_threads(self) -> list[Thread]:
         return [t for t in self._world.threads if self._owns(t)]

@@ -19,6 +19,7 @@ import nz.rd.determino.world.Conflict;
 import nz.rd.determino.world.DelayedHit;
 import nz.rd.determino.world.DelayedHits;
 import nz.rd.determino.world.DeterminoException;
+import nz.rd.determino.world.DroppedReplies;
 import nz.rd.determino.world.EmulatedObject;
 import nz.rd.determino.world.EmulatedProcess;
 import nz.rd.determino.world.EmulatedThread;
@@ -48,16 +49,22 @@ import nz.rd.determino.world.Race;
 import nz.rd.determino.world.RaceOptions;
 import nz.rd.determino.world.Rest;
 import nz.rd.determino.world.ScriptedProcess;
+import nz.rd.determino.world.Server;
 import nz.rd.determino.world.Client;
 import nz.rd.determino.world.Exchange;
 import nz.rd.determino.world.Exchanges;
 import nz.rd.determino.world.MonitorState;
+import nz.rd.determino.world.ClockState;
+import nz.rd.determino.world.NetworkSummary;
+import nz.rd.determino.world.Profile;
 import nz.rd.determino.world.Timeline;
+import nz.rd.determino.world.Views;
 import nz.rd.determino.world.SocketState;
 import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
 import nz.rd.determino.world.TriedOrder;
 import nz.rd.determino.world.TriedRace;
+import nz.rd.determino.world.VirtualThread;
 import nz.rd.determino.world.Waits;
 import nz.rd.determino.world.World;
 import nz.rd.determino.world.ScriptedProcess.Act;
@@ -334,6 +341,103 @@ public class WorldTest {
         throw new AssertionError("it didn't fail");
     }
 
+    /** Sends a line to a server and prints the reply, for which it waits a second. */
+    static class Buys {
+        public static void main(String[] args) throws java.io.IOException {
+            try (java.net.Socket s = new java.net.Socket(args[0], 7000)) {
+                s.setSoTimeout(1000);
+                s.getOutputStream().write("buy\n".getBytes());
+                System.out.println("got " + new String(s.getInputStream().readNBytes(3)));
+            } catch (java.net.SocketTimeoutException e) {
+                System.out.println("no reply");
+            }
+        }
+    }
+
+    /** Pays, and tries once more if no reply comes. */
+    static class Pays {
+        public static void main(String[] args) throws java.io.IOException {
+            for (int i = 0; i < 2; i++) {
+                try (java.net.Socket s = new java.net.Socket(args[0], 7000)) {
+                    s.setSoTimeout(1000);
+                    s.getOutputStream().write("pay".getBytes());
+                    if (s.getInputStream().read() >= 0) {
+                        return;
+                    }
+                } catch (java.net.SocketTimeoutException e) {
+                    System.out.println("again");
+                }
+            }
+        }
+    }
+
+    static void eachReplyOfAServerIsDroppedInTurn() {
+        try (World w = new World()) {
+            Server server = w.server(7000).onData((c, data) -> c.send("thanks"));
+            w.java(Pays.class).arguments(server.address()).start();
+            for (boolean closes : List.of(false, true)) {
+                DroppedReplies<Integer> dropped = server.eachDroppedReply(copy -> {
+                    copy.run().go();
+                    return server.on(copy).connections().size();
+                }, closes, reply -> reply.requestText().equals("pay"));
+                same("""
+                        dropped 1 of 1 replies, one per run; 1 differs from the baseline 1
+                        without reply 1, "thanks" to "pay" on connection 0: 2""", dropped.toString());
+            }
+            same(0, server.connections().size());
+        }
+    }
+
+    static void virtualThreadsAreListedWithTheirCalls() {
+        try (World w = new World()) {
+            Machine m = w.java(GUESTS, "Virtuals").start();
+            w.run().until(Point.outputs("ends TERMINATED")).go().at();
+            List<VirtualThread> all = m.virtualThreads();
+            same(List.of("parks WAITING", "sleeps TIMED_WAITING", "enters BLOCKED", "awaits WAITING"),
+                    all.stream().map(t -> t.name() + " " + t.state()).toList());
+            same(true, all.get(0).on().orElseThrow().contains("CountDownLatch$Sync"));
+            same(Optional.empty(), all.get(0).carrier());
+            same(true, all.get(0).calls().stream().anyMatch(c -> c.className().equals("Virtuals") && c.method().equals("await")));
+            // JDK 21 keeps the carrier of one that waits for a monitor.
+            same(true, all.get(2).carrier().stream().allMatch(m.threads()::contains));
+        }
+    }
+
+    static void aTestPlaysAServer() {
+        try (World w = new World()) {
+            List<String> closed = new ArrayList<>();
+            Server server = w.server(7000)
+                    .onConnect(c -> c.hold(true))
+                    .onData((c, data) -> c.send(text(data).equals("buy\n") ? "yes" : "no "))
+                    .onClose(c -> closed.add(c.toString()));
+            Machine jvm = w.java(Buys.class).arguments(server.address()).start();
+            Ended ended = w.run().holdTime().go();
+            same(List.of("the server on port 7000 keeps 1 reply back until `release` on connection 0"),
+                    ended.diagnostics().stream().filter(d -> d.contains("server")).toList());
+            // The copy has a server of its own, with the reply that is kept back.
+            try (World late = w.copy()) {
+                late.run().go();
+                same("no reply\n", late.machines().get(jvm.number()).console());
+                same(List.of(), server.on(late).connections().get(0).log().stream().filter(m -> !m.received()).toList());
+                same(false, server.on(late).connections().get(0).isOpen());
+            }
+            same(true, server.connections().get(0).isOpen());
+            server.connections().get(0).release();
+            w.run().go();
+            same("got yes\n", jvm.console());
+            same("0 <- \"buy\\n\"\n0 -> \"yes\"", server.transcript());
+            same(List.of("connection 0", "connection 0"), closed);
+            Server.Connection c = server.connections().get(0);
+            same("bu", text(c.consume(2)));
+            same("y\n", text(c.unread()));
+            same("buy\n", text(server.on(w).connections().get(0).log().get(0).data()));
+            server.connections().get(0).hold(false);
+            fails(java.io.UncheckedIOException.class, () -> server.connections().get(0).send("late"));
+            w.recordHistory(true);
+            same(true, message(w::undo).contains("a server that the test plays"));
+        }
+    }
+
     static void aClientTriesEverySequenceOfSomeMessages() {
         try (World w = new World()) {
             w.java(GUESTS, "Talks").start();
@@ -371,6 +475,114 @@ public class WorldTest {
             w.run().holdTime().go();
             same(true, server.console().contains("got 5 from 203.0.113.9"));
             fails(IllegalArgumentException.class, () -> w.injectDatagram(new byte[1], "m0", server.address() + ":7000"));
+        }
+    }
+
+    static void aThreadStaysInTheMiddleOfAWrite() {
+        try (World w = new World()) {
+            Machine m = w.java(GUESTS, "Midway").arguments("over").start();
+            m.setDiskLatency(Duration.ofMillis(5));
+            same(Duration.ofMillis(5), m.diskLatency());
+            EmulatedThread writer = w.run().until(Point.begins("Thread-0")).go().at();
+            EmulatedThread reader = w.run().hold(writer).until(Point.begins("Thread-1")).go().at();
+            same(Optional.empty(), writer.fileSyscall());
+            while (!writer.nextStep().startsWith("write fd")) {
+                writer.step();
+            }
+            Syscall write = writer.fileSyscall().orElseThrow();
+            same(List.of("write", 12L), List.of(write.call(), write.size()));
+            // That is all of it.
+            fails(NotReachedException.class, () -> writer.stepIo(12));
+            if (System.getenv("JAVA_HOME") == null || Files.exists(Path.of(System.getenv("JAVA_HOME"), "lib", "libjava.so"))) {
+                writer.stepIo(5);
+                reader.runAlone();
+                w.run().go();
+                same("wrote 12 | bbbbbaaaaaaa | bbbbbbbbbbbb\n", m.console());
+            }
+        }
+    }
+
+    static void theClocksAndPendingStoresOfAMachineAreTold() {
+        try (World w = new World()) {
+            Machine m = w.java(GUESTS, "Buffers").memory("arm").start();
+            EmulatedThread a = w.run().until(Point.begins("Thread-0")).go().at();
+            ClockState before = m.clock();
+            a.until(Point.store("Buffers.x")).step();
+            ClockState after = m.clock();
+            // No time goes by while threads run, unless a pace is set.
+            same(0L, before.cyclesPerStep());
+            same(before.cycles(), after.cycles());
+            same(after.monotonic().minus(before.monotonic()), Duration.between(before.wallClock(), after.wallClock()));
+            w.advanceTime(Duration.ofSeconds(2));
+            same(2L, m.clock().monotonic().minus(after.monotonic()).toSeconds());
+            m.flushStores();
+            same(0, a.pendingStores());
+        }
+    }
+
+    static void aNetworkSummaryShowsWhatBecameOfTheData() {
+        try (World w = new World()) {
+            w.observe(true);
+            w.java(GUESTS, "Backlog").arguments("wrong").start();
+            w.run().until(Point.text("send")).go().at().step();
+            w.run().until(Point.text("send")).go().at().fail("EAGAIN");
+            w.run().go();
+            NetworkSummary all = w.networkSummary();
+            same(List.of("number 2"), all.neverSent().stream().map(NetworkSummary.Datagram::text).toList());
+            same(List.of("number 5"), all.resent().stream().map(NetworkSummary.Datagram::text).toList());
+            same(true, all.undelivered().isEmpty() && all.flows().isEmpty() && !all.isClean());
+            same(true, all.toString().contains("failed and never sent: 1\n  "));
+            same(true, all.toString().contains(" \"number 2\": sent 0, failed 1, received 0, pending 0"));
+        }
+        try (World w = new World()) {
+            w.observe(true);
+            w.java(GUESTS, "Stuck").arguments("closed").start();
+            w.run().go();
+            NetworkSummary.Flow flow = w.networkSummary().dropped().get(0);
+            same(List.of(1000L, 400L, 600L), List.of(flow.written(), flow.read(), flow.dropped()));
+        }
+    }
+
+    static void aProfileShowsWhereTheStepsWent() throws IOException {
+        try (World w = new World()) {
+            w.java(GUESTS, "Loop").start();
+            EmulatedThread main = w.run().until(Point.method("Loop.main")).go().at();
+            Ended[] ended = new Ended[1];
+            Profile profile = w.profile(() -> ended[0] = w.run().go());
+            same(true, Math.abs(profile.steps() - ended[0].steps()) <= 1009);
+            same("Loop.main", profile.bySelf().keySet().iterator().next());
+            // The JVM's own steps at the end are in no method of the program.
+            same(true, profile.byTotal().get("Loop.main") > 0.99 * profile.steps());
+            same(Set.of("main"), profile.byThread().keySet());
+            same(true, profile.toString().matches("(?s)[\\d,]+ steps: .*% own.*\n    self   total  method\n.*Loop\\.main.*"));
+            Path file = Files.createTempFile("profile", ".txt");
+            profile.save(file);
+            same(true, Files.readString(file).matches("(?s)(main;[^\n]* \\d+\n)+"));
+            Files.delete(file);
+            same("no steps", w.profile(() -> {}).toString());
+        }
+    }
+
+    static void eachThreadsViewOfAFieldIsTold() {
+        try (World w = new World()) {
+            Machine m = w.java(GUESTS, "Buffers").memory("arm").start();
+            EmulatedProcess jvm = m.processes().get(0);
+            EmulatedThread a = w.run().until(Point.begins("Thread-0")).go().at();
+            EmulatedThread b = w.run().hold(a).until(Point.begins("Thread-1")).go().at();
+            a.until(Point.store("Buffers.x")).step();
+            Views x = jvm.views("Buffers.x");
+            same(1L, x.inMemory());
+            same(List.of(1L), x.of(a).mayLoad());
+            same(List.of(1L, 0L), x.of(b).mayLoad());
+            same(List.of(), x.of(b).pendingStores());
+            same(jvm.addressOf("Buffers.x"), x.address());
+            same(true, jvm.pendingViews().stream().anyMatch(v -> v.toString().equals(x.toString())));
+            fails(IllegalArgumentException.class, () -> jvm.views("Buffers.nothing"));
+        }
+        try (World w = new World()) {
+            EmulatedProcess jvm = w.java(GUESTS, "Buffers").memory("plain").start().processes().get(0);
+            w.run().until(Point.store("Buffers.x")).go();
+            same(List.of(), jvm.pendingViews());
         }
     }
 

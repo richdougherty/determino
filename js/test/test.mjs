@@ -15,6 +15,7 @@ const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
 sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
+execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
 fs.rmSync(out, { recursive: true });
 
@@ -168,7 +169,25 @@ test("a server that the script plays", () => {
   assert.equal(machine.console, "got pong\n");
   const said = world.traffic().map((t) => [t.name, t.location, t.sent, new TextDecoder().decode(t.data)]);
   assert.deepEqual(said, [["main", "Client.main:7", true, "ping\n"], ["main", "Client.main:8", false, "pong\n"]]);
+  const { flows, text } = world.networkSummary();
+  assert.deepEqual([flows.length, flows[0].written, flows[0].dropped], [2, 5, 0]);
+  assert.match(text, /: 5 bytes written, .*\n.*: 5 bytes written, 5 read$/);
   assert.ok(!server.connections[0].isOpen);
+});
+
+test("a copy of the world has a server of its own", () => {
+  const world = new World();
+  const server = world.server(7000, { onConnect: (c) => void (c.holding = true), onData: (c) => c.send("pong\n") });
+  const machine = world.java(jdk, { main: "Client", files: classes, arguments: [server.address] });
+  world.run({ hold: "time" });
+  assert.equal(server.connections[0].held.length, 1);
+  const copy = world.copy(), twin = server.on(copy);
+  twin.connections[0].release();
+  copy.run();
+  assert.equal(copy.machines[machine.number].console, "got pong\n");
+  assert.ok(!twin.connections[0].isOpen);
+  assert.equal(machine.console, "");
+  assert.deepEqual([server.connections[0].log.length, server.connections[0].held.length], [1, 1]);
 });
 
 test("when each thread ran, and what state it was in otherwise", () => {
@@ -549,4 +568,19 @@ test("monitors, heap and clock as data", () => {
   assert.ok(objects >= 1 && bytes > objects);
   assert.ok(machine.clock.cycles > 0);
   assert.equal(machine.diskLatency, 0);
+});
+
+test("virtual threads that wait are told, with their calls", () => {
+  const { world, machine } = start("Virtuals");
+  world.run({ until: "outputs ends TERMINATED" });
+  const all = machine.virtualThreads;
+  assert.deepEqual(all.map((t) => [t.name, t.state]), [["parks", "WAITING"], ["sleeps", "TIMED_WAITING"], ["enters", "BLOCKED"], ["awaits", "WAITING"]]);
+  const [parks, , enters] = all;
+  assert.equal(parks.carrier, null);
+  assert.ok(parks.on.includes("CountDownLatch$Sync"));
+  assert.ok(parks.calls.some((c) => c.class === "Virtuals" && c.method === "await" && c.locals.how));
+  assert.ok(machine.threads.includes(enters.carrier));
+  world.run();
+  assert.equal(machine.status, 0);
+  assert.deepEqual(machine.virtualThreads, []);
 });

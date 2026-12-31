@@ -1,8 +1,6 @@
 """What each socket holds, and what became of all data that was sent: `World.sockets` and `World.network_summary`."""
 from __future__ import annotations
 
-import ipaddress
-from collections import Counter
 from typing import TYPE_CHECKING, NamedTuple, Optional
 
 if TYPE_CHECKING:
@@ -181,81 +179,27 @@ class NetworkSummary:
     resent: datagrams that were sent more than once. Protocols that resend dropped packets do this on purpose.
     undelivered: datagrams that were sent, that no program received, and that are not pending.
     dropped: flows with dropped bytes.
-    clean: whether `dropped`, `never_sent`, `resent`, and `undelivered` are all empty.
+    is_clean: whether `dropped`, `never_sent`, `resent`, and `undelivered` are all empty.
 
     `print` shows the flows, the totals of the datagrams, and each datagram in one of the lists. The summary covers sockets only:
     data that a program kept in its own queue and never wrote is not included. Compare `written` with what the program should
     have written to find that."""
 
-    def __init__(self, flows: list[Flow], datagrams: list[Datagram], groups: set):
-        self.flows, self.datagrams = flows, datagrams
-        self.dropped = [f for f in flows if f.dropped]
-        self.never_sent = [d for d in datagrams if d.failed and not d.sent]
-        self.resent = [d for d in datagrams if d.sent > 1]
-        # One to a group can be received once by each member, or have none.
-        self.undelivered = [d for d in datagrams if d.sent > d.received + d.pending and d not in groups]
+    def __init__(self, world: World):
+        flows, datagrams, self._shown = world._native.network_summary()
+        self.flows = [Flow(*f) for f in flows]
+        self.datagrams = [Datagram(*d) for d, _ in datagrams]
+        self.dropped = [f for f in self.flows if f.dropped]
+        self.never_sent = [d for d in self.datagrams if d.failed and not d.sent]
+        self.resent = [d for d in self.datagrams if d.sent > 1]
+        self.undelivered = [Datagram(*d) for d, is_undelivered in datagrams if is_undelivered]
 
     @property
-    def clean(self) -> bool:
+    def is_clean(self) -> bool:
         return not (self.dropped or self.never_sent or self.resent or self.undelivered)
 
     def __str__(self) -> str:
-        lines = [str(f) for f in self.flows]
-        if self.datagrams:
-            total = [sum(getattr(d, name) for d in self.datagrams) for name in ("sent", "received", "pending", "failed")]
-            lines.append("datagrams: {} sent, {} received, {} pending, {} failed".format(*total))
-        for title, all in (("failed and never sent", self.never_sent), ("resent", self.resent),
-                           ("undelivered", self.undelivered)):
-            if all:
-                lines.append(f"{title}: {len(all)}")
-                lines += [f"  {d}" for d in all[:MOST]] + ([f"  and {len(all) - MOST} more"] if len(all) > MOST else [])
-        return "\n".join(lines) or "no data sent"
+        return self._shown
 
     def __repr__(self) -> str:
-        return f"<network summary: {len(self.flows)} flows, {len(self.datagrams)} datagrams{'' if self.clean else ', not clean'}>"
-
-
-#: So many datagrams of each list are printed.
-MOST = 10
-
-
-def port(address: Optional[str]) -> str:
-    return (address or "").rpartition(":")[2]
-
-
-def is_group(address: str) -> bool:
-    try:
-        return ipaddress.ip_address(address.rpartition(":")[0].strip("[]")).is_multicast
-    except ValueError:
-        return False
-
-
-def summary(world: World) -> NetworkSummary:
-    written: Counter = Counter()
-    read: Counter = Counter()
-    sent, failed, received, pending = Counter(), Counter(), Counter(), Counter()
-    to_groups = set()
-    for _, _, _, is_sent, local, remote, data, is_datagram, error in world._native.all_traffic():
-        if not is_datagram:
-            if error is None:
-                (written if is_sent else read)[(local, remote) if is_sent else (remote, local)] += len(data)
-            continue
-        key = (port(local), port(remote), data) if is_sent else (port(remote), port(local), data)
-        (failed if error else sent if is_sent else received)[key] += 1
-        if is_sent and is_group(remote):
-            to_groups.add(key)
-    for sender, receiver, data, _ in world._native.undelivered():
-        pending[(port(sender), port(receiver), data)] += 1
-    unread, in_flight = Counter(), Counter()
-    for s in world.sockets():
-        if s.kind == "tcp" and s.remote:
-            unread[(s.remote, s.local)] += s.recv_buffered
-            in_flight[(s.local, s.remote)] += s.send_pending
-    flows = []
-    for key in dict.fromkeys([*written, *read]):
-        counts = (written[key], read[key], unread[key], in_flight[key])
-        flows.append(Flow(*key, *counts, max(0, counts[0] - sum(counts[1:]))))
-    datagrams = [Datagram(*key, sent[key], failed[key], received[key], pending[key])
-                 for key in dict.fromkeys([*sent, *failed, *received])]
-    groups = {d for d in datagrams if (d.sender, d.receiver, d.data) in to_groups}
-    return NetworkSummary(flows, datagrams, groups)
+        return f"<network summary: {len(self.flows)} flows, {len(self.datagrams)} datagrams{'' if self.is_clean else ', not clean'}>"

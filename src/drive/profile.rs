@@ -92,8 +92,11 @@ impl Profile {
             }
             _ => vec![],
         };
-        // It may be given another name on the way: the last one counts.
-        self.threads.insert(who, world.thread_name(who).unwrap_or_else(|| who.2.to_string()));
+        // It may be given another name on the way: the last one counts. At its very end it has none.
+        match world.thread_name(who) {
+            Some(name) => drop(self.threads.insert(who, name)),
+            None => drop(self.threads.entry(who).or_insert_with(|| who.2.to_string())),
+        }
         Some((who, kind(&r), methods))
     }
 

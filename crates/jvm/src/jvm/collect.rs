@@ -691,6 +691,7 @@ impl Thread {
         let first = match &self.first {
             Some(First::Unwind(e)) => *e,
             Some(First::Fill { at, .. }) => *at,
+            Some(First::TellOfWide { flag, .. }) => *flag,
             Some(First::Halves(h)) => h.base,
             Some(First::Vector(v)) => v.array,
             _ => 0,

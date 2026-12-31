@@ -19,8 +19,8 @@ class Profiles(unittest.TestCase):
         self.assertLess(0.9 * ended.steps, p.steps)
         self.assertLessEqual(p.steps, ended.steps)
         self.assertIn("Thread-0", p.by("thread"))
-        self.assertLess(0, p.by("within")["PutOff.goes"])
-        self.assertLessEqual(p.by()["PutOff.goes"], p.by("within")["PutOff.goes"])
+        self.assertLess(0, p.by("total")["PutOff.goes"])
+        self.assertLessEqual(p.by()["PutOff.goes"], p.by("total")["PutOff.goes"])
         self.assertEqual({"own", "load", "store"}, set(list(p.by("kind"))[:3]))
         with tempfile.TemporaryDirectory() as d:
             p.save(os.path.join(d, "putoff.txt"))

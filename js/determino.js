@@ -32,8 +32,16 @@ export class World {
     return this.#native.save();
   }
 
+  /** An independent copy. It has the servers of the script, too: `server.on(copy)`. */
   copy() {
-    return new World(this.#native.copy());
+    const copy = new World(this.#native.copy());
+    for (const [process, server] of this.#servers) copy.#servers.set(process, server.copied(copy));
+    return copy;
+  }
+
+  /** The server of this world that runs in this process. */
+  serverOf(process) {
+    return this.#servers.get(process);
   }
 
   stateEquals(other) {
@@ -68,11 +76,12 @@ export class World {
   /**
    * A server that the script plays, on a machine of its own (`machine` puts it on another). `handlers`: `onConnect(connection)`,
    * `onData(connection, bytes)`, `onClose(connection)`; they answer with `connection.send`. `server.address` is what the
-   * program connects to. A copy of the world has the server's end as it is, and nobody who plays it.
+   * program connects to. A copy of the world has the server, too (`server.on(copy)`), with the same handlers: what they keep
+   * outside of `connection` is shared by all copies.
    */
   server(port, handlers = {}) {
     const server = new Server(this, port, handlers);
-    this.#servers.set(`${server.machine.number}/${server.process}`, server);
+    this.#servers.set(server.id, server);
     return server;
   }
 
@@ -277,6 +286,16 @@ export class World {
    */
   traffic() {
     return this.#native.traffic();
+  }
+
+  /**
+   * What became of all data that was sent, of the same time as `traffic`: `{flows, datagrams, text}`. `flows` has each direction of
+   * each connection, `{sender, receiver, written, read, unread, inFlight, dropped}` in bytes. `datagrams` has each distinct one and how
+   * often it was sent, failed to send, was received, and is pending: `{sender, receiver, data, sent, failed, received, pending,
+   * isUndelivered}`. `text` is a report of both.
+   */
+  networkSummary() {
+    return this.#native.networkSummary();
   }
 
   /**
@@ -955,6 +974,24 @@ export class Server {
     return this.machine.address;
   }
 
+  /** Machine and process: "1/0". */
+  get id() {
+    return `${this.machine.number}/${this.process}`;
+  }
+
+  /** This server in a copy of its world, with connections and logs of its own. */
+  on(world) {
+    return world.serverOf(this.id);
+  }
+
+  /** Makes it for a new copy: see `World.copy`. */
+  copied(world) {
+    const twin = Object.assign(Object.create(Server.prototype), this, { world, machine: new Machine(world, this.machine.number) });
+    twin.connections = this.connections.map((c) =>
+      Object.assign(Object.create(Connection.prototype), c, { server: twin, held: [...c.held], log: [...c.log] }));
+    return twin;
+  }
+
   /** A call of its process to the system. undefined: it would have to wait, and nothing has happened. */
   act(call, ...words) {
     return actOf(this.world, [this.machine.number, this.process], call, ...words);
@@ -1035,6 +1072,22 @@ export class Machine {
 
   get main() {
     return this.world.thread(`${this.number}/${this.processNumber}/0`);
+  }
+
+  /**
+   * The virtual threads that were started and haven't ended, the oldest first, as `[{address, name, state, on, carrier, calls}]`:
+   * `state` is what `getState` returns, `on` the object that it waits for, `carrier` the thread that runs it now, or null, and
+   * `calls` its own calls as a thread has them. `threads` has only their carriers.
+   */
+  get virtualThreads() {
+    const machine = this;
+    return this.world.native.virtualThreads(this.number, this.processNumber).map((t) => ({
+      ...t,
+      carrier: t.carrier && this.world.thread(t.carrier),
+      get calls() {
+        return callsOf(machine, machine.world.native.virtualThreadCalls(machine.number, machine.processNumber, t.address));
+      },
+    }));
   }
 
   thread(name) {
@@ -1261,6 +1314,9 @@ export class JavaObject {
   }
 }
 
+/** Calls with their locals as values. */
+const callsOf = (machine, all) => all.map((c) => ({ ...c, locals: Object.fromEntries(c.locals.map((v) => [v.name, machine.valueOf(v)])) }));
+
 /** A thread, as it is now. */
 export class Thread {
   constructor(world, id) {
@@ -1303,10 +1359,7 @@ export class Thread {
 
   /** What it is in, the innermost call first, each with `locals` by their names. */
   get calls() {
-    const { machine } = this;
-    return this.world.native.calls(this.id).map((c) => ({
-      ...c, locals: Object.fromEntries(c.locals.map((v) => [v.name, machine.valueOf(v)])),
-    }));
+    return callsOf(this.machine, this.world.native.calls(this.id));
   }
 
   /**

@@ -1714,6 +1714,58 @@ fn a_vector_loop_gives_one_thread_what_the_interpreter_does() {
     assert!(["shifts", "over", "arrays", "bigger"].iter().all(|n| chose[n] > 0), "{chose:?}");
 }
 
+/// OpenJ9's vectors take four turns at once, one statement after the other. So another thread can see the first store of a
+/// later turn before the second of an earlier one, but none of the next four turns before these are done.
+#[test]
+fn openj9_stores_one_statement_of_four_turns_before_the_next() {
+    let gives = |name: &str, free: &[About], expected: &[&str]| {
+        let found = compiled_in(two_threads_of("openj9", name, "plain"), name, "a", free);
+        assert_eq!(found.iter().map(|s| s.as_str()).collect::<Vec<_>>(), expected, "{name}");
+    };
+    let in_order = ["0,0 00", "0,1 00", "0,11 00"];
+    gives("FillsTwo", &[About::Loop, About::Poll], &in_order);
+    gives("FillsTwo", &[About::Loop, About::Poll, About::Vector], &["0,0 00", "0,1 00", "0,10 00", "0,11 00"]);
+    gives("FillsTwoLater", &[About::Loop, About::Poll, About::Vector], &in_order);
+}
+
+/// The loops that real Semerus 21 and 25 make vectors of, and those that they don't. What one thread gets is the same,
+/// also if two arrays are one or one of them is too short.
+#[test]
+fn openj9_makes_vectors_of_whole_loops_over_arrays_in_locals() {
+    let made =
+        "addInt addLong addFloat addDouble copyInt copyShort copyLong three same ahead shifted two chain local bits";
+    let not = "addByte sums back down step when objects divide index fields mixed";
+    let mut w = java_by("openj9", "Packs", "plain");
+    let count = made.split(' ').chain(not.split(' ')).count();
+    while w.console(0).lines().count() < count {
+        w.must_step(step(MAIN)).unwrap();
+    }
+    let mut last = 5;
+    for turns in [0, 1] {
+        let mut w = w.clone();
+        for name in made.split(' ').chain(not.split(' ')) {
+            let full = format!("Packs.{name}()V");
+            let ways = |c: &Choice| match c.about {
+                About::Loop => c.of - 1 - turns,
+                About::Poll | About::Vector => 1,
+                _ => 0,
+            };
+            // Four turns of a short aren't enough for a vector.
+            if (name, turns) == ("copyShort", 1) {
+                continue;
+            }
+            let number = w.number_for((0, 0), method(&w, &full), 0, ways).unwrap();
+            compile(&mut w, &full, 0, number);
+            let code = w.code(0, 0, &full).unwrap();
+            assert_eq!(code.contains("PutVector("), made.split(' ').any(|n| n == name), "{name}: {code}");
+        }
+        while w.step(Step::Element(0, 0, 0, any(&mut last, 5) as u32)).is_ok() && w.step(step(MAIN)).unwrap() {}
+        let text = w.console(0);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[..count], lines[count..]);
+    }
+}
+
 /// C2 packs loads and stores of numbers only, so an array of references is filled one element after the other.
 #[test]
 fn a_vector_loop_stores_references_one_by_one() {

@@ -3,6 +3,7 @@ package nz.rd.determino.world;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -126,6 +127,11 @@ public final class ScriptedProcess extends EmulatedProcess {
             return new Act<>(NOTHING, "close", file.number());
         }
 
+        /** What becomes ready in a watcher wakes the process that waits on it. */
+        static Act<Void> watch(OpenFile watcher, OpenFile file) {
+            return new Act<>(NOTHING, "watch", watcher.number(), file.number());
+        }
+
         private static Boolean truth(ScriptedProcess p, List<String> words) {
             return words.get(0).equals("true");
         }
@@ -146,6 +152,26 @@ public final class ScriptedProcess extends EmulatedProcess {
             throw new NotReachedException(this + " would have to wait for " + act + "; after `leave` it can wait");
         }
         return read(act, result);
+    }
+
+    /** The same for an act with a result. Empty if it would have to wait, and nothing has happened. */
+    <T> Optional<T> tryAct(Act<T> act) {
+        List<String> result = world.ask("act", all(act));
+        return result.isEmpty() ? Optional.empty() : Optional.of(read(act, result));
+    }
+
+    OpenFile watcher() {
+        return act(new Act<>(Act.OPEN, "watcher"));
+    }
+
+    /** Between its acts the process waits from now on until this watcher has something. A run ends then. */
+    void waitOn(OpenFile watcher) {
+        world.ask("waits on", id, watcher.number());
+    }
+
+    /** Takes what woke the process, so that it waits again. */
+    void woken() {
+        world.ask("woken", id);
     }
 
     /** Leaves the process before this act; it performs it when it can while the world goes on. */

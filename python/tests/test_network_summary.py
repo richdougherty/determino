@@ -61,7 +61,7 @@ class Stuck(unittest.TestCase):
     def test_bytes_that_were_unread_at_a_close_are_lost(self):
         world, machine = stuck("closed")
         summary = world.network_summary()
-        self.assertFalse(summary.clean)
+        self.assertFalse(summary.is_clean)
         flow, = summary.dropped
         self.assertEqual((flow.written, flow.read, flow.dropped), (1000, 400, 600))
 
@@ -70,12 +70,12 @@ class Refused(unittest.TestCase):
     def test_a_program_that_tries_a_refused_datagram_again_loses_none(self):
         said, summary = backlog("right", refuse=2)
         self.assertEqual(said, "number 1 number 2 number 3 number 4 number 5".split())
-        self.assertTrue(summary.clean, summary)
+        self.assertTrue(summary.is_clean, summary)
         self.assertEqual([d.failed for d in summary.datagrams], [0, 1, 0, 0, 0])
 
     def test_the_summary_shows_that_one_was_never_sent_and_another_twice(self):
         # The results of a batch are taken for the head of the queue.
-        self.assertTrue(backlog("wrong")[1].clean)
+        self.assertTrue(backlog("wrong")[1].is_clean)
         said, summary = backlog("wrong", refuse=2)
         self.assertEqual(said, "number 1 number 3 number 4 number 5 number 5".split())
         self.assertEqual([d.data for d in summary.never_sent], [b"number 2"])

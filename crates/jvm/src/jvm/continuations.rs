@@ -85,6 +85,25 @@ impl Frozen {
     }
 }
 
+fn is_in_wait(jvm: &Jvm, method: u32) -> bool {
+    let names = ["java/lang/Object.wait0(J)V", "java/lang/Object.wait0(J)V, for OpenJ9's library"];
+    names.iter().any(|n| jvm.method_names.get(*n) == Some(&method))
+}
+
+/// See `Thread::monitor_ahead`.
+fn ahead(jvm: &Jvm, frames: &[Frame], slots: &[i64]) -> i64 {
+    let Some(f) = frames.last() else { return 0 };
+    if f.method != jvm.blocked && !is_in_wait(jvm, f.method) {
+        return 0;
+    }
+    let what = slots[f.base as usize];
+    // What a class's initialization has is no object.
+    match jvm.object(what) {
+        Ok(o) if !matches!(o.kind, Kind::Statics) => what,
+        _ => 0,
+    }
+}
+
 /// Each continuation that has yielded, and where it goes on.
 pub fn shown(jvm: &Jvm) -> String {
     let each = |(chunk, f): (&i64, &Frozen)| {
@@ -222,16 +241,14 @@ impl Thread {
 
     /// The object whose monitor it enters or waits on: it is in one of the JVM's methods for that. Null if there is none.
     pub fn monitor_ahead(&self, jvm: &Jvm) -> i64 {
-        let Some(f) = self.frames.last() else { return 0 };
-        if f.method != jvm.blocked && !self.is_in_wait(jvm, f.method) {
-            return 0;
-        }
-        let what = self.slots[f.base as usize];
-        // What a class's initialization has is no object.
-        match jvm.object(what) {
-            Ok(o) if !matches!(o.kind, Kind::Statics) => what,
-            _ => 0,
-        }
+        ahead(jvm, &self.frames, &self.slots)
+    }
+
+    /// How many of its frames, from the innermost out, are those of a virtual thread with this continuation. None: it doesn't
+    /// run that.
+    pub fn carries(&self, continuation: i64) -> Option<usize> {
+        let e = self.entries.iter().find(|e| e.is_virtual && e.continuation == continuation)?;
+        Some(self.frames.len() - 1 - e.frame as usize)
     }
 
     /// The class that it needs and another thread is initializing, and that thread's number: it is in the JVM's method for
@@ -246,14 +263,9 @@ impl Thread {
         }
     }
 
-    fn is_in_wait(&self, jvm: &Jvm, method: u32) -> bool {
-        let names = ["java/lang/Object.wait0(J)V", "java/lang/Object.wait0(J)V, for OpenJ9's library"];
-        names.iter().any(|n| jvm.method_names.get(*n) == Some(&method))
-    }
-
     /// It has waited, and was told that this is over.
     pub fn was_notified(&self, jvm: &Jvm) -> bool {
-        self.frames.last().is_some_and(|f| self.is_in_wait(jvm, f.method) && self.slots[f.base as usize + 3] != 0)
+        self.frames.last().is_some_and(|f| is_in_wait(jvm, f.method) && self.slots[f.base as usize + 3] != 0)
     }
 
     /// Whether it is in a method that touches memory of this session. HotSpot looks at so many frames.
@@ -412,6 +424,14 @@ impl Jvm {
         let count = trace.len();
         self.traces.insert(key, trace);
         count as i64
+    }
+
+    /// The frames and slots of a continuation that has yielded, and the object whose monitor it enters or waits on, or null.
+    pub fn put_away(&self, chunk: i64) -> Option<(&[Frame], &[i64], i64)> {
+        let f = self.frozen.get(&chunk)?;
+        // 25 leaves the carrier in a method of its own, called from the wait.
+        let n = f.frames.iter().rposition(|f| f.method == self.blocked || is_in_wait(self, f.method));
+        Some((&f.frames, &f.slots, n.map_or(0, |n| ahead(self, &f.frames[..=n], &f.slots))))
     }
 
     /// A continuation's that has yielded. None are left of one that hasn't begun or is done.

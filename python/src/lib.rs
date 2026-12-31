@@ -109,6 +109,16 @@ fn point(words: Vec<String>) -> PyResult<Point> {
 /// (what, value): a reference is told from a number.
 type PyValue = (&'static str, Py<PyAny>);
 
+/// Calls as Python has them, the innermost first.
+fn calls(py: Python, all: Vec<determino::drive::Call>) -> PyResult<Vec<Call>> {
+    let call = |c: determino::drive::Call| {
+        let names = (c.class, c.method, c.descriptor, c.line, c.bytecode, c.instruction, c.locals, c.operands);
+        let values = c.values.into_iter().map(|v| to_python(py, v)).collect::<PyResult<_>>()?;
+        Ok((names, c.names, values, c.loader, c.source))
+    };
+    all.into_iter().map(call).collect()
+}
+
 fn to_python(py: Python, v: Value) -> PyResult<PyValue> {
     Ok(match v {
         Value::Truth(b) => ("truth", b.into_py_any(py)?),
@@ -561,29 +571,28 @@ impl PyWorld {
         self.0.traffic().into_iter().map(shown).collect()
     }
 
-    /// The same with datagrams and with what the system refused to take: at the end of each, whether it was a datagram, and
-    /// the error.
+    /// What became of all data that was sent while the world was observed: for each direction of a connection both addresses, and
+    /// the bytes written, read, unread, in flight and dropped; for each datagram both ports, the data, how often it was sent, failed
+    /// to send, received and is pending, and whether it is among the undelivered; then all of it in words.
     #[allow(clippy::type_complexity)]
-    fn all_traffic(
-        &self,
+    fn network_summary(
+        &mut self,
         py: Python<'_>,
-    ) -> Vec<(Who, u64, String, bool, String, String, Py<PyBytes>, bool, Option<String>)> {
-        let shown = |t: &determino::drive::Traffic| {
-            let remote = t.remote.map(|r| r.to_string()).unwrap_or_default();
-            let bytes = PyBytes::new(py, &t.bytes).unbind();
-            let (who, step) = (t.origin.who, t.origin.step);
-            let place = self.0.origin_shown(t.origin);
-            (who, step, place, t.sent, t.local.to_string(), remote, bytes, t.datagram, t.refused.clone())
+    ) -> PyResult<(
+        Vec<(String, String, usize, usize, usize, usize, usize)>,
+        Vec<((String, String, Py<PyBytes>, usize, usize, usize, usize), bool)>,
+        String,
+    )> {
+        let all = self.0.network_summary().map_err(stopped)?;
+        let flow = |f: &determino::drive::Flow| {
+            (f.sender.to_string(), f.receiver.to_string(), f.written, f.read, f.unread, f.in_flight, f.dropped)
         };
-        self.0.all_traffic().into_iter().map(shown).collect()
-    }
-
-    /// Datagrams that were sent and not received: from whom, to whom, the bytes, and whether each is at its socket already.
-    fn undelivered(&self, py: Python<'_>) -> Vec<(String, String, Py<PyBytes>, bool)> {
-        let shown = |d: determino::drive::Undelivered| {
-            (d.from.to_string(), d.to.to_string(), PyBytes::new(py, &d.bytes).unbind(), d.arrived)
+        let datagram = |d: &determino::drive::Datagram| {
+            let data = PyBytes::new(py, &d.data).unbind();
+            let ports = (d.sender.to_string(), d.receiver.to_string());
+            ((ports.0, ports.1, data, d.sent, d.failed, d.received, d.pending), d.is_undelivered())
         };
-        self.0.undelivered().into_iter().map(shown).collect()
+        Ok((all.flows.iter().map(flow).collect(), all.datagrams.iter().map(datagram).collect(), all.to_string()))
     }
 
     /// Each socket: machine, number, process, `tcp` or `udp`, its state, both addresses, then in one tuple the unread bytes
@@ -880,12 +889,18 @@ impl PyWorld {
     }
 
     fn calls(&self, py: Python, who: Who) -> PyResult<Vec<Call>> {
-        let call = |c: determino::drive::Call| {
-            let names = (c.class, c.method, c.descriptor, c.line, c.bytecode, c.instruction, c.locals, c.operands);
-            let values = c.values.into_iter().map(|v| to_python(py, v)).collect::<PyResult<_>>()?;
-            Ok((names, c.names, values, c.loader, c.source))
-        };
-        self.0.calls(who).into_iter().map(call).collect()
+        calls(py, self.0.calls(who))
+    }
+
+    /// The virtual threads that were started and haven't ended: the object, the name, the state, what it waits for, and its carrier.
+    #[allow(clippy::type_complexity)]
+    fn virtual_threads(&self, of: (u32, u32)) -> Vec<(i64, String, &'static str, Option<String>, Option<Who>)> {
+        let all = self.0.virtual_threads(of).into_iter();
+        all.map(|t| (t.object, t.name, t.state.name(), t.on, t.carrier)).collect()
+    }
+
+    fn virtual_thread_calls(&self, py: Python, of: (u32, u32), object: i64) -> PyResult<Vec<Call>> {
+        calls(py, self.0.virtual_thread_calls(of, object))
     }
 
     fn statics(&self, py: Python, of: (u32, u32), class_name: &str) -> PyResult<Vec<(String, PyValue)>> {

@@ -76,6 +76,7 @@ Loops:
 - A loop can test once ahead of its first turn and then at the end of each turn.
 - Two or three turns can become one, each with its test. Groups of 2, 4 or 8 turns can have one test, with a loop for the turns left over.
 - A counted loop can be without a poll.
+- Such a loop over arrays can become vector instructions. See [Vector loops](#vector-loops).
 
 Calls, objects and monitors:
 
@@ -99,6 +100,22 @@ Calls, objects and monitors:
 - A call that ignores the result of an access that has one, such as `X.getAndAdd(this, 1);`, stays a call.
 
 Compiled code is never left for the interpreter at a branch. A null reference or a wrong index throws in the compiled code. On a `-mixed` memory a compiled method has the compiler's instructions for the processor.
+
+### Vector loops
+
+With the choices `loop` (a group of 2, 4 or 8 turns), `poll=1` and `vector=1`, a loop over arrays uses instructions of 16 bytes: 4 elements of an `int` array, 2 of a `long` array. The order differs from C2's:
+
+- Each statement of the loop becomes one instruction for as many turns as fill it. The instructions follow the order of the statements, then come the next turns.
+- After `for (...) { a[i] = 1; b[i] = 1; }` another thread can therefore see `a[1]` before `b[0]`, but not `a[4]` before `b[3]`. Real Semeru 21 and 25 showed the first in thousands of cases on x86.
+- Inside an instruction the elements are [separate accesses](compiler.md#vector-instructions) in any order.
+
+The whole loop has to fit, or none of it uses vectors:
+
+- The arrays are in local variables, the index goes up by one, and all elements have the same size. They are numbers, not references.
+- The loop only loads and stores elements and calculates with them: `+`, `-` and `*`, `&`, `|` and `^` for whole numbers, and `/` for `float` and `double`. The index itself is only an index.
+- No turn needs a result of an earlier one. `a[i] = a[i + 1]` is fine, `a[i] = a[i - 1]` is not.
+
+Before each group the code checks that the arrays are long enough and that arrays the loop stores to are not the same object. If a check fails, the turns run one by one.
 
 ### Monitors of local objects
 
@@ -286,7 +303,7 @@ The JDK's Java code for an opaque access calls the method for a volatile one. Th
 - Plain accesses by `Unsafe` of 1 or 2 bytes to a field. They count as an access to any place.
 - Stores by `Unsafe` that a loop gathers. Each turn makes its own.
 - Inlining of the JDK's Java loops for the smaller types and the bitwise access modes of a `VarHandle`. They stay calls, which gives nothing new to observe.
-- Vector instructions in OpenJ9's compiled code.
+- [Vector loops](#vector-loops) over arrays in fields that are loaded once ahead of the loop, over `byte` arrays, with an inlined call or a shift in the loop, or that only add up.
 - `armv7` memory: choosing OpenJ9 there is refused. Its instructions for a 32-bit processor were not read.
 - macOS, Windows, and 32-bit platforms.
 - With a JDK that is not a Semeru: OpenJ9's own Java classes. Line numbers in stack traces and messages when a library is not found can differ.

@@ -166,7 +166,7 @@ On Windows:
 
 ## Virtual threads
 
-Virtual threads work as in OpenJDK 21 or 25, including scoped values and structured concurrency. Their states, pool, and timers use the JDK's own Java code. The JVM saves a continuation's frames when it yields and restores them when it resumes, possibly on another thread. `machine.look("threads")` also displays the frames of virtual threads parked without a carrier.
+Virtual threads work as in OpenJDK 21 or 25, including scoped values and structured concurrency. Their states, pool, and timers use the JDK's own Java code. The JVM saves a continuation's frames when it yields and restores them when it resumes, possibly on another thread. `machine.virtual_threads` lists the virtual threads with their state, what they wait for, their carrier, and their calls.
 
 | A virtual thread that | JDK 21 | JDK 25 |
 |---|---|---|

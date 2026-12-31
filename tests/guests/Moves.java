@@ -177,6 +177,27 @@ public class Moves {
         public static void main(String[] args) throws Exception { new Fills().run(new Fills()); }
     }
 
+    /** Of two arrays that one loop stores to. */
+    static class FillsTwo extends Move {
+        static final int[] MANY = new int[8], OTHERS = new int[8];
+        int a() { int[] p = MANY, q = OTHERS; for (int i = 0; i < 8; i++) { p[i] = 1; q[i] = 1; } return 0; }
+        int b() { int i = MANY[1], j = OTHERS[0]; return 10 * i + j; }
+        static void clear() { for (int i = 0; i < 8; i++) { MANY[i] = OTHERS[i] = 0; } }
+        void run(Shapes.Shape first) throws Exception {
+            super.run(new FillsTwo() {
+                int b() { super.b(); clear(); return 0; }
+            });
+        }
+        public static void main(String[] args) throws Exception { new FillsTwo().run(new FillsTwo()); }
+    }
+
+    /** The second vector comes after all of the first turns' stores. */
+    static final class FillsTwoLater extends FillsTwo {
+        int a() { int[] p = MANY, q = OTHERS; for (int i = 0; i < 8; i++) { p[i] = 1; q[i] = 1; } return 0; }
+        int b() { int i = MANY[4], j = OTHERS[3]; return 10 * i + j; }
+        public static void main(String[] args) throws Exception { new FillsTwoLater().run(new FillsTwoLater()); }
+    }
+
     /** Here somebody would, but OTHER can't be null any more. */
     static final class AskedBefore extends Move {
         static final Move OTHER = new Regions();
