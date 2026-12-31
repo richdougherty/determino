@@ -220,12 +220,9 @@ public class Frames {
 
 ```python
 world = determino.World()
-jvm = world.java("classes", "Frames")
+world.java("classes", "Frames")
 world.run()
-client = jvm.scripted_process("client")
-client.connect(7000, now=False)
-world.run()
-socket = client.answer()
+socket = world.connect_client(7000).socket
 socket.write(b"\x05hello\x02ok")
 socket.close()
 

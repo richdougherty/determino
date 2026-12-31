@@ -1,5 +1,15 @@
 # Changes
 
+## 0.101.0, 31 December 2026
+
+- `world.connect_client(port)` connects the script to a server under test, [as its client](docs/guides/played-server.md#play-the-client-of-a-server). `client.request(data)` sends a request, runs the world, and returns what came back, while the server's timeouts stand still. `client.on(copy)` tries another request from the same moment.
+- `client.each_exchange(messages, depth)` sends a server [every sequence of some messages](docs/guides/played-server.md#try-every-sequence-of-some-messages) from one moment and shows the replies as a tree: what does it allow before a login, or after half of one?
+- `tree.extra_replies(reply)` lists the messages of which the server read a part as messages of their own. `world.connect_client` says what the server's machine listens on, or how its program ended, when the connection is refused.
+- `world.races_through_locks()` lists [races that a lock hides by chance](docs/guides/tests.md#list-races-that-a-lock-hides-by-chance): the lock guards neither access, but in this run one thread took it after the other. Turn it on with `detect_races(through_locks=True)`. A run of one thread after another now shows races that it hid.
+- The [export-schedule example](examples/export-schedule) writes a thread order found in determino for a real JVM: as a JUnit test with latches, or as one Java file that steers the unchanged program with breakpoints.
+- `world.try_race` names the step that forces a deferred store out, if the other thread can't see the store missing before it: `not reached: the processor does the store at the latest before ...`. A lock or a new object with final fields in between is a reason why a race does no harm on ARM. On a world with a recorded history it takes about a third less time.
+- `world.stop_reason()` also names the threads that are blocked in a call to the system: `accept`, `connect`, `read`, `write`, or `select`. The JVM calls them runnable, so they were left out.
+
 ## 0.100.0, 31 December 2026
 
 - `world.happens_before(access, access)` shows [what orders two accesses](docs/guides/tests.md#find-out-what-orders-two-accesses): the chain of locks, volatile accesses, and thread starts between them. It explains why `races` does not list a pair.

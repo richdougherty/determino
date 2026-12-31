@@ -656,17 +656,20 @@ impl PyWorld {
     }
 
     /// From now on the data races of each run are noted, or no longer.
-    fn detect_races(&mut self, on: bool, packages: Vec<String>) {
+    fn detect_races(&mut self, on: bool, packages: Vec<String>, through_locks: bool) {
         match on && !packages.is_empty() {
             true => self.0.detect_races_in(&packages),
             false => self.0.detect_races(on),
+        }
+        if through_locks {
+            self.0.detect_races_through_locks();
         }
     }
 
     /// Those found: the value, twice who did what where, and how often. Who is the thread, its name, `load`, `store` or
     /// `swap`, where it stood, and the step's number.
     #[allow(clippy::type_complexity)]
-    fn races(&self) -> Vec<(String, [(Who, String, &'static str, String, u64); 2], u64)> {
+    fn races(&self, through_locks: bool) -> Vec<(String, [(Who, String, &'static str, String, u64); 2], u64)> {
         let shown = |r: &determino::drive::Race| {
             let access = |a: &determino::drive::Access| {
                 let name = self.0.name_then(a.origin).unwrap_or_default();
@@ -674,7 +677,10 @@ impl PyWorld {
             };
             (r.name.clone(), [access(&r.first), access(&r.second)], r.times)
         };
-        self.0.races().iter().map(shown).collect()
+        match through_locks {
+            true => self.0.races_through_locks().into_iter().map(shown).collect(),
+            false => self.0.races().iter().map(shown).collect(),
+        }
     }
 
     /// Each access to these places since the history began: the value, who did what where as in `races`, what it loaded and what

@@ -169,6 +169,12 @@ impl History {
         self.kept.values_mut().for_each(|w| w.detect_races(on));
     }
 
+    /// The same, as [`World::detect_races_through_locks`].
+    pub fn detect_races_through_locks(&mut self) {
+        self.now.detect_races_through_locks();
+        self.kept.values_mut().for_each(|w| w.detect_races_through_locks());
+    }
+
     /// The same, as [`World::detect_races_in`].
     pub fn detect_races_in(&mut self, packages: &[String]) {
         self.now.detect_races_in(packages);

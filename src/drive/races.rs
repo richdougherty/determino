@@ -47,6 +47,8 @@ pub struct Access {
     pub(super) held: Arc<Vec<Held>>,
     /// What is before it whatever the schedule, by who started or joined whom.
     pub(super) family: Arc<Clock>,
+    /// What was before it without the locks, if that is asked for: see [`World::detect_races_through_locks`].
+    without_locks: Arc<Clock>,
 }
 
 /// A lock that a thread has: a monitor by its object's address, or a lock of `java.util.concurrent` by that of its owner.
@@ -89,6 +91,8 @@ struct Thread {
     held: Arc<Vec<Held>>,
     /// As `clock`, of nothing but threads that started or joined others.
     family: Arc<Clock>,
+    /// As `clock`, but for what only a lock let it know.
+    without_locks: Arc<Clock>,
 }
 
 /// What is known of one value. Two of different sizes can overlap.
@@ -122,6 +126,8 @@ pub struct Races {
     found: Vec<Race>,
     /// Which of them it is. None: one that nobody is told of.
     known: HashMap<((u32, u32), Places), Option<usize>>,
+    /// Those that only locks put in order, if that is asked for.
+    through_locks: Option<ThroughLocks>,
     /// How often a lock was taken.
     taken: u64,
     /// With so many cells, those of objects that no thread can come to any more go. 0: [`CELLS`].
@@ -135,6 +141,21 @@ pub struct Races {
     pub(super) follows: Option<super::order::Follows>,
 }
 
+/// The accesses that only the order in which a lock was taken put in order, though it guards at most one of them. Nothing but
+/// chance decides who takes a lock first, so the next run can do them the other way round, or at once.
+///
+/// It is a second set of clocks that a monitor and a `ReentrantLock` don't change, nor the loading of classes. But where one
+/// thread leaves something for another within a lock, as `synchronized (lock) { ready = true; }` does, the lock does order
+/// them: two sections of one lock that touch the same value, one of them with a store. (The idea is in Y. Smaragdakis and
+/// others, "Sound Predictive Race Detection in Polynomial Time", 2012.) Simple: what the first thread did within its section after
+/// a volatile store there isn't taken for ordered; the locks that readers share order as before.
+#[derive(Clone, Debug, Default)]
+struct ThroughLocks {
+    told: HashMap<At, Clock>,
+    found: Vec<Race>,
+    known: HashMap<((u32, u32), Places), Option<usize>>,
+}
+
 /// What a step is about to do, as far as races go.
 pub(crate) struct Looks {
     who: Who,
@@ -146,6 +167,8 @@ pub(crate) struct Looks {
     links: bool,
     /// Whether it is in the code of a lock that readers share: to read, or to write.
     locks: Option<Locks>,
+    /// Whether it is the order of a lock or of a class loader, which is chance.
+    is_chance: bool,
     /// What it does and where, if it is followed who comes after whom.
     shown: Option<Shown>,
 }
@@ -207,6 +230,32 @@ impl Races {
         }
     }
 
+    /// The same without the locks.
+    fn takes_without_locks(&mut self, thread: usize, at: At) {
+        if let Some(told) = self.through_locks.as_ref().and_then(|l| l.told.get(&at)) {
+            joins(Arc::make_mut(&mut self.threads[thread].without_locks), told);
+        }
+    }
+
+    /// What the thread knows without the locks, itself included. Before [`Races::tells`], as that begins a new time.
+    fn knows_without_locks(&mut self, thread: usize) -> Arc<Clock> {
+        let of = &mut self.threads[thread];
+        let now = of.clock[thread];
+        if of.without_locks.get(thread) != Some(&now) {
+            let clock = Arc::make_mut(&mut of.without_locks);
+            clock.resize(clock.len().max(thread + 1), 0);
+            clock[thread] = now;
+        }
+        of.without_locks.clone()
+    }
+
+    fn tells_without_locks(&mut self, thread: usize, at: At) {
+        if self.through_locks.is_some() {
+            let knows = self.knows_without_locks(thread);
+            joins(self.through_locks.as_mut().unwrap().told.entry(at).or_default(), &knows);
+        }
+    }
+
     fn tells(&mut self, thread: usize, at: At) {
         self.tells_of(thread, at, false);
     }
@@ -246,8 +295,22 @@ impl Races {
         })
     }
 
-    /// The earlier accesses that this one races with; and it is kept.
-    fn access(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &Access) -> Vec<Access> {
+    /// What two sections of one lock do to the same value orders them without the clock of the lock.
+    fn is_left_something(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &mut Access) {
+        let Some(cells) = self.cells.get(&(of, at / 8)).filter(|_| !a.held.is_empty()) else { return };
+        let mine = &mut self.threads[a.thread].without_locks;
+        let shares = |e: &&Access| e.thread != a.thread && e.held.iter().any(|h| a.held.iter().any(|o| o.at == h.at));
+        for c in cells.iter().filter(|c| c.object == object && c.at < at + size as u64 && at < c.at + c.size as u64) {
+            let loads = if a.stores { &c.loads[..] } else { &[] };
+            for e in c.store.iter().chain(loads).filter(shares) {
+                joins(Arc::make_mut(mine), &e.without_locks);
+            }
+        }
+        a.without_locks = mine.clone();
+    }
+
+    /// The earlier accesses that this one races with, and those that only a lock put before it; and it is kept.
+    fn access(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &Access) -> (Vec<Access>, Vec<Access>) {
         let clock = &self.threads[a.thread].clock;
         let races = |e: &&Access| {
             let is_before = clock.get(e.thread).is_some_and(|n| e.clock <= *n);
@@ -255,10 +318,23 @@ impl Races {
         };
         let cells = self.cells.entry((of, at / 8)).or_default();
         cells.retain(|c| c.object == object);
-        let mut found = vec![];
+        let through_locks = self.through_locks.is_some();
+        let by_chance = |e: &&Access| {
+            let is_before = a.without_locks.get(e.thread).is_some_and(|n| e.clock <= *n);
+            let guards = |h: &Held| a.held.iter().any(|o| o.at == h.at);
+            through_locks
+                && e.thread != a.thread
+                && !is_before
+                && !races(e)
+                && !e.initializes
+                && (e.is_plain || a.is_plain)
+                && !e.held.iter().any(guards)
+        };
+        let (mut found, mut chance) = (vec![], vec![]);
         for c in cells.iter().filter(|c| c.at < at + size as u64 && at < c.at + c.size as u64) {
             let loads = if a.stores { &c.loads[..] } else { &[] };
             found.extend(c.store.iter().chain(loads).filter(races).cloned());
+            chance.extend(c.store.iter().chain(loads).filter(by_chance).cloned());
         }
         let n = cells.iter().position(|c| (c.at, c.size) == (at, size)).unwrap_or_else(|| {
             // Nearly always it is the only one, and there is one for each value that a program ever touched.
@@ -275,7 +351,7 @@ impl Races {
             cell.loads.reserve_exact(1);
             cell.loads.push(a.clone());
         }
-        found
+        (found, chance)
     }
 }
 
@@ -295,6 +371,27 @@ impl World {
     pub fn detect_races_in(&mut self, packages: &[String]) {
         let packages = packages.iter().map(|p| p.replace('.', "/")).collect();
         self.outside.races = Some(Arc::new(Races { packages, ..Races::default() }));
+    }
+
+    /// From now on also those pairs that only a lock put in order, though it guards at most one of them: [`World::races_through_locks`].
+    /// After [`World::detect_races`]. It takes more memory, and with packages also a note of each value that is used under a lock.
+    pub fn detect_races_through_locks(&mut self) {
+        if let Some(races) = self.outside.races.as_mut().map(Arc::make_mut) {
+            races.through_locks.get_or_insert_default();
+        }
+    }
+
+    /// Pairs of accesses that are no race in this run, as a thread took a lock after the other had let it go, but that no lock
+    /// guards. In another order of the threads they can race. None that [`World::races`] has.
+    pub fn races_through_locks(&self) -> Vec<&Race> {
+        let Some(races) = self.outside.races.as_ref() else { return vec![] };
+        let places = |r: &Race| {
+            let mut places = [(r.first.origin.place, r.first.stores), (r.second.origin.place, r.second.stores)];
+            places.sort();
+            (r.of, places)
+        };
+        let raced: std::collections::HashSet<_> = races.found.iter().map(places).collect();
+        races.through_locks.iter().flat_map(|l| &l.found).filter(|r| !raced.contains(&places(r))).collect()
     }
 
     /// The races found since then, the first first; of the same two places in the code one. Those within the parts of the JDK that
@@ -365,6 +462,12 @@ impl World {
             Does::Takes(_) | Does::Tells(_) => true,
             _ => false,
         } && process.loads_or_links(t);
+        let asks = self.outside.races.as_ref().is_some_and(|r| r.through_locks.is_some());
+        let is_chance = asks
+            && match does {
+                Does::Access { is_plain, .. } => process.is_order_by_chance(t, !is_plain),
+                _ => process.is_order_by_chance(t, false),
+            };
         let locks = match does {
             Does::Access { is_plain: false, .. } => process.shared_lock(t),
             _ => None,
@@ -387,7 +490,7 @@ impl World {
             },
             location: self.location_shown((m, p), place, own),
         });
-        Some(Looks { who: (m, p, t), does, place, own, object, links, locks, shown })
+        Some(Looks { who: (m, p, t), does, place, own, object, links, locks, is_chance, shown })
     }
 
     /// After the step was done.
@@ -413,6 +516,10 @@ impl World {
                     let n = races.number((m, p, n as u32));
                     let family = races.threads[n].family.clone();
                     joins(Arc::make_mut(&mut races.threads[thread].family), &family);
+                    if races.through_locks.is_some() {
+                        let all = races.knows_without_locks(n);
+                        joins(Arc::make_mut(&mut races.threads[thread].without_locks), &all);
+                    }
                 }
             }
             Does::Tells(at) => {
@@ -425,6 +532,10 @@ impl World {
                 let new = races.number((m, p, process.threads.len() as u32 - 1));
                 let clock = races.threads[thread].clock.clone();
                 joins(&mut races.threads[new].clock, &clock);
+                if races.through_locks.is_some() {
+                    let knows = races.knows_without_locks(thread);
+                    joins(Arc::make_mut(&mut races.threads[new].without_locks), &knows);
+                }
                 races.threads[thread].clock[thread] += 1;
                 let family = races.threads[thread].family.clone();
                 joins(Arc::make_mut(&mut races.threads[new].family), &family);
@@ -439,25 +550,57 @@ impl World {
             Does::Access { at, size, loads, stores, takes, tells, is_plain, value } => {
                 if takes && !l.links {
                     races.takes(thread, (of, at));
+                    if !l.is_chance {
+                        races.takes_without_locks(thread, (of, at));
+                    }
                     if let Some(read) = races.read.get(&(of, at)).filter(|_| l.locks == Some(Locks::ToWrite)) {
                         joins(&mut races.threads[thread].clock, read);
                     }
                 }
                 let counts = races.counts(process, of, &l);
                 let object = process.thread_object(t);
+                let through_locks = races.through_locks.is_some();
+                let without_locks = if through_locks { races.knows_without_locks(thread) } else { Arc::default() };
                 let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
                 let known = &races.threads[thread];
                 let (clock, initializes) = (known.clock[thread], known.initializes > 0);
                 let (held, family) = (known.held.clone(), known.family.clone());
-                let a =
-                    Access { origin, stores, loads, own: l.own, is_plain, initializes, thread, clock, held, family };
+                let own = l.own;
+                let is_guarded = !held.is_empty();
+                let mut a = Access {
+                    origin,
+                    stores,
+                    loads,
+                    own,
+                    is_plain,
+                    initializes,
+                    thread,
+                    clock,
+                    held,
+                    family,
+                    without_locks,
+                };
+                if through_locks && !l.is_chance {
+                    races.is_left_something(of, l.object, at, size, &mut a);
+                }
+                if through_locks && !counts && is_guarded && !l.is_chance {
+                    // A queue of the JDK's within a lock hands things over, too.
+                    races.access(of, l.object, at, size, &a);
+                }
                 if counts {
-                    for first in races.access(of, l.object, at, size, &a) {
-                        races.finds(process, of, at, first, a.clone());
+                    let (found, chance) = races.access(of, l.object, at, size, &a);
+                    for first in found {
+                        races.finds(process, of, at, first, a.clone(), false);
+                    }
+                    for first in chance.into_iter().filter(|_| !l.is_chance) {
+                        races.finds(process, of, at, first, a.clone(), true);
                     }
                     races.updates.note((of, at), size, l.object, &a);
                 }
                 if tells && !l.links {
+                    if !l.is_chance {
+                        races.tells_without_locks(thread, (of, at));
+                    }
                     races.tells_of(thread, (of, at), l.locks == Some(Locks::ToRead));
                 }
                 // How a `ReentrantLock` says who has it.
@@ -501,6 +644,9 @@ impl World {
         };
         races.told.retain(|at, _| is_there(at));
         races.read.retain(|at, _| is_there(at));
+        if let Some(l) = &mut races.through_locks {
+            l.told.retain(|at, _| is_there(at));
+        }
         races.updates.forgets(|of, object| !is_live(of, object));
         races.sweeps_at = CELLS.max(2 * races.cells.len());
         (before, races.cells.len())
@@ -535,17 +681,30 @@ impl Races {
         }
     }
 
-    fn finds(&mut self, process: &Process, of: (u32, u32), at: u64, first: Access, second: Access) {
+    /// through_locks: only a lock put them in order.
+    fn finds(
+        &mut self,
+        process: &Process,
+        of: (u32, u32),
+        at: u64,
+        first: Access,
+        second: Access,
+        through_locks: bool,
+    ) {
+        let (all, known) = match &mut self.through_locks {
+            Some(l) if through_locks => (&mut l.found, &mut l.known),
+            _ => (&mut self.found, &mut self.known),
+        };
         let places = [(first.origin.place, first.stores), (second.origin.place, second.stores)];
-        if let Some(known) = self.known.get(&(of, places)) {
+        if let Some(known) = known.get(&(of, places)) {
             if let Some(n) = known {
-                self.found[*n].times += 1;
+                all[*n].times += 1;
             }
             return;
         }
         let quiet = |a: &Access| a.origin.place.is_none_or(|p| process.races_on_purpose(p.0));
         if quiet(&first) && quiet(&second) || first.own.is_none() && second.own.is_none() {
-            self.known.insert((of, places), None);
+            known.insert((of, places), None);
             return;
         }
         // Whoever reads a volatile field as a plain one knows that; and a final one is seen as its constructor left it.
@@ -553,8 +712,8 @@ impl Races {
         if process.jvm().and_then(|j| j.typed(at)).is_none_or(|t| t.is_volatile || t.is_final) {
             return;
         }
-        self.known.insert((of, places), Some(self.found.len()));
-        self.found.push(Race { of, name: process.place(at), first, second, times: 1 });
+        known.insert((of, places), Some(all.len()));
+        all.push(Race { of, name: process.place(at), first, second, times: 1 });
     }
 }
 
@@ -622,6 +781,20 @@ impl Process {
         first.is_some_and(|name| JVM_LOADS_OR_LINKS.iter().any(|does| name.starts_with(does)))
     }
 
+    /// Whether the thread is within a class loader, whoever called it; or, if it `orders` others by a value, within a
+    /// `ReentrantLock`.
+    fn is_order_by_chance(&self, t: u32, orders: bool) -> bool {
+        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return false };
+        let loads = |name: &str| LOADS_A_CLASS.iter().any(|does| name.starts_with(does));
+        orders
+            && b.frames
+                .iter()
+                .rev()
+                .take(5)
+                .any(|f| self.method_name(f.method).starts_with("java/util/concurrent/locks/ReentrantLock"))
+            || b.frames.iter().any(|f| loads(self.method_name(f.method)))
+    }
+
     /// Whether the thread is changing the state of a lock that readers share.
     fn shared_lock(&self, t: u32) -> Option<Locks> {
         let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
@@ -672,6 +845,8 @@ const TO_READ: [&str; 10] = [
 const TO_WRITE: [&str; 6] =
     ["tryAcquire", "tryWriteLock", "writeLock", "writeLockInterruptibly", "acquireWrite", "tryConvertToWriteLock"];
 
+const LOADS_A_CLASS: [&str; 3] = ["java/lang/ClassLoader.loadClass", "java/lang/Class.forName", "the loading of "];
+
 /// How the frames are called that stand for it.
 const JVM_LOADS_OR_LINKS: [&str; 4] =
     ["the loading of ", "the linking of ", "the constant ", "the JVM's call of a class loader"];
@@ -686,7 +861,7 @@ mod tests {
         let mut races = Races::default();
         let thread = races.number((0, 0, 0));
         let origin = Origin { who: (0, 0, 0), step: 1, place: None, thread: 0 };
-        let (held, family) = (Arc::default(), Arc::default());
+        let (held, family, without_locks) = (Arc::default(), Arc::default(), Arc::default());
         let load = Access {
             origin,
             stores: false,
@@ -698,6 +873,7 @@ mod tests {
             clock: 1,
             held,
             family,
+            without_locks,
         };
         races.access((0, 0), 8, 64, 4, &load);
         let cells = &races.cells[&((0, 0), 8)];

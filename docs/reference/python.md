@@ -7,6 +7,9 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Process](#process) ·
 [ScriptedProcess](#scriptedprocess) ·
 [File](#file) ·
+[Client](#client) ·
+[Exchanges](#exchanges) ·
+[Exchange](#exchange) ·
 [Server](#server) ·
 [Connection](#connection) ·
 [DatagramPeer](#datagrampeer) ·
@@ -140,6 +143,19 @@ computer.
 **`machine(name=None)`**
 
 Creates a Linux machine on which nothing runs yet, for scripted processes (`Machine.scripted_process`).
+
+**`connect_client(port, machine=None, *, name='client')`**
+
+Connects to a server in this world, with the script as the client:
+
+    client = world.connect_client(7000)
+    print(client.request(b"PING\r\n"))
+
+The server has to listen already: run its program first. Otherwise this is a `ConnectionRefusedError`. The client is a
+scripted process on the server's own machine, so that a server that listens only on 127.0.0.1 is reached too.
+
+- `machine`: the machine of the server, if the world has several.
+- `name`: the name of the scripted process.
 
 **`toy(program, *, memory='plain', name=None)`**
 
@@ -402,7 +418,7 @@ Returns what became of all data that was sent while the world was observed (`obs
 bytes written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not
 delivered. Observe the world from the start. Connections with the same addresses and ports count as one.
 
-**`detect_races(on=True, *, package=())`**
+**`detect_races(on=True, *, package=(), through_locks=False)`**
 
 Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
 world. The world takes the same steps as another, several times more slowly.
@@ -411,6 +427,7 @@ world. The world takes the same steps as another, several times more slowly.
     objects are noted, so races between two other places are not found. All locks and volatile accesses still order
     the threads. Without it, a note of some 300 bytes is kept for each field and array element that the program has
     touched and can still reach: use it for large programs.
+- `through_locks`: also look for pairs that only the order in which a lock was taken put in order (`races_through_locks`).
 
 **`access_log(*places)`**
 
@@ -456,6 +473,25 @@ are benign by design, such as the hash that `String` caches. A read that is chec
 
 - `package`: only races whose value, or one of whose two places with its caller, lies in this package or below it, such as
     `"org.example.queue"`, or in this class: what a large program's libraries race about among themselves is left out.
+
+**`races_through_locks(package=None)`**
+
+Returns the pairs of accesses that would be data races if a lock had been taken in another order. Needs
+`detect_races(through_locks=True)`.
+
+    first                            second
+    count = 1                        synchronized (log) { ... }
+    synchronized (log) { ... }       print(count)
+
+If `first` has the lock first, its store happens before the other thread's load, and `races` rightly doesn't list the
+pair. But the lock guards neither access, and the next run can take it the other way round. `happens_before` shows the lock,
+and `try_race` tries the other order.
+
+The locks are monitors and `ReentrantLock`s; the loading of a class counts as well. Not listed are pairs that one lock guards,
+and pairs where the lock hands something over: the two threads used the same value within it, at least one to store, such
+as `ready = true` or a queue. A thread can still wait for the other in a way that this doesn't see, so check each pair.
+
+- `package`: as for `races`.
 
 **`lost_updates(package=None)`**
 
@@ -1188,6 +1224,84 @@ Each run starts from a copy of the world as it is now, and the world itself does
 Closes the write half of the connection; data sent by the other end can still be read.
 
 **`close(*, now=True)`**
+
+## Client
+
+A connection to a server in the world, with the script as the client (`World.connect_client`).
+
+world: the world of the server.
+socket: the connection as a `File` of a scripted process, for all that `request` doesn't do: `write` a part of a request,
+    `each_split`, `shutdown_output`, `close`.
+ended: how the server ended the connection, as far as the client has read: "closed", "reset", or None if it is still open.
+
+**`request(data=b'', *, seconds=0, max_steps=1000000000)`**
+
+Sends the data, runs the world until nothing more can happen, and returns all bytes that have arrived. Without data it only
+returns what the server sends by itself, such as a greeting.
+
+Time stands still meanwhile, so that no timeout of the server expires while the script waits for the reply.
+
+- `data`: bytes, or text as UTF-8.
+- `seconds`: then lets time advance by at most this much, for a server that replies after a delay, or to see a timeout.
+- `max_steps`: the limit for each run of the world. `NotReached` if the server is still busy then, or doesn't read the data.
+
+**`on(world)`**
+
+This connection in a copy of its world (`World.copy`), to try several requests from the same moment.
+
+**`each_exchange(messages, depth=1, *, most=1000, seconds=0, max_steps=1000000000)`**
+
+Sends each of the messages from this moment, each in its own copy of the world, and lists the replies. With a greater
+depth, each message is sent again after each of these, and so on: all sequences of up to `depth` messages. What does the
+server allow before a login, or after half of one?
+
+    tree = client.each_exchange({"login": b"PASS 1234\r\n", "wrong": b"PASS 0\r\n", "read": b"GET\r\n"}, depth=2)
+    print(tree)
+    print(tree["wrong", "read"].reply)
+
+The server isn't started again and no message is sent twice, so a thousand exchanges with a small server take seconds. A
+sequence stops where the server ends the connection. This client stays where it is.
+
+- `messages`: by name, what to send: bytes, text, or a function that is given the `Client` there and returns them. Or a list
+    of bytes, which are then their own names. Or a function that is given the last `Exchange`, None at first, and returns
+    one of these: for a message that repeats something from the reply, such as a token.
+- `most`: ValueError if there are more exchanges. 10 messages with a depth of 3 are 1110.
+seconds, max_steps: as for `request`, for each message.
+
+## Exchanges
+
+The results of `Client.each_exchange`, as a tree.
+
+all: an `Exchange` for each message sent. What followed it comes right after it.
+
+`print` shows each message with its reply, indented under the one before it.
+
+**`extra_replies(reply, expected={})`**
+
+The exchanges in which one message got more replies than one: the server read a part of the message as messages of their
+own, such as the data of a command that it refused, or the rest of a request's body. Whoever writes those data then gives the
+server commands.
+
+    tree.extra_replies(rb"HTTP/1.1 [2-5]")        # HTTP
+    tree.extra_replies(rb"^\d{3} ", {"two": 2})     # SMTP, FTP
+
+- `reply`: a regular expression that occurs once in each reply. `^` matches at each line,
+    but a reply can also follow another without a line end, as after an HTTP body.
+- `expected`: how many replies are right, for messages that hold several.
+
+**`client_after(*path)`**
+
+The connection after these messages, in a copy of the world, to go on from there. They are sent again: the tree keeps no
+worlds, which would take megabytes each.
+
+## Exchange
+
+A message to the server, and what came back.
+
+path: the names of the messages sent on this connection, this one last.
+reply: the bytes that came back.
+ended: how the server ended the connection: "closed", "reset", or None if it is still open.
+unreached: why the server did not come to rest, in words, or None.
 
 ## Server
 

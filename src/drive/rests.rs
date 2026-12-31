@@ -2,7 +2,8 @@
 
 use super::Who;
 use crate::guest::{Request, Stop};
-use crate::os::{Body, Program, Thread};
+use crate::net::sockets::State;
+use crate::os::{Body, Program, Thing, Thread};
 use crate::world::{Step, World};
 
 /// What a thread of a JVM does, in the words of `Thread.State`.
@@ -254,7 +255,33 @@ impl World {
         for (who, on) in self.leaked_threads() {
             out += &format!("  {} is leaked: {on} is unreachable from any live thread\n", name(who));
         }
-        for s in self.socket_states().into_iter().filter(|s| !s.datagram && s.process.is_some()) {
+        let sockets = self.socket_states();
+        for s in &sockets {
+            let from = s.remote.map_or(String::new(), |r| format!(" (from {r})"));
+            let to = s.remote.map_or(String::new(), |r| format!(" to {r}"));
+            let reads = if s.state == State::Listening { "accept" } else { "read" };
+            let writes = if s.state == State::Connecting { "connect" } else { "write" };
+            for &who in &s.readers {
+                out += &format!("  {} blocked in {reads} on {}{from}\n", name(who), s.local);
+            }
+            for &who in &s.writers {
+                out += &format!("  {} blocked in {writes} on {}{to}\n", name(who), s.local);
+            }
+        }
+        for (m, machine) in (0..).zip(&self.machines) {
+            for (p, process) in (0..).zip(&machine.processes) {
+                for (&t, call) in &process.calls {
+                    let what = match machine.open.get(&call.open).map(|o| &o.thing) {
+                        Some(Thing::Watch(_) | Thing::Queue(_) | Thing::Port(_)) => "select",
+                        Some(Thing::Pipe { writes: true, .. }) => "write on a pipe",
+                        Some(Thing::Pipe { .. }) => "read on a pipe",
+                        _ => continue,
+                    };
+                    out += &format!("  {} blocked in {what}\n", name((m, p, t)));
+                }
+            }
+        }
+        for s in sockets.into_iter().filter(|s| !s.datagram && s.process.is_some()) {
             let remote = s.remote.map_or(String::new(), |r| format!(" (from {r})"));
             if s.unread > 0 {
                 let process = s.process.and_then(|p| self.machines[s.machine as usize].processes.get(p as usize));
