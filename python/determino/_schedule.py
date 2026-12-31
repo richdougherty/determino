@@ -97,8 +97,9 @@ class Schedule:
     """A thread order, recorded step by step while it steers the world, that can be exported to a JVM without determino.
 
     `Schedule(world, "ann", "bob", main="shop.Till")` holds the threads named ann and bob from their beginning until a step moves them. All
-    others run freely. `main` and `arguments` are what `World.java` was given. Each step runs in the world at once: `run_to`, `wait_for`, `run_until_blocked`, `finish`, and `release`. After `done()`, `to_jdi()` and `to_latches()` write the
-    order as Java code. `print(schedule)` shows the steps."""
+    others run freely. `main` and `arguments` are what `World.java` was given. Each step runs in the world at once: `run_to`, `wait_for`,
+    `run_until_blocked`, `run_to_end`, and `release`. After `complete()`, `to_jdi()` and `to_latches()` write the order as Java code.
+    `print(schedule)` shows the steps."""
 
     def __init__(self, world: World, *threads: str, main: str, arguments: Iterable[str] = (), max_steps: int = 100_000_000):
         """threads: the names of the threads that are held from their beginning. All others run freely until they are held. Two threads that
