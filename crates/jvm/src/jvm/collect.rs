@@ -226,13 +226,11 @@ impl Found<'_> {
         self.jvm.stub_targets().for_each(|v| self.mark(v, How::Jvm));
         for (n, t) in threads {
             // OpenJ9's interpreter knows what is read again as well as its compiled code does.
-            let dead: BTreeSet<u32> = match self.jvm.flavour {
-                Flavour::HotSpot => BTreeSet::new(),
-                Flavour::OpenJ9 => {
-                    let idle = t.idle(self.jvm).into_iter().filter(|i| i.safepoint.is_some());
-                    idle.map(|i| t.frames[i.frame as usize].base + i.local).collect()
-                }
+            let dead: Vec<DeadLocal> = match self.jvm.flavour {
+                Flavour::HotSpot => t.left_behind(self.jvm),
+                Flavour::OpenJ9 => t.idle(self.jvm).into_iter().filter(|i| i.safepoint.is_some()).collect(),
             };
+            let dead: BTreeSet<u32> = dead.iter().map(|i| t.frames[i.frame as usize].base + i.local).collect();
             for (i, v) in (0..).zip(t.slots.iter()).filter(|s| !dead.contains(&s.0)) {
                 self.mark(*v, How::Slot(*n, i));
             }
@@ -620,9 +618,29 @@ impl Jvm {
     }
 }
 
+impl Jvm {
+    /// Whether the local is one that C1 added to the method's own.
+    fn is_extra(&self, i: &DeadLocal) -> bool {
+        let quick = self.compiled.get(&i.method).filter(|c| c.is_quick);
+        quick.is_some_and(|c| i.local >= self.methods[c.of as usize].locals)
+    }
+}
+
 impl Thread {
     /// The locals that hold an object and that nothing reads any more.
     pub fn idle(&self, jvm: &Jvm) -> Vec<DeadLocal> {
+        self.unread(jvm).into_iter().filter(|i| !jvm.is_extra(i)).collect()
+    }
+
+    /// What C1's code has left where the locals of a method that it took in were. Its frame would be gone by now.
+    fn left_behind(&self, jvm: &Jvm) -> Vec<DeadLocal> {
+        if !self.frames.iter().any(|f| jvm.compiled.get(&f.method).is_some_and(|c| c.is_quick)) {
+            return vec![];
+        }
+        self.unread(jvm).into_iter().filter(|i| jvm.is_extra(i)).collect()
+    }
+
+    fn unread(&self, jvm: &Jvm) -> Vec<DeadLocal> {
         let mut out = vec![];
         for (i, f) in self.frames.iter().enumerate() {
             let m = &jvm.methods[f.method as usize];
@@ -651,7 +669,8 @@ impl Thread {
     pub fn collectible_locals(&self, jvm: &Jvm) -> Vec<DeadLocal> {
         let idle = self.idle(jvm);
         let place = |i: &DeadLocal| (self.frames[i.frame as usize].base + i.local) as usize;
-        let dead: BTreeSet<usize> = idle.iter().filter(|i| i.safepoint.is_some()).map(place).collect();
+        let left = self.left_behind(jvm);
+        let dead: BTreeSet<usize> = idle.iter().filter(|i| i.safepoint.is_some()).chain(&left).map(place).collect();
         let is_held = |object: u32| {
             let at = jvm.place_of_object(object);
             (0..).zip(self.slots.iter()).any(|(i, v)| Some(*v) == at && !dead.contains(&i))

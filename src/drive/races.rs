@@ -17,6 +17,7 @@
 
 use super::ledgers::Origin;
 use super::notes::{Few, Note, Shared};
+use super::shards::Shards;
 use super::Who;
 use crate::guest::Request;
 use crate::memory::{Order, Swaps};
@@ -139,7 +140,7 @@ pub struct Races {
     /// The same of a lock's state, by those that let go what they had to read: only one that takes it to write knows that.
     read: HashMap<At, Clock>,
     /// By the eight bytes that a value is in.
-    words: HashMap<At, Word>,
+    words: Shards<At, Word>,
     /// How many cells they have.
     cells: usize,
     shared: Shared,
@@ -384,7 +385,7 @@ impl Races {
             let is_before = clock.get(e.thread).is_some_and(|n| e.clock <= *n);
             !is_before && !e.initializes && (e.is_plain || a.is_plain)
         };
-        let word = self.words.entry((of, at / 8)).or_default();
+        let word = self.words.or_default((of, at / 8));
         if word.object != object {
             self.cells -= word.cells.len();
             *word = Word { object, cells: Few::None };
@@ -717,7 +718,6 @@ impl World {
         };
         let before = races.cells;
         races.words.retain(|(of, _), w| is_live(of, w.object));
-        races.words.shrink_to_fit();
         races.cells = races.words.values().map(|w| w.cells.len()).sum();
         let machines = &self.machines;
         let is_there = |(of, at): &At| {
@@ -792,9 +792,10 @@ impl Races {
             known.insert((of, places), None);
             return;
         }
-        // Whoever reads a volatile field as a plain one knows that; and a final one is seen as its constructor left it.
-        // The same place can use other fields, so nothing is kept of it.
-        if process.jvm().and_then(|j| j.typed(at)).is_none_or(|t| t.is_volatile || t.is_final) {
+        // Whoever reads a volatile field as a plain one knows that. A final one is seen as its constructor left it, unless the
+        // object was out before that was over. The same place can use other fields, so nothing is kept of it.
+        let is_out_early = || !first.stores || process.constructs(first.origin.who.2, at);
+        if process.jvm().and_then(|j| j.typed(at)).is_none_or(|t| t.is_volatile || t.is_final && !is_out_early()) {
             return;
         }
         known.insert((of, places), Some(all.len()));
@@ -824,6 +825,17 @@ impl Process {
     fn has_mutex(&self, t: u32, at: u64) -> bool {
         let owner = self.monitors.locks.get(&at).map(|l| l.0);
         owner.is_some_and(|o| o == self.owner(t))
+    }
+
+    /// Whether the thread is in a constructor of the object at this address.
+    fn constructs(&self, t: u32, at: u64) -> bool {
+        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return false };
+        let Some(jvm) = self.jvm() else { return false };
+        let object = jvm.number(at as i64);
+        b.frames.iter().any(|f| {
+            self.method_name(f.method).contains(".<init>(")
+                && b.slots.get(f.base as usize).is_some_and(|this| jvm.number(*this) == object)
+        })
     }
 
     fn method_name(&self, method: u32) -> &str {
@@ -973,7 +985,7 @@ mod tests {
         assert!(std::ptr::eq(&*first, &*later));
         assert_eq!((first.access().origin.step, later.access().origin.step), (1, 9));
         races.access((0, 0), 8, 64, 4, &first);
-        let word = &races.words[&((0, 0), 8)];
+        let word = races.words.get(&((0, 0), 8)).unwrap();
         assert!(matches!(&word.cells, Few::One(Cell { loads: Few::One(_), .. })));
         assert!(size_of::<Word>() <= 72 && super::super::lost_updates::VALUE <= 88);
     }

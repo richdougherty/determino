@@ -1,5 +1,15 @@
 # Changes
 
+## 0.104.0, 31 December 2026
+
+- `machine.compile_quickly` inlines [methods with branches and methods that can throw](docs/reference/emulated/compiler.md#the-quick-compiler-c1) too, as C1 does. They were calls, and a load after a call is always a new one; now `a = x; check(i); b = x` can give the old `x` twice.
+- Programs run faster with `memory="arm"`: a start that verifies a signed jar takes 21 seconds instead of 174. A thread that stored to one field again and again made each of its later loads slower.
+- In Java, [`world.tryRace(race, outcome)`](docs/guides/java.md) runs the other orders of the two accesses of a race or a lost update, and lists what the program came to in each, as `try_race` does in Python.
+- In JavaScript, [`thread.forceReturn(value)` and `thread.repeatCall()`](js/README.md) skip a call or make it twice, as in Python.
+- `until` and `hold_at` accept thread names and patterns: [`world.run(until={"pool-*": "Shop.pay"})`](docs/guides/tests.md) stops when a thread with such a name reaches the point, even if it started during the run.
+- Copies of a world share what the race detector has recorded, so sweeps and `try_race` on a world that looks for races need much less memory. For a program of 40 million steps, two copies took 1.7 GB more, and now next to nothing.
+- `world.races()` lists [final fields](docs/guides/tests.md#list-the-data-races-of-a-run) that another thread read before the object's constructor was over, for example because the constructor registered `this` as a listener. They were left out.
+
 ## 0.103.0, 31 December 2026
 
 - `each_delayed_hit(..., detach=True)` delays [only the call](docs/guides/tests.md#delay-each-hit-of-a-point) and lets the thread that makes it go on, so that one message is late and the sender's next ones overtake it. `thread.detach_call()` does it once.

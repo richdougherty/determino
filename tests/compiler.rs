@@ -1157,7 +1157,7 @@ fn c1_makes_one_of_two_loads_unless_something_stands_between() {
         compile_quickly(&mut w, &format!("{name}.b()I"), 0);
         (by_interpreter, outcomes(w))
     };
-    for name in ["Plain", "Between", "Statics", "Elements", "Handler"] {
+    for name in ["Plain", "Between", "Statics", "Elements", "Handler", "ByMethods"] {
         let (by_interpreter, by_c1) = given(name);
         assert!(by_interpreter.contains("0,1") && by_interpreter.contains("0,11"), "{name}: {by_interpreter:?}");
         assert_eq!(by_c1.iter().collect::<Vec<_>>(), ["0,0", "0,10", "0,101", "0,111"], "{name}");
@@ -1188,6 +1188,30 @@ fn a_loop_in_c1s_code_never_sees_another_value_than_the_one_loaded_ahead_of_it()
     }
 }
 
+/// What a small method throws in C1's code has the frames and the words that it has in the interpreter, wherever the call is.
+#[test]
+fn a_method_that_c1_took_in_throws_as_if_it_was_called() {
+    let name = "Joined$Throws";
+    let mut w = java(name, "plain");
+    while w.console(0).lines().count() < 15 {
+        w.must_step(step(MAIN)).unwrap();
+    }
+    let of = format!("{name}.does(I[ILShapes$Shape;)Ljava/lang/String;");
+    compile_quickly(&mut w, &of, 0);
+    let id = w.jvm(0, 0).unwrap().compiled_of(method(&w, &of)).next().unwrap().0;
+    // They are left only where all goes on in the method as it was.
+    let calls = |id: u32| {
+        w.jvm(0, 0).unwrap().disassemble(id).iter().filter(|i| i.contains("call") && i.contains(name)).count()
+    };
+    // And where a method calls itself for the second time.
+    assert_eq!(calls(id), calls(method(&w, &of)) + 2);
+    w.run_cooperative(u64::MAX).unwrap();
+    let said = w.console(0);
+    let lines: Vec<_> = said.lines().collect();
+    assert_eq!(lines[..15], lines[15..]);
+    assert!(lines[10].contains("element:") && lines[10].contains("twice:") && lines[10].contains("nested:"), "{said}");
+}
+
 /// The loads that are left are those that another object, a call, a monitor or a way round the store can stand behind.
 #[test]
 fn c1_forgets_what_was_stored_at_calls_monitors_and_other_ways() {
@@ -1213,8 +1237,10 @@ fn c1_forgets_what_was_stored_at_calls_monitors_and_other_ways() {
 /// All that has code by then, the JDK's too, and what they call is taken in where C1 does that.
 #[test]
 fn whole_programs_print_the_same_with_every_method_compiled_by_c1() {
-    for main in
-        std::env::var("GUESTS").as_deref().unwrap_or("Quick Given Library Elements Handles Reflects Walks").split(' ')
+    for main in std::env::var("GUESTS")
+        .as_deref()
+        .unwrap_or("Quick Given Library Elements Handles Reflects Walks LoaderLeaks")
+        .split(' ')
     {
         let mut w = java(main, "plain");
         let mut usual = w.clone();

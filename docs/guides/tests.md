@@ -95,6 +95,7 @@ You can also steer multiple threads with `world.run`:
 - `world.run(until=...)` stops when any thread reaches the given point.
 - `world.run(hold=["worker", "time"])` holds the live thread of that name, and time. A name that no live thread has is an error that lists the names.
 - `world.run(hold=["pool-*"])` holds every thread whose name matches the pattern, including threads that start during the run, such as the workers of a thread pool.
+- `world.run(until={"pool-*": "Shop.pay"})` stops when a thread with such a name reaches the point; other threads pass it. A name without a pattern can also belong to a thread that has not started yet. `hold_at` takes names in the same way.
 - `world.run(until=..., next_hit=True)` lets a thread already at the point pass it, and stops the next time a thread reaches the point. Without `next_hit`, such a run ends immediately after 0 steps.
 
 ### Hold each thread at a point
@@ -193,6 +194,8 @@ Two threads that hold a `ReadWriteLock` or a `StampedLock` for reading can hold 
 In a large program, name the package under test: `world.detect_races(package="org.example.cache")`. The world then notes only accesses by the methods of that package and accesses to its objects, but all locks and volatile accesses still order the threads. Without `package`, it keeps a note of some 300 bytes for each field and array element that the program has touched and can still reach, which can take several gigabytes for a server.
 
 `world.races_report("org.example")` prints the races and the [updates that can be lost](#list-the-updates-that-can-be-lost) of a package, with one line for each field and pair of places and the most frequent last. If an exception ended a thread, the last lines say so: a program that stopped early has few races to show. `races` and `lost_updates` accept `package=` too.
+
+A `final` field is listed only if its object was visible to another thread too early: the thread read the field before the constructor stored it, or while the constructor was still running. This happens when a constructor registers `this` as a listener or starts a thread. Java then does not promise that the thread sees the field's value. If the constructor had finished before the read, the pair is left out, even if `this` was visible before. To test a constructor, run until the call that makes `this` visible has returned, and hold that thread while the others run.
 
 A race is not always a fault, and a program without data races can still have the wrong order. For example, a check and an update in two `synchronized` blocks do not race. To see what a race can lead to, hold one thread at `race.first` and run the other. Intentional races within the JDK's own concurrent classes are left out.
 

@@ -49,6 +49,8 @@ import nz.rd.determino.world.ScriptedProcess;
 import nz.rd.determino.world.SocketState;
 import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
+import nz.rd.determino.world.TriedOrder;
+import nz.rd.determino.world.TriedRace;
 import nz.rd.determino.world.Waits;
 import nz.rd.determino.world.World;
 import nz.rd.determino.world.ScriptedProcess.Act;
@@ -891,6 +893,90 @@ public class WorldTest {
             same(List.of("Races.plain"), own.stream().map(Race::name).distinct().toList());
             same(Set.of("main", "other"), Set.of(own.get(0).first().threadName(), own.get(0).second().threadName()));
             same(Set.of(Race.Op.LOAD, Race.Op.STORE), Set.of(own.get(0).first().op(), own.get(0).second().op()));
+        }
+    }
+
+    private static String said(World w) {
+        w.run().go();
+        return String.join(" ", w.machines().get(0).console().split("\\s+"));
+    }
+
+    /** A world that ran with its history, looking for races. */
+    private static void watched(World w) {
+        w.recordHistory(true);
+        w.detectRaces(true);
+        w.run().go();
+    }
+
+    static void aRaceIsTriedInItsOtherOrders() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Tills").start();
+            watched(w);
+            String printed = w.machines().get(0).console();
+            Function<String, Race> race = name -> w.races().stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow();
+            TriedRace<String> turned = w.tryRace(race.apply("Tills.name"), WorldTest::said);
+            same(Set.of("no name 8"), turned.different().stream().map(TriedOrder::outcome).collect(Collectors.toSet()));
+            TriedRace<String> harmless = w.tryRace(race.apply("Tills.statistics"), WorldTest::said);
+            same(3, harmless.runs().size());
+            same(List.of(), harmless.different());
+            same(List.of(), harmless.runs().stream().flatMap(r -> r.unreached().stream()).toList());
+            same(printed, w.machines().get(0).console());
+        }
+    }
+
+    static void aLostUpdateIsTried() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Tills").start();
+            watched(w);
+            LostUpdate update = w.lostUpdates().stream().filter(u -> u.name().equals("Tills.left")).findFirst().orElseThrow();
+            TriedRace<String> tried = w.tryRace(update, WorldTest::said);
+            same("4 8", tried.baseline());
+            same(2, tried.different().size());
+            same(true, tried.runs().stream().allMatch(r -> r.outcome().endsWith("9")));
+            same(true, tried.toString().contains("held between its load at Tills.left:"));
+            TriedRace<String> thrown = w.tryRace(update, copy -> {
+                if (!said(copy).endsWith("8")) {
+                    throw new AssertionError("a sale is lost");
+                }
+                return "";
+            });
+            same(2L, thrown.different().stream().filter(r -> r.error() instanceof AssertionError).count());
+        }
+    }
+
+    static void anOrderThatIsNotReachedSaysWhy() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Tills").start();
+            w.detectRaces(true);
+            w.run().go();
+            Race race = w.races().stream().filter(r -> r.name().equals("Tills.name")).findFirst().orElseThrow();
+            TriedRace<String> tried = w.tryRace(race, WorldTest::said);
+            same(List.of(), tried.different());
+            same(true, tried.runs().get(0).unreached().orElseThrow().contains("take a copy before the run that you watch"));
+        }
+    }
+
+    static void anArmProcessorDefersTheStoreOfARace() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Announces").memory("arm").start();
+            watched(w);
+            Race race = w.races().stream().filter(r -> r.name().startsWith("Announces") && r.name().endsWith(".size")).findFirst()
+                    .orElseThrow();
+            same(List.of("box 0"), w.tryRace(race, WorldTest::said).runs().stream().filter(r -> r.place().startsWith("defers"))
+                    .map(TriedOrder::outcome).toList());
+        }
+    }
+
+    static void anArmProcessorLoadsAnOlderValueInARace() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Stale").memory("arm").start();
+            w.recordHistory(true);
+            w.detectRaces("Stale");
+            w.run().hold("looks*").go();
+            w.run().go();
+            Race race = w.races().stream().filter(r -> r.name().equals("Stale.value")).findFirst().orElseThrow();
+            same(Set.of("value 0"), w.tryRace(race, WorldTest::said).runs().stream().filter(r -> r.place().contains("stale value"))
+                    .map(TriedOrder::outcome).collect(Collectors.toSet()));
         }
     }
 

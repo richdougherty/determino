@@ -7,8 +7,8 @@
 
 use super::notes::{Few, Note};
 use super::races::{Access, At, Clock};
+use super::shards::Shards;
 use crate::world::World;
-use std::collections::BTreeMap;
 
 /// Two accesses of one thread, and a store of another that can come between them.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -42,7 +42,7 @@ struct Value {
 pub(super) const VALUE: usize = size_of::<Value>();
 
 #[derive(Clone, Debug, Default)]
-pub struct Updates(BTreeMap<(At, u8), Value>);
+pub struct Updates(Shards<(At, u8), Value>);
 
 fn by(a: &Access) -> By {
     (a.thread, a.origin.place)
@@ -59,7 +59,7 @@ impl Updates {
         if a.is_plain && a.held.is_empty() || a.initializes {
             return;
         }
-        let value = self.0.entry((at, size)).or_default();
+        let value = self.0.or_default((at, size));
         if value.object != object {
             *value = Value { object, ..Default::default() };
         }
@@ -106,7 +106,7 @@ impl World {
     pub fn lost_updates(&self) -> Vec<LostUpdate> {
         let Some(races) = &self.outside.races else { return vec![] };
         let mut found: Vec<LostUpdate> = vec![];
-        for ((at, _), value) in &races.updates.0 {
+        for ((at, _), value) in races.updates.0.in_order() {
             let Some(process) = self.process_of(at.0) else { continue };
             // The JDK's own classes know what they do; what the program does with an atomic value is its own.
             let quiet = |a: &Access| {

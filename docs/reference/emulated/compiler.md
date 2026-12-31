@@ -124,9 +124,11 @@ A real JVM runs C1's code first until C2's code takes its place. `machine.compil
 - Two loads of the same field, static field or array element become one: the second gets the value of the first. Other loads, branches, new objects, casts, and stores to other fields between them do not prevent this, and the first can come before a `try` and the second in its handler. A volatile access, a monitor, a call, or a store to the same field prevents it, and so does a store to any array of the same kind. Thus `a = x; b = y; c = x` can give the new `y` and then the old `x`, which Java allows.
 - A loop keeps a value that was loaded ahead of it, so `a = x; while (x == a) {}` may run forever. Without the load ahead of the loop, each iteration loads again. In a loop of more than 8 basic blocks, each iteration always loads again.
 - Small methods are inlined without ending tracking: up to 35 bytes, up to 9 deep, straight-line without branches or loops, and without anything that can throw. A virtual method is inlined with a check if only one target method is possible.
+- Methods with branches or loops, methods that can throw, and methods that call others are inlined as well, and a method once within itself. The size limit is 35 bytes in the compiled method and a tenth lower at each level below it; methods of the JDK with `@ForceInline` have none. Equal loads become one across such a method, or with one inside it, where a call would prevent it. Synchronized methods, methods with a `try`, and constructors of exceptions remain calls.
+- If inlined code throws, the interpreter goes on from there, with a frame for each method, so the stack trace is the usual one.
 - Its barriers are the same as the interpreter's.
 
-Our model cannot reproduce two things here: C1 also inlines methods with branches and methods that can throw, and where it is the only compiler (`-XX:TieredStopAtLevel=1`), it moves plain loads out of loops.
+Our model cannot reproduce three things here: C1 also inlines synchronized methods and methods with a `try`; what a method has stored itself is tracked only up to an inlined method with branches or one that can throw, and C1 can track it further; and where C1 is the only compiler (`-XX:TieredStopAtLevel=1`), it moves plain loads out of loops.
 
 How it was checked: test programs with all executed methods compiled, including JDK methods, print the same output.
 

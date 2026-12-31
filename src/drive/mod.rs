@@ -25,6 +25,7 @@ mod races;
 mod rests;
 mod run;
 mod setup;
+mod shards;
 mod show;
 mod sockets;
 mod spins;

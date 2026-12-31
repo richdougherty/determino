@@ -366,7 +366,8 @@ class World(Renamed):
             when: Optional[Callable[[Thread], object]] = None) -> Ended:
         """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
-        until: a point, several points, or a dict mapping threads to their points.
+        until: a point, several points, or a dict mapping threads to their points. A thread is given as in `hold`, so by its name,
+            or by a pattern for all whose names match, and it can be one that starts later: `until={"pool-*": "Shop.pay"}`.
         hold: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
             can be given by its name, and a single one needs no list around it. A pattern such as `"pool-*"` holds every
             thread whose name matches, including threads that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
@@ -394,8 +395,15 @@ class World(Renamed):
                 world.run(until="Shop.record", when=lambda thread: thread.evaluate("customer").startswith("ann"))
 
             `Thread.evaluate` raises `ValueError` where an expression can't be worked out; that is yours to catch."""
-        return self._run_to(points_by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos,
-                            past=self.threads if next_hit else (), hold_at=points_by_thread(hold_at), when=when)
+        return self._run_to(self._by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos,
+                            past=self.threads if next_hit else (), hold_at=self._by_thread(hold_at), when=when)
+
+    def _by_thread(self, until: object) -> list[tuple[Union[list[tuple[int, int, int]], str], Point]]:
+        """As `points_by_thread`, with each name replaced by the live threads that have it. A pattern stays, and the name of a
+        thread that doesn't live yet."""
+        def live(name: str) -> Union[list[tuple[int, int, int]], str]:
+            return [] if is_pattern(name) else [t.who for t in self.threads if t.name == name]
+        return [(live(t) or t if isinstance(t, str) else t, p) for t, p in points_by_thread(until)]
 
     def run_to(self, until: object, **options: Any) -> Thread:
         """Runs as `run` does, with the same options, and returns the thread that reached one of the points. If none does, it
@@ -406,14 +414,20 @@ class World(Renamed):
             raise NotReached(f"no thread reached {wanted}: {ended}\n{self.where()}")
         return ended.thread
 
-    def _run_to(self, points: list[tuple[list[tuple[int, int, int]], Point]], hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
+    def _run_to(self, points: list[tuple[Union[list[tuple[int, int, int]], str], Point]], hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
                 *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, chaos: Optional[int] = None,
-                past: Iterable[Thread] = (), hold_at: list[tuple[list[tuple[int, int, int]], Point]] = [],
+                past: Iterable[Thread] = (), hold_at: list[tuple[Union[list[tuple[int, int, int]], str], Point]] = [],
                 when: Optional[Callable[[Thread], object]] = None) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
         count until it has left it."""
         # A point of `until` comes first where a thread stands at one of each.
         asked, points = points, [*points, *hold_at]
+
+        def is_for(who: tuple[int, int, int], n: int) -> bool:
+            threads = points[n][0]
+            if isinstance(threads, str):
+                return fnmatch.fnmatchcase(self._native.thread_name(who) or "", threads)
+            return not threads or who in threads
         stopped: list[Thread] = []
         hold = self._held(hold)
         named = [h for h in hold if isinstance(h, str) and is_pattern(h)]
@@ -427,7 +441,7 @@ class World(Renamed):
         while True:
             left = 0.0 if "time" in parts else None if seconds is None else max(seconds - gone, 0.0)
             reason, who, reached, more, by_thread, went, diagnostics, calls = self._native.run(
-                held, named, alone, [(threads, p.words) for threads, p in points], turn, max(max_steps - steps, 0), left,
+                held, named, alone, [([] if isinstance(threads, str) else threads, p.words) for threads, p in points], turn, max(max_steps - steps, 0), left,
                 "network" not in parts, "disk" not in parts, chaos, past, self._profile._native if self._profile else None,
                 self._file_watch.fails if self._file_watch else None)
             if self._file_watch:
@@ -438,8 +452,11 @@ class World(Renamed):
             # Those that took steps have left where they stood.
             went = {t for t, _ in by_thread}
             past = [who for who in past if who not in went]
+            # The backend knows no names: the thread may stand at another entry's point as well, or at none that is for it.
+            if reason == "reached" and not is_for(who, reached):
+                reached = next((n for n, (_, p) in enumerate(points) if is_for(who, n) and Thread(self, who).is_at(p)), None)
             # A point that `when` says no to is none: the thread goes past it.
-            if reason == "reached" and when is not None and not when(Thread(self, who)):
+            if reason == "reached" and (reached is None or when is not None and not when(Thread(self, who))):
                 past.append(who)
                 if steps < max_steps:
                     continue
@@ -601,7 +618,10 @@ class World(Renamed):
         self._require_no_script()
         self._require_history()
         until = points[0] if len(points) == 1 else points
-        found = self._native.goes_to([(threads, p.words) for threads, p in points_by_thread(until)], forward)
+        points_of = self._by_thread(until)
+        for name in (t for t, _ in points_of if isinstance(t, str)):
+            raise ValueError(f"{name}: expected the name of a live thread")
+        found = self._native.goes_to([(threads, p.words) for threads, p in points_of], forward)
         return Thread(self, found[0]) if found else None
 
     def undo(self) -> bool:
@@ -873,6 +893,8 @@ class World(Renamed):
         Monitors, volatile accesses, `VarHandle` modes, compare-and-swaps, and `Thread.start` order accesses. It does not matter
         which of the two came first in this run, but only accesses that the run made are compared, so another schedule can
         show other races. Each pair of places in the code is listed once: `print(*world.races(), sep="\\n")`.
+
+        A final field is listed only if the other thread read it before its object's constructor was over.
 
         Left out: races that lie within `java.lang`, `java.util.concurrent`, and the JDK's internal classes on both sides, which
         are benign by design, such as the hash that `String` caches. A read that is checked afterwards, as an optimistic read of a

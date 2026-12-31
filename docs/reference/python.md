@@ -175,7 +175,8 @@ Live threads across all machines.
 
 Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
 
-- `until`: a point, several points, or a dict mapping threads to their points.
+- `until`: a point, several points, or a dict mapping threads to their points. A thread is given as in `hold`, so by its name,
+    or by a pattern for all whose names match, and it can be one that starts later: `until={"pool-*": "Shop.pay"}`.
 - `hold`: what stands still: threads (with their unflushed stores) and any of "disk", "network", or "time". A thread
     can be given by its name, and a single one needs no list around it. A pattern such as `"pool-*"` holds every
     thread whose name matches, including threads that start during the run, such as the workers of a thread pool: `*` stands for any characters, `?` for one,
@@ -474,6 +475,8 @@ threads, at least one of them a store and at least one of them plain, that the J
 Monitors, volatile accesses, `VarHandle` modes, compare-and-swaps, and `Thread.start` order accesses. It does not matter
 which of the two came first in this run, but only accesses that the run made are compared, so another schedule can
 show other races. Each pair of places in the code is listed once: `print(*world.races(), sep="\n")`.
+
+A final field is listed only if the other thread read it before its object's constructor was over.
 
 Left out: races that lie within `java.lang`, `java.util.concurrent`, and the JDK's internal classes on both sides, which
 are benign by design, such as the hash that `String` caches. A read that is checked afterwards, as an optimistic read of a

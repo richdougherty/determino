@@ -86,6 +86,33 @@ class Ends(unittest.TestCase):
         self.assertEqual(w.run(until={other: "Till.pay"}).steps, 0)
         self.assertEqual(w.run(until={other: "Till.pay"}, next_hit=True).reason, "idle")
 
+    def test_points_are_given_to_threads_by_name_or_pattern_and_to_those_that_start_later(self):
+        # Both threads come to this lock, `left-first` first; neither lives when the run begins.
+        both = "CountDownLatch.countDown", "CountDownLatch.await"
+        w, jvm = world("Embrace")
+        for until, name in (({"right-first": both}, "right-first"), ({"left*": both}, "left-first"),
+                            # The same point for two: each stops at its own entry.
+                            ({"nobody": both, "right-*": both}, "right-first")):
+            w2 = w.copy()
+            ended = w2.run(until=until)
+            self.assertEqual((ended.reason, ended.thread and ended.thread.name), ("reached", name), ended)
+            # Now it lives, and the name is that thread's.
+            self.assertEqual(w2.run(until=until).steps, 0)
+        # The thread stands at a point that is for others, and at another one, which is for it.
+        w2 = w.copy()
+        line = w2.run_to({"left-*": "CountDownLatch.await"}).calls[0].line
+        ended = w.copy().run(until={"nobody*": "CountDownLatch.await", "left-*": f"CountDownLatch.await:{line}"})
+        self.assertEqual((ended.reason, ended.thread and ended.thread.name), ("reached", "left-first"), ended)
+        held = w.copy().run(hold_at={"left-first": "CountDownLatch.await"})
+        self.assertEqual([t.name for t in held.held], ["left-first"])
+        ended = w.copy().run(until={"middle-*": both})
+        self.assertEqual((ended.reason, ended.diagnostics), ("idle", ["no live thread is named middle-*"]))
+        with_history = w.copy()
+        with_history.history = True
+        with_history.run()
+        with self.assertRaisesRegex(ValueError, "middle: expected the name of a live thread"):
+            with_history.reverse_continue({"middle": "CountDownLatch.await"})
+
     def test_a_run_that_comes_to_no_point_says_which_name_nothing_has(self):
         w = determino.World()
         jvm = w.java(str(DEBUGGED / "files"), "shop.Till")

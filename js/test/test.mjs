@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
 fs.rmSync(out, { recursive: true });
@@ -367,6 +367,32 @@ test("an exception thrown where a thread stands", () => {
   const { world } = start("Forgotten");
   world.run();
   assert.throws(() => world.threads.find((t) => t.name === "main").throwException("java.lang.Error"), /cannot throw java\.lang\.Error here/);
+});
+
+test("a method returns at once, or is called twice", () => {
+  const after = (point, does) => {
+    const { world, machine } = start("Letters");
+    world.history = true;
+    does(world.run({ until: point }).thread);
+    world.run();
+    const said = machine.console.trim();
+    world.reverseSteps(world.steps);
+    assert.equal(world.machines[0].console, "");
+    world.replaySteps(1_000_000_000);
+    assert.equal(world.machines[0].console.trim(), said);
+    return said;
+  };
+  const plain = "sum 111, 0 lost, weight 1.5, stamp 12 at 7";
+  assert.equal(after("Letters.send", (t) => t.forceReturn()), "sum 110, 1 lost, weight 1.5, stamp 12 at 7");
+  assert.equal(after("Letters.send", (t) => t.forceReturn(true)), "sum 110, 0 lost, weight 1.5, stamp 12 at 7");
+  assert.equal(after("Letters.title", (t) => t.forceReturn("total")), plain.replace("sum", "total"));
+  assert.equal(after("Letters.title", (t) => t.forceReturn(null)), plain.replace("sum", "null"));
+  assert.equal(after("Letters.stamp", (t) => t.forceReturn(1n << 40n)), `sum 111, 0 lost, weight 1.5, stamp ${1n << 40n} at 0`);
+  assert.equal(after("Letters.read", (t) => t.repeatCall()), plain.replace("111", "112"));
+  const { world } = start("Letters");
+  const { thread } = world.run({ until: "Letters.read" });
+  assert.throws(() => thread.forceReturn(3), /Letters\.read returns nothing/);
+  assert.throws(() => thread.until("store Letters.sum").repeatCall(), /not at the beginning of a method/);
 });
 
 test("monitors, heap and clock as data", () => {

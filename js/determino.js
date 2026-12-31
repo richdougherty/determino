@@ -817,6 +817,25 @@ export class Thread {
     return this;
   }
 
+  /**
+   * Returns from the method that it is in, without the rest of it: at the start of a method, the call does nothing. `value` is a number,
+   * a BigInt, a boolean, a text or null; without one it is null, 0 or false. The lock of a `synchronized` method is released, or not
+   * taken; `finally` blocks don't run, and it can't return from within a `synchronized` block.
+   */
+  forceReturn(value) {
+    this.world.native.forceReturn(this.id, value);
+    return this;
+  }
+
+  /**
+   * At the start of a method: makes this call twice, with the same arguments, and goes on with what the second returns. If the first
+   * throws, there is no second. Not for constructors.
+   */
+  repeatCall() {
+    this.world.native.repeatCall(this.id);
+    return this;
+  }
+
   /** It alone, until it stands at one of the points. */
   until(points, { nextHit = false, maxSteps = 10_000_000 } = {}) {
     const ended = this.world.run({ until: points, only: [this], nextHit, maxSteps, seconds: 0 });
