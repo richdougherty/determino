@@ -1,5 +1,17 @@
 # Changes
 
+## 0.110.0, 31 December 2026
+
+- **RISC-V:** `memory="riscv"` is a [64-bit RISC-V processor](docs/reference/emulated/memory.md#riscv) with HotSpot's instructions of JDK 21 and 25; `riscv-interpreted` and `riscv-mixed` work as for `arm`. OpenJ9 is not modelled there and stops with an error. The quirk [`riscv-full-fence`](docs/reference/emulated/quirks.md) is off unless switched on.
+- The options `--enable-native-access` and, from JDK 24 on, `--illegal-native-access` work as for the `java` command.
+- The built-in part of the C library has `posix_madvise` and `getpagesize`, which Lucene calls. A program with Lucene 10 stopped at the first.
+- **Fixed:** on a Semeru with a heap limit, such as `-Xmx256m`, references reach their queues, and finalizers and `Cleaner`s run. They never did.
+- **Fixed:** `Class.accessFlags` works on JDK 25, and has the right flags for `int` and its like, and `SUPER` on a Semeru.
+- **Fixed:** `Package.getPackages` works.
+- On a Semeru, a thread that waits to enter a synchronized method has that monitor in `ThreadInfo.getLockedMonitors`, as OpenJ9 lists it.
+- The errors for a class that is defined twice, a hidden class within another, and an array beyond the JVM's limit have the words of the chosen JVM.
+- **Fixed:** with `memory="arm"`, a thread could stop for good after two loads of one field, if the first got the address from a newer load and the second had taken an older value. The second load now cannot take that value.
+
 ## 0.109.0, 31 December 2026
 
 - `machine.limit_disk_bandwidth(bytes_per_second)` (`limitDiskBandwidth` in Java) [limits how fast the drive writes](docs/reference/emulated/files.md#time-on-the-disk): `FileChannel.force` takes longer the more data waits, and a small one waits for a large one before it.

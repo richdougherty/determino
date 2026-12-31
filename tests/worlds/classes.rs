@@ -384,6 +384,22 @@ fn the_verifier_names_the_first_thing_that_is_wrong_as_a_real_jvm_does() {
     on_25("TooFew", include_str!("../guests/TooFew.expected"));
 }
 
+#[test]
+fn each_kind_of_class_has_a_real_jvms_flags_and_what_cant_be_made_its_words() {
+    let mut w = java("Kinds", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Kinds.expected"));
+    on_25("Kinds", include_str!("../guests/Kinds.expected"));
+}
+
+#[test]
+fn a_monitor_that_a_thread_waits_to_enter_isnt_listed_and_the_boot_packages_are_there() {
+    let mut w = java("Entering", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Entering.expected"));
+    on_25("Entering", include_str!("../guests/Entering.expected"));
+}
+
 /// `-XX:-BytecodeVerificationRemote`: a class is loaded only when an instruction needs it.
 #[test]
 fn an_option_switches_verification_off() {

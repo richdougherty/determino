@@ -133,7 +133,7 @@ impl Jvm {
             return Stacks { size: K * K, least: 0, kept: 328, each, page: 4 * K };
         }
         let (size, least, kept, each, page) = match (self.system, &*self.architecture) {
-            // Simple: other processors of 32 bits as ARM's, and POWER as the 64 bits of ARM.
+            // Simple: other processors of 32 bits as ARM's, and POWER and RISC-V as the 64 bits of ARM.
             _ if self.width == Width::Bits32 => (320 * K, 64 * K, 32 * K + 5664, of(44, 4, 4, 8), 4 * K),
             (System::Windows, "aarch64") => (K * K, 136 * K, 96 * K + 7808, arm, 4 * K),
             (System::Windows, _) => (K * K, 88 * K, 48 * K + 6112, intel, 4 * K),

@@ -7,7 +7,7 @@ use crate::jvm::loaders::plain;
 use crate::jvm::modules::Told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
-use crate::jvm::{About, Do, Element, If, Ins, Jvm, Ref, Thread, Trouble, Ty};
+use crate::jvm::{About, Collects, Do, Element, If, Ins, Jvm, Ref, Thread, Trouble, Ty};
 use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -105,6 +105,8 @@ pub enum Asks {
     IsFinalizer,
     Busy(bool),
     IsBusy,
+    /// Whether the JVM collects when its heap is full, and not only when it is asked to.
+    Collects,
     /// Whether the JVM measures how long its threads wait.
     TimesWaits,
     /// A pool's number, and here whether it is after a collection: its limit, whether that is passed, how many times it was,
@@ -135,6 +137,7 @@ impl Thread {
                 self.slots.push((t == jvm.finalizing.thread) as i64);
             }
             Asks::Busy(is) => jvm.finalizing.is_busy = is,
+            Asks::Collects => self.slots.push((jvm.collects == Collects::Always) as i64),
             Asks::IsBusy => self.slots.push(jvm.finalizing.is_busy as i64),
             Asks::TimesWaits => self.slots.push(jvm.times_waits as i64),
             Asks::Limit(after) => {
@@ -275,7 +278,7 @@ impl Jvm {
         Call(self.made("the JVM's thread for finalizers", 0, 5, code))
     }
 
-    /// That thread begins with the first collection.
+    /// Starts that thread.
     pub(crate) fn starts_finalizer(&mut self) -> Ins {
         let name = "the JVM's start of its thread for finalizers";
         if let Some(m) = self.method_names.get(name) {
@@ -385,6 +388,8 @@ impl Jvm {
         code.extend([Local(0), Const(1), self.put(THREAD, "started", "Z")]);
         code.extend(self.prepares_errors());
         code.push(self.refer(call(STATICALLY, INTERNALS, "completeInitialization()V")));
+        // Its library doesn't start that thread. With collections only when they are asked for, the first does.
+        code.extend([Semeru(Asks::Collects), If(self::If::Eq, code.len() as u32 + 3), self.starts_finalizer()]);
         code.extend([self.refer(Ref::Mirror("java/lang/invoke/MethodHandleNatives".into())), InitClass]);
         code.extend([self.field_of(0xb2, THREAD, "mainGroup", OF_GROUP), Dup(1, 0), SetLocal(1), SetLocal(2)]);
         code.extend([Const(0), SetLocal(3)]);
@@ -688,7 +693,10 @@ impl Jvm {
                 vec![Local(0), old, ReturnValue]
             }
             "getStackClass" => vec![Local(0), CallerAt, ReturnValue],
-            "getModifiersImpl" => vec![Local(0), Modifiers, ReturnValue],
+            // With the flag SUPER, which only `accessFlags` tells.
+            "getModifiersImpl" => {
+                vec![Local(0), Modifiers, Local(0), AboutClass(About::Super), Do(Ty::Int, self::Do::Or), ReturnValue]
+            }
             "getNestHostImpl" => vec![Local(0), HostOf, ReturnValue],
             "getNestMembersImpl" => vec![Local(0), HostOf, AboutClass(About::Nest), ReturnValue],
             "arrayTypeImpl" => vec![Local(0), Const(0), ArrayOfClass, ClassOf, ReturnValue],

@@ -1,0 +1,8 @@
+waits WAITING by null:
+told BLOCKED by main:
+block BLOCKED by main:
+nested BLOCKED by main: java.lang.Object/1/nested java.lang.Object/1/nested
+inst BLOCKED by main:
+stat BLOCKED by main:
+instThenBlock BLOCKED by main: Entering/1/instThenBlock
+true

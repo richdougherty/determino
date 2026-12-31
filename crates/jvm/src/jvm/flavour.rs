@@ -47,6 +47,11 @@ impl Flavour {
         self == HotSpot
     }
 
+    /// Whether the monitor of a synchronized method that a thread waits to enter is told among those it has.
+    pub fn tells_what_it_enters(self) -> bool {
+        self == OpenJ9
+    }
+
     /// Whether who waits for a thread of a deadlock is always among the deadlocked: in HotSpot it hangs on the order.
     pub fn tells_who_waits_for_a_circle(self) -> bool {
         self == OpenJ9

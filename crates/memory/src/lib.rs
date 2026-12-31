@@ -298,11 +298,12 @@ impl Memory {
     }
 
     pub fn arm_with(runs: Runs, cpu: Cpu) -> Memory {
+        let arm = if cpu == Cpu::RiscV { Arm::riscv() } else { Arm::default() };
         Memory {
             space: Space::default(),
             backend: Backend::Arm {
-                arm: Arm::default(),
-                code: Codes { all: Code { runs, jdk: 21, cpu, bare: false, openj9: false }, by_thread: None },
+                arm,
+                code: Codes { all: Code { runs, jdk: 21, cpu, ..Code::default() }, by_thread: None },
             },
             aside: None,
             streams: BTreeSet::new(),
@@ -347,6 +348,17 @@ impl Memory {
         self.aside.is_some()
     }
 
+    pub fn is_riscv(&self) -> bool {
+        matches!(self.own(), Backend::Arm { arm, .. } if arm.is_riscv())
+    }
+
+    /// Whether C2's full fence on RISC-V orders stores before loads and nothing else.
+    pub fn set_weak_fence(&mut self, weak: bool) {
+        if let (true, Backend::Arm { code, .. }) = (self.is_riscv(), self.own_mut()) {
+            code.all.weak_fence = weak;
+        }
+    }
+
     /// What a JVM of this version makes for the processor.
     pub fn for_jdk(&mut self, version: u32) {
         if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
@@ -365,7 +377,7 @@ impl Memory {
     /// The JVM is one for 32 bits: on ARM that is another port of HotSpot, with other barriers. No for a processor that
     /// has none.
     pub fn enable_32_bits(&mut self) -> bool {
-        if self.is_s390x() {
+        if self.is_s390x() || self.is_riscv() {
             return false;
         }
         self.space.has_32_bits();
@@ -417,9 +429,10 @@ impl Memory {
     }
 
     /// Whether OpenJ9's instructions for the processor are here, where they differ from JVM to JVM: not for one of 32
-    /// bits.
+    /// bits, nor for RISC-V.
     pub fn has_openj9s_instructions(&self) -> bool {
-        !matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
+        !self.is_riscv()
+            && !matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
     }
 
     /// The JVM that makes the code for the processor is OpenJ9, or HotSpot again.
@@ -467,6 +480,7 @@ impl Memory {
     /// Of the machine that it is in, by the name that Java has for it.
     pub fn architecture(&self, width: Width) -> &'static str {
         match (self.own(), width) {
+            (Backend::Arm { arm, .. }, _) if arm.is_riscv() => "riscv64",
             (Backend::Arm { .. }, Width::Bits64) => "aarch64",
             (Backend::Arm { .. }, Width::Bits32) => "arm",
             _ if self.is_of_32_bits() => "arm",
@@ -485,6 +499,7 @@ impl Memory {
             Backend::StoreBuffers(_) => "x86",
             Backend::Views(v) if v.jam => "jam",
             Backend::Views(_) => "views",
+            Backend::Arm { arm, .. } if arm.is_riscv() => "riscv",
             Backend::Arm { .. } => "arm",
             Backend::Power { .. } if self.is_of_32_bits() => "armv7",
             Backend::Power { .. } => "power",
@@ -513,7 +528,7 @@ impl Memory {
                 let cpu = match cpu {
                     "power" | "armv7" => {
                         let cpu = if cpu == "armv7" { Cpu::Narrow } else { Cpu::default() };
-                        let all = Code { runs, jdk: 21, cpu, bare: false, openj9: false };
+                        let all = Code { runs, jdk: 21, cpu, ..Code::default() };
                         let code = Codes { all, by_thread: mixed.map(|_| vec![]) };
                         let power = if cpu == Cpu::Narrow { Power::of_armv7() } else { Power::default() };
                         let backend = Backend::Power { power, code };
@@ -527,6 +542,7 @@ impl Memory {
                     "arm" => Cpu::Atomics,
                     "arm-8.0" => Cpu::Pairs,
                     "arm-neoverse" => Cpu::Neoverse,
+                    "riscv" => Cpu::RiscV,
                     _ => return None,
                 };
                 let mut memory = Memory::arm_with(runs, cpu);
@@ -854,7 +870,10 @@ impl Memory {
             return self.settles();
         }
         match kind {
-            Fences::Full => self.fence(thread),
+            Fences::Full => match &mut self.backend {
+                Backend::Arm { arm, code } => arm.barrier(thread, code.of(thread).full_fence()),
+                _ => self.fence(thread),
+            },
             Fences::Loads => self.load_fence(thread),
             Fences::Stores(stays) => self.store_fence(thread, stays),
         }
@@ -1134,7 +1153,7 @@ impl Memory {
             };
         }
         let Backend::Arm { arm, code } = &self.backend else { return false };
-        let all_waits = |b: Option<Barrier>| b.is_some_and(|b| b != Barrier::Stores);
+        let all_waits = |b: Option<Barrier>| b.is_some_and(Barrier::holds_all);
         if loads {
             let made = code.of(thread).load(order);
             made.how == Loads::Plain && !all_waits(made.after) && arm.can_leave_open(thread)
@@ -1176,6 +1195,7 @@ impl Memory {
         let made = code.of(thread).store(order);
         made.before.iter().for_each(|b| arm.barrier(thread, *b));
         arm.put_off_store(thread, Bytes::of(a, size), address, value, known, made.how, None);
+        made.after.iter().for_each(|b| arm.barrier(thread, *b));
     }
 
     /// What a compare-and-swap can do; on ARM only.
@@ -1351,6 +1371,10 @@ impl Memory {
                 self.settles();
             }
             Backend::Arm { arm, code } => {
+                if arm.is_riscv() && code.of(thread).enter().releases {
+                    // Its `sc.rl` is behind all before it, and later stores behind the branch on what came of that.
+                    arm.barrier(thread, Barrier::ToStores);
+                }
                 arm.acquire_lock(thread, lock, code.of(thread).enter());
                 if code.of(thread).has_barriers_at_monitors() {
                     arm.barrier(thread, Barrier::Full);
@@ -1444,8 +1468,11 @@ impl Memory {
                 }
                 let how = if inflated { code.of(thread).leave_inflated() } else { code.of(thread).leave() };
                 arm.release_lock(thread, lock, how);
-                if code.of(thread).has_barriers_at_monitors() || inflated && code.of(thread).fences_an_inflated_exit() {
+                let code = code.of(thread);
+                if code.has_barriers_at_monitors() {
                     arm.barrier(thread, Barrier::Full);
+                } else if let (true, Some(kind)) = (inflated, code.behind_an_inflated_exit()) {
+                    arm.barrier(thread, kind);
                 }
             }
             _ => self.release_key(thread, Key::Lock(lock)),
@@ -1466,7 +1493,8 @@ impl Memory {
             && (!inflated || code.of(thread).leaves_inflated_by_a_store())
     }
 
-    pub fn put_off_leaving(&mut self, thread: u32, lock: u64) {
+    /// `by_store`: it may leave it by a mere store.
+    pub fn put_off_leaving(&mut self, thread: u32, lock: u64, by_store: bool) {
         if let Backend::StoreBuffers(b) = &mut self.backend {
             return b[thread as usize].push(Waiting::lets_go(lock));
         }
@@ -1476,6 +1504,10 @@ impl Memory {
             return arm.defer_freeing(thread, lock);
         }
         arm.defer_unlock(thread, lock);
+        if arm.is_riscv() && !by_store {
+            // A branch hangs on whether the store-conditional stored, and later stores hang on that.
+            arm.barrier(thread, Barrier::Stores);
+        }
     }
 
     /// Whether some thread has gone on and is still to leave it.

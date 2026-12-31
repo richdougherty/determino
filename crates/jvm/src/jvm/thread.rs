@@ -2674,6 +2674,11 @@ impl Thread {
                     self.slots.push(p);
                 }
             }
+            Ins::Modules(Told::Packages) => {
+                if let Some(all) = self.text(jvm, &jvm.located_packages())? {
+                    self.slots.push(all);
+                }
+            }
             Ins::Modules(what) => {
                 let on = self.slots.split_off(self.slots.len() - what.takes());
                 self.slots.extend(jvm.told_of_modules(what, &on)?);

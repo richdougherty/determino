@@ -244,7 +244,7 @@ A thread in a vector instruction therefore performs one step per element, and ot
 
 Two things create vector instructions on HotSpot (for OpenJ9's compiler see [vector loops](openj9.md#vector-loops)):
 
-- C2, with `vector=1`, for the array accesses of a loop with grouped iterations. An instruction covers a group: the same access in each iteration, to neighbouring elements, 8 to 64 bytes in total. Accesses with gaps, and those where one iteration needs the result of another, stay single. On `s390x` an instruction has 8 bytes, and only copies elements or fills them with one value.
+- C2, with `vector=1`, for the array accesses of a loop with grouped iterations. An instruction covers a group: the same access in each iteration, to neighbouring elements, 8 to 64 bytes in total. Accesses with gaps, and those where one iteration needs the result of another, stay single. On `s390x` an instruction has 8 bytes, and only copies elements or fills them with one value. On `riscv` there are none.
 - `System.arraycopy` between primitive arrays, after `machine.intrinsic("java.lang.System.arraycopy", steps="vector")`. The copy loads 32 bytes, stores them, and continues with the next 32; the remainder is copied one element at a time. HotSpot does this in interpreted code too. The default, `steps="element"`, copies one element at a time in order.
 
 On a 32-bit JVM neither creates vector instructions. The [Vector API](jvm.md#the-vector-api) runs lane by lane, as in the interpreter.

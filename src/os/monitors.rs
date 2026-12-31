@@ -353,14 +353,15 @@ impl Process {
         let m = &self.monitors;
         m.locks.get(&a).is_some_and(|l| *l == (self.owner(t), 1))
             && self.lock_word(a) == Word::Flat
-            && self.memory.can_put_off_leaving(
-                t,
-                m.waiting.contains_key(&a),
-                self.leaves_by_a_store(t, m.waiting.contains_key(&a), m.contended.contains(&a)),
-            )
+            && self.memory.can_put_off_leaving(t, m.waiting.contains_key(&a), self.may_leave_by_a_store(t, a))
             && !self.memory.has_deferred_unlock(a)
             && !m.queues.contains_key(&a)
             && self.wait_for(a).is_empty()
+    }
+
+    pub(super) fn may_leave_by_a_store(&self, t: u32, a: u64) -> bool {
+        let m = &self.monitors;
+        self.leaves_by_a_store(t, m.waiting.contains_key(&a), m.contended.contains(&a))
     }
 
     /// Does what the thread asked of a mutex, a permit or an interrupt. `way`: which of [`Machine::ways`].

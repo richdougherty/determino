@@ -10,8 +10,8 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 const USAGE: &str =
-    "determino [x86 | s390x | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | views | jam] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
-            [processors:N] [jvm:openj9] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
+    "determino [x86 | s390x | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | riscv[-interpreted | -mixed] | views | jam] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
+            [processors:N] [jvm:openj9] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=... | --enable-native-access=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
   give: an argument for the main class, each with a give: of its own; processors: how many a program is told of (4);
@@ -20,6 +20,7 @@ const USAGE: &str =
   that HotSpot's C2 makes; arm-interpreted: with its interpreter's; arm-8.0, arm-8.0-interpreted: for a processor
   without atomic instructions; arm-neoverse: for those on which JDK 25 makes some barriers differently;
   armv7: an ARM processor of 32 bits, where a store can reach one thread before another; armv7-interpreted;
+  riscv: a 64-bit RISC-V processor, for HotSpot only; riscv-interpreted;
   power: a POWER processor, where each store reaches one thread after the other; power-interpreted;
   views: a load may see an older value; jam: the same, by Java's access modes and nothing more;
   lossy: a packet may be lost;
@@ -50,7 +51,7 @@ STEP             take it: 0/0/1 (machine/process/thread), drain 0/0/1, older 0/0
                  arrive 0/3/0 (what machine 0's socket 3 has sent gets there; arrive 0/3/5: 5 bytes of it),
                  reset 0/3 (the other end's reset comes to it), give-up 0/3 (its kernel stops asking again),
                  cut 0/1 (nothing gets from machine 0 to 1 any more), mend 0/1,
-                 later 0/0/1 (on ARM and POWER: goes on without this load or store), late 0/0/1/0/0 (does the first of those
+                 later 0/0/1 (on ARM, RISC-V and POWER: goes on without this load or store), late 0/0/1/0/0 (does the first of those
                  that were put off, in the first way), reach 0/0/7/2 (on POWER: number 7 of what is on its way, see
                  look memory, comes to thread 2),
                  tick 0/5000000 (machine/cycles), set 0/-1000 (wall clock, ns), slew 0/500 (billionths),

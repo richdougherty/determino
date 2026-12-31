@@ -231,6 +231,12 @@ impl Machine {
                 if q == Quirk::Arm32FinalFields {
                     memory.set_bare_final_fields(on);
                 }
+                if q == Quirk::RiscvFullFence {
+                    if on && !memory.is_riscv() {
+                        return Err(format!("{name} needs riscv memory"));
+                    }
+                    memory.set_weak_fence(on);
+                }
             }
         }
         Ok(())
@@ -326,6 +332,11 @@ impl Machine {
         }
         // Whoever chooses a JVM gets that JVM's code for the processor, and never another's under its name.
         let memories = || self.processes.iter().map(|p| &p.memory).chain(self.starts.iter().map(|s| &s.0));
+        if flavour == Flavour::OpenJ9 && memories().any(Memory::is_riscv) {
+            return Err(format!(
+                "{name} isn't modelled for RISC-V: its instructions there aren't here. riscv memory is for HotSpot"
+            ));
+        }
         if flavour == Flavour::OpenJ9 && !memories().all(Memory::has_openj9s_instructions) {
             return Err(format!("{name} isn't modelled for a processor of 32 bits, as armv7 memory is: its instructions there aren't here"));
         }
@@ -833,7 +844,9 @@ impl Machine {
 
     /// Puts it off, and gives what the thread goes on with.
     pub fn defer(&mut self, p: u32, t: u32, r: Request) -> Answer {
-        let memory = &mut self.processes[p as usize].memory;
+        let process = &mut self.processes[p as usize];
+        let by_store = matches!(r, Request::Unlock(a, _) if process.may_leave_by_a_store(t, a));
+        let memory = &mut process.memory;
         match r {
             Request::Swap(s) => {
                 let (result, known) = memory.put_off_swap(t, &s);
@@ -841,7 +854,7 @@ impl Machine {
             }
             // Nobody waits for it.
             Request::Unlock(a, _) => {
-                memory.put_off_leaving(t, a);
+                memory.put_off_leaving(t, a, by_store);
                 Answer::Word(0)
             }
             Request::Load { at, size, address, .. } => Answer::Read(0, memory.leave_open(t, at, size, address)),

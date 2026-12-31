@@ -19,7 +19,18 @@ fn the_hooks_run_after_the_last_thread_that_is_no_daemon_and_the_status_says_tha
 
 #[test]
 fn the_jdks_lock_parks_the_second_thread_until_the_first_unlocks() {
-    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views", "jam"] {
+    for memory in [
+        "plain",
+        "x86",
+        "arm",
+        "arm-interpreted",
+        "riscv",
+        "riscv-interpreted",
+        "power",
+        "power-interpreted",
+        "views",
+        "jam",
+    ] {
         let mut w = two_threads("Locks", Memory::named(memory).unwrap());
         until(&mut w, A, "store Locks.count");
         w.run_thread(B).unwrap();
@@ -167,7 +178,18 @@ fn who_an_interrupt_wakes_sees_that_it_is_interrupted() {
 
 #[test]
 fn a_threads_state_is_what_a_real_jvm_says_it_is() {
-    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views", "jam"] {
+    for memory in [
+        "plain",
+        "x86",
+        "arm",
+        "arm-interpreted",
+        "riscv",
+        "riscv-interpreted",
+        "power",
+        "power-interpreted",
+        "views",
+        "jam",
+    ] {
         let mut w = java("States", Memory::named(memory).unwrap());
         // Main asks again and again, so each thread has its turn: the other goes as far as it can after each step.
         while w.can().unwrap().iter().any(|s| !matches!(s, Step::Tick(..))) {

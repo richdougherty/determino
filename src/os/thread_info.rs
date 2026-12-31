@@ -194,6 +194,10 @@ impl Process {
                 *m != ahead || (!is_first && j.flavour.tells_what_it_waits_for_again())
             });
             has.extend(of.flat_map(|m| [m, at as i64]));
+            // OpenJ9 counts the monitor of a synchronized method that is still being entered.
+            if let Some((_, m)) = o.method_ahead(j).filter(|m| m.0 == f.0 && j.flavour.tells_what_it_enters()) {
+                has.extend([m, at as i64]);
+            }
         }
         told.push(has.len() as i64 / 2);
         told.extend(has);

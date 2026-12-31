@@ -644,6 +644,9 @@ impl Process {
             Deferred::Barrier(Barrier::Light) => "all before all (lwsync)".into(),
             Deferred::Barrier(Barrier::Loads) => "loads before all".into(),
             Deferred::Barrier(Barrier::Stores) => "stores before stores".into(),
+            Deferred::Barrier(Barrier::ToStores) => "all before stores".into(),
+            Deferred::Barrier(Barrier::StoresToLoads) => "stores before loads".into(),
+            Deferred::Barrier(Barrier::FromStores) => "stores before all".into(),
             Deferred::Load(o) => format!("load {}", self.place(o.part.at())),
             Deferred::Swap { load, swap, .. } => {
                 let new =

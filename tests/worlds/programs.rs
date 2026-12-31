@@ -11,7 +11,7 @@ use determino::world::{Step, World};
 #[test]
 fn a_jvm_started_once_for_all_programs_is_what_each_would_have_started() {
     let mut seen = 0;
-    for memory in ["plain", "x86", "arm", "arm-interpreted", "power", "power-interpreted", "views", "jam"] {
+    for memory in ["plain", "x86", "arm", "arm-interpreted", "riscv", "power", "power-interpreted", "views", "jam"] {
         for (classes, main) in [
             ("tests/guests/classes", "Hello"),
             ("tests/guests/bytecodes/classes", "Each"),
@@ -27,7 +27,7 @@ fn a_jvm_started_once_for_all_programs_is_what_each_would_have_started() {
             seen += 1;
         }
     }
-    assert_eq!(seen, 3 * 8);
+    assert_eq!(seen, 3 * 9);
     // It goes on as one that never stopped there, and what is another machine isn't given that start.
     let mut w = from_the_start("tests/guests/classes", "Orders", Memory::plain());
     let mut same = start(w.clone());
@@ -283,7 +283,9 @@ fn odd_arrays_names_and_numbers_give_a_real_jvms_output() {
 
 #[test]
 fn a_program_is_told_which_processor_its_machine_has() {
-    for (memory, name) in [("plain", "amd64"), ("x86", "amd64"), ("arm", "aarch64"), ("power", "ppc64le")] {
+    for (memory, name) in
+        [("plain", "amd64"), ("x86", "amd64"), ("arm", "aarch64"), ("power", "ppc64le"), ("riscv", "riscv64")]
+    {
         let mut w = java("Processor", Memory::named(memory).unwrap());
         w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.console(0), format!("{name}\n"));

@@ -104,7 +104,7 @@ Creates a machine that runs a Java program.
 
 - `files`: a directory of class files, a jar, or a class path of several separated by `os.pathsep`.
 - `class_path`: names within that directory, separated by commas.
-- `memory`: plain, x86, s390x, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
+- `memory`: plain, x86, s390x, views, jam, arm, arm-8.0, arm-neoverse, armv7, riscv, or power; the last six also accept -interpreted or
     -mixed.
 - `jdk`: directory of a JDK (version 17 for Linux, or 21 and later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
     Linux, macOS, or Windows 11.

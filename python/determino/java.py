@@ -17,7 +17,7 @@ from . import Machine, NativeMemoryError, NotModelled, World
 from ._options import add_machine_options, print_any_letter
 
 #: These have what they are about in the next word.
-WITH_A_WORD = ("--add-exports", "--add-opens", "--add-reads", "--add-modules")
+WITH_A_WORD = ("--add-exports", "--add-opens", "--add-reads", "--add-modules", "--enable-native-access")
 #: So many steps, and then what was printed is shown.
 SLICE = 5_000_000
 #: The same for a run that is kept: to go back into it one of these has to be done again.

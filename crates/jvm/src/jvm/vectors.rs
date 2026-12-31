@@ -11,11 +11,12 @@ pub(crate) fn is_of_vectors(option: &str) -> bool {
 
 impl Jvm {
     /// The widest vectors of the processor, in bytes: those of AVX2, NEON, or VSX. HotSpot for ARM of 32 bits uses half of
-    /// what NEON has, and on s390x a register for numbers.
+    /// what NEON has, and on s390x a register for numbers. A RISC-V one has none here, as without the extension V.
     fn usual_width(&self) -> u32 {
         match &*self.architecture {
             "amd64" | "i386" => 32,
             "arm" | "s390x" => 8,
+            "riscv64" => 0,
             _ => 16,
         }
     }
@@ -27,6 +28,7 @@ impl Jvm {
             return Some(Err(format!("not an option that this JVM has: {text}")));
         }
         let most = match &*self.architecture {
+            "riscv64" => return Some(Err(format!("this processor has no vectors: {text}"))),
             "amd64" | "i386" => 64,
             "s390x" => 8,
             _ => 16,
@@ -53,6 +55,9 @@ impl Jvm {
     /// How many values of this primitive type the widest vector has. -1: it is no type of a vector's.
     pub(crate) fn lanes(&self, class: u32) -> Result<i64, Trouble> {
         let width = if self.vectors == 0 { self.usual_width() } else { self.vectors };
+        if width == 0 {
+            return Ok(-1);
+        }
         let each = match &*self.classes[class as usize].name {
             "byte" => 1,
             "short" => 2,

@@ -13,6 +13,10 @@
 //!
 //! The rules are Arm's (the manual's B2.3, and its model for herd7), worked out as steps in a program of ours that was
 //! compared with herd7; the tests here have programs with their outcomes from there.
+//!
+//! It is the model of RISC-V too (the unprivileged manual, chapter "RVWMO"), whose processors keep the same pairs of
+//! accesses in order. Two things differ: it has more kinds of barriers, and a thread can't load what its own atomic
+//! instruction stores until all others can.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -69,6 +73,37 @@ pub enum Barrier {
     Stores,
     /// Only on POWER, `lwsync`: see [`crate::power`].
     Light,
+    /// Only on RISC-V, `fence rw,w`: all before it, before stores after it.
+    ToStores,
+    /// Only on RISC-V, `fence w,r`: stores before it, before loads after it.
+    StoresToLoads,
+    /// Only on RISC-V, `fence w,rw`: stores before it, before all after it.
+    FromStores,
+}
+
+impl Barrier {
+    /// Whether loads before it are before what it holds back.
+    fn has_loads_before(self) -> bool {
+        matches!(self, Barrier::Full | Barrier::Loads | Barrier::Light | Barrier::ToStores)
+    }
+
+    fn has_stores_before(self) -> bool {
+        self != Barrier::Loads
+    }
+
+    /// Whether it holds back loads after it.
+    pub fn holds_loads(self) -> bool {
+        !matches!(self, Barrier::Stores | Barrier::ToStores)
+    }
+
+    fn holds_stores(self) -> bool {
+        self != Barrier::StoresToLoads
+    }
+
+    /// Whether nothing after it goes on without what is before it.
+    pub fn holds_all(self) -> bool {
+        self.holds_loads() && self.holds_stores()
+    }
 }
 
 /// Bytes of one cell of eight: accesses are aligned, so each is within one.
@@ -122,6 +157,9 @@ impl Part {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub struct Arm {
+    /// The processor is a RISC-V one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    riscv: bool,
     /// A second thread has begun. Until then memory is what it is, and nothing is put off.
     several: bool,
     now: Moment,
@@ -304,6 +342,14 @@ pub enum Loads {
 }
 
 impl Arm {
+    pub fn riscv() -> Arm {
+        Arm { riscv: true, ..Arm::default() }
+    }
+
+    pub fn is_riscv(&self) -> bool {
+        self.riscv
+    }
+
     fn core(&mut self, t: u32) -> &mut Core {
         if self.cores.len() <= t as usize {
             self.cores.resize(t as usize + 1, Core::default());
@@ -370,7 +416,7 @@ impl Arm {
         let Some(c) = self.cores.get(t as usize).filter(|_| self.several) else {
             return vec![Read { value: part.cut(last), moment: 0, from: [0; 8] }];
         };
-        let loads = behind.iter().filter(|b| **b != Barrier::Stores);
+        let loads = behind.iter().filter(|b| b.holds_loads());
         if loads.clone().any(|b| c.put_off.iter().any(|l| l.before(*b))) {
             return vec![];
         }
@@ -379,7 +425,7 @@ impl Arm {
             floor = floor.max(c.released);
         }
         let held = c.put_off.iter().any(|l| match l {
-            Deferred::Barrier(b) => *b != Barrier::Stores,
+            Deferred::Barrier(b) => b.holds_loads(),
             l => l.releases() && how == Loads::Acquires,
         });
         if held {
@@ -409,8 +455,9 @@ impl Arm {
         let put_off = self.put_off(t);
         put_off.iter().enumerate().all(|(i, l)| {
             let (Deferred::Load(o) | Deferred::Swap { load: o, .. }) = l else { return true };
-            // With one size the other can always take the same.
-            if i == n || !o.part.over(part) || o.part == part && o.passed.iter().all(|p| p.0 == part) {
+            // With one size the other can take the same, if that isn't from before what its address comes from.
+            let is_alike = o.part == part && o.floor <= r.moment && o.passed.iter().all(|p| p.0 == part);
+            if i == n || !o.part.over(part) || is_alike {
                 return true;
             }
             // What it waits for itself, or whose value is still to come, is not known yet.
@@ -472,6 +519,10 @@ impl Arm {
         let waits: Vec<_> = (0..before)
             .rev()
             .filter_map(|i| match &c.put_off[i] {
+                // The place of what isn't known yet: the load waits until that store is out.
+                Deferred::Store { number, part: p, value, loaded: Some(_), .. } if self.riscv && p.over(part) => {
+                    Some((*number, *p, *value, Known::of_load(*number)))
+                }
                 Deferred::Store { number, part: p, value, known, address, loaded, .. } if p.over(part) => {
                     let loaded = loaded.filter(|_| how == Loads::Acquires).unwrap_or(0);
                     Some((*number, *p, *value, known.and(*address).and(Known::at(loaded))))
@@ -599,6 +650,7 @@ impl Arm {
             if self.several
                 && !self.is_shared(part)
                 && !s.how.is_barrier()
+                && !(self.riscv && s.how.single)
                 && !self.would_lock(t, before, part, s.how.releases)
             {
                 out.push(Way::Loads(r));
@@ -629,7 +681,7 @@ impl Arm {
         w: Way,
         last: u64,
     ) -> (i64, Known, Option<u64>) {
-        let (Way::Whole(r) | Way::Loads(r) | Way::Fails(r)) = w;
+        let r = self.read_by(s.how, w);
         self.load(t, part, s.how.how(), r);
         let mut after = None;
         match w {
@@ -640,10 +692,24 @@ impl Arm {
                     self.sees_all(t);
                 }
             }
-            Way::Loads(_) => self.put_off_store(t, part, address, s.new, s.known, s.how.releases, Some(r.moment)),
+            Way::Loads(_) => {
+                self.put_off_store(t, part, address, s.new, s.known, s.how.releases, Some(r.moment));
+                if self.riscv {
+                    // The branch behind the store-conditional hangs on whether that stored, and stores wait for it.
+                    self.core(t).put_off.push(Deferred::Barrier(Barrier::Stores));
+                }
+            }
             Way::Fails(_) => {}
         }
         (s.result(w), Known(r.moment), after)
+    }
+
+    /// What it reads, and when. An atomic instruction of RISC-V's is one access that loads and stores: what comes after its
+    /// load comes after its store.
+    fn read_by(&self, how: Atomic, w: Way) -> Read {
+        let (Way::Whole(r) | Way::Loads(r) | Way::Fails(r)) = w;
+        let is_one = self.riscv && self.several && how.single && matches!(w, Way::Whole(_));
+        Read { moment: if is_one { self.now + 1 } else { r.moment }, ..r }
     }
 
     /// Whether the thread can go on without any of it. Not past a loop, whose branch the stores after it wait for.
@@ -800,7 +866,7 @@ impl Arm {
 
     /// Whether going on without the load's value can make a difference: not where all that comes after waits for it.
     pub fn can_leave_open(&self, t: u32) -> bool {
-        self.several && !self.put_off(t).iter().any(|l| matches!(l, Deferred::Barrier(b) if *b != Barrier::Stores))
+        self.several && !self.put_off(t).iter().any(|l| matches!(l, Deferred::Barrier(b) if b.holds_all()))
     }
 
     /// The thread goes on without the load's value. Its number.
@@ -861,6 +927,7 @@ impl Arm {
         self.now += 1;
         assert!(self.now < OPEN, "more stores than can be counted");
         let moment = self.now;
+        let known = if self.riscv && loaded.is_some() { Known::at(moment) } else { known };
         let first = Store { moment: 0, by: u32::MAX, mask: 0xff, cell: last };
         let h = self.history.entry(part.cell).or_insert_with(|| vec![first]);
         h.push(Store { moment, by: t, mask: part.mask, cell });
@@ -910,7 +977,7 @@ impl Arm {
     fn late_reads(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Read> {
         let c = &self.cores[t as usize];
         let Some(Deferred::Load(o) | Deferred::Swap { load: o, .. }) = c.put_off.get(n) else { return vec![] };
-        if c.put_off[..n].iter().any(|l| matches!(l, Deferred::Barrier(b) if *b != Barrier::Stores)) {
+        if c.put_off[..n].iter().any(|l| matches!(l, Deferred::Barrier(b) if b.holds_loads())) {
             return vec![];
         }
         let last = last(o.part.cell);
@@ -932,7 +999,7 @@ impl Arm {
             Deferred::Load(o) => done.loaded = Some(self.comes_in(t, n, &o, reads[way], reads[way].value)),
             Deferred::Swap { load: o, swap: s, address } => {
                 let way = swaps[way];
-                let (Way::Whole(r) | Way::Loads(r) | Way::Fails(r)) = way;
+                let r = self.read_by(s.how, way);
                 done.loaded = Some(self.comes_in(t, n, &o, r, s.result(way)));
                 let (part, releases, loaded) = (o.part, s.how.releases, Some(r.moment));
                 let number = self.core(t).number();
@@ -1117,8 +1184,8 @@ impl Deferred {
     fn before(&self, b: Barrier) -> bool {
         match self {
             Deferred::Barrier(_) => false,
-            Deferred::Load(_) => b != Barrier::Stores,
-            Deferred::Store { .. } | Deferred::LetsGo(_) | Deferred::Frees(_) => b != Barrier::Loads,
+            Deferred::Load(_) => b.has_loads_before(),
+            Deferred::Store { .. } | Deferred::LetsGo(_) | Deferred::Frees(_) => b.has_stores_before(),
             Deferred::Swap { .. } => true,
         }
     }
@@ -1144,7 +1211,7 @@ impl Deferred {
     /// Whether a store after it waits for it.
     fn holds(&self, part: Part, releases: bool) -> bool {
         match self {
-            Deferred::Barrier(_) => true,
+            Deferred::Barrier(b) => b.holds_stores(),
             Deferred::Load(Open { part: p, .. }) | Deferred::Swap { load: Open { part: p, .. }, .. } => {
                 releases || p.over(part)
             }
@@ -1169,9 +1236,10 @@ impl Core {
     /// The floor of loads behind such a barrier, but for what was put off.
     fn behind(&self, b: Barrier) -> Moment {
         match b {
+            b if !b.holds_loads() => 0,
             Barrier::Full | Barrier::Light => self.loaded.max(self.stored),
             Barrier::Loads => self.loaded,
-            Barrier::Stores => 0,
+            _ => self.stored,
         }
     }
 
@@ -1218,8 +1286,9 @@ impl Core {
         let mut behind = false;
         for l in &mut self.put_off[n..] {
             match l {
-                Deferred::Barrier(Barrier::Full) => behind = true,
-                Deferred::Barrier(Barrier::Loads) => behind |= !store,
+                Deferred::Barrier(b) => {
+                    behind |= b.holds_loads() && if store { b.has_stores_before() } else { b.has_loads_before() };
+                }
                 Deferred::Load(o) | Deferred::Swap { load: o, .. } if behind => o.floor = o.floor.max(moment),
                 _ => {}
             }
@@ -1315,6 +1384,9 @@ mod tests {
                 "full" => Does::Barrier(Barrier::Full),
                 "loads" => Does::Barrier(Barrier::Loads),
                 "stores" => Does::Barrier(Barrier::Stores),
+                "tostores" => Does::Barrier(Barrier::ToStores),
+                "storestoloads" => Does::Barrier(Barrier::StoresToLoads),
+                "fromstores" => Does::Barrier(Barrier::FromStores),
                 "branch" => Does::Branch(of(1).unwrap()),
                 _ => panic!("{s}"),
             }
@@ -1415,7 +1487,10 @@ mod tests {
     }
 
     fn outcomes(code: &Code, places: u64, width: u8) -> (BTreeSet<String>, usize) {
-        let first = first(code.len() as u32, places as usize);
+        outcomes_from(first(code.len() as u32, places as usize), code, places, width)
+    }
+
+    fn outcomes_from(first: State, code: &Code, places: u64, width: u8) -> (BTreeSet<String>, usize) {
         let (mut seen, mut to_do, mut out) = (HashSet::from([first.clone()]), vec![first], BTreeSet::new());
         while let Some(s) = to_do.pop() {
             let ended = has_ended(code, &s);
@@ -1434,7 +1509,7 @@ mod tests {
                 out.insert(o);
             }
             let all = next(code, &s);
-            assert!(ended || !all.is_empty(), "stands still: {:?}", s.arm.cores);
+            assert!(ended || !all.is_empty(), "stands still: {code:?}\n{:?}", s.arm.cores);
             for n in all {
                 if seen.insert(n.clone()) {
                     to_do.push(n);
@@ -1445,10 +1520,16 @@ mod tests {
     }
 
     fn compare(all: &str) {
+        compare_on(&Arm::default(), all);
+    }
+
+    fn compare_on(arm: &Arm, all: &str) {
         let (mut wrong, mut states, mut said) = (0, 0, String::new());
         for line in all.lines() {
             let (name, code, places, width, expected) = read(line);
-            let (ours, n) = outcomes(&code, places, width);
+            let mut first = first(code.len() as u32, places as usize);
+            first.arm.riscv = arm.riscv;
+            let (ours, n) = outcomes_from(first, &code, places, width);
             states += n;
             if ours != expected {
                 wrong += 1;
@@ -1615,6 +1696,16 @@ mod tests {
         match std::env::var("ARM_PROGRAMS") {
             Ok(f) => compare(&std::fs::read_to_string(f).unwrap()),
             Err(_) => compare(include_str!("../tests/arm-programs.txt")),
+        }
+    }
+
+    /// The same for RISC-V, in `riscv-programs.txt`: the outcomes are what the rules of RVWMO allow, listed by another
+    /// program that was compared with herd7. `RISCV_PROGRAMS` can name a longer file.
+    #[test]
+    fn small_programs_have_all_the_outcomes_that_riscvs_model_gives_and_no_others() {
+        match std::env::var("RISCV_PROGRAMS") {
+            Ok(f) => compare_on(&Arm::riscv(), &std::fs::read_to_string(f).unwrap()),
+            Err(_) => compare_on(&Arm::riscv(), include_str!("../tests/riscv-programs.txt")),
         }
     }
 }

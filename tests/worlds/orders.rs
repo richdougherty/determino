@@ -637,6 +637,82 @@ fn on_power_each_other_pair_of_threads_gives_what_hotspots_barriers_leave_open()
     on_power_all(1);
 }
 
+/// RISC-V keeps in order what 64-bit ARM does, but HotSpot has fences there where it has loads that acquire and stores
+/// that release on ARM. The expectations are from the port's instructions and from RVWMO, worked out by hand.
+fn on_riscv_all(half: usize) {
+    const KEPT: [&str; 3] = ["0,0", "0,1", "0,11"];
+    const NOT_BOTH_0: [&str; 3] = ["0,1", "1,0", "1,1"];
+    // In compiled code, and in the interpreter.
+    let all: [(&str, &[&str], &[&str]); 25] = [
+        ("StoreBuffering", &ALL_FOUR, &ALL_FOUR),
+        ("StoreBufferingVolatile", &NOT_BOTH_0, &NOT_BOTH_0),
+        // A fence is behind the volatile store: on ARM a plain load passes that.
+        ("StoreBufferingPlainLoads", &NOT_BOTH_0, &NOT_BOTH_0),
+        ("StoreBufferingLocked", &["0,1", "1,0"], &["0,1", "1,0"]),
+        ("TwoStoresEach", &["1,1", "2,1", "2,2", "1,2"], &["1,1", "2,1", "2,2", "1,2"]),
+        ("StoresBesideLoad", &["0,1", "1,1", "1,2"], &["0,1", "1,1", "1,2"]),
+        ("MessagePassing", &ALL_BY_ONE, &ALL_BY_ONE),
+        ("MessagePassingVolatile", &KEPT, &KEPT),
+        ("MessagePassingIndex", &["0,0", "0,11"], &["0,0", "0,11"]),
+        ("TwoLoadsOfOne", &KEPT, &KEPT),
+        ("PublishesFinal", &["0,1", "0,2"], &["0,1", "0,2"]),
+        // C2's fence at its end is one before stores only: on ARM it is a full one.
+        ("FinalThenLoads", &ALL_FOUR, &ALL_FOUR),
+        ("LoadBuffering", &ALL_FOUR, &ALL_FOUR),
+        ("LoadBufferingData", &["0,0", "1,0", "1,1"], &["0,0", "1,0", "1,1"]),
+        ("LoadBufferingVolatile", &["0,0", "0,1", "1,0"], &["0,0", "0,1", "1,0"]),
+        ("StoreAfterReturn", &ALL_BY_ONE, &KEPT),
+        ("StoresIntoMonitor", &KEPT, &KEPT),
+        // A store-conditional lets the monitor go, and later stores wait to know what came of it: on ARM they pass it.
+        ("StoreAfterMonitor", &KEPT, &KEPT),
+        // A weak one that fails stores nothing, and then the store behind it is all there is to see.
+        ("StoreAfterSwapAcquire", &ALL_BY_ONE, &KEPT),
+        ("StoreBeforeSwapPlain", &KEPT, &KEPT),
+        ("StoreAfterSwap", &KEPT, &KEPT),
+        ("SwapThenLoadRelease", &ALL_FOUR, &NOT_BOTH_0),
+        ("SwapFails", &["0,0", "1,0"], &["1,0"]),
+        ("SwapFailsStrong", &["1,0"], &["1,0"]),
+        ("SwapBoth", &["0,1", "2,0"], &["0,1", "2,0"]),
+    ];
+    for (name, compiled, interpreted) in all.into_iter().skip(half).step_by(2) {
+        shape_gives_on("riscv", 21, name, compiled);
+        shape_gives_on("riscv-interpreted", 21, name, interpreted);
+    }
+}
+
+#[test]
+fn on_riscv_each_pair_of_threads_gives_what_hotspots_fences_leave_open() {
+    on_riscv_all(0);
+}
+
+#[test]
+fn on_riscv_each_other_pair_of_threads_gives_what_hotspots_fences_leave_open() {
+    on_riscv_all(1);
+}
+
+/// JDK-8379260: C2's full fence there orders stores before loads, and nothing else. Only if asked for.
+#[test]
+fn on_riscv_a_full_fence_keeps_two_stores_and_two_loads_in_order_unless_the_quirk_is_on() {
+    let name = "MessagePassingFences";
+    let on = |memory| two_threads(&format!("Shapes${name}"), Memory::named(memory).unwrap());
+    let kept: BTreeSet<_> = ["0,0", "0,1", "0,11"].map(String::from).into();
+    assert_eq!(shape(on("riscv"), name, &[]), kept);
+    for (memory, expected) in [("riscv", ALL_BY_ONE.map(String::from).into()), ("riscv-interpreted", kept)] {
+        let mut w = on(memory);
+        w.machines[0].set_quirk("riscv-full-fence", true).unwrap();
+        assert_eq!(shape(w, name, &[]), expected, "{memory}");
+    }
+    let said = on("arm").machines[0].set_quirk("riscv-full-fence", true).unwrap_err();
+    assert_eq!(said, "riscv-full-fence needs riscv memory");
+}
+
+/// JDK 25 enters a monitor without releasing: a store before it can be seen after one in it.
+#[test]
+fn on_riscv_a_jdk_25s_monitor_lets_an_earlier_store_in_and_no_later_one_out() {
+    shape_gives_on("riscv", 25, "StoresIntoMonitor", &ALL_BY_ONE);
+    shape_gives_on("riscv", 25, "StoreAfterMonitor", &["0,0", "0,1", "0,11"]);
+}
+
 /// HotSpot's port for 32 bits has a full barrier behind each volatile load and both before and behind each volatile store:
 /// two threads can do the same on either processor.
 fn on_32_bit_arm(memory: &str, half: usize) {

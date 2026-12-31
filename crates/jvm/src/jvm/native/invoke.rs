@@ -777,7 +777,19 @@ impl Jvm {
             return Ok(file);
         }
         if self.class_names.contains_key(file.name.as_str()) {
-            let what = format!("attempted duplicate class definition for {}.", shown(&file.name));
+            let name = shown(&file.name);
+            let what = match self.flavour {
+                Flavour::OpenJ9 => format!("A duplicate class definition for {} is found", plain(&file.name)),
+                Flavour::HotSpot => {
+                    let loader = if file.program { "'app'" } else { "'bootstrap'" };
+                    let module = if file.program {
+                        format!(" ({name} is in unnamed module of loader 'app')")
+                    } else {
+                        String::new()
+                    };
+                    format!("loader {loader} attempted duplicate class definition for {name}.{module}")
+                }
+            };
             return Err(Trouble::Throw("java/lang/LinkageError", Some(what)));
         }
         Ok(file)

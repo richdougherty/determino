@@ -2,7 +2,7 @@
 
 use crate::jvm::instructions::Ins;
 use crate::jvm::link::{call, INTERFACE, NATIVE, SPECIAL, STATIC, STATICALLY, VIRTUAL};
-use crate::jvm::native::foreign::{is_c_library, is_here, Foreign};
+use crate::jvm::native::foreign::{is_c_library, is_here, Foreign, POSIX};
 use crate::jvm::native_memory::Site;
 use crate::jvm::{Element, Handler, Jvm, Kind, Ref, Stop, Thread, Trouble};
 use serde::{Deserialize, Serialize};
@@ -210,6 +210,9 @@ impl Jvm {
 
     /// The address of a function of the C library that is built in.
     pub fn finds_in_c(&mut self, name: &str) -> Result<i64, Stop> {
+        if self.system.is_windows() && POSIX.contains(&name) {
+            return Ok(0);
+        }
         if !is_here(name) {
             return Err(Stop(format!("the C function {name}: a NativeLibrary with the name \"c\" can have it")));
         }

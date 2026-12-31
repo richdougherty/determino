@@ -149,6 +149,10 @@ fn openj9_is_taken_on_arm_and_power_memory_and_refused_on_armv7() {
         let said = on(memory).set_jvm("openj9").unwrap_err();
         assert!(said.contains("isn't modelled for a processor of 32 bits"), "{memory}: {said}");
     }
+    for memory in ["riscv", "riscv-interpreted", "riscv-mixed"] {
+        let said = on(memory).set_jvm("openj9").unwrap_err();
+        assert!(said.contains("isn't modelled for RISC-V"), "{memory}: {said}");
+    }
 }
 
 /// The methods whose frames the first thread has while it goes to the end.
@@ -357,6 +361,21 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// With a heap that can be full, too: then the thread for references and finalizers is there from the start. Not run without
+/// a Semeru.
+#[test]
+fn a_semeru_with_a_heap_limit_hands_over_references_and_finalizes() {
+    for version in [21, 25] {
+        let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+            eprintln!("not run: no SEMERU{version}");
+            continue;
+        };
+        let mut m = new_on(Image::of(Path::new(&home)).unwrap(), "tests/guests/classes", "Reclaims", &[]);
+        m.add_option("-Xmx256m").unwrap();
+        assert_eq!(printed(m), include_str!("guests/Reclaims.expected"), "{version}");
+    }
 }
 
 /// Guests in `each`, compiled for 17 and later: the JVM's own errors with their traces, what was null, odd names of classes,

@@ -106,7 +106,7 @@ Compared against HotSpot 21 and 25: the test `Verifies`, which prints which clas
 - The JVM tracks packages, what each module reads and exports, and the access check when an instruction names a class. Calling `setAccessible` on internals of `java.base` throws `InaccessibleObjectException`, and code naming a class that is not exported gets an `IllegalAccessError` with a real JVM's error message.
 - `options=["--enable-preview"]` enables preview features. Without it, a class compiled with them throws `UnsupportedClassVersionError`, as on a real JVM.
 - `main` can be any method that the JDK's version of `java` accepts. On JDK 25, that includes an instance method and one without parameters. On JDK 21, those need `--enable-preview`. If the main class cannot be loaded or has no such method, the console shows the launcher's error message, and the program exits with status 1.
-- `options=["--add-opens=java.base/java.lang=ALL-UNNAMED"]` opens a package as for the `java` command. `--add-exports=`, `--add-reads=`, `--add-modules=` (all written with `=`), and `Add-Opens` in a jar's manifest work the same way. `-Dname=value` also goes in `options`.
+- `options=["--add-opens=java.base/java.lang=ALL-UNNAMED"]` opens a package as for the `java` command. `--add-exports=`, `--add-reads=`, `--add-modules=`, `--enable-native-access=`, and from JDK 24 on `--illegal-native-access=` (all written with `=`), and `Add-Opens` in a jar's manifest work the same way. `-Dname=value` also goes in `options`.
 - A program can define its own module layers.
 
 ## Services and resources
@@ -216,7 +216,7 @@ A `NullPointerException` thrown by the JVM prints what HotSpot prints, for examp
 
 Programs that use `jdk.incubator.vector` run with `options=["--add-modules=jdk.incubator.vector"]`. Each vector operation runs the JDK's Java code for it, which works lane by lane, as in HotSpot's interpreter. A program's results are the same as on a real JVM.
 
-- `SPECIES_PREFERRED` is 256 bits on x86 (AVX2), and 128 bits on 64-bit ARM (NEON) and POWER (VSX). HotSpot for 32-bit ARM and for s390x has 64 bits. `-XX:MaxVectorSize=N` in `options=` sets another width in bytes for HotSpot, such as 64 for AVX-512.
+- `SPECIES_PREFERRED` is 256 bits on x86 (AVX2), and 128 bits on 64-bit ARM (NEON) and POWER (VSX). HotSpot for 32-bit ARM, s390x and RISC-V has 64 bits. `-XX:MaxVectorSize=N` in `options=` sets another width in bytes for HotSpot, such as 64 for AVX-512.
 - Loading or storing a vector takes a separate memory access for each lane, lowest first, and other threads can run in between. A JIT compiler's code uses vector instructions, which are not modelled here: they may access the lanes in another order. For loops that C2 vectorizes by itself, see [vector instructions](compiler.md#vector-instructions).
 - Vector code is slow here: each operation runs a few hundred bytecodes.
 

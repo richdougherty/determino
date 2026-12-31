@@ -33,6 +33,9 @@ pub enum Cpu {
     /// Atomics, and one of those on which JDK 25 makes a release barrier of two weaker ones: Neoverse N1 to N3 and V1 to
     /// V3, Ampere-1.
     Neoverse,
+    /// RISC-V. HotSpot's port for it has a fence before and behind whatever isn't plain, and pairs of a load-reserved and
+    /// a store-conditional.
+    RiscV,
 }
 
 /// What C2 does for the processor about the full barriers in its code.
@@ -60,6 +63,9 @@ pub struct Code {
     /// The JVM is OpenJ9, whose instructions are in `memory/openj9.rs`. If not, HotSpot.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub openj9: bool,
+    /// On RISC-V, C2's full fence is one of stores before loads: a quirk.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weak_fence: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,6 +99,18 @@ impl Code {
         self.cpu == Cpu::Narrow
     }
 
+    pub fn is_riscv(self) -> bool {
+        self.cpu == Cpu::RiscV
+    }
+
+    /// Of C2, the one that Java's `fullFence` is.
+    pub fn full_fence(self) -> Barrier {
+        match self.weak_fence && self.runs == Runs::Compiled {
+            true => Barrier::StoresToLoads,
+            false => Barrier::Full,
+        }
+    }
+
     /// OpenJ9's table, if that is the JVM.
     fn openj9(self) -> Option<OpenJ9> {
         self.openj9.then_some(OpenJ9 { runs: self.runs, pairs: self.has_pairs() })
@@ -105,6 +123,8 @@ impl Code {
         match (self.runs, order) {
             (_, Order::Plain) => Made { before: &[], how: Loads::Plain, after: None },
             _ if self.is_narrow() => Made { before: &[], how: Loads::Plain, after: Some(Barrier::Full) },
+            // `fence r,rw` behind it, from C2 as from the others.
+            _ if self.is_riscv() => Made { before: &[], how: Loads::Plain, after: Some(Barrier::Loads) },
             // LDAR.
             (Runs::Compiled, _) => Made { before: &[], how: Loads::Acquires, after: None },
             // With a barrier before it, which a JVM that has C2 needs: C2's volatile store before it is a mere STLR.
@@ -124,6 +144,15 @@ impl Code {
                 Made { before: FULL, how: false, after: None }
             }
             _ if self.is_narrow() => Made { before: FULL, how: false, after: Some(Barrier::Full) },
+            // `fence rw,w`; and behind a volatile one C2 has `fence w,r`, the interpreter `fence w,rw`.
+            _ if self.is_riscv() => {
+                let after = match (self.runs, order) {
+                    (Runs::Compiled, Order::AcquireRelease) => None,
+                    (Runs::Compiled, _) => Some(Barrier::StoresToLoads),
+                    _ => Some(Barrier::FromStores),
+                };
+                Made { before: self.release_barrier(), how: false, after }
+            }
             // STLR.
             (Runs::Compiled, Order::Volatile) => Made { before: &[], how: true, after: None },
             (Runs::Compiled, Order::AcquireRelease) => Made { before: self.release_barrier(), how: false, after: None },
@@ -133,7 +162,9 @@ impl Code {
 
     /// What stands before a store that releases.
     fn release_barrier(self) -> &'static [Barrier] {
-        if self.runs == Runs::Compiled && self.jdk >= 25 && self.cpu == Cpu::Neoverse {
+        if self.is_riscv() {
+            &[Barrier::ToStores]
+        } else if self.runs == Runs::Compiled && self.jdk >= 25 && self.cpu == Cpu::Neoverse {
             &[Barrier::Stores, Barrier::Loads]
         } else {
             FULL
@@ -151,13 +182,16 @@ impl Code {
             Stays::All => self.release_barrier(),
             Stays::Stores => &[Barrier::Stores],
             Stays::Final if self.is_narrow() && self.runs == Runs::Interpreter && self.bare => &[],
-            Stays::Final if self.runs == Runs::Compiled && self.jdk < 25 => FULL,
+            Stays::Final if self.runs == Runs::Compiled && self.jdk < 25 => match self.is_riscv() {
+                true => self.release_barrier(),
+                false => FULL,
+            },
             Stays::Final => &[Barrier::Stores],
         }
     }
 
     fn has_pairs(self) -> bool {
-        matches!(self.cpu, Cpu::Pairs | Cpu::Narrow)
+        matches!(self.cpu, Cpu::Pairs | Cpu::Narrow | Cpu::RiscV)
     }
 
     fn atomic(self, acquires: bool, releases: bool) -> Atomic {
@@ -173,6 +207,9 @@ impl Code {
             // All are the strong volatile one, in compiled code too: C2 has no instruction for others there.
             return Made { before: FULL, how: self.atomic(false, false), after: Some(Barrier::Full) };
         }
+        if self.is_riscv() {
+            return self.swap_on_riscv(order, weak);
+        }
         if self.runs == Runs::Interpreter {
             // All are the strong volatile one. Without atomics it is a pair that neither acquires nor releases, between barriers.
             let (before, whole) = if self.has_pairs() { (FULL, false) } else { (&[][..], true) };
@@ -186,6 +223,21 @@ impl Code {
             Swaps::Acquire => Made { before: &[], how: releases, after: Some(Barrier::Loads) },
             Swaps::Release => Made { before: self.release_barrier(), how: releases, after: None },
             Swaps::Plain => Made { before: &[], how: releases, after: None },
+        }
+    }
+
+    /// Always `sc.rl`, and `lr.aq` where it acquires. Simple: an atomic addition or exchange is such a pair too, not one
+    /// instruction. With the barriers next to it that is the same.
+    fn swap_on_riscv(self, order: Swaps, weak: bool) -> Made<Atomic> {
+        let is_c2s = self.runs == Runs::Compiled;
+        let how = Atomic { weak: weak && is_c2s, ..self.atomic(true, true) };
+        let relaxed = Atomic { acquires: false, ..how };
+        match order {
+            _ if !is_c2s => Made { before: &[], how, after: Some(Barrier::Full) },
+            Swaps::Volatile | Swaps::Unused => Made { before: self.release_barrier(), how, after: Some(Barrier::Full) },
+            Swaps::Acquire => Made { before: &[], how, after: Some(Barrier::Loads) },
+            Swaps::Release => Made { before: self.release_barrier(), how: relaxed, after: None },
+            Swaps::Plain => Made { before: &[], how: relaxed, after: None },
         }
     }
 
@@ -227,6 +279,12 @@ impl Code {
     /// that releases. All others go into the JVM or have a full barrier behind it.
     pub fn leaves_inflated_by_a_store(self) -> bool {
         !self.openj9 && self.jdk < 25 && self.runs == Runs::Compiled && !self.is_narrow()
+    }
+
+    /// What stands behind the store that lets an inflated one go, if anything does: on RISC-V one of stores before loads.
+    pub fn behind_an_inflated_exit(self) -> Option<Barrier> {
+        let kind = if self.is_riscv() { Barrier::StoresToLoads } else { Barrier::Full };
+        self.fences_an_inflated_exit().then_some(kind)
     }
 
     /// Whether a full barrier stands behind the store that lets an inflated one go: in the JVM's own code for it, which
