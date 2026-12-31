@@ -1150,7 +1150,7 @@ impl Jvm {
     /// OpenJ9 goes over all methods' instructions as it reads a class: whether there is each, and the local variables and the
     /// places that it names. A class with others isn't defined at all.
     pub(crate) fn has_all_that_is_used(&self, file: &ClassFile, name: &str) -> Result<(), Trouble> {
-        if self.flavour != Flavour::OpenJ9 || !self.verifies {
+        if self.flavour != Flavour::OpenJ9 || !self.choices.verifies {
             return Ok(());
         }
         let codes = || file.methods.iter().filter_map(|m| m.code.as_ref().map(|code| (m, code)));
@@ -1172,7 +1172,9 @@ impl Jvm {
 
     /// Whether a class has to be looked at before it is used: a program's is, the JDK's are taken to be right.
     pub(crate) fn needs_check(&self, c: u32) -> bool {
-        self.verifies && self.classes[c as usize].file.as_ref().is_some_and(|f| f.program) && !self.checked.contains(&c)
+        self.choices.verifies
+            && self.classes[c as usize].file.as_ref().is_some_and(|f| f.program)
+            && !self.checked.contains(&c)
     }
 
     /// The method that does that: first for the classes above, then, with the class's lock held, for itself.

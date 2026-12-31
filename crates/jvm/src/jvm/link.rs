@@ -211,6 +211,44 @@ impl Jvm {
         !matches!(self.classes[c as usize].init, Init::Done) && self.classes[c as usize].init != Init::By(thread)
     }
 
+    /// Sets the constants that the class file gives. Simple: a JVM does it when it makes the class. Here it is done when the
+    /// class is initialized, and before that for whoever asks where its static fields are.
+    fn constants(&mut self, c: u32) -> Vec<Ins> {
+        let of = &self.classes[c as usize];
+        let Some(file) = of.file.clone() else { return vec![] };
+        let at: Vec<u64> = of.statics.iter().map(|f| of.statics_at + f.at as u64).collect();
+        let mut code = vec![];
+        for (i, f) in file.fields.iter().filter(|f| f.flags & STATIC != 0).enumerate() {
+            let Some(k) = f.constant else { continue };
+            let v = match file.get(k) {
+                Ok(Const::Int(v)) => Ins::Const(*v as i64),
+                Ok(Const::Float(v)) => Ins::Const(*v as i32 as i64),
+                Ok(Const::Long(v)) => Ins::ConstWide(*v),
+                Ok(Const::Double(v)) => Ins::ConstWide(*v as i64),
+                _ => self.refer(Ref::Text(file.text(k).unwrap_or("").into())),
+            };
+            code.extend([v, Ins::PutStatic(at[i], Order::Plain, Element::of(&f.descriptor))]);
+        }
+        code
+    }
+
+    /// The method that does so for a class that isn't initialized yet, if it has any.
+    pub(crate) fn sets_constants(&mut self, c: u32) -> Option<u32> {
+        if self.classes[c as usize].init != Init::No {
+            return None;
+        }
+        let name = format!("the JVM's constants of {}", self.classes[c as usize].name);
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return Some(*m);
+        }
+        let mut code = self.constants(c);
+        if code.is_empty() {
+            return None;
+        }
+        code.push(Ins::Return);
+        Some(self.made(&name, 0, 0, code))
+    }
+
     /// The method that initializes a class (JVMS 5.5), as HotSpot 21 does it: the class's lock is held only to look at
     /// how far the class is and to say so. Whoever finds another thread at it waits, and no interrupt ends that.
     pub(crate) fn initializer(&mut self, c: u32) -> u32 {
@@ -244,19 +282,7 @@ impl Jvm {
         code.mark(3).add(&[Ins::InitLeave(c), throw]).mark(2).add(&[Ins::InitLeave(c)]);
         let from = code.len();
         // First the constants that the class file gives, then the classes above.
-        let statics = file.iter().flat_map(|f| f.fields.iter().filter(|f| f.flags & STATIC != 0));
-        for (i, f) in statics.enumerate() {
-            let Some(k) = f.constant else { continue };
-            let file = file.as_ref().expect("it has fields");
-            let v = match file.get(k) {
-                Ok(Const::Int(v)) => Ins::Const(*v as i64),
-                Ok(Const::Float(v)) => Ins::Const(*v as i32 as i64),
-                Ok(Const::Long(v)) => Ins::ConstWide(*v),
-                Ok(Const::Double(v)) => Ins::ConstWide(*v as i64),
-                _ => self.refer(Ref::Text(file.text(k).unwrap_or("").into())),
-            };
-            code.add(&[v, Ins::PutStatic(at + of_file[i] as u64, Order::Plain, Element::of(&f.descriptor))]);
-        }
+        code.add(&self.constants(c));
         if self.classes[c as usize].flags & IS_INTERFACE == 0 {
             let mut above: Vec<u32> = self.classes[c as usize].above.into_iter().collect();
             self.with_bodies(c, &mut above);
@@ -729,7 +755,7 @@ impl Jvm {
 
     /// Whether a String of Latin letters has one byte for each, not two: but for HotSpot's port to ARM of 32 bits.
     pub(crate) fn strings_are_compact(&self) -> bool {
-        self.architecture != "arm"
+        self.choices.compact_strings && self.architecture != "arm"
     }
 
     /// OpenJ9's library takes every String for one of Latin letters until its `String.compressionFlag` isn't null. Its

@@ -2,7 +2,7 @@
 
 use determino::drive::change::Given;
 use determino::drive::{java_machine, started, Who};
-use determino::drive::{Point, Run, Value};
+use determino::drive::{HeapObject, Point, Run, Value};
 use determino::memory::Memory;
 use determino::world::World;
 use std::path::Path;
@@ -108,4 +108,22 @@ fn a_reference_to_an_object_is_found_where_it_is() {
     assert_eq!(w.references_to((0, 0), group, 1), places[..1]);
     let names: Vec<_> = named.into_iter().map(|v| v.name).collect();
     assert_eq!(w.named_references_to((0, 0), group, 100), names);
+}
+
+/// What is between an array's end and the next object has no name.
+#[test]
+fn only_an_arrays_elements_are_its_parts() {
+    let w = before_the_store("plain");
+    let (at, n) = w
+        .objects_of((0, 0), "byte[]", 1000)
+        .into_iter()
+        .find_map(|at| match w.heap_object((0, 0), at as i64) {
+            Some(HeapObject::Array(_, all)) if all.len() % 8 == 3 => Some((at, all.len() as u64)),
+            _ => None,
+        })
+        .unwrap();
+    let name = |at: u64| w.views((0, 0), at).map(|v| v.name);
+    assert_eq!(name(at + 16), Some(format!("byte[]@{at}[0]")));
+    assert_eq!(name(at + 15 + n), Some(format!("byte[]@{at}[{}]", n - 1)));
+    assert_eq!(name(at + 16 + n), None);
 }

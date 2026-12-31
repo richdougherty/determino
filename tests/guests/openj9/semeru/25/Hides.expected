@@ -1,0 +1,26 @@
+Point hidden: java.lang.NoClassDefFoundError: Hidden Class cannot be a record or enum
+Point hidden and ready: java.lang.NoClassDefFoundError: Hidden Class cannot be a record or enum
+Itself hidden: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Hides$Itself+N, method=self()LHides$Itself;, pc=2
+Itself hidden and ready: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Hides$Itself+N, method=self()LHides$Itself;, pc=2
+Plain hidden: true
+Plain is ready
+Plain hidden and ready: true
+Held hidden: true
+Held hidden and ready: true
+Two hidden: class java.lang.NoClassDefFoundError
+Two hidden: class java.lang.NoClassDefFoundError
+descriptor: LHides$Plain+N;
+described: Optional.empty
+of a method: (LHides$Plain+N;I)LHides$Plain+N;
+and back: java.lang.IllegalArgumentException: not a method descriptor: (LHides$Plain+N;I)LHides$Plain+N;
+text: a text
+long: 10
+made: true
+made, by the interface: true
+S s
+N 7
+C 99
+F 1069547520
+O null
+Constants is ready
+true

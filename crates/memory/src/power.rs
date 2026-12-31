@@ -21,6 +21,7 @@
 //! would end there.
 
 use crate::arm::{Barrier, Deferred, Known, Moment, Open, Part};
+use determino_base::shared::Pieces;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -108,9 +109,9 @@ struct Core {
     /// When the latest address was known that an access had.
     addresses: Moment,
     /// By cell, the stores that reached it, as far as a load may look back; the first is what was there before.
-    came: BTreeMap<u64, Vec<Came>>,
+    came: Pieces<Vec<Came>>,
     /// By cell, for each byte the latest moment at which it was read.
-    read: BTreeMap<u64, [Moment; 8]>,
+    read: Pieces<[Moment; 8]>,
     /// When each lock was let go, as far as it has heard.
     locks: BTreeMap<u64, Moment>,
     /// When a store of another process came last.
@@ -1012,7 +1013,7 @@ impl Core {
     }
 
     fn reads_from(&mut self, part: Part, moment: Moment) {
-        let r = self.read.entry(part.cell).or_default();
+        let r = self.read.get_or_default(part.cell);
         part.bytes().for_each(|b| r[b] = r[b].max(moment));
     }
 
@@ -1027,7 +1028,7 @@ impl Core {
         self.now += 1;
         let (floor, moment) = (self.floor, self.now);
         let first = || vec![Came { moment: 0, own: None, number: 0, mask: 0xff, cell: last }];
-        let came = self.came.entry(part.cell).or_insert_with(first);
+        let came = self.came.get_or_insert_with(part.cell, first);
         let before = came.last().expect("it has one").cell;
         if self.put_off.is_empty() {
             // No load looks further back than to the last before the floor. They are in the order of their moments.

@@ -108,7 +108,7 @@ class ForeignFunctions(unittest.TestCase):
                 self.assertIn('java.lang.IllegalCallerException: Illegal native access from an unnamed module (', said(jvm))
                 self.assertIn(f"at java.base/{by}.ensureNativeAccess(", said(jvm))
         # As a real JDK 21, which has no such option.
-        with self.assertRaisesRegex(ValueError, "not an option that this JVM has: --illegal-native-access=deny"):
+        with self.assertRaisesRegex(ValueError, "not modelled, or not an option of this JVM: --illegal-native-access=deny"):
             World().java(os.path.join(ROOT, "tests/guests/classes"), "Hello", options=["--illegal-native-access=deny"])
 
     def test_c_code_calls_java(self):

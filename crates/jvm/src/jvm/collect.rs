@@ -500,6 +500,7 @@ impl Jvm {
         let all = self.interned.values().chain(self.last_errors.values()).chain(self.reports.values().flatten());
         let mut out: Vec<_> = all.map(|v| (0, *v)).collect();
         out.extend(self.finalizing.objects().map(|v| (0, v)));
+        out.push((0, self.class_paths_domain));
         out.extend(self.resolved.iter().map(|(k, v)| (home((k >> 16) as u32), *v)));
         out.extend(self.unresolved.iter().map(|((c, _), v)| (home(*c), *v)));
         out.extend([&self.failures, &self.domains, &self.signers].into_iter().flatten().map(|(c, v)| (home(*c), *v)));
@@ -545,14 +546,16 @@ impl Jvm {
         };
         let when = self.collects;
         Some(match (class, method) {
+            ("java/lang/Runtime", "gc()V") if self.ignores_requests() => vec![Return],
             ("java/lang/Runtime", "gc()V") => match when {
                 Collects::Never => vec![Return],
+                Collects::Always if self.is_semeru => vec![Collect, self.runs_finalizers(), Return],
                 Collects::Always => vec![Collect, Return],
                 Collects::Asked => {
                     let group =
                         self.refer(call(VIRTUAL, "java/lang/Thread", "getThreadGroup()Ljava/lang/ThreadGroup;"));
-                    let above =
-                        self.refer(call(VIRTUAL, "java/lang/ThreadGroup", "getParent()Ljava/lang/ThreadGroup;"));
+                    // The field, as the method would ask a SecurityManager.
+                    let above = self.get("java/lang/ThreadGroup", "parent", "Ljava/lang/ThreadGroup;");
                     let handler = "startReferenceHandlerThread(Ljava/lang/ThreadGroup;)V";
                     let handler = self.refer(call(STATICALLY, REFERENCE, handler));
                     let finalizer = "startFinalizerThread(Ljava/lang/ThreadGroup;)V";
@@ -560,7 +563,8 @@ impl Jvm {
                     if self.is_semeru {
                         let starts = self.starts_finalizer();
                         let mut code = Code::new(&[CollectorBegins, If(self::If::Eq, label(0)), starts]);
-                        return Some(code.mark(0).add(&[Collect, Return]).end());
+                        let runs = self.runs_finalizers();
+                        return Some(code.mark(0).add(&[Collect, runs, Return]).end());
                     }
                     if !self.version.starts_reference_threads {
                         let [of, by] =
@@ -580,7 +584,7 @@ impl Jvm {
                 "register(Ljava/io/FileDescriptor;)V" | "unregister(Ljava/io/FileDescriptor;)V",
             ) if when != Collects::Always => vec![Return],
             ("java/lang/ref/Finalizer", "isFinalizationEnabled()Z") => {
-                vec![Const((when != Collects::Never) as i64), ReturnValue]
+                vec![Const((when != Collects::Never && self.choices.finalization) as i64), ReturnValue]
             }
             ("java/lang/ref/Finalizer", "reportComplete(Ljava/lang/Object;)V") => vec![Return],
             ("java/lang/Object", "<init>()V") if when != Collects::Never && self.is_semeru => {

@@ -108,6 +108,8 @@ pub enum Asks {
     IsFinalizer,
     Busy(bool),
     IsBusy,
+    /// Whether finalizers run: `--finalization`.
+    Finalization,
     /// Whether the JVM collects when its heap is full, and not only when it is asked to.
     Collects,
     /// Whether the JVM measures how long its threads wait.
@@ -145,6 +147,7 @@ impl Thread {
             Asks::Busy(is) => jvm.finalizing.is_busy = is,
             Asks::Collects => self.slots.push((jvm.collects == Collects::Always) as i64),
             Asks::IsBusy => self.slots.push(jvm.finalizing.is_busy as i64),
+            Asks::Finalization => self.slots.push(jvm.choices.finalization as i64),
             Asks::TimesWaits => self.slots.push(jvm.times_waits as i64),
             Asks::Category => {
                 self.pop();
@@ -295,7 +298,7 @@ impl Jvm {
         Call(self.made("the JVM's thread for finalizers", 0, 5, code))
     }
 
-    /// Starts that thread.
+    /// Starts that thread. It hands over references too, so without finalization none reaches its queue.
     pub(crate) fn starts_finalizer(&mut self) -> Ins {
         let name = "the JVM's start of its thread for finalizers";
         if let Some(m) = self.method_names.get(name) {
@@ -305,7 +308,9 @@ impl Jvm {
         let init = "<init>(Ljava/lang/ThreadGroup;Ljava/lang/Runnable;Ljava/lang/String;JZ)V";
         let init = self.refer(call(SPECIAL, THREAD, init));
         let called = self.refer(Ref::Text("Finalizer thread".into()));
-        let mut code = vec![self.refer(Ref::New(THREAD.into())), SetLocal(0), Local(0), group, Const(0), called];
+        // The options may not have been given yet when this is made.
+        let mut code = vec![Semeru(Asks::Finalization), If(self::If::Ne, 3), Return];
+        code.extend([self.refer(Ref::New(THREAD.into())), SetLocal(0), Local(0), group, Const(0), called]);
         code.extend([ConstWide(0), Const(0), init, Local(0), Semeru(Asks::Finalizes), Local(0), Const(1)]);
         code.push(self.refer(call(VIRTUAL, THREAD, "setDaemon(Z)V")));
         code.extend([Local(0), self.refer(call(VIRTUAL, THREAD, "start()V")), Return]);
@@ -320,9 +325,9 @@ impl Jvm {
         vec![new, Dup(1, 0), Dup(1, 0), Semeru(Asks::Keeps), Local(0), Const(0), self.refer(call(SPECIAL, FINAL, init))]
     }
 
-    /// Waits until what the collector has found so far has been finalized, a second at most. Simple: it looks each
-    /// millisecond.
-    fn runs_finalizers(&mut self) -> Ins {
+    /// Waits until what the collector has found so far has been finalized, a second at most: the whole second if there is no
+    /// thread for that. Simple: it looks each millisecond.
+    pub(crate) fn runs_finalizers(&mut self) -> Ins {
         let name = "the JVM's wait for finalizers";
         if let Some(m) = self.method_names.get(name) {
             return Call(*m);
@@ -330,7 +335,10 @@ impl Jvm {
         let is_any = self.as_elsewhere(REFERENCE, "hasReferencePendingList()Z", 0);
         let sleep = self.as_elsewhere(THREAD, "sleepNanos0(J)V", 2);
         let mut code = Code::new(&[Const(0), SetLocal(0)]);
-        code.mark(0).add(&[is_any, If(self::If::Ne, label(1)), Semeru(Asks::IsBusy), If(self::If::Eq, label(2))]);
+        code.mark(0);
+        if self.choices.finalization {
+            code.add(&[is_any, If(self::If::Ne, label(1)), Semeru(Asks::IsBusy), If(self::If::Eq, label(2))]);
+        }
         code.mark(1).add(&[Local(0), Const(1000), IfTwo(self::If::Ge, label(2)), Inc(0, 1), ConstWide(1_000_000)]);
         code.add(&[sleep, Goto(label(0))]).mark(2).add(&[Return]);
         let to = code.len();
@@ -865,7 +873,8 @@ impl Jvm {
         let boot = "findBootstrapClass(Ljava/lang/String;)Ljava/lang/Class;";
         Some(match method.split_once('(')?.0 {
             "initAnonClassLoader" => vec![Return],
-            "isVerboseImpl" | "foundJavaAssertOption" => vec![Const(0), ReturnValue],
+            "isVerboseImpl" => vec![Const(0), ReturnValue],
+            "foundJavaAssertOption" => vec![Const(self.choices.asserts.said as i64), ReturnValue],
             "getStackClassLoader" => vec![Local(0), CallerAt, self.loader_or_boot(), ReturnValue],
             "defineClassImpl" => {
                 let real = self.real_loader();
@@ -1063,12 +1072,22 @@ impl Jvm {
             ("java/security/AccessController", "initializeInternal") => vec![Return],
             // That is AIX's.
             ("sun/nio/ch/PollsetSelectorFeature", "isNativePollsetAvailable") => vec![Const(0), ReturnValue],
-            // Its first two are the context that the thread was given and the caller's domain, and then those of the frames:
-            // null and nothing more says that all is allowed. No policy can say otherwise here.
+            // Its class library asks with 1 or 2 frames of its own to leave out.
             ("java/security/AccessController", "getAccSnapshot") => {
-                vec![Const(2), self.refer(Ref::NewArray("[Ljava/lang/Object;".into())), ReturnValue]
+                let of = ("inheritedAccessControlContext", "Ljava/security/AccessControlContext;");
+                let context = self.get(THREAD, of.0, of.1);
+                let mut code = Code::new(&[Local(1), If(self::If::Ne, label(0)), Local(0), Const(2)]);
+                code.add(&[
+                    IfTwo(self::If::Eq, label(1)),
+                    CurrentThread,
+                    context,
+                    AccessSnapshot(1, false),
+                    ReturnValue,
+                ]);
+                code.mark(1).add(&[CurrentThread, context, AccessSnapshot(2, false), ReturnValue]);
+                code.mark(0).add(&[CurrentThread, context, AccessSnapshot(2, true), ReturnValue]).end()
             }
-            ("java/security/AccessController", "getCallerPD") => vec![Const(0), ReturnValue],
+            ("java/security/AccessController", "getCallerPD") => vec![CallersDomain(2), ReturnValue],
             ("java/lang/StrictMath", _) => {
                 let f = Function::named(method)?;
                 let first: &[Ins] = &[LocalWide(0), LocalWide(2)];

@@ -6,12 +6,14 @@
 determino-java -Xmx512m -Dstage=test -cp target/classes:lib/* Main one two
 determino-java -jar app.jar
 determino-java -p mods -m app/app.Main
+determino-java Hello.java
 ```
 
 - **Run without installing:** Use `python3 -m determino.java` instead of `determino-java`.
 - **Exit status and signals:** `determino-java` exits with the program's status. Ctrl-C and `kill` start the program's shutdown, and Ctrl-\ prints where its threads are.
 - **Real effects:** What the program writes, sends, and starts is real.
 - **Speed:** It runs about a hundred times slower than `java` when computing, and at the same speed when waiting.
+- **Options:** It accepts the JVM options that programs are commonly started with. See [the list](../reference/emulated/jvm.md#options).
 - **Platforms:** Real-world runs work on Linux and macOS, using a JDK for that computer. See [what differs from `java`](../reference/emulated/real-world.md) for a short list of differences.
 
 ## Isolate a run from your system

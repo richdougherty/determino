@@ -110,11 +110,12 @@ pub(crate) fn stands_in(name: &str) -> String {
 pub(crate) const MOST_DIMENSIONS: usize = 255;
 
 pub(crate) fn is_name(name: &str) -> bool {
+    let is_plain = |of: &str| of.split('/').all(|part| !part.is_empty()) && !of.contains([';', '[']);
     match name.trim_start_matches('[') {
-        of if of.len() == name.len() => true,
+        of if of.len() == name.len() => is_plain(of),
         of if name.len() - of.len() > MOST_DIMENSIONS => false,
         of => {
-            let is_object = of.len() > 2 && of.starts_with('L') && of.ends_with(';');
+            let is_object = of.strip_prefix('L').and_then(|o| o.strip_suffix(';')).is_some_and(is_plain);
             is_object || matches!(of, "Z" | "B" | "C" | "S" | "I" | "J" | "F" | "D")
         }
     }
@@ -1046,12 +1047,17 @@ impl Jvm {
                     [Const(0), Local(0), Local(1), Local(2), Local(3), Local(4), Local(6), Define, Local(5), Defined];
                 let define = Call(self.holding("the JVM's definition of a hidden class", 7, &of));
                 let mut code = Code::new(&[Local(0), Local(1), Local(3), Local(4), Local(5), Local(6), Local(8)]);
-                code.add(&[define, SetLocal(10), Local(10), Local(9)]);
+                // It is looked at now, and not only when it is initialized.
+                code.add(&[define, SetLocal(10), Local(10), CheckClass, Local(9)]);
                 let data = self.put("java/lang/Class", "classData", "Ljava/lang/Object;");
                 code.add(&[data, Local(7), If(crate::jvm::If::Eq, label(0))]);
                 code.add(&[Local(10), InitClass]).mark(0).add(&[Local(10), ReturnValue]).end()
             }
-            "findLoadedClass0" => vec![Local(1), intern, Local(0), LoadedBy(false), ReturnValue],
+            "findLoadedClass0" => {
+                // Asked for null, it has none.
+                let mut code = Code::new(&[Local(1), If(crate::jvm::If::Eq, label(0)), Local(1), intern, Local(0)]);
+                code.add(&[LoadedBy(false), ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
+            }
             _ => return None,
         })
     }

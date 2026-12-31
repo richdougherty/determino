@@ -42,7 +42,7 @@ impl Jvm {
             let public = chain().filter_map(|c| self.main_here(c, WITH)).find(|m| flags(m) & PUBLIC != 0);
             return public.or_else(|| first(WITH).filter(is_shared)).or_else(|| first(WITHOUT).filter(is_shared));
         }
-        if !self.version.previews_other_mains || !self.previews {
+        if !self.version.previews_other_mains || !self.choices.previews {
             return usual();
         }
         // A static one counts only in the class itself.

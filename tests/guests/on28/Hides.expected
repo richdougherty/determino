@@ -1,0 +1,26 @@
+Point hidden: java.lang.VerifyError: Bad type on operand stack
+Point hidden and ready: java.lang.VerifyError: Bad type on operand stack
+Itself hidden: java.lang.VerifyError: Bad type on operand stack
+Itself hidden and ready: java.lang.VerifyError: Bad type on operand stack
+Plain hidden: true
+Plain is ready
+Plain hidden and ready: true
+Held hidden: true
+Held hidden and ready: true
+Two hidden: class java.lang.VerifyError
+Two hidden: class java.lang.VerifyError
+descriptor: LHides$Plain+N;
+described: Optional.empty
+of a method: (LHides$Plain+N;I)LHides$Plain+N;
+and back: java.lang.IllegalArgumentException: bad signature: (LHides$Plain+N;I)LHides$Plain+N;: bad argument type
+text: a text
+long: 10
+made: true
+made, by the interface: true
+S s
+N 7
+C 99
+F 1069547520
+O null
+Constants is ready
+true

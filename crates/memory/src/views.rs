@@ -3,13 +3,14 @@
 
 use super::*;
 use crate::hotspot::Stays;
+use determino_base::shared::Pieces;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// For each byte that was stored to, which store is the oldest that may still be seen: by its number among those to
 /// the same cell, eight bytes at a multiple of eight. Bytes of a cell are each for themselves: having seen the last
 /// store to one says nothing about its neighbour.
-pub(super) type View = BTreeMap<u64, [u32; 8]>;
+pub(super) type View = Pieces<[u32; 8]>;
 
 /// Some neighbouring bytes of a cell: what one access is of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,13 +70,13 @@ pub(super) struct Views {
     /// A second thread has begun. Until then no history is kept: whoever comes later has seen it all.
     pub(super) several: bool,
     /// By cell, those stored to since: the first is what was there before.
-    pub(super) history: BTreeMap<u64, Vec<Stored>>,
+    pub(super) history: Pieces<Vec<Stored>>,
     pub(super) threads: Vec<Seen>,
     /// Of each cell the bytes that were read or stored to as volatile, a bit for each.
-    pub(super) volatile: BTreeMap<u64, u8>,
+    pub(super) volatile: Pieces<u8>,
     /// What the volatile accesses so far had before them, in the one order that all volatile accesses have (JLS
     /// 17.4.4), by cell and by which of its bytes they were of: the next store to any of these has it before it too.
-    pub(super) before: BTreeMap<u64, Vec<(u8, View)>>,
+    pub(super) before: Pieces<Vec<(u8, View)>>,
     /// How far threads had come with the volatile bytes at their volatile loads: a full fence has seen it.
     pub(super) agreed: View,
     /// What was seen at the full fences: a thread at a fence has seen it all.
@@ -140,10 +141,8 @@ pub(super) struct Seen {
 }
 
 pub(super) fn join(to: &mut View, from: &View) {
-    for (a, i) in from {
-        let t = to.entry(*a).or_default();
-        t.iter_mut().zip(i).for_each(|(t, i)| *t = (*t).max(*i));
-    }
+    let has = |to: &[u32; 8], from: &[u32; 8]| to.iter().zip(from).all(|(t, i)| t >= i);
+    to.join(from, has, |to, from| to.iter_mut().zip(from).for_each(|(t, i)| *t = (*t).max(*i)));
 }
 
 impl Views {
@@ -210,9 +209,9 @@ impl Views {
     /// The thread's volatile stores, and those that it has seen, come before its volatile load of now.
     pub(super) fn agree(&mut self, t: u32) {
         let view = &self.threads[t as usize].view;
-        for (cell, mask) in &self.volatile {
+        for (cell, mask) in self.volatile.iter() {
             if let Some(seen) = view.get(cell) {
-                let to = self.agreed.entry(*cell).or_default();
+                let to = self.agreed.get_or_default(*cell);
                 for b in (0..8).filter(|b| mask >> b & 1 != 0) {
                     to[b] = to[b].max(seen[b]);
                 }
@@ -269,13 +268,13 @@ impl Views {
         };
         if let Some(v) = value {
             let s = self.thread(t);
-            let seen = s.view.entry(p.cell).or_default();
+            let seen = s.view.get_or_default(p.cell);
             p.bytes().for_each(|b| seen[b] = seen[b].max(sources[b]));
             if order == Order::Plain {
                 join(&mut s.after_fence, &carries);
             } else {
                 join(&mut s.view, &carries);
-                let read = s.at_fence.entry(p.cell).or_default();
+                let read = s.at_fence.get_or_default(p.cell);
                 p.bytes().for_each(|b| read[b] = read[b].max(sources[b]));
                 join(&mut s.at_fence, &carries);
             }
@@ -292,7 +291,7 @@ impl Views {
             let stored = std::mem::take(&mut s.at_volatile);
             join(&mut s.at_fence, &stored);
             self.ordered_load(t, p, last, sources);
-            *self.volatile.entry(p.cell).or_default() |= p.mask();
+            *self.volatile.get_or_default(p.cell) |= p.mask();
             self.agree(t);
         }
         value
@@ -328,7 +327,7 @@ impl Views {
     }
 
     pub(super) fn before_part(&mut self, p: Part) -> &mut View {
-        let all = self.before.entry(p.cell).or_default();
+        let all = self.before.get_or_default(p.cell);
         let i = all.iter().position(|b| b.0 == p.mask()).unwrap_or_else(|| {
             all.push((p.mask(), View::new()));
             all.len() - 1
@@ -348,8 +347,8 @@ impl Views {
                 before: View::new(),
                 elsewhere,
             };
-            let carries = View::from([(ELSEWHERE, [self.elsewhere; 8])]);
-            let all = self.history.entry(p.cell).or_insert_with(|| vec![one(0xff, was, 0, View::new())]);
+            let carries = View::from_iter([(ELSEWHERE, [self.elsewhere; 8])]);
+            let all = self.history.get_or_insert_with(p.cell, || vec![one(0xff, was, 0, View::new())]);
             all.push(one(p.mask(), p.put(was, value), self.elsewhere, carries));
         }
     }
@@ -367,9 +366,9 @@ impl Views {
             return;
         }
         if order == Order::Volatile {
-            *self.volatile.entry(p.cell).or_default() |= p.mask();
+            *self.volatile.get_or_default(p.cell) |= p.mask();
         }
-        let h = self.history.entry(p.cell).or_insert_with(|| {
+        let h = self.history.get_or_insert_with(p.cell, || {
             vec![Stored {
                 mask: 0xff,
                 cell: was,
@@ -389,7 +388,7 @@ impl Views {
             elsewhere: 0,
         });
         let s = self.thread(t);
-        let seen = s.view.entry(p.cell).or_default();
+        let seen = s.view.get_or_default(p.cell);
         p.bytes().for_each(|b| seen[b] = at as u32);
         let carries = if order == Order::Plain { s.at_fence.clone() } else { s.view.clone() };
         let frozen = s.frozen.clone();
@@ -402,7 +401,7 @@ impl Views {
                     join(&mut before, b);
                 }
             }
-            let own = before.entry(p.cell).or_default();
+            let own = before.get_or_default(p.cell);
             p.bytes().for_each(|b| own[b] = at as u32);
             self.before_part(p).clone_from(&before);
             self.history.get_mut(&p.cell).expect("made above")[at].before.clone_from(&before);

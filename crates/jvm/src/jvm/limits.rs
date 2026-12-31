@@ -8,8 +8,9 @@
 
 use crate::disk::system::System;
 use crate::guest::Stop;
+use crate::jvm::agents::About;
 use crate::jvm::collectors::is_collector;
-use crate::jvm::launcher::{bytes, does_nothing};
+use crate::jvm::launcher::{bytes, does_nothing, does_nothing_to_openj9};
 use crate::jvm::link::NATIVE;
 use crate::jvm::loaders::is_lambda;
 use crate::jvm::mains::MainOf;
@@ -44,6 +45,14 @@ const MEMORY: [&str; 5] = ["-Xmx", "-XX:MaxHeapSize=", "-XX:MaxDirectMemorySize=
 
 /// How large the space for new objects is: altogether, and only on OpenJ9 to begin with and at most.
 const NEW: [&str; 3] = ["-Xmn", "-Xmns", "-Xmnx"];
+
+/// How many processors a JVM counts, whatever the machine has.
+pub(crate) const PROCESSORS: &str = "ActiveProcessorCount";
+/// How much memory HotSpot counts, and how much of what it counts the heap may have, in percent.
+const COUNTED: &str = "MaxRAM";
+const SHARE: &str = "MaxRAMPercentage";
+/// OpenJ9's word for `DisableExplicitGC`.
+const IGNORES_REQUESTS: &str = "-Xdisableexplicitgc";
 
 /// The machine's memory. Nothing here fills it.
 pub(crate) const RAM: u64 = 8 << 30;
@@ -121,7 +130,15 @@ pub(crate) fn is_unset(size: &u64) -> bool {
 
 /// See [`Jvm::memory_option`].
 pub(crate) fn is_of_memory(option: &str) -> bool {
-    does_nothing(option) || is_collector(option) || MEMORY.iter().chain(&NEW).any(|m| option.starts_with(m))
+    let is_value = |name: &&str| {
+        option.strip_prefix("-XX:").and_then(|o| o.strip_prefix(*name)).is_some_and(|v| v.starts_with('='))
+    };
+    does_nothing(option)
+        || does_nothing_to_openj9(option)
+        || option == IGNORES_REQUESTS
+        || is_collector(option)
+        || [PROCESSORS, COUNTED, SHARE].iter().any(is_value)
+        || MEMORY.iter().chain(&NEW).any(|m| option.starts_with(m))
 }
 
 impl Jvm {
@@ -229,18 +246,57 @@ impl Jvm {
     /// How many bytes of objects there can be. If nobody says it, a quarter of the machine's memory, as both JVMs take it; one of 32
     /// bits counts 4 GB at most.
     pub(crate) fn heap_limit(&self) -> u64 {
-        let counted = if self.width == Width::Bits32 { RAM.min(4 << 30) } else { RAM };
         if self.heap > 0 {
-            self.heap
-        } else {
-            counted / 4
+            return self.heap;
         }
+        let ram = if self.width == Width::Bits32 { RAM.min(4 << 30) } else { RAM };
+        // OpenJ9 takes no notice of it.
+        let said = self.value_given(COUNTED).filter(|_| self.flavour == Flavour::HotSpot);
+        let counted = said.and_then(bytes).filter(|n| *n > 0).map_or(ram, |n| n.min(ram));
+        match self.value_given(SHARE).and_then(|v| v.parse::<f64>().ok()) {
+            Some(percent) => ((counted as f64 * percent / 100.0) as u64).max(1 << 20),
+            None => counted / 4,
+        }
+    }
+
+    /// Whether `System.gc()` does nothing.
+    pub(crate) fn ignores_requests(&self) -> bool {
+        let is_so = |text: &String| match text.as_str() {
+            IGNORES_REQUESTS | "-XX:+DisableExplicitGC" => Some(true),
+            "-XX:-DisableExplicitGC" => Some(false),
+            _ => None,
+        };
+        self.given.iter().rev().find_map(is_so).unwrap_or(false)
+    }
+
+    /// So many processors it counts.
+    pub(crate) fn counted_processors(&self) -> u32 {
+        self.value_given(PROCESSORS).and_then(|n| n.parse().ok()).filter(|n| *n > 0).unwrap_or(self.processors)
     }
 
     /// An option that says how much memory there is, or that changes nothing here. None: it is another one.
     pub(crate) fn memory_option(&mut self, text: &str) -> Option<Result<(), String>> {
         if does_nothing(text) {
             return Some(Ok(()));
+        }
+        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        if does_nothing_to_openj9(text) || text == IGNORES_REQUESTS {
+            return Some(if is_openj9 { Ok(()) } else { Err(format!("not an option that this JVM has: {text}")) });
+        }
+        if let Some((name, value)) = text.strip_prefix("-XX:").and_then(|o| o.split_once('=')) {
+            let is_fine = match name {
+                PROCESSORS => Some(value.parse::<u32>().is_ok()),
+                COUNTED => Some(bytes(value).is_some()),
+                SHARE => Some(value.parse::<f64>().is_ok_and(|p| (0.0..=100.0).contains(&p))),
+                _ => None,
+            };
+            if let Some(is_fine) = is_fine {
+                return Some(if is_fine {
+                    Ok(())
+                } else {
+                    Err(format!("Improperly specified VM option '{name}={value}'"))
+                });
+            }
         }
         if is_collector(text) {
             return Some(self.collector_option(text));
@@ -249,7 +305,6 @@ impl Jvm {
         if let Some(n) = text.strip_prefix(MEMORY[0]).or(text.strip_prefix(MEMORY[1])) {
             return Some(size(n).map(|n| self.has_limits(self.stack, n)));
         }
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
         if let Some(n) = MEMORY[3..].iter().find_map(|o| text.strip_prefix(o)) {
             // OpenJ9 takes no notice of these.
             return Some(size(n).and_then(|n| if is_openj9 { Ok(()) } else { self.has_new_size(0, n) }));
@@ -357,6 +412,15 @@ impl Jvm {
             return *m;
         }
         let text = self.refer(Ref::Text(message.into()));
+        if self.is_given("ExitOnOutOfMemoryError") == Some(true) {
+            // OpenJ9 writes files about it, and says where they are.
+            let says = (self.flavour == Flavour::HotSpot).then(|| {
+                self.texts.push(format!("Terminating due to java.lang.OutOfMemoryError: {message}\n"));
+                Agents(About::Prints(self.texts.len() as u32 - 1))
+            });
+            let ends = [Const(3), Sys(crate::jvm::native::sys::Sys::End), Return];
+            return self.made(&name, 0, 2, says.into_iter().chain(ends).collect());
+        }
         let mut code = Code::new(&[text, Exhausted, SetLocal(1), SetLocal(0)]);
         self.throws_what_is_made(&mut code, Some(message));
         self.made(&name, 0, 2, code.end())

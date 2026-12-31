@@ -71,6 +71,8 @@ pub struct Release {
     pub(crate) fills_classes: bool,
     /// Before `main`, if no thread has done it.
     pub(crate) starts_continuations: bool,
+    /// The class of the compiler's that runs a source file.
+    pub(crate) source_launcher: &'static str,
     /// The frames of a walk are objects also where only their classes are asked for.
     pub(crate) frames_are_objects: bool,
     /// A virtual thread is the owner of its monitors, whatever carries it. It keeps them when it yields, and leaves its
@@ -143,8 +145,6 @@ pub struct Release {
     pub(crate) has_value_classes: bool,
     /// The class of a lambda has a number of its own in its name: `Main$$Lambda$3/0x...`.
     pub(crate) numbers_lambdas: bool,
-    /// Which of the calls about files that not all of the POSIX systems have the JDK's native code finds on Linux, by its bits.
-    pub(crate) file_calls: i64,
     /// The JVM starts the threads for references and finalizers by a method; before, their classes do when they are made ready.
     pub(crate) starts_reference_threads: bool,
     /// Where the value of UseCompressedClassPointers is said to come from.
@@ -153,6 +153,18 @@ pub struct Release {
     pub(crate) errors_for_one: u8,
     /// A thread has bindings of scoped values.
     pub(crate) has_scoped_values: bool,
+    /// HotSpot has words for a call of a VarHandle's methods by reflection.
+    pub(crate) refuses_var_handles_by_reflection: bool,
+    /// HotSpot says of a wrong name of a class in a field's descriptor that it is that.
+    pub(crate) tells_of_class_in_descriptor: bool,
+    /// In a class file, a descriptor beside `<init>` or `<clinit>` has to return nothing, wherever that is.
+    pub(crate) initializers_return_nothing: bool,
+    /// OpenJ9 looks at a name with a type that no other constant has, too.
+    pub(crate) looks_at_all_names: bool,
+    /// `--finalization` is an option.
+    pub(crate) has_finalization_option: bool,
+    /// Which of the calls about files that not all of the POSIX systems have the JDK's native code finds on Linux, by its bits.
+    pub(crate) file_calls: i64,
     /// Semeru's class library of this version is known here.
     pub knows_semerus: bool,
 }
@@ -180,6 +192,7 @@ const JDK_17: Release = Release {
     has_other_mains: false,
     fills_classes: false,
     starts_continuations: false,
+    source_launcher: "Main",
     frames_are_objects: false,
     threads_own_monitors: false,
     queues_for_monitors: false,
@@ -212,12 +225,17 @@ const JDK_17: Release = Release {
     may_have_long_class_pointers: true,
     has_value_classes: false,
     numbers_lambdas: true,
-    file_calls: 62,
     starts_reference_threads: false,
     class_pointers_from: "ERGONOMIC",
     // It compares what is thrown with two others, each taken from those.
     errors_for_one: 3,
     has_scoped_values: false,
+    refuses_var_handles_by_reflection: false,
+    tells_of_class_in_descriptor: true,
+    initializers_return_nothing: true,
+    looks_at_all_names: false,
+    has_finalization_option: false,
+    file_calls: 62,
     knows_semerus: true,
 };
 
@@ -228,6 +246,8 @@ const JDK_21: Release = Release {
     class_pointers_from: "DEFAULT",
     errors_for_one: 1,
     has_scoped_values: true,
+    has_finalization_option: true,
+    initializers_return_nothing: false,
     threads_hold_their_state: false,
     sleeps_in_milliseconds: false,
     computes_strictly_outside_java: false,
@@ -251,9 +271,11 @@ const JDK_21: Release = Release {
 /// From 22 to 25 most changes haven't been told apart: all of these count as 25's.
 const JDK_22: Release = Release {
     from: 22,
+    refuses_var_handles_by_reflection: true,
     has_other_mains: true,
     fills_classes: true,
     starts_continuations: true,
+    source_launcher: "SourceLauncher",
     frames_are_objects: true,
     threads_own_monitors: true,
     queues_for_monitors: true,
@@ -277,6 +299,7 @@ const JDK_24: Release =
 
 const JDK_25: Release = Release {
     from: 25,
+    looks_at_all_names: true,
     file_calls: 10,
     lists_held_monitors: true,
     streams_large_copies: true,
@@ -289,6 +312,7 @@ const JDK_25: Release = Release {
 /// Held against a build of 28, and for that one. What changed on the way isn't told apart.
 const JDK_26: Release = Release {
     from: 26,
+    tells_of_class_in_descriptor: false,
     names: newer::name_in_25,
     intrinsics: newer::intrinsic_in_25,
     has_value_classes: true,

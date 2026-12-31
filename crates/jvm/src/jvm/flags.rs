@@ -6,6 +6,7 @@ use super::flavour::Flavour;
 use super::thread::Trouble;
 use super::Jvm;
 use crate::guest::{stop, Stop};
+use std::collections::BTreeSet;
 
 const PUBLIC: u16 = 1;
 const PRIVATE: u16 = 2;
@@ -23,7 +24,7 @@ const ABSTRACT: u16 = 0x400;
 /// Of a method. Of a field in a class file with value classes: [`ClassFile::has_strict_fields`].
 const STRICT: u16 = 0x800;
 const ANNOTATION: u16 = 0x2000;
-const ENUM: u16 = 0x4000;
+pub(crate) const ENUM: u16 = 0x4000;
 const MODULE: u16 = 0x8000;
 
 const FORMAT: &str = "java/lang/ClassFormatError";
@@ -185,6 +186,9 @@ fn has_flags_legal_in_openj9(file: &ClassFile, bytes: &[u8]) -> Result<(), Troub
     if !wrong.is_empty() {
         return throws(wrong, Part::Flags);
     }
+    if let Some(i) = again(file.interfaces.iter()) {
+        return throws("JVMCFRE005 duplicate interface", Part::Interface(i));
+    }
     for (i, f) in file.fields.iter().enumerate() {
         let wrong = match () {
             _ if wrong_with_field(file, f.flags).is_none() => continue,
@@ -193,6 +197,9 @@ fn has_flags_legal_in_openj9(file: &ClassFile, bytes: &[u8]) -> Result<(), Troub
             _ => "JVMCFRE117 field cannot be both final and volatile",
         };
         return throws(wrong, Part::Field(i));
+    }
+    if let Some(i) = again(file.fields.iter().map(|f| (&f.name, &f.descriptor))) {
+        return throws("JVMCFRE021 duplicate field", Part::Field(i));
     }
     for (i, m) in file.methods.iter().enumerate() {
         let never = PRIVATE | STATIC | FINAL | NATIVE | SYNCHRONIZED;
@@ -227,7 +234,16 @@ fn has_flags_legal_in_openj9(file: &ClassFile, bytes: &[u8]) -> Result<(), Troub
         };
         return throws(wrong, Part::Method(i));
     }
+    if let Some(i) = again(file.methods.iter().map(|m| (&m.name, &m.descriptor))) {
+        return throws("JVMCFRE106 duplicate method", Part::Method(i));
+    }
     Ok(())
+}
+
+/// Which is the first that was there before.
+pub(crate) fn again<T: Ord>(mut all: impl Iterator<Item = T>) -> Option<usize> {
+    let mut seen = BTreeSet::new();
+    all.position(|one| !seen.insert(one))
 }
 
 fn place_of(bytes: &[u8], part: Part) -> Result<usize, Stop> {

@@ -18,6 +18,7 @@
 //! accesses in order. Two things differ: it has more kinds of barriers, and a thread can't load what its own atomic
 //! instruction stores until all others can.
 
+use determino_base::shared::Pieces;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -164,7 +165,7 @@ pub struct Arm {
     several: bool,
     now: Moment,
     /// By cell, the stores that went out since, in their order; the first is what was there before.
-    history: BTreeMap<u64, Vec<Store>>,
+    history: Pieces<Vec<Store>>,
     /// When each lock was let go last.
     locks: BTreeMap<u64, Moment>,
     cores: Vec<Core>,
@@ -200,7 +201,7 @@ struct Core {
     loaded: Moment,
     stored: Moment,
     /// Of cells that others stored to: what is needed until the floor is above it.
-    places: BTreeMap<u64, Place>,
+    places: Pieces<Place>,
     /// The latest moment in those.
     latest: Moment,
     /// What was put off, in the program's order, and barriers that it is before.
@@ -929,7 +930,7 @@ impl Arm {
         let moment = self.now;
         let known = if self.riscv && loaded.is_some() { Known::at(moment) } else { known };
         let first = Store { moment: 0, by: u32::MAX, mask: 0xff, cell: last };
-        let h = self.history.entry(part.cell).or_insert_with(|| vec![first]);
+        let h = self.history.get_or_insert_with(part.cell, || vec![first]);
         h.push(Store { moment, by: t, mask: part.mask, cell });
         let c = self.core(t);
         c.stored = moment;
@@ -937,7 +938,7 @@ impl Arm {
         if releases {
             c.released = moment;
         }
-        let place = c.places.entry(part.cell).or_default();
+        let place = c.places.get_or_default(part.cell);
         for b in part.bytes() {
             place.own[b] = (moment, known.moment());
             place.own_acquired[b] = known.moment().max(loaded.unwrap_or(0));
@@ -1119,7 +1120,7 @@ impl Arm {
     pub fn stored_elsewhere(&mut self, part: Part, value: i64, last: u64) {
         if self.several {
             let first = Store { moment: 0, by: u32::MAX, mask: 0xff, cell: last };
-            self.history.entry(part.cell).or_insert_with(|| vec![first]);
+            self.history.get_or_insert_with(part.cell, || vec![first]);
             self.kernel_write(part, value, None);
             self.elsewhere = self.now;
         }
@@ -1270,7 +1271,7 @@ impl Core {
     fn reads_from(&mut self, part: Part, moment: Moment) {
         if moment > self.floor {
             self.latest = self.latest.max(moment);
-            let p = self.places.entry(part.cell).or_default();
+            let p = self.places.get_or_default(part.cell);
             part.bytes().for_each(|b| p.read[b] = p.read[b].max(moment));
         }
     }

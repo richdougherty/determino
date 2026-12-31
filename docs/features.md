@@ -157,7 +157,7 @@ Each has at least one program whose output matches a real JVM.
 | ✅ | Management beans |  |
 | ✅ | javac and JShell |  |
 | ✅ | Terminals: raw mode, `stty`, the window's size | [on Linux](reference/emulated/files.md#a-terminal) |
-| ✅ | Processes and signals | `java` runs normally; other programs run as [scripted programs](guides/started-programs.md) |
+| ✅ | Processes and signals | `java` and the JDK's tools (`javac`, `jar`, ...) run normally; other programs run as [scripted programs](guides/started-programs.md) |
 | 🟡 | Naming (JNDI) | tried only without a server |
 | 🟡 | Images | create, read, and write PNG, GIF, and BMP; no drawing |
 | 🟡 | Preferences | Linux only |
@@ -314,5 +314,5 @@ A single protocol is planned, so that every debugger supports the same features.
 | ⬜ | Packages in registries: PyPI, Maven Central, and crates.io |  |
 | ✅ | Running JUnit tests under script control | [how](guides/junit.md) |
 | ⬜ | JUnit extension |  |
-| ✅ | `determino-java` | same options as `java`. [How](guides/java-command.md) |
+| ✅ | `determino-java` | takes a class, JAR file, module, or source file, and the [common JVM options](reference/emulated/jvm.md#options). [How](guides/java-command.md) |
 | 🟡 | Running with the host's real files, network, clock, and processes | Linux and macOS only. [How](guides/java-command.md) and [what differs](reference/emulated/real-world.md) |

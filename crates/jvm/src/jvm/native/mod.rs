@@ -255,7 +255,13 @@ impl Jvm {
         if !self.agents.is_empty() {
             code.extend([Call(self.premains()), Pop(1)]);
         }
-        if self.java_loads {
+        // The first thread's end: it waits for the others, and so on.
+        let ends = [Local(0), Call(end), Local(2), Local(3), Call(last), Return];
+        let (tells, is_all) = self.tells_first();
+        code.extend(tells);
+        if is_all {
+            // No program runs.
+        } else if self.java_loads {
             // As the launcher does it, which for a jar looks into its manifest.
             let check = "checkAndLoadMain(ZILjava/lang/String;)Ljava/lang/Class;";
             let check = self.refer(call(STATICALLY, "sun/launcher/LauncherHelper", check));
@@ -265,7 +271,11 @@ impl Jvm {
                 false if self.main.ends_with(".jar") => 2,
                 false => 1,
             };
-            code.extend([Const(1), Const(mode), what, check, SetLocal(1), Local(1), InitClass]);
+            code.extend([Const(1), Const(mode), what, check, SetLocal(1)]);
+            if self.only_tries() {
+                code.extend(ends);
+            }
+            code.extend([Local(1), InitClass]);
             code.extend([Const(0), self.refer(Ref::Arguments), Local(1), CallMain]);
         } else {
             code.extend([Const(0), self.refer(Ref::Arguments), self.refer(Ref::MainMethod)]);
@@ -273,7 +283,7 @@ impl Jvm {
         let to = code.len() as u32;
         let uncaught = self.refer(Ref::UncaughtOfMain { usual: uncaught_method });
         code.extend([Goto(to + 7), SetLocal(1), Const(1), SetLocal(3), Local(0), Local(1), uncaught]);
-        code.extend([Local(0), Call(end), Local(2), Local(3), Call(last), Return]);
+        code.extend(ends);
         let m = self.made(crate::jvm::STARTS, 0, 4, code);
         self.dispatches();
         self.methods[m as usize].handlers.push(Handler { from, to, at: to + 1, class: None });

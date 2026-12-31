@@ -91,6 +91,19 @@ if [ -n "$JDK28" ]; then
   "$JDK28/bin/java" -cp classes ClassFlags > on28/ClassFlags.expected 2>&1
 fi
 [ -z "$SEMERU21" ] || "$SEMERU21/bin/java" -Xdump:none -cp classes ClassFlags > openj9/semeru/ClassFlags.expected 2>&1
+# What a JVM lets a program do and refuses, on each that is there.
+refusals() {
+  for g in $3; do "$1/bin/java" $4 -cp classes $g 2>&1 | grep -v '^WARNING' > $2$g.expected; done
+}
+here=$(dirname "$(dirname "$(readlink -f "$(which java)")")")
+refusals "$here" "" "Privileges Assertions TakesAny Hides Toolbox ClassNames Listed"
+refusals "$here" "" Uncompact "--add-opens=java.base/java.lang=ALL-UNNAMED -XX:-CompactStrings --finalization=disabled"
+refusals "$here" "" Queued --finalization=disabled
+[ -z "$j25" ] || refusals "$j25" on25/ "Privileges TakesAny Hides Listed"
+[ -z "$JDK28" ] || refusals "$JDK28" on28/ "Hides ClassNames Listed"
+[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ "Assertions TakesAny Hides ClassNames"
+[ -z "$SEMERU21" ] || refusals "$SEMERU21" openj9/semeru/ Queued --finalization=disabled
+[ -z "$SEMERU25" ] || refusals "$SEMERU25" openj9/semeru/25/ "Hides ClassNames Listed"
 # A program and classes that have changed since it was compiled.
 sh changed/build.sh
 # What was null, with the names of the locals and without.

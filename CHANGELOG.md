@@ -1,5 +1,23 @@
 # Changes
 
+## 0.114.0, 1 January 2027
+
+- **Options of the `java` command:** `determino-java` and `options=` accept the [JVM options](docs/reference/emulated/jvm.md#options) that start scripts commonly use. `-XX:ActiveProcessorCount`, `-XX:MaxRAMPercentage`, `-XX:+DisableExplicitGC`, and `-XX:+ExitOnOutOfMemoryError` have the same effect as on a real JVM. They accept options that only tune a JVM. They refuse any other option by name.
+- `determino-java Hello.java` compiles a source file and runs it, as `java` does. `-version`, `-showversion`, `-help`, `--list-modules`, `--describe-module`, and `--dry-run` also work, including in a JVM that a program starts.
+- **Permissions:** `AccessController` checks the protection domains of the methods on the stack, with `doPrivileged`, limited permissions, combiners, and the context that a thread inherits, on JDK 17 and 21 and on Semeru. Classes on the class path have their domain, so a program's own code can be refused.
+- **The JDK's tools** such as `jar`, `javac`, `javap` and `keytool` run as processes that a program starts.
+- **Assertions:** `-ea` and `-da` accept packages (`-ea:com.example...`), `-esa` and `-dsa` work, and `ClassLoader.setDefaultAssertionStatus` and similar methods have an effect.
+- The options `--finalization` and `-XX:-CompactStrings` work.
+- A constant such as `static final String NAME = "x"` can be read through reflection's `VarHandle` or `Unsafe` before its class is initialized, as on a real JVM.
+- A hidden class is verified when it is defined. OpenJ9 refuses a record or an enum as a hidden class.
+- `MethodHandle.invoke` and `VarHandle.get` called by reflection throw the error of the chosen JVM and version.
+- `Class.forName` refuses names such as `a//b` with the message of the chosen JVM. A module layer that defines a `java.*` package is refused.
+- A class file with a name, descriptor or kind of constant that its version cannot have, or with the same field, method or interface twice, is rejected with the `ClassFormatError` of the chosen JVM and version.
+- `ModuleReader.list` works for the JDK's modules.
+- On OpenJ9, `System.gc()` waits up to one second for its finalizer thread.
+- A view of an address in the padding after an array is empty.
+- Copies of a world share what the memory models of ARM, RISC-V and POWER, and the models `views` and `jam`, record for each address. A copy after a long run takes almost no memory. With Scala's library loaded, a copy took 135 MB on ARM and 457 MB on POWER.
+
 ## 0.113.0, 1 January 2027
 
 - **Terminals:** `machine.set_terminal(80, 24)` (`setTerminal` in Java and JavaScript) turns the console into a [terminal](docs/reference/emulated/files.md#a-terminal), allowing programs with full-screen interfaces to run. Programs can read individual keys, switch modes with `stty`, and query the terminal size. `machine.screen` holds the lines shown on the terminal. `System.console()` and `Console.readPassword` work when the console is a terminal.

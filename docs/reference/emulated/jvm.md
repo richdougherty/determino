@@ -137,6 +137,7 @@ For the fourth row, the error message depends on whether the instruction has wor
 A program can start other processes using `ProcessBuilder` or `Runtime.exec`:
 
 - `/jdk/bin/java` (on Windows, `C:\jdk\bin\java.exe`), which `java.home` and `ProcessHandle.current().info().command()` point to: this starts another JVM of the same JDK. It accepts `-cp`, `-jar`, `-D`, `-ea`, `-Xmx`, module options, and options that only state how fast or with which collector it runs. Any other option stops the run by name, as do `JAVA_TOOL_OPTIONS` and similar variables.
+- The JDK's command-line tools beside it: `jar`, `jarsigner`, `javac`, `javadoc`, `javap`, `jdeprscan`, `jdeps`, `jimage`, `jlink`, `jmod`, `keytool` and `serialver`. Each is a JVM that runs the tool's main class. `-J` passes an option to that JVM.
 - A scripted program: see `Machine.register_program` and [the guide](../../guides/started-programs.md).
 - Any other program on disk stops the run by name. For a file that does not exist or may not be run, Java throws `IOException` as expected.
 
@@ -166,6 +167,13 @@ On Windows:
 - `synchronized` methods, including static ones, `Thread.holdsLock`, and interrupts work.
 - `StackWalker`, `SecurityManager.getClassContext`, stack traces of other threads, and `Thread.getAllStackTraces` work. HotSpot stops all threads at once to collect all traces; here they are queried sequentially.
 - When an `Arena` is closed while another thread reads its memory, the closing thread stops each other thread briefly, as HotSpot's handshake does, and checks whether it is inside such an access. If so, JDK 21 refuses to close and JDK 25 throws in the reading thread. After that handshake, each of the two sees what the other stored.
+
+## Permissions, assertions and options
+
+- `AccessController` checks the protection domains of the methods on the stack, as the chosen JVM collects them: with `doPrivileged`, limited permissions, a `DomainCombiner`, and the context that a new thread inherits. JDK 25 does not have permissions.
+- Assertions follow `-ea` and `-da` with classes and packages (`-ea:com.example...`), `-esa` and `-dsa`, and the methods of `ClassLoader` that switch them.
+- `--finalization=disabled` (from JDK 18 on) and `-XX:-CompactStrings` work.
+- On OpenJ9, `System.gc()` returns after its finalizer thread has handled what the collection found, or after one second.
 
 ## Virtual threads
 
@@ -350,6 +358,27 @@ It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNe
 - `machine.look("gone")` shows what the next collection would take and what each thread can forget.
 - An unreferenced open file is closed on collection only when `gc=True`.
 
+## Options
+
+`options=` and [`determino-java`](../../guides/java-command.md) accept the options of the `java` command. These options have an effect:
+
+| Option | Effect |
+|---|---|
+| `-Dname=value`, `--enable-preview`, `--add-modules`, `--add-exports`, `--add-opens`, `--add-reads`, `--enable-native-access`, `--illegal-native-access`, `-javaagent:` | As in `java` |
+| `-ea`, `-da`, `-ea:com.example...`, `-esa`, `-dsa` | Enables or disables assertions for all of the program's classes, a package, a class, or the JDK's classes |
+| `-Xmx`, `-Xmn`, `-Xss` and their `-XX:` forms, `-XX:MaxDirectMemorySize` | [Limits of memory and stacks](#running-out-of-stack-and-memory) |
+| `-XX:MaxRAMPercentage`, and `-XX:MaxRAM` on HotSpot | Sets the heap limit as a share of the machine's 8 GB, or of the memory given by `MaxRAM`. `-Xmx` takes precedence |
+| `-XX:ActiveProcessorCount=N` | Sets the number of processors that the program sees. This determines the size of the common pool. With one processor, HotSpot chooses the serial collector |
+| `-XX:+DisableExplicitGC`, and `-Xdisableexplicitgc` on OpenJ9 | `System.gc()` does nothing |
+| `-XX:+ExitOnOutOfMemoryError` | When the heap is full, the process exits with status 3 without running shutdown hooks. HotSpot prints a line first |
+| `-XX:+UseSerialGC`, `-Xgcpolicy:`, and others that choose a collector | The names in the management beans |
+| `--finalization`, `-XX:MaxVectorSize`, `-XX:+UseCompactObjectHeaders`, `-XX:-CompactStrings`, `-XX:-BytecodeVerificationRemote`, and [those for intrinsics](compiler.md) | As in `java` |
+| `-version`, `-showversion`, `--list-modules`, `--describe-module=NAME`, `-help`, `-X`, `--dry-run` | As in `java`. All except `-showversion` run no program |
+
+Options that only tune a JVM are accepted with no effect, such as `-Xms`, `-Xshare:`, `-XX:MaxGCPauseMillis`, `-XX:+HeapDumpOnOutOfMemoryError` and `-XX:TieredStopAtLevel`. `HotSpotDiagnosticMXBean` reports the values given. OpenJ9 also accepts its own options, such as `-Xshareclasses` and `-Xquickstart`.
+
+Any other option, including logging (`-Xlog`, `-verbose`), is refused before the program starts. A real OpenJ9 ignores unknown `-XX:` options instead.
+
 ## Running out of stack and memory
 
 - A thread's stack overflows where a real JVM's interpreter (`-Xint`) does: each call takes a fixed number of bytes, one word per local and per operand left on the caller's stack, plus room for a monitor. Thus the depth depends on the JVM, operating system, processor, and methods. For example, on Linux, `void f() { f(); }` goes 10,728 calls deep on x86-64 and 20,654 on 64-bit ARM; with ten `int` locals it goes 5,619 and 11,266 calls deep.
@@ -409,7 +438,6 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 **Modules, reflection and messages**
 
 - A modular program is started with `options=["--module=app/app.Main"]`, with the files forming its module path: a directory of modules or jars. Combining a class path with a module path is only possible in a JVM started by the program.
-- `ModuleReader.list` on a JDK module stops by name.
 - Defining a module over a package where the loader already has unnamed-module classes is not rejected.
 - `StackWalker.getCallerClass` does not reject a caller that is itself `@CallerSensitive`.
 - The option that disables helpful null-pointer messages is not supported.
@@ -420,7 +448,7 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 - No address is reused, except those of [memory outside the heap](#memory-outside-the-heap) on request, so a run can allocate at most 4 GB in total; exceeding this stops by name.
 - Native code via JNI cannot be loaded (`UnsatisfiedLinkError`), but [a script can supply a library's methods](../../guides/native-libraries.md). `java.awt` images work as long as nothing is drawn on them.
 - Programs can call C functions via `java.lang.foreign` if they are in the built-in part of the C library or [a script supplies them](../../guides/native-libraries.md#supply-c-functions-for-javalangforeign).
-- `ProcessBuilder` and `Runtime.exec` start only [`java` and scripted programs](#processes-and-signals).
+- `ProcessBuilder` and `Runtime.exec` start only [`java`, the JDK's tools, and scripted programs](#processes-and-signals).
 - A program can read every attribute of the platform's management beans, and an unsupported attribute gives the error of a real JVM. The beans report the JVM's uptime, threads, classes, free machine memory, and open file count. Processor and process busyness are not measured: the beans return -1, as allowed. The compilation bean reports no time, and the committed virtual memory is the size of the heap limit.
 - HotSpot's `DiagnosticCommand` bean has no operations, so `jcmd` commands cannot be called through it.
 - The JVM's own threads, such as `Signal Dispatcher`, are not in thread dumps or thread counts.

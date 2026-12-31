@@ -578,7 +578,7 @@ impl Memory {
                 v.stored_elsewhere(part, was, *b as i64);
                 self.space.put(a, &[*b]);
                 if let Some(h) = v.history.get(&part.cell) {
-                    let seen = v.handed.entry(key).or_default().0.entry(part.cell).or_default();
+                    let seen = v.handed.entry(key).or_default().0.get_or_default(part.cell);
                     part.bytes().for_each(|b| seen[b] = h.len() as u32 - 1);
                 }
             }
@@ -993,12 +993,12 @@ impl Memory {
         if let Backend::Views(v) = self.own_mut() {
             let s = v.thread(thread);
             let before = s.remembered.pop().unwrap_or_default();
-            let mut view = s.view.clone();
-            view.retain(|cell, seen| {
-                let then = before.get(cell).copied().unwrap_or_default();
+            let since = s.view.iter().filter_map(|(cell, seen)| {
+                let (mut seen, then) = (*seen, before.get(cell).copied().unwrap_or_default());
                 seen.iter_mut().zip(then).filter(|(s, t)| **s == *t).for_each(|(s, _)| *s = 0);
-                *seen != [0; 8]
+                (seen != [0; 8]).then_some((*cell, seen))
             });
+            let view = since.collect();
             (0..threads).for_each(|t| join(&mut v.thread(t).view, &view));
         }
     }

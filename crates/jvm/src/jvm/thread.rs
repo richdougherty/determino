@@ -11,7 +11,7 @@ use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::limits::Stack;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
-use crate::jvm::loaders::{kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
+use crate::jvm::loaders::{is_name, kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
 use crate::jvm::mains::MainOf;
 use crate::jvm::modules::Told;
 use crate::jvm::native::beans::SAYS_WHAT_WAS_NULL;
@@ -1319,7 +1319,7 @@ impl Thread {
             }
             Ins::UnlessFinalized => {
                 let Ok(c) = jvm.class_of(self.slots[base]) else { return false };
-                if c.finalizes {
+                if jvm.choices.finalization && c.finalizes {
                     self.frame().at = at;
                     return true;
                 }
@@ -1942,7 +1942,7 @@ impl Thread {
                 let m = self.selected(jvm, ins, false)?;
                 self.call(jvm, m)?;
             }
-            Ins::UnlessFinalized if jvm.class_of(self.slots[base])?.finalizes => {}
+            Ins::UnlessFinalized if jvm.choices.finalization && jvm.class_of(self.slots[base])?.finalizes => {}
             Ins::UnlessFinalized => self.returns(Ins::Return, base),
             Ins::Return | Ins::ReturnCut(_) | Ins::ReturnValue | Ins::ReturnWide => self.returns(ins, base),
             Ins::Throw => {
@@ -2310,6 +2310,21 @@ impl Thread {
                 let m = self.class_context(jvm);
                 self.call(jvm, m)?;
             }
+            Ins::AccessContext => {
+                let m = self.access_context(jvm);
+                self.call(jvm, m)?;
+            }
+            Ins::AccessSnapshot(skip, combines) => {
+                let inherited = self.pop();
+                let m = self.access_snapshot(jvm, skip as usize, combines, inherited);
+                self.call(jvm, m)?;
+            }
+            Ins::CallersDomain(skip) => {
+                let m = self.callers_domain(jvm, skip as usize);
+                self.call(jvm, m)?;
+            }
+            Ins::ClassPathsDomain => self.slots.push(jvm.class_paths_domain),
+            Ins::SetClassPathsDomain => jvm.class_paths_domain = self.pop(),
             Ins::Semeru(asks) => self.semeru(jvm, asks)?,
             Ins::TraceLength => {
                 let e = self.pop();
@@ -2421,7 +2436,10 @@ impl Thread {
                 // OpenJ9 asks no loader for these.
                 let is_odd = from == 0 || name.contains(['/', ';', '[']) || name.contains("..") || name.ends_with('.');
                 let is_none = jvm.is_semeru && !is_one && (is_odd || from < name.len());
+                // HotSpot itself says so of a name that no class can have.
+                let is_refused = !jvm.is_semeru && (name.contains('/') || !is_name(&name.replace('.', "/")));
                 self.slots.push(match (is_none, is_one) {
+                    _ if is_refused => -2,
                     (true, _) => -1,
                     (_, true) => (name.len() - from + 1) as i64,
                     _ => 0,
@@ -2611,6 +2629,9 @@ impl Thread {
             Ins::StaticBase => {
                 let c = jvm.mirrored(self.pop())?;
                 self.slots.push(jvm.classes[c as usize].statics_at as i64);
+                if let Some(m) = jvm.sets_constants(c) {
+                    self.call(jvm, m)?;
+                }
             }
             Ins::FieldsOf => {
                 let public = self.pop() != 0;
@@ -3131,7 +3152,7 @@ impl Thread {
                 self.push_of(true, all.filter(|(c, _)| !gone || jvm.unloaded.contains(c)).count() as i64)
             }
             Ins::ThreadsBegun => self.push_of(true, jvm.threads.len() as i64),
-            Ins::Processors => self.push_of(false, jvm.processors as i64),
+            Ins::Processors => self.push_of(false, jvm.counted_processors() as i64),
             Ins::Spawn => {
                 let (object, daemon) = (self.pop(), self.pop());
                 let new = answer.word()? as u32;
@@ -3392,7 +3413,7 @@ impl Thread {
             },
             Stage::Read(fd) => {
                 let bytes = answer.bytes()?;
-                let read = jvm.parsed(&bytes, Some(&l.name));
+                let read = jvm.parsed(&bytes, Some(&l.name), 0);
                 let mut file = match read.and_then(|f| jvm.is_as_asked_for(&f, Some(&l.name)).map(|()| f)) {
                     Ok(file) => file,
                     Err(e) => {

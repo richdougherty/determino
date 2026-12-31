@@ -17,7 +17,9 @@ from . import Machine, NativeMemoryError, NotModelled, World
 from ._options import add_machine_options, print_any_letter
 
 #: These have what they are about in the next word.
-WITH_A_WORD = ("--add-exports", "--add-opens", "--add-reads", "--add-modules", "--enable-native-access")
+WITH_A_WORD = ("--add-exports", "--add-opens", "--add-reads", "--add-modules", "--enable-native-access", "--describe-module")
+#: The JVM tells what these ask for, and runs no program.
+TELLS = ("--version", "-help", "--help", "-h", "-?", "-X", "--help-extra", "--list-modules", "--describe-module")
 #: So many steps, and then what was printed is shown.
 SLICE = 5_000_000
 #: The same for a run that is kept: to go back into it one of these has to be done again.
@@ -44,8 +46,23 @@ class Command:
             raise ValueError(f"{word} requires an argument")
 
         self.main = ""
+        #: No program runs.
+        self.only_tells = False
+        #: The source file to compile and run.
+        self.source = ""
+        is_source = False
         for word in left:
-            if word in ("-cp", "-classpath", "--class-path"):
+            word = {"-d": "--describe-module"}.get(word, word)
+            self.only_tells |= word.split("=")[0] in TELLS
+            if word == "-version":
+                # The words after it are never read.
+                self.only_tells = True
+                self.options.append(word)
+                break
+            elif word == "--source" or word.startswith("--source="):
+                is_source = True
+                self.options.append("-Djdk.internal.javac.source=" + (word.split("=", 1)[1] if "=" in word else value(word)))
+            elif word in ("-cp", "-classpath", "--class-path"):
                 self.path, self.has_path = value(word), True
             elif word.startswith("--class-path="):
                 self.path, self.has_path = word.split("=", 1)[1], True
@@ -67,17 +84,21 @@ class Command:
                 self.main = word
             if self.main:
                 break
-        if not self.main:
+        if not self.main and not self.only_tells:
             raise ValueError("no main class, -jar, or -m specified")
         self.modules = modules
         if self.is_module:
             self.options.append(f"--module={self.main}")
         self.arguments = all_words.rest()
+        if self.main and not self.is_jar and not self.is_module and (is_source or self.main.endswith(".java") and os.path.isfile(self.main)):
+            self.source = self.main
+            self.arguments.insert(0, self.main)
+            self.options.append("--source-launcher")
 
     @property
     def main_class(self) -> str:
         """Empty if a JAR file or a module says which it is."""
-        return "" if self.is_jar or self.is_module else self.main
+        return "" if self.is_jar or self.is_module or self.source else self.main
 
     @property
     def files(self) -> str:
@@ -260,8 +281,9 @@ def main(args: Optional[list[str]] = None) -> int:
         if a.save and not is_real and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
             raise ValueError(f"--save {a.save}: target path is on the class path and would be read by the next run")
         world = World()
+        is_real |= command.only_tells
         machine = (on_this_computer if is_real else isolated)(world, command, a)
-        for name in a.file:
+        for name in a.file + ([command.source] if command.source and not is_real else []):
             with open(name, "rb") as f:
                 machine.write_file(name.replace(os.sep, "/"), f.read())
         if a.input:

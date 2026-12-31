@@ -82,7 +82,11 @@ impl Machine {
             Ok(found) => found,
             Err(e) => return Ok(Answer::Error(e.into())),
         };
-        let new = if path == "/jdk/bin/java" || path == "/jdk/bin/java.exe" {
+        // The JDK's other programs start a JVM too.
+        let named = path.strip_prefix("/jdk/bin/").map_or("", |n| n.strip_suffix(".exe").unwrap_or(n));
+        let is_free = !self.programs.contains(&path);
+        let of_tool = if is_free { crate::jvm::launcher::tool(named, arguments.clone()) } else { None };
+        let new = if let Some(arguments) = of_tool.or_else(|| (named == "java").then(|| arguments.clone())) {
             let like = self.first_jvm().expect("one runs");
             let (memory, salt) = (like.0.clone(), like.1.salt + self.processes.len() as u64);
             let mut new = Jvm::launched(like.1, &arguments, &environment, &directory, &self.disk).map_err(Stop)?;
