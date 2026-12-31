@@ -454,6 +454,22 @@ did is not listed.
 
 Loads and stores that an intrinsic does in one step with others, such as those of `System.arraycopy`, are not listed.
 
+**`timeline(width=100)`**
+
+Returns when each thread ran since the history began, and what state it was in otherwise. Printed, it is a chart with one
+line for each thread:
+
+    world.history = True
+    world.run()
+    print(world.timeline())
+
+For example, a thread that waits for a lock through most of a run, or two threads that never run at the same time, are seen at
+a glance. The history is replayed, and the world stays as it is.
+
+- `width`: how many characters wide the chart is.
+
+In a long history, the time at which another thread changed a state is rounded, by at most 1/5000 of its steps.
+
 **`happens_before(first, second)`**
 
 Returns what orders two accesses of the runs so far: the locks, volatile accesses, compare-and-swaps and thread starts by

@@ -393,12 +393,12 @@ impl Thread {
         f.below + own
     }
 
-    /// Asked on entry to every method. Answers what is below it. The JVM's own frames have no part in it.
-    pub(crate) fn enough_stack(&mut self, jvm: &Jvm, method: u32) -> Result<u32, Trouble> {
+    /// What the frames take before a call of this method, and whether that leaves too little for it.
+    fn stack_for(&self, jvm: &Jvm, method: u32) -> (u32, bool) {
         let m = &jvm.methods[method as usize];
         let below = self.below(jvm, self.slots.len() - m.arguments as usize);
         if !jvm.is_real(method) {
-            return Ok(below);
+            return (below, false);
         }
         let full = if jvm.stack > 0 {
             let most = jvm.stack as usize + if self.reserved.is_some() { RESERVED } else { 0 };
@@ -408,7 +408,19 @@ impl Thread {
             let room = s.room + if self.reserved.is_some() { RESERVED_BYTES } else { 0 };
             s.room > 0 && below + s.takes(m, m.locals as usize) + self.held * s.monitor as u32 > room
         };
-        if !std::mem::take(&mut self.fails) && !full {
+        (below, full)
+    }
+
+    /// What the frames take before a call of this method, if there is enough left for it.
+    pub(crate) fn has_room(&self, jvm: &Jvm, method: u32) -> Option<u32> {
+        let (below, full) = self.stack_for(jvm, method);
+        (!full).then_some(below)
+    }
+
+    /// Asked on entry to every method. Answers what is below it. The JVM's own frames have no part in it.
+    pub(crate) fn enough_stack(&mut self, jvm: &Jvm, method: u32) -> Result<u32, Trouble> {
+        let (below, full) = self.stack_for(jvm, method);
+        if !jvm.is_real(method) || !std::mem::take(&mut self.fails) && !full {
             return Ok(below);
         }
         // A thread that carries a virtual one has no such reserve.

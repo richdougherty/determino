@@ -703,6 +703,21 @@ impl PyWorld {
         Ok(all.into_iter().map(words).collect())
     }
 
+    /// Of each thread the spans of steps in which it ran or had another state, and all of it as text of this width.
+    #[allow(clippy::type_complexity)]
+    fn timeline(
+        &self,
+        py: Python<'_>,
+        width: usize,
+    ) -> PyResult<(Vec<(Who, Option<String>, Vec<(u64, u64, &'static str)>)>, String)> {
+        let h = &self.0;
+        let lanes = py.detach(|| h.timeline()).map_err(stopped)?;
+        let text = determino::drive::timeline::chart(&lanes, width);
+        let spans =
+            |l: &determino::drive::timeline::Lane| l.spans.iter().map(|s| (s.from, s.to, s.did.name())).collect();
+        Ok((lanes.iter().map(|l| (l.who, l.name.clone(), spans(l))).collect(), text))
+    }
+
     /// The updates that can be lost: the value, and three accesses as in `races`: a thread's load, its store, and the store of
     /// another that can come between.
     #[allow(clippy::type_complexity)]

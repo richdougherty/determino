@@ -10,6 +10,8 @@ use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Stop;
 use determino::jvm::image::Image;
 use determino::memory::Memory;
+use determino::net::ip::Ip;
+use determino::net::sockets::Address;
 use determino::world::{Step, World};
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObjectArray, JString};
@@ -626,6 +628,19 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             };
             w.access_log(&places)?.into_iter().flat_map(words).collect()
         }
+        // As text of this width, and then of each span the thread and its name, the steps, and the state.
+        ("timeline", [width]) => {
+            let lanes = w.timeline()?;
+            let mut words = vec![determino::drive::timeline::chart(&lanes, number(width)?)];
+            for l in lanes {
+                let of = |s: &determino::drive::timeline::Span| {
+                    let name = l.name.clone().unwrap_or_default();
+                    [thread_id(l.who), name, s.from.to_string(), s.to.to_string(), s.did.name().into()]
+                };
+                words.extend(l.spans.iter().flat_map(of));
+            }
+            words
+        }
         // Of each update that can be lost: the value, and the load, the store and the other's store as in "races".
         ("lost updates", _) => {
             let again = if w.is_kept() { Some(w.with_races(false)?) } else { None };
@@ -679,6 +694,15 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("evaluate", [t, call, text]) => {
             let found = w.evaluate(who(t)?, number(call)?, text, &[]).map_err(Failure::Wrong)?;
             value_words(found.value).to_vec()
+        }
+        // In this world itself, not in a copy. The object, if any, is called `it`.
+        ("evaluate here", [t, text, it @ ..]) => {
+            let it = if it.is_empty() { vec![] } else { vec![("it".to_string(), given(it)?)] };
+            value_words(w.evaluate(who(t)?, 0, text, &it).map_err(Failure::Wrong)?.value).to_vec()
+        }
+        ("give call", [t, other]) => {
+            w.give_call(who(t)?, who(other)?).map_err(Failure::Wrong)?;
+            vec![]
         }
         // Five words of each: address, size, whether it is of a file, who allocated it and in which calls.
         ("native blocks", [p]) => {
@@ -904,6 +928,30 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
                 ]
             };
             w.socket_states().into_iter().flat_map(words).collect()
+        }
+        ("monitors", _) => {
+            let words = |l: determino::drive::MonitorState| {
+                let threads = |all: Vec<Who>| all.into_iter().map(thread_id).collect::<Vec<_>>().join(",");
+                [
+                    format!("{}/{}", l.machine, l.process),
+                    l.object,
+                    l.owner.map_or(String::new(), thread_id),
+                    l.virtual_owner.unwrap_or_default(),
+                    l.entry_count.to_string(),
+                    threads(l.blocked),
+                    threads(l.waiting),
+                ]
+            };
+            w.monitors().into_iter().flat_map(words).collect()
+        }
+        // The addresses as `10.0.0.1:5000`.
+        ("datagram", [sender, receiver, data]) => {
+            let address = |a: &str| match a.parse::<std::net::SocketAddrV4>() {
+                Ok(a) => Ok(Address { ip: Ip::Four((*a.ip()).into()), port: a.port() }),
+                Err(_) => Err(Failure::Wrong(format!("{a:?} is not an IPv4 address and a port"))),
+            };
+            w.inject_datagram(address(sender)?, address(receiver)?, &as_bytes(data)).map_err(Failure::Wrong)?;
+            vec![]
         }
         ("read memory", [p, address, count]) => {
             let (m, p) = of_process(w, p)?;

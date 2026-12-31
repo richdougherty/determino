@@ -7,11 +7,13 @@ use crate::compiler::graph::{Graph, Op, Place, Slice, N};
 use crate::compiler::leaf::is_leaf;
 use crate::jvm::link::Found;
 use crate::jvm::link::ABSTRACT;
-use crate::jvm::{holds, Do, Element, Ins, Jvm, Ty};
+use crate::jvm::{holds, Do, Element, Init, Ins, Jvm, Ty};
 
 const IS_CONSTANT: &str = "java/lang/invoke/MethodHandleImpl.isCompileConstant(Ljava/lang/Object;)Z";
 const PROFILE: &str = "java/lang/invoke/MethodHandleImpl.profileBoolean(Z[I)Z";
 const HANDLE: &str = "java/lang/invoke/MethodHandle";
+const SITE: &str = "java/lang/invoke/CallSite";
+const TARGET: &str = "java/lang/invoke/CallSite.getTargetVolatile()Ljava/lang/invoke/MethodHandle;";
 
 /// Classes whose final fields both compilers take for constants, once the object is one: the JDK's own that nobody changes
 /// by reflection.
@@ -40,7 +42,15 @@ impl Graph<'_> {
         (of.stable && !self.by_statements).then(value).filter(|v| *v != 0)
     }
 
-    /// Whether it is a call by a `Field` or a `Method` that the compiler knows, and that was made accessible and used
+    /// The target of a call site that the compiler knows. C2 takes it for a constant, also that of a volatile site, and the
+    /// code is thrown away when the target is set. OpenJ9's code loads it.
+    pub(super) fn target_of(&mut self, jvm: &Jvm, site: i64) -> Option<i64> {
+        let target = field(jvm, self.memory, site, "target").filter(|t| *t != 0 && !self.by_statements)?;
+        self.sites.insert(site);
+        Some(target)
+    }
+
+    /// Whether it is a call by a `Field`, `Method` or `Constructor` that the compiler knows, and that was made accessible and used
     /// before. All that the JDK does for it is then taken in. One that wasn't made accessible stays a call: it looks at its
     /// caller, and at a volatile field, which nothing crosses either. OpenJ9 calls all of them.
     pub(super) fn is_reflection(&self, jvm: &Jvm, m: u32, of: &[N]) -> bool {
@@ -48,6 +58,7 @@ impl Graph<'_> {
         let accessor = match name.strip_prefix("java/lang/reflect/") {
             Some(n) if n.starts_with("Field.get") || n.starts_with("Field.set") => "overrideFieldAccessor",
             Some(n) if n.starts_with("Method.invoke(") => "methodAccessor",
+            Some(n) if n.starts_with("Constructor.newInstance(") => "constructorAccessor",
             _ => return false,
         };
         let is_public = jvm.member_of(&jvm.methods[m as usize]).is_some_and(|f| f.forced);
@@ -75,8 +86,13 @@ impl Graph<'_> {
     pub(super) fn form_for(&mut self, jvm: &Jvm, ins: Ins, of: &mut Vec<N>) -> Option<u32> {
         let (Ins::Linked(m, with) | Ins::LinkedOn(m, with)) = ins else { return None };
         let is_form = |m: u32| jvm.member_of(&jvm.methods[m as usize]).is_some_and(|f| f.of_form);
-        let is_handle =
-            |o: i64| jvm.object(o).is_ok_and(|o| jvm.class_names.get(HANDLE).is_some_and(|h| jvm.is_a(o.class, *h)));
+        // C2 goes on through a site to its target.
+        let is_handle = |o: i64| {
+            let is_a = |name: &str| {
+                jvm.class_names.get(name).is_some_and(|h| jvm.object(o).is_ok_and(|o| jvm.is_a(o.class, *h)))
+            };
+            is_a(HANDLE) || !self.by_statements && is_a(SITE)
+        };
         let on = match ins {
             Ins::LinkedOn(..) => self.number(*of.first()?)?,
             _ => with as i64,
@@ -141,10 +157,20 @@ impl Graph<'_> {
         Some((ins, m, of))
     }
 
+    /// The class of which `Unsafe` is asked for a new object, if the compiler knows it: made as by `new` in bytecode.
+    pub(super) fn class_to_make(&self, jvm: &Jvm, m: u32, of: &[N]) -> Option<u32> {
+        let is_it = !self.by_statements
+            && jvm.methods[m as usize].name.starts_with("jdk/internal/misc/Unsafe.allocateInstance(");
+        let mirror = self.number(*of.get(1)?).filter(|c| is_it && *c != 0)?;
+        let c = jvm.classes.iter().position(|k| k.mirror == mirror)?;
+        (jvm.classes[c].init == Init::Done && jvm.classes[c].flags & ABSTRACT == 0).then_some(c as u32)
+    }
+
     /// What the compiler has in place of a call of a method that is there for it.
     pub(super) fn instead_of(&mut self, jvm: &Jvm, m: u32, of: &[N]) -> Option<N> {
         match &*jvm.methods[m as usize].name {
             IS_CONSTANT => Some(self.constant(self.number(of[0]).is_some() as i64)),
+            TARGET => self.target_of(jvm, self.number(of[0]).filter(|s| *s != 0)?).map(|t| self.constant(t)),
             // It counts how a test ends, for C2, and gives what it was given.
             PROFILE if self.by_statements || self.number(of[1]).is_some() => Some(of[0]),
             _ => None,
@@ -172,6 +198,12 @@ impl Graph<'_> {
     }
 }
 
+/// Whether the field is the target of a call site. The JDK has it as final, and sets it all the same.
+pub(super) fn is_target(jvm: &Jvm, class: u32, at: u32) -> bool {
+    let class = &jvm.classes[class as usize];
+    &*class.name == SITE && class.fields.iter().any(|f| f.at == at && &*f.name == "target")
+}
+
 /// Makes an object for a number.
 fn is_box(name: &str) -> bool {
     const OF: [&str; 8] = ["Integer", "Long", "Boolean", "Byte", "Character", "Short", "Float", "Double"];
@@ -179,13 +211,17 @@ fn is_box(name: &str) -> bool {
     of.is_some_and(|(class, given)| OF.contains(&class) && !given.starts_with('L'))
 }
 
-/// What a call by reflection comes through, once it has been made before.
+/// What a call by reflection comes through, once it has been made before. All of it is small.
 fn is_an_accessors(name: &str) -> bool {
     let Some((class, method)) = name.split('(').next().and_then(|n| n.rsplit_once('.')) else { return false };
     let is_access = |m: &str| m.starts_with("get") || m.starts_with("set");
     match class {
         "java/lang/reflect/Field" => method == "getOverrideFieldAccessor",
         "java/lang/reflect/Method" => method == "isCallerSensitive",
+        // Also behind a handle of a constructor.
+        "java/lang/invoke/DirectMethodHandle" => method == "allocateInstance",
+        "java/lang/reflect/Constructor" => method == "newInstanceWithCaller",
+        "jdk/internal/reflect/DirectConstructorHandleAccessor" => matches!(method, "newInstance" | "invokeImpl"),
         "jdk/internal/reflect/DirectMethodHandleAccessor" => {
             matches!(method, "invoke" | "invokeImpl" | "isStatic" | "checkReceiver")
         }

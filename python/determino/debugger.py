@@ -94,6 +94,7 @@ changes and causes
   accesses POINT...      list what the current thread would load, store and lock if it ran alone to a point; changes nothing
   conflicts THREAD POINT...   list the conflicts between the current thread and another, each running to a point: values that
                          one writes and the other uses, and monitors that both enter
+  timeline [WIDTH]       draw when each thread ran since the run began, and when it was runnable, blocked, or waiting
   access-log FIELD [COUNT]   list the last 20 or COUNT loads and stores of a field such as Till.balance since the run began, with
                          thread, line and value, and whether a load was stale; `access-log store Till.balance` for stores only
   traffic [PORT [COUNT]]   list the last 20 or COUNT reads and writes on TCP connections, with thread and line; with PORT, only
@@ -627,6 +628,9 @@ class Debugger:
             self.say(f"the last {count} of {len(found)}:")
         for entry in found[-count:]:
             self.say(str(entry))
+
+    def do_timeline(self, words: list[str]) -> None:
+        self.say(str(self.world.timeline(int(words[0]) if words else 80)))
 
     def do_accesses(self, words: list[str]) -> None:
         points = self.checked(self.points_in(words))
@@ -1353,6 +1357,7 @@ COMMANDS = {
     "traffic": Command(Debugger.do_traffic),
     "accesses": Command(Debugger.do_accesses),
     "access-log": Command(Debugger.do_access_log),
+    "timeline": Command(Debugger.do_timeline),
     "conflicts": Command(Debugger.do_conflicts),
     "tag": Command(Debugger.do_tag, Effect.SESSION),
     "untag": Command(Debugger.do_untag, Effect.SESSION),

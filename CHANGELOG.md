@@ -1,5 +1,18 @@
 # Changes
 
+## 0.107.0, 31 December 2026
+
+- Programs run faster again with `memory="plain"` and `memory="x86"`, with the same steps: method calls, strings and maps take 20 to 25% less time, and the start of JUnit, which reads and unpacks classes from a jar, 30% less.
+- Compiled code on HotSpot takes the [target of a call site](docs/reference/emulated/compiler.md#what-it-does) for a constant until it is set, also for `invokedynamic`. **Fixed:** with either JVM, compiled code could go on calling the old target after `MutableCallSite.setTarget`.
+- C2 inlines `Constructor.newInstance` too, for a `Constructor` in a `static final` field on which `setAccessible(true)` was called, and method handles of constructors.
+- [C1](docs/reference/emulated/compiler.md#the-quick-compiler-c1) inlines methods with a `try`. **Fixed:** in a handler, and after a `catch` that continues, C1's code loads a field again unless it was loaded before the basic block that throws.
+- In Java, a test can be [the client of a server](docs/guides/played-server.md#play-the-client-of-a-server): `world.connectClient(7000)` returns a `Client`, whose `request` sends bytes and returns the reply, and whose `eachExchange` tries every sequence of some messages, as in Python.
+- `world.timeline()` shows [when each thread ran](docs/guides/tests.md#see-when-each-thread-ran) and when it was runnable, blocked, or waiting, over the whole history: printed, a chart with a line for each thread. In Python, Java, and JavaScript (`timelineText()` for the chart); `timeline` in the debugger.
+- In JavaScript, `world.connectClient(port)` makes the script the client of a server under test: `client.request(data)` returns the reply, and `client.eachExchange(messages, { depth })` sends every sequence of some messages from one moment, as in Python.
+- In Java, [`world.eachClockShift(Duration.ofHours(-1), outcome)`](docs/guides/java.md) runs a program once for each time it reads the wall clock, with the clock shifted just before, as `each_clock_shift` does in Python. **Changed:** `AlteredHits` has a component `change` more.
+- In Java, `thread.detachCall(value)` has a new thread make the call that a thread stands before, so that it can be done late, as `detach_call` in Python.
+- In Java, `world.racesReport()` gives the races as text, `world.monitors()` lists the monitors with their owners and who waits for them, and `world.injectDatagram(bytes, sender, receiver)` sends a datagram in any sender's name.
+
 ## 0.106.0, 31 December 2026
 
 - Programs run faster with `memory="plain"` and `memory="x86"`: method calls, strings and maps take 35 to 40% less time. They take the same steps.

@@ -1145,8 +1145,9 @@ fn what_c1_makes_gives_one_thread_what_the_interpreter_does() {
     }
 }
 
-/// Two loads of one place are one in C1's code, whatever other loads, branches, new objects and casts are between them, and
-/// into a handler too. A volatile load, a store of the same field, a monitor or a call keeps them two.
+/// Two loads of one place are one in C1's code, whatever other loads, branches, new objects and casts are between them, or
+/// methods with a `try`. A handler, and what comes after one that goes on, takes only what was loaded in a block ahead of the
+/// one that throws; a `try` begins no block. HotSpot 21 and 25 were seen to do all of this. A volatile load, a store of the same field, a monitor or a call keeps them two.
 #[test]
 fn c1_makes_one_of_two_loads_unless_something_stands_between() {
     let given = |name: &str| {
@@ -1157,12 +1158,12 @@ fn c1_makes_one_of_two_loads_unless_something_stands_between() {
         compile_quickly(&mut w, &format!("{name}.b()I"), 0);
         (by_interpreter, outcomes(w))
     };
-    for name in ["Plain", "Between", "Statics", "Elements", "Handler", "ByMethods"] {
+    for name in ["Plain", "Between", "Statics", "Elements", "HandlerLater", "ByMethods", "ByTry", "AfterTryLater"] {
         let (by_interpreter, by_c1) = given(name);
         assert!(by_interpreter.contains("0,1") && by_interpreter.contains("0,11"), "{name}: {by_interpreter:?}");
         assert_eq!(by_c1.iter().collect::<Vec<_>>(), ["0,0", "0,10", "0,101", "0,111"], "{name}");
     }
-    for name in ["Volatile", "Same", "Locks", "Calls"] {
+    for name in ["Volatile", "Same", "Locks", "Calls", "Handler", "AfterTry"] {
         let (by_interpreter, by_c1) = given(name);
         assert_eq!(by_c1, by_interpreter, "{name}");
     }
@@ -1212,6 +1213,29 @@ fn a_method_that_c1_took_in_throws_as_if_it_was_called() {
     assert!(lines[10].contains("element:") && lines[10].contains("twice:") && lines[10].contains("nested:"), "{said}");
 }
 
+/// The interpreter goes on where something is thrown in a method that C1 took in with its handler.
+#[test]
+fn a_handler_in_a_method_that_c1_took_in_catches_what_is_thrown_there() {
+    let name = "Joined$Catches";
+    let mut w = java(name, "plain");
+    while w.console(0).lines().count() < 4 {
+        w.must_step(step(MAIN)).unwrap();
+    }
+    let of = format!("{name}.all(I)Ljava/lang/String;");
+    compile_quickly(&mut w, &of, 0);
+    let id = w.jvm(0, 0).unwrap().compiled_of(method(&w, &of)).next().unwrap().0;
+    // They are left only where all goes on in the method as it was.
+    let calls = |id: u32| {
+        w.jvm(0, 0).unwrap().disassemble(id).iter().filter(|i| i.contains("call") && i.contains("Joined")).count()
+    };
+    assert_eq!(calls(id), calls(method(&w, &of)));
+    w.run_cooperative(u64::MAX).unwrap();
+    let said = w.console(0);
+    let lines: Vec<_> = said.lines().collect();
+    assert_eq!(lines[..4], lines[4..]);
+    assert!(lines[2].contains("Index 2 out of bounds") && lines[2].contains("Joined$Catches.all"), "{said}");
+}
+
 /// The loads that are left are those that another object, a call, a monitor or a way round the store can stand behind.
 #[test]
 fn c1_forgets_what_was_stored_at_calls_monitors_and_other_ways() {
@@ -1224,7 +1248,8 @@ fn c1_forgets_what_was_stored_at_calls_monitors_and_other_ways() {
         code.iter().filter(|i| i.contains(what) && i.contains("Plain")).count()
     };
     // Those of `kinds` are there twice, and those of `taken` only in the method as it was, for an object whose methods are others.
-    let left = [(0, 1), (1, 2), (1, 1), (1, 1), (1, 1), (1, 1), (6, 10), (2, 2), (0, 0), (0, 2)];
+    // The third of `taken` is of a method of the JDK's, in its handler.
+    let left = [(0, 1), (1, 2), (1, 1), (1, 1), (1, 1), (1, 1), (6, 10), (3, 2), (0, 0), (0, 2)];
     for (name, (loads, stores)) in QUICK.iter().zip(left) {
         let name = format!("Quick.{name}");
         compile_quickly(&mut w, &name, 0);
@@ -1556,9 +1581,25 @@ fn a_loop_that_looks_at_the_clock_never_sees_a_plain_field_change() {
 /// volatile field. OpenJ9 calls it: loops there were seen to end.
 #[test]
 fn a_loop_that_waits_by_constant_reflection_never_ends_in_c2s_code() {
-    let all = ["WaitsByField", "WaitsByReflectedMethod", "WaitsByClosedField"];
-    for (jvm, name) in all.iter().flat_map(|n| [("hotspot", n), ("openj9", n)]) {
-        let never = jvm == "hotspot" && *name != "WaitsByClosedField";
+    loops_that_wait(&["WaitsByField", "WaitsByReflectedMethod"], &["WaitsByClosedField"]);
+    loops_that_wait(&["WaitsByConstructor"], &["WaitsByClosedConstructor"]);
+}
+
+/// The target of a site in a `static final` field is a constant for C2, a volatile site's as well, until it is set: then
+/// the code is thrown away. HotSpot 21 and 25 were seen to do both. OpenJ9 loads the target: all these loops were seen to
+/// end on Semeru 21 and 25.
+#[test]
+fn a_loop_that_calls_by_a_site_sees_a_new_target_but_c2_loads_what_the_target_loads_once() {
+    loops_that_wait(&["WaitsBySite", "WaitsByVolatileSite"], &["WaitsForTarget", "WaitsForVolatileTarget"]);
+    // The site of an `invokedynamic`.
+    loops_that_wait(&["WaitsByDynamicSite"], &["WaitsForDynamicTarget"]);
+}
+
+/// Of the classes in `Calling` whose `b` waits for what `a` does: whether the loop ends if `a` runs when it has begun. The
+/// first ones never on HotSpot; all others do.
+fn loops_that_wait(never_in_c2: &[&str], ends: &[&str]) {
+    for (jvm, name) in never_in_c2.iter().chain(ends).flat_map(|n| [("hotspot", n), ("openj9", n)]) {
+        let never = jvm == "hotspot" && never_in_c2.contains(name);
         let name = format!("Calling${name}");
         let mut w = two_threads_of(jvm, &name, "plain");
         compile(&mut w, &format!("{name}.b()I"), 0, 0);
@@ -1574,6 +1615,9 @@ fn a_loop_that_waits_by_constant_reflection_never_ends_in_c2s_code() {
         }
         let is_in = (0..300).any(|_| w.step(step(B)).unwrap() && w.describe(step(B)).contains(&format!("{name}.b")));
         assert_eq!(is_in, never, "{name} on {jvm}: {}", w.describe(step(B)));
+        // Who sets a target waits for a thread in code that goes by the old one, and for no longer.
+        while w.step(step(A)).unwrap() {}
+        assert!(w.is_gone(A), "{name} on {jvm}: {}", w.describe(step(A)));
     }
 }
 

@@ -1,6 +1,6 @@
 # Write tests in Java
 
-Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. Going back in time, `views`, profiles, `kept` and the played server (`Server`, `attach`, `Replayed`) are in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
+Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. `views`, profiles, `kept` and the played server (`Server`, `attach`, `Replayed`) are in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
 
 ## Write a test
 
@@ -139,6 +139,8 @@ The table below maps Python calls to their Java equivalents:
 | `jvm.static_field("Main.count")` | `jvm.staticField("Main.count")` |
 | `jvm.compile("Main.run", place=1)` | `jvm.compile("Main.run", "place=1")` |
 | `jvm.java("Other", arguments=["a"])`, `process.kill()` | `jvm.java("Other").arguments("a").start()`, `process.kill()` |
+| `client = world.connect_client(7000)`, `client.request(b"PIN 1\n")`, `client.ended` | `client = world.connectClient(7000)`, `client.request("PIN 1\n")`, `client.ended()` |
+| `client.on(copy)`, `client.each_exchange([b"a\n", b"b\n"], depth=2)` | `client.on(copy)`, `client.eachExchange(List.of("a\n", "b\n"), 2)`: an `Exchanges` |
 | `p = jvm.scripted_process("backup")`, `f = p.open("/tmp/x", "w")` | `p = jvm.scriptedProcess("backup")`, `f = p.act(Act.open("/tmp/x", "w"))` |
 | `f.lock(now=False)`, later `p.answer()` | `p.leave(lock)` with `lock = Act.lock(f, 0, 1, false)`, later `p.answer(lock)` |
 | `world.copy()` | `world.copy()`; close each |
@@ -163,8 +165,13 @@ The table below maps Python calls to their Java equivalents:
 | `world.each_repeated_call("Orders.receive", outcome)` | `world.eachAlteredHit(Point.method("Orders.receive"), t -> t.repeatCall(), outcome)` |
 | `world.each_thrown_exception("Pool.execute", outcome, "java.lang.IllegalStateException", "full")` | `world.eachAlteredHit(Point.method("Pool.execute"), t -> t.throwException("java.lang.IllegalStateException", "full"), outcome)` |
 | `world.each_spurious_wakeup(outcome, package="org.example")` | `world.eachSpuriousWakeup(outcome, "org.example", 100)`, or without the last two: an `AlteredHits` |
+| `late = thread.detach_call(True)` | `late = thread.detachCall(true)` |
+| `world.each_clock_shift(-3600, outcome)` | `world.eachClockShift(Duration.ofHours(-1), outcome)`: an `AlteredHits` |
+| `print(world.timeline())` | `System.out.println(world.timeline())`; `timeline().threads()` has the states of each thread |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
-| `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
+| `world.detect_races()`, `world.races()`, `world.races_report()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records, `world.racesReport()` |
+| `world.monitors()` | `world.monitors()`: a list of `MonitorState` records |
+| `world.inject_datagram(b"x", ("10.0.0.2", 5000), (machine.address, 7000))` | `world.injectDatagram(bytes, "10.0.0.2:5000", machine.address() + ":7000")` |
 | `world.detect_races(package="org.example", include_potential=True, exclusive_calls="Ring.poll")`, `world.potential_races()` | `world.detectRaces(new RaceOptions().packages("org.example").includePotential().exclusiveCalls("Ring.poll"))`, `world.potentialRaces()` |
 | `world.try_race(race, outcome)` | `world.tryRace(race, outcome)`, for a `Race` or a `LostUpdate`: a `TriedRace` of `TriedOrder`. Call `recordHistory(true)` before the run that finds the race |
 | `world.happens_before(first, second)` | `world.happensBefore(first, second)`: an `Optional<HappensBefore>` |

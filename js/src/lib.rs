@@ -564,10 +564,22 @@ impl World {
         self.of(m, p)?;
         let words: Vec<_> = words.iter().map(String::as_str).collect();
         let call = scripted::Call::parse(call, &words).map_err(wrong)?;
-        Ok(self.0.scripted_call(m, p, call).map_err(wrong)?.map_or(JsValue::NULL, |t| {
-            let (kind, words) = t.words();
-            object([("kind", kind.into()), ("words", list(words))])
-        }))
+        Ok(self.0.scripted_call(m, p, call).map_err(wrong)?.map_or(JsValue::NULL, |t| worded(t.words())))
+    }
+
+    /// A scripted process stands before this call from now on: a run does it.
+    pub fn leave(&mut self, m: u32, p: u32, call: &str, words: Vec<String>) -> Result<()> {
+        self.of(m, p)?;
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        let call = scripted::Call::parse(call, &words).map_err(wrong)?;
+        self.0.machines[m as usize].set_scripted_call(p, call).map_err(wrong)
+    }
+
+    /// What came of a scripted process's last call, as `act` has it. Null: it is still in it, or has done none.
+    pub fn answer(&self, m: u32, p: u32) -> Result<JsValue> {
+        self.of(m, p)?;
+        let result = self.0.machines[m as usize].scripted(p).and_then(|t| t.result());
+        Ok(result.map_or(JsValue::NULL, |t| worded(t.words())))
     }
 
     /// Between its calls a scripted process waits for what this watch of its has to tell. A run ends as "scripted" then.
@@ -961,6 +973,23 @@ impl World {
         Ok(list(all))
     }
 
+    /// When each thread ran and what it waited for, over the whole history: `[{thread, name, spans: [{start, end, state}]}]`.
+    pub fn timeline(&self) -> Result<JsValue> {
+        let span = |s: &determino::drive::timeline::Span| {
+            object([("start", (s.from as f64).into()), ("end", (s.to as f64).into()), ("state", s.did.name().into())])
+        };
+        let lanes = self.0.timeline().map_err(stopped)?;
+        Ok(list(lanes.into_iter().map(|l| {
+            object([("thread", id(l.who)), ("name", l.name.into()), ("spans", list(l.spans.iter().map(span)))])
+        })))
+    }
+
+    /// The same as text, so many characters wide.
+    #[wasm_bindgen(js_name = timelineText)]
+    pub fn timeline_text(&self, width: usize) -> Result<String> {
+        Ok(determino::drive::timeline::chart(&self.0.timeline().map_err(stopped)?, width))
+    }
+
     /// What was done since the history began, a line for each.
     pub fn script(&self) -> JsValue {
         list(self.0.script().iter().map(Line::to_string))
@@ -998,4 +1027,9 @@ fn views(v: determino::drive::views::Views) -> JsValue {
         ("inMemory", value(v.in_memory)),
         ("threads", list(threads)),
     ])
+}
+
+/// What came of a scripted process's call, as `{kind, words}`.
+fn worded<W: Into<JsValue>>((kind, words): (&str, Vec<W>)) -> JsValue {
+    object([("kind", kind.into()), ("words", list(words))])
 }

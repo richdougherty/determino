@@ -1,8 +1,13 @@
+import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.invoke.MutableCallSite;
+import java.lang.invoke.VolatileCallSite;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.function.IntSupplier;
 
 /** Two threads each, for the compiler: what is behind a MethodHandle. Every one has run once before,
  * so that all is linked. */
@@ -218,5 +223,134 @@ public class Calling {
             try { while (ByClosedField.X.getInt(this) == 0) { } return 1; } catch (Exception e) { throw new Error(e); }
         }
         public static void main(String[] args) throws Exception { new WaitsByClosedField().run(new WaitsByClosedField()); }
+    }
+
+    /** Sites whose target can change. */
+    static final MutableCallSite S = new MutableCallSite(Call.getter("x"));
+    static final VolatileCallSite V = new VolatileCallSite(Call.getter("x"));
+    static final MethodHandle BY_S = S.dynamicInvoker(), BY_V = V.dynamicInvoker();
+    static final MethodHandle ONE = MethodHandles.dropArguments(MethodHandles.constant(int.class, 1), 0, Shapes.Shape.class);
+
+    static final class WaitsForTarget extends Call {
+        int a() { if (x == 0) { S.setTarget(ONE); } return 0; }
+        int b() {
+            try { while ((int) BY_S.invokeExact((Shapes.Shape) this) == 0) { } return 1; } catch (Throwable t) { throw new Error(t); }
+        }
+        void run(Shapes.Shape first) throws Exception {
+            first.x = 1;
+            super.run(first);
+        }
+        public static void main(String[] args) throws Exception { new WaitsForTarget().run(new WaitsForTarget()); }
+    }
+
+    static final class WaitsForVolatileTarget extends Call {
+        int a() { if (x == 0) { V.setTarget(ONE); } return 0; }
+        int b() {
+            try { while ((int) V.getTarget().invokeExact((Shapes.Shape) this) == 0) { } return 1; } catch (Throwable t) { throw new Error(t); }
+        }
+        void run(Shapes.Shape first) throws Exception {
+            first.x = 1;
+            super.run(first);
+        }
+        public static void main(String[] args) throws Exception { new WaitsForVolatileTarget().run(new WaitsForVolatileTarget()); }
+    }
+
+    static final class WaitsBySite extends Call {
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while ((int) BY_S.invokeExact((Shapes.Shape) this) == 0) { } return 1; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new WaitsBySite().run(new WaitsBySite()); }
+    }
+
+    static final class WaitsByVolatileSite extends Call {
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while ((int) BY_V.invokeExact((Shapes.Shape) this) == 0) { } return 1; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new WaitsByVolatileSite().run(new WaitsByVolatileSite()); }
+    }
+
+    /** The site of an `invokedynamic`. build.sh puts it in the place of the JDK's class for lambdas, whose name is as long. */
+    public static final class SitesByReplacedMetafactory {
+        static volatile MutableCallSite last;
+
+        public static CallSite metafactory(MethodHandles.Lookup in, String name, MethodType type, MethodType a, MethodHandle b, MethodType c)
+                throws ReflectiveOperationException {
+            return last = new MutableCallSite(in.findStatic(ByDynamicSite.class, "asks", type));
+        }
+    }
+
+    abstract static class ByDynamicSite extends Call {
+        static final MethodType TYPE = MethodType.methodType(IntSupplier.class, Shapes.Shape.class);
+        static final IntSupplier SEEN = new IntSupplier() {
+            public int getAsInt() { return 1; }
+        };
+        static IntSupplier asks(Shapes.Shape s) { return s.x == 0 ? null : SEEN; }
+        static IntSupplier always(Shapes.Shape s) { return SEEN; }
+
+        void run(Shapes.Shape first) throws Exception {
+            first.x = 1;
+            super.run(first);
+        }
+    }
+
+    /** No lambda is made in `b`: what is there is what the site's target gives. */
+    static final class WaitsByDynamicSite extends ByDynamicSite {
+        int a() { x = 1; return 0; }
+        int b() {
+            Shapes.Shape of = this;
+            while (true) { IntSupplier s = () -> of.x; if (s != null) { return 1; } }
+        }
+        public static void main(String[] args) throws Exception { new WaitsByDynamicSite().run(new WaitsByDynamicSite()); }
+    }
+
+    static final class WaitsForDynamicTarget extends ByDynamicSite {
+        int a() {
+            try {
+                if (x == 0) { SitesByReplacedMetafactory.last.setTarget(IN.findStatic(ByDynamicSite.class, "always", TYPE)); }
+                return 0;
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+        int b() {
+            Shapes.Shape of = this;
+            while (true) { IntSupplier s = () -> of.x; if (s != null) { return 1; } }
+        }
+        public static void main(String[] args) throws Exception { new WaitsForDynamicTarget().run(new WaitsForDynamicTarget()); }
+    }
+
+    static final class Made {
+        final int got;
+        Made(Shapes.Shape s) { got = s.x; }
+
+        static Constructor<Made> constructor(boolean isAccessible) {
+            try {
+                Constructor<Made> c = Made.class.getDeclaredConstructor(Shapes.Shape.class);
+                if (isAccessible) { c.setAccessible(true); }
+                return c;
+            } catch (ReflectiveOperationException e) {
+                throw new Error(e);
+            }
+        }
+    }
+
+    static final class WaitsByConstructor extends Call {
+        static final Constructor<Made> X = Made.constructor(true);
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while (X.newInstance(this).got == 0) { } return 1; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new WaitsByConstructor().run(new WaitsByConstructor()); }
+    }
+
+    static final class WaitsByClosedConstructor extends Call {
+        static final Constructor<Made> X = Made.constructor(false);
+        int a() { x = 1; return 0; }
+        int b() {
+            try { while (X.newInstance(this).got == 0) { } return 1; } catch (Exception e) { throw new Error(e); }
+        }
+        public static void main(String[] args) throws Exception { new WaitsByClosedConstructor().run(new WaitsByClosedConstructor()); }
     }
 }

@@ -48,6 +48,7 @@ Each command produces this effect or output:
 | `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
 | `stop-reason` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
 | `changes`, `last-write Till.balance` | Show [what the last command changed](#see-what-changed-and-who-changed-it), and which thread stored a value |
+| `timeline` | Draw [when each thread ran](tests.md#see-when-each-thread-ran), and when it was runnable, blocked, or waiting |
 | `profile` | Run like `continue`, then show which methods took the steps |
 | `visibility Till.balance` | Show a field or array element as each thread currently sees it |
 | `gcroot Plugins.last.referent` | Show [what keeps an object](failures.md#find-what-keeps-a-class-loader) from being collected |

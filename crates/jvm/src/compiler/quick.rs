@@ -11,6 +11,7 @@
 //! and can throw nothing. It also makes one of two equal loads: see `joins`.
 
 use crate::compiler::graph::{gives, only_one};
+use crate::compiler::handles::ahead;
 use crate::compiler::joins::{self, joins, Line, Settled};
 use crate::compiler::Compiled;
 use crate::guest::{stop, Stop};
@@ -257,9 +258,14 @@ struct Taken {
     all: Vec<Entry>,
     /// Of each method that was taken in with its branches, where its instructions are, and what comes after it.
     others: Vec<Vec<At>>,
+    /// Their handlers, and whose they are. The interpreter goes on where something is thrown, so nobody comes to them.
+    handlers: Vec<(usize, Handler)>,
     /// Ways out of those methods, where they would throw: what is on the stack goes to these locals, and then the
     /// interpreter goes on with this.
     exits: Vec<(std::ops::Range<u32>, Ready, u32)>,
+    /// Those that are for what hasn't been found yet, and where in the method that was taken in C1's own code goes on
+    /// behind that: to an instruction, or its end.
+    unfound: Vec<(At, usize, Vec<u32>)>,
     /// What the interpreter goes on with if a new object there finds no room.
     thrown: Vec<(At, Ready)>,
     turns: BTreeMap<At, Turns>,
@@ -307,7 +313,7 @@ impl Taken {
         if jvm.methods[m as usize].code.is_empty() {
             jvm.translate(m)?;
         }
-        let of = jvm.methods[m as usize].clone();
+        let of = Method { code: ahead(jvm, m), ..jvm.methods[m as usize].clone() };
         if jvm.call_stays(m) {
             return Ok(false);
         }
@@ -447,12 +453,14 @@ impl Taken {
         depth: usize,
         callers: &mut Vec<Caller>,
     ) -> Result<bool, Stop> {
-        let (all, others, exits, thrown, locals) =
-            (self.all.len(), self.others.len(), self.exits.len(), self.thrown.len(), self.locals);
+        let (all, others, handlers) = (self.all.len(), self.others.len(), self.handlers.len());
+        let (exits, thrown, locals) = (self.exits.len(), self.thrown.len(), self.locals);
         let has_it = self.takes_in_whole(jvm, ins, own, depth, callers)?;
         if !has_it {
             self.all.truncate(all);
             self.others.truncate(others);
+            self.handlers.truncate(handlers);
+            self.unfound.retain(|u| u.0 < all);
             self.exits.truncate(exits);
             self.thrown.truncate(thrown);
             self.locals = locals;
@@ -498,12 +506,11 @@ impl Taken {
         if jvm.methods[m as usize].code.is_empty() {
             jvm.translate(m)?;
         }
-        let of = jvm.methods[m as usize].clone();
+        let of = Method { code: ahead(jvm, m), ..jvm.methods[m as usize].clone() };
         let base = self.locals;
         self.locals += of.locals;
         // With room for what its ways out put away.
-        let is_large = is_large(jvm, &of, callers.len()) || self.locals > 1 << 14;
-        if is_large || !of.handlers.is_empty() {
+        if is_large(jvm, &of, callers.len()) || self.locals > 1 << 14 {
             return Ok(false);
         }
         let rest = depth - of.arguments as usize;
@@ -530,14 +537,16 @@ impl Taken {
         for l in (base..base + of.arguments).rev() {
             self.raw(Ins::SetLocal(l as u16), own, call);
         }
-        let depths = jvm.depths(m);
+        let depths = jvm.depths(&of);
         let this = of.flags & STATIC == 0 && !of.code.contains(&Ins::SetLocal(0));
         let other = self.others.len();
         self.others.push(vec![]);
+        self.handlers.extend(of.handlers.iter().map(|h| (other, h.clone())));
         let mut places = vec![];
         let come_to: BTreeSet<u32> = (0..)
             .zip(&of.code)
             .flat_map(|(at, i)| next(jvm, *i, at).into_iter().filter(move |to| *to != at + 1))
+            .chain(of.handlers.iter().map(|h| h.at))
             .collect();
         let live = Rc::new(live(jvm, m));
         let own_frame = |at: u32| {
@@ -583,6 +592,9 @@ impl Taken {
             match ins {
                 // They are there once somebody has been there.
                 Ins::Find(_) | Ins::Throw => {
+                    if ins != Ins::Throw {
+                        self.unfound.push((self.all.len(), other, behind(jvm, &of.code, &depths, at)));
+                    }
                     self.leaves_from(own, (m, at), callers, &own_frame(at), depth);
                     continue;
                 }
@@ -725,6 +737,24 @@ fn needs(ins: Ins) -> Option<Needs> {
     })
 }
 
+/// Where one comes to behind this instruction, of those places that are known: see [`Jvm::depths`]. Or to the end.
+fn behind(jvm: &Jvm, code: &[Ins], depths: &[Option<usize>], at: u32) -> Vec<u32> {
+    let (mut seen, mut left, mut to) = (BTreeSet::new(), vec![at + 1], vec![]);
+    while let Some(at) = left.pop().filter(|at| (*at as usize) < code.len()) {
+        match code[at as usize] {
+            _ if !seen.insert(at) => {}
+            _ if depths[at as usize].is_some() => to.push(at),
+            Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide => to.push(code.len() as u32),
+            ins => left.extend(next(jvm, ins, at)),
+        }
+    }
+    to
+}
+
+pub(super) fn can_throw(ins: Ins) -> bool {
+    needs(ins).is_some() || !is_simple(ins)
+}
+
 /// Whether all that the instruction can do besides its work is to throw what [`needs`] knows of.
 fn is_simple(ins: Ins) -> bool {
     needs(ins).is_some()
@@ -766,8 +796,7 @@ fn slots_back(taken: &mut Taken, slots: impl Iterator<Item = u32>, own: u32, of:
 impl Jvm {
     /// How many slots are on the stack before each of the method's instructions, if one can come there as far as this can
     /// tell: what comes after an instruction that hasn't been found yet isn't known.
-    fn depths(&self, method: u32) -> Vec<Option<usize>> {
-        let of = &self.methods[method as usize];
+    fn depths(&self, of: &Method) -> Vec<Option<usize>> {
         let mut depths = vec![None; of.code.len()];
         let mut left: Vec<(u32, usize)> = of.handlers.iter().map(|h| (h.at, 1)).chain([(0, 0)]).collect();
         while let Some((at, depth)) = left.pop() {
@@ -819,7 +848,7 @@ impl Jvm {
     /// C1 compiles the method, from this instruction on: 0, or where a loop begins.
     pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
         self.can_compile(method, entry)?;
-        let own = self.methods[method as usize].clone();
+        let own = Method { code: ahead(self, method), ..self.methods[method as usize].clone() };
         let taken = self.takes_all_in(method, &own, entry)?;
         let joined = self.joined(&taken, &own, entry)?;
         let (mut kept, mut locals) = (BTreeMap::new(), taken.locals);
@@ -926,6 +955,7 @@ impl Jvm {
                 rethrows: BTreeSet::new(),
                 gone: false,
                 is_scoped: false,
+                sites: BTreeSet::new(),
             },
         ))
     }
@@ -934,7 +964,14 @@ impl Jvm {
     fn joined(&mut self, taken: &Taken, own: &Method, entry: u32) -> Result<BTreeMap<At, At>, Stop> {
         let place = taken.place(own.code.len());
         let lines: Vec<_> = taken.all.iter().map(|e| Line { ins: e.ins, method: e.of.0, at: e.of.1 }).collect();
-        let handlers: Vec<_> = own.handlers.iter().map(|h| moved(h, &place)).collect();
+        let mut handlers: Vec<_> = own.handlers.iter().map(|h| moved(h, &place)).collect();
+        for (of, h) in &taken.handlers {
+            handlers.push(moved(h, &taken.others[*of].iter().map(|a| *a as u32).collect::<Vec<_>>()));
+        }
+        let unfound = |(at, of, to): &(At, usize, Vec<u32>)| {
+            (*at, to.iter().map(|to| taken.others[*of][*to as usize]).collect::<Vec<_>>())
+        };
+        let unfound = taken.unfound.iter().map(unfound).collect();
         let settled = |at: usize| match taken.turns.get(&at)? {
             Turns::Takes(store) => {
                 let Ins::GetField(.., e) = taken.all[at].ins else { return None };
@@ -943,7 +980,8 @@ impl Jvm {
             Turns::Goes => Some(Settled::Goes),
             Turns::Stays => None,
         };
-        joins(self, &lines, taken.locals as usize, place[entry as usize] as usize, &handlers, &settled)
+        let locals = taken.locals as usize;
+        joins(self, &lines, locals, place[entry as usize] as usize, &handlers, &unfound, &settled)
     }
 
     fn takes_all_in(&mut self, method: u32, own: &Method, entry: u32) -> Result<Taken, Stop> {
@@ -962,9 +1000,10 @@ impl Jvm {
         let keeps = self.quirks.contains(&Quirk::C1KeepsOwnStores);
         let has_this = own.flags & STATIC == 0 && !own.code.contains(&Ins::SetLocal(0));
         let known = Known { has_this, keeps, ..Known::default() };
-        let (all, turns, calls, others, exits, thrown) = Default::default();
-        let mut taken = Taken { all, others, exits, thrown, turns, known, locals: own.locals, calls };
-        let (depths, live) = (self.depths(method), Rc::new(live(self, method)));
+        let (all, turns, calls, others, handlers, exits, thrown, unfound) = Default::default();
+        let mut taken =
+            Taken { all, others, handlers, exits, thrown, unfound, turns, known, locals: own.locals, calls };
+        let (depths, live) = (self.depths(own), Rc::new(live(self, method)));
         for (at, ins) in (0..).zip(&own.code) {
             if begins.contains(&at) {
                 taken.known.forget();

@@ -1,7 +1,9 @@
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -46,6 +48,11 @@ import nz.rd.determino.world.Race;
 import nz.rd.determino.world.RaceOptions;
 import nz.rd.determino.world.Rest;
 import nz.rd.determino.world.ScriptedProcess;
+import nz.rd.determino.world.Client;
+import nz.rd.determino.world.Exchange;
+import nz.rd.determino.world.Exchanges;
+import nz.rd.determino.world.MonitorState;
+import nz.rd.determino.world.Timeline;
 import nz.rd.determino.world.SocketState;
 import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
@@ -272,6 +279,128 @@ public class WorldTest {
             same(2, (int) client.act(Act.read(s, 10))[0]);
             same(0, client.act(Act.read(s, 10)).length);
             same(true, server.console().contains("heard 7 from m1"));
+        }
+    }
+
+    static String text(byte[] bytes) {
+        return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    static void aClientAsksAServerAndGetsWhatCameBack() {
+        try (World w = new World()) {
+            Machine server = w.java(GUESTS, "Talks").start();
+            try (World early = w.copy()) {
+                String why = message(() -> early.connectClient(7000));
+                same(true, why.endsWith("the server opened port 7000 only after this; run the world until it listens, and then connect"));
+            }
+            w.run().go();
+            same(true, message(() -> w.connectClient(7001)).endsWith("nothing listens on port 7001 of this machine; open: 7000"));
+            Client client = w.connectClient(7000, server);
+            same("hello\n", text(client.request()));
+            same("6\n", text(client.request("size é\n")));
+            same("", text(client.request("size")));
+            // From one moment, one request in each of two copies; the world itself does not move.
+            try (World one = w.copy(); World other = w.copy()) {
+                same("6\n", text(client.on(one).request(" 1\n")));
+                Client bye = client.on(other);
+                same("4\nbye\n", text(bye.request("\nbye\n")));
+                same(Optional.of(Client.End.CLOSED), bye.ended());
+            }
+            same(Optional.empty(), client.ended());
+            same("4\n", text(client.request("\n")));
+            // Time stands still unless it may go by.
+            same("", text(client.request("wait\n")));
+            same("now\n4\n", text(client.request("size\n".getBytes(), Duration.ofSeconds(5), 100_000_000)));
+            same(9_000_000, client.request("send 9000000\n").length);
+            try (World copy = w.copy()) {
+                Client resets = client.on(copy);
+                same(0, resets.request("reset\n").length);
+                same(Optional.of(Client.End.RESET), resets.ended());
+            }
+            try (World copy = w.copy()) {
+                byte[] much = new byte[8_000_000];
+                System.arraycopy("deaf\n".getBytes(), 0, much, 0, 5);
+                same(true, message(() -> client.on(copy).request(much)).startsWith("the server does not read: "));
+            }
+        }
+    }
+
+    static String message(Body body) {
+        try {
+            body.run();
+        } catch (Exception e) {
+            return e.getMessage();
+        }
+        throw new AssertionError("it didn't fail");
+    }
+
+    static void aClientTriesEverySequenceOfSomeMessages() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Talks").start();
+            w.run().go();
+            Client client = w.connectClient(7000);
+            client.request();
+            Exchanges tree = client.eachExchange(List.of("si", "ze\n", "bye\n"), 2);
+            same(3 + 2 * 3, tree.all().size());
+            same("4\n", tree.get("si", "ze\\n").text());
+            same(Optional.of(Client.End.CLOSED), tree.get("bye\\n").ended());
+            same(List.of("si: \"\"", "  si: \"\"", "  ze\\n: \"4\\n\""), tree.toString().lines().limit(3).toList());
+            // On from one of them, though the tree keeps no world.
+            Client after = tree.clientAfter("si");
+            same("6\n", text(after.request("ze 1\n")));
+            after.world().close();
+
+            // Messages that repeat something from the reply.
+            Exchanges repeats = client.eachExchange(
+                    last -> Map.of("size", ("size " + last.map(e -> e.text().strip().repeat(3)).orElse("") + "\n").getBytes()),
+                    3, 10, 100_000_000);
+            same(List.of("5\n", "8\n", "8\n"), repeats.all().stream().map(Exchange::text).toList());
+            // A message of which a part was read as another.
+            Exchanges parts = client.eachExchange(List.of("size\n", "unknown\nsize 1\nsize 2\n"), 1);
+            same(1, parts.extraReplies("^\\d+$", Map.of()).size());
+            fails(IllegalArgumentException.class, () -> client.eachExchange(last -> Map.of("a", "a\n".getBytes()), 3, 2, 1_000_000));
+        }
+    }
+
+    static void aDatagramArrivesThatNoProgramSent() {
+        try (World w = new World()) {
+            w.setAddresses("m1", "10.0.0.9");
+            Machine server = w.java(GUESTS, "Machines").arguments("datagram").name("m0").start();
+            w.run().holdTime().go();
+            w.injectDatagram(new byte[] {5}, "203.0.113.9:53", server.address() + ":7000");
+            w.run().holdTime().go();
+            same(true, server.console().contains("got 5 from 203.0.113.9"));
+            fails(IllegalArgumentException.class, () -> w.injectDatagram(new byte[1], "m0", server.address() + ":7000"));
+        }
+    }
+
+    static void aTimelineShowsWhenEachThreadRan() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Tills").start();
+            fails(IllegalStateException.class, w::timeline);
+        }
+        try (World w = new World()) {
+            w.java(GUESTS, "Tills").start();
+            w.recordHistory(true);
+            w.run().go();
+            Timeline timeline = w.timeline(40);
+            Timeline.ThreadTimeline main = timeline.threads().get(0);
+            same(Optional.of("main"), main.name());
+            same(true, main.spans().stream().map(Timeline.Span::state).toList().containsAll(List.of("RUNNING", "WAITING")));
+            same(true, timeline.toString().matches("(?s)steps 0 to \\d+, .*\\nmain +[#+.WT]{1,40}\\n.*"));
+        }
+    }
+
+    static void theMonitorsOfAWorldAreListed() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Letters").start();
+            EmulatedThread reader = w.run().until(Point.method("Letters.read")).go().at();
+            reader.until(Point.store("Letters.sum"));
+            MonitorState held = w.monitors().stream().filter(m -> m.owner().equals(Optional.of(reader))).findFirst().orElseThrow();
+            same(1, held.entryCount());
+            same("Letters.class: owned by thread 0/0/1 reader", held.toString());
+            EmulatedThread main = w.machines().get(0).processes().get(0).threads().get(0);
+            same(true, w.monitors().stream().anyMatch(m -> m.owner().isEmpty() && m.waiting().equals(List.of(main))));
         }
     }
 
@@ -893,6 +1022,9 @@ public class WorldTest {
             same(List.of("Races.plain"), own.stream().map(Race::name).distinct().toList());
             same(Set.of("main", "other"), Set.of(own.get(0).first().threadName(), own.get(0).second().threadName()));
             same(Set.of(Race.Op.LOAD, Race.Op.STORE), Set.of(own.get(0).first().op(), own.get(0).second().op()));
+            String report = w.racesReport();
+            same(1L, report.lines().filter(l -> l.matches(" *\\d+  Races\\.plain: (load|store) at Races\\.\\S+ \\| (load|store) at Races\\..*")).count());
+            same(true, report.matches("(?s).*\\d+ kinds? of data race\n.*\\d+ updates? that can be lost.*"));
         }
     }
 
@@ -1133,6 +1265,52 @@ public class WorldTest {
             same(true, w.eachSpuriousWakeup(sum).runs().size() >= woken.runs().size());
             same(Optional.of("no thread waited in Nobody in Object.wait or LockSupport.park"),
                     w.eachSpuriousWakeup(sum, "Nobody", 100).unreached());
+        }
+    }
+
+    static void aCallIsMadeLateByAnotherThread() {
+        String plain = "sum 111, 0 lost, weight 1.5, stamp 12 at 7";
+        try (World w = new World()) {
+            Machine m = w.java(GUESTS, "Letters").start();
+            EmulatedThread main = w.run().until(Point.method("Letters.send")).go().at();
+            int threads = w.threads().size();
+            fails(IllegalArgumentException.class, () -> main.detachCall("no boolean"));
+            same(threads, w.threads().size());
+            EmulatedThread late = main.detachCall(true);
+            same(Optional.of("detached call"), late.name());
+            // The other letters overtake the first, and the last one ends the reading: it is still in the queue then.
+            w.run().hold(late).go();
+            same(plain.replace("111", "110") + "\n", said(m));
+        }
+        try (World w = new World()) {
+            w.java(GUESTS, "Letters").start();
+            AlteredHits<String> late = w.eachAlteredHit(Point.method("Letters.read"), EmulatedThread::detachCall, world -> {
+                // The first run, in which every call is as it is, has no such thread.
+                world.run().hold(world.threads().stream().filter(t -> t.name().equals(Optional.of("detached call")))
+                        .toArray(EmulatedThread[]::new)).go();
+                return said(world.machines().get(0)).split(",")[0];
+            });
+            same(List.of("sum 110", "sum 101", "sum 11"), late.different().stream().map(AlteredHit::outcome).toList());
+        }
+    }
+
+    static void theWallClockIsShiftedAtEachReadInARunOfItsOwn() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Lease").start();
+            Function<World, String> says = world -> {
+                world.run().go();
+                return said(world.machines().get(0));
+            };
+            AlteredHits<String> forward = w.eachClockShift(Duration.ofSeconds(40), says);
+            same("mine\ncareful ids grow: true\nsimple ids grow: true\n", forward.baseline());
+            // The reads of the JDK's own for its class Clock are left out.
+            same(List.of("Lease.take", "Lease.isMine", "Lease.id", "Lease.id", "Lease.simpleId", "Lease.simpleId"),
+                    forward.runs().stream().map(r -> r.location().split(":")[0]).toList());
+            same(List.of(forward.baseline().replace("mine", "lost")), forward.different().stream().map(AlteredHit::outcome).toList());
+            same(true, forward.toString().startsWith("6 runs with the wall clock shifted by PT40S at one read each, 1 differs from "));
+            AlteredHits<String> back = w.eachClockShift(Duration.ofHours(-1), says, "Lease", 100);
+            same(List.of(back.runs().get(5)), back.different());
+            same(Optional.of("no thread read the wall clock in shop"), w.eachClockShift(Duration.ofSeconds(1), says, "shop", 1).unreached());
         }
     }
 
@@ -1531,18 +1709,28 @@ public class WorldTest {
     /** Runs the tests of these names, or all of them. */
     public static void main(String[] names) throws Exception {
         Set<String> wanted = new TreeSet<>(List.of(names));
+        List<String> failed = new ArrayList<>();
         int passed = 0;
         for (var m : WorldTest.class.getDeclaredMethods()) {
             boolean isTest = m.getParameterCount() == 0 && !m.isSynthetic();
             if (isTest && (names.length == 0 || wanted.remove(m.getName()))) {
-                m.invoke(null);
-                System.out.println("ok " + m.getName());
-                passed++;
+                try {
+                    m.invoke(null);
+                    System.out.println("ok " + m.getName());
+                    passed++;
+                } catch (InvocationTargetException e) {
+                    System.out.println("FAILED " + m.getName());
+                    e.getCause().printStackTrace(System.out);
+                    failed.add(m.getName());
+                }
             }
         }
         if (!wanted.isEmpty()) {
             throw new IllegalArgumentException("no such tests: " + wanted);
         }
-        System.out.println(passed + " tests passed");
+        System.out.println(passed + " tests passed" + (failed.isEmpty() ? "" : ", failed: " + failed));
+        if (!failed.isEmpty()) {
+            System.exit(1);
+        }
     }
 }

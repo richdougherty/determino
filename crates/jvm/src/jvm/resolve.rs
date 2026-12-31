@@ -271,6 +271,20 @@ impl Jvm {
         self.lacks(c, m, found, of_interface, first)
     }
 
+    /// The same for a call that has worked, without its rarer ways: `interface` is what was resolved, and in which one. None: it is one
+    /// of those, or it throws.
+    pub(crate) fn simply_selected(&self, receiver: i64, selector: u32, interface: Option<(u32, u32)>) -> Option<u32> {
+        let c = self.object(receiver).ok()?.class;
+        let class = &self.classes[c as usize];
+        let of_interface = interface.is_some_and(|(m, _)| self.is_interface(self.methods[m as usize].class));
+        if of_interface && !interface.is_some_and(|(_, i)| self.is_a(c, i)) {
+            return None;
+        }
+        let found = class.virtuals[class.virtuals.binary_search_by_key(&selector, |v| v.0).ok()?].1;
+        let flags = self.methods[found as usize].flags;
+        (flags & (ABSTRACT | OVERPASS) == 0 && (!of_interface || flags & PUBLIC != 0)).then_some(found)
+    }
+
     /// The same for a receiver whose class has nothing that can be called.
     fn lacks(&mut self, c: u32, m: u32, found: u32, of_interface: bool, first: bool) -> Result<u32, Trouble> {
         let short = self.short(m);

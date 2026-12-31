@@ -556,6 +556,50 @@ The order holds for this run. In another run the threads may take the lock in th
 
 An order can also be a coincidence: a lock inside a logger or a shared counter orders two accesses in this run, although the program does not rely on it, and `races` then lists nothing. The chain shows which lock it was. To see the race, let the second thread pass that lock first.
 
+### See when each thread ran
+
+`world.timeline()` shows when each thread ran, and when it was runnable, blocked, or waiting. Here, two threads print three documents each, one page after the other, under a lock:
+
+```java
+class Press {
+    static synchronized void print(int pages) {
+        for (int i = 0; i < pages * 1000; i++) { Math.floorMod(i, 7); }
+    }
+
+    static void job() {
+        for (int i = 0; i < 3; i++) { print(2); }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Thread ann = new Thread(Press::job, "ann");
+        Thread bob = new Thread(Press::job, "bob");
+        ann.start(); bob.start();
+        ann.join(); bob.join();
+        System.out.println("printed");
+    }
+}
+```
+
+```python
+world = determino.World()
+world.history = True
+world.java("classes", "Press")
+world.run()
+print(world.timeline(72))
+```
+
+```text
+steps 0 to 257779, about 3581 for each character
+main  +WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW..+WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW+#
+ann   ####################################
+bob   ...+BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB+###################################
+# running  + running part of the time  . runnable  B blocked  W waiting  T timed waiting
+```
+
+`bob` prints nothing until `ann` has finished all three documents: `ann` releases the lock and takes it again before `bob` can. Java's monitors do not promise a fair order.
+
+The argument is the width of the chart. `world.timeline().threads` has the same as data: for each thread its `spans`, each with a `start`, an `end`, and a `state`. As for `access_log`, the history is replayed, and the world stays as it is.
+
 ### List every hit of a point
 
 `world.trace(point)` runs a copy of the world and lists each time a thread reaches a point. It calls `show` with the thread at the point, and `when` selects which hits to include. The example uses a shop with two clerks who check the stock and then record the sale:

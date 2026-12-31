@@ -31,6 +31,7 @@ mod show;
 mod sockets;
 mod spins;
 pub mod state;
+pub mod timeline;
 mod touches;
 mod usage;
 pub mod views;

@@ -114,6 +114,9 @@ pub struct Compiled {
     /// It touches the memory of sessions that can be closed.
     #[serde(default)]
     pub(crate) is_scoped: bool,
+    /// The call sites whose target it takes for a constant: it is thrown away when one of them is set.
+    #[serde(default)]
+    pub(crate) sites: BTreeSet<i64>,
 }
 
 /// The interpreter's frames, the outermost first.

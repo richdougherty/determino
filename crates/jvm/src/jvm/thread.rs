@@ -6,6 +6,7 @@ use crate::jvm::agents::About as AgentAbout;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
 use crate::jvm::flavour::{Flavour, INDEX};
+use crate::jvm::intrinsics::checksums::Sum;
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::limits::Stack;
@@ -84,6 +85,18 @@ pub enum First {
     Halves(Halves),
     /// A vector instruction is under way.
     Vector(Vector),
+}
+
+impl First {
+    /// What is stored next of [`First::Stores`]: the last of these bytes, as they are turned around.
+    fn value_of(bytes: &[u8], size: u8) -> i64 {
+        let value = bytes[bytes.len() - size as usize..].iter().fold(0i64, |v, b| v << 8 | *b as i64);
+        if size == 1 {
+            value as i8 as i64
+        } else {
+            value
+        }
+    }
 }
 
 /// One instruction that loads or stores several neighbours of an array. No processor's manual promises that others see that
@@ -182,6 +195,10 @@ pub trait AtOnce {
     fn loads(&self, at: u64, size: u8) -> Option<i64>;
     /// Whether it is done. If not, it has to be asked for.
     fn stores(&mut self, at: u64, size: u8, value: i64) -> bool;
+    /// Whether a fence of stores has nothing to do, and may be passed.
+    fn has_ordered_stores(&self) -> bool;
+    /// Whether it may go on in this method, which it calls or returns to.
+    fn enters(&mut self, jvm: &Jvm, method: u32) -> bool;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -461,10 +478,8 @@ impl Thread {
             Some(First::Fill { at, bytes, .. }) => return Ok(Request::Fill { at: *at as u64, bytes: bytes.clone() }),
             Some(First::Put { at, bytes }) => return Ok(Request::Put { at: *at, bytes: bytes.clone() }),
             Some(First::Stores { at, bytes, size, .. }) => {
-                let these = &bytes[bytes.len() - *size as usize..];
-                let value = these.iter().fold(0i64, |v, b| v << 8 | *b as i64);
                 let (address, known) = Default::default();
-                let value = if *size == 1 { value as i8 as i64 } else { value };
+                let value = First::value_of(bytes, *size);
                 return Ok(Request::Store { at: *at, size: *size, value, order: Order::Plain, address, known });
             }
             Some(First::Load { classes, stage }) => {
@@ -831,6 +846,10 @@ impl Thread {
     fn enter(&mut self, jvm: &mut Jvm, method: u32) -> Result<(), Trouble> {
         let method = jvm.versions.get(&(method, 0)).copied().unwrap_or(method);
         let below = self.enough_stack(jvm, method)?;
+        self.enter_above(jvm, method, below)
+    }
+
+    fn enter_above(&mut self, jvm: &Jvm, method: u32, below: u32) -> Result<(), Trouble> {
         let m = &jvm.methods[method as usize];
         let base = self.slots.len() - m.arguments as usize;
         let synchronized = m.flags & 0x20 != 0 && m.member.is_some();
@@ -1044,8 +1063,8 @@ impl Thread {
                 let v = self.slots.take(base + i as usize);
                 self.slots.set(base + i as usize, (v as i32).wrapping_add(by as i32) as i64);
             }
-            Ins::Do(ty, what) if !matches!(what, Do::Div | Do::Rem) => {
-                let v = self.of_two(jvm.flavour, ty, what).expect("only a division can fail");
+            Ins::Do(ty, what) if !matches!(what, Do::Div | Do::Rem) || self.top(ty.wide() as usize) != 0 => {
+                let v = self.of_two(jvm.flavour, ty, what).expect("only a division by 0 can fail");
                 self.push_of(ty.wide(), v);
             }
             Ins::Neg(ty) => {
@@ -1085,6 +1104,18 @@ impl Thread {
             Ins::Pop(n) => self.drop(n as usize),
             Ins::Dup(n, under) => self.slots.duplicate(n as usize, under as usize),
             Ins::Swap => self.slots.swap(),
+            Ins::CurrentThread => self.slots.push(self.current),
+            Ins::CurrentCarrier => self.slots.push(self.object),
+            Ins::Calculate(c, asks) => {
+                let (n, wide) = c.shape();
+                let from = self.slots.len() - n;
+                (from..from + n).for_each(|i| {
+                    self.slots.take(i);
+                });
+                let v = c.of(asks, &self.slots[from..]);
+                self.slots.truncate(from);
+                self.push_of(wide && !asks, v);
+            }
             _ => return false,
         }
         true
@@ -1100,10 +1131,24 @@ impl Thread {
                 Ok(o) => (1, o.at + i as u64, e),
                 Err(_) => return false,
             },
-            Ins::GetElement(e) if e != Element::Any => match jvm.element(self.top(1), self.top(0), e) {
-                Ok(at) => (2, at, e),
-                Err(_) => return false,
-            },
+            Ins::GetElement(e) => {
+                let array = self.top(1);
+                let Ok((at, each)) = jvm.each(array, e).and_then(|e| Ok((jvm.element(array, self.top(0), e)?, e)))
+                else {
+                    return false;
+                };
+                if e == Element::Any {
+                    let Some(v) =
+                        memory.loads(at, each.size()).filter(|_| each.size() < 8 || jvm.width != Width::Bits32)
+                    else {
+                        return false;
+                    };
+                    self.drop(2);
+                    self.slots.push(each.cut(v));
+                    return true;
+                }
+                (2, at, e)
+            }
             Ins::Length => {
                 let Ok(n) = jvm.length(self.top(0)) else { return false };
                 self.drop(1);
@@ -1128,6 +1173,54 @@ impl Thread {
         true
     }
 
+    /// A step of an instruction that loads one after the other, and whether it is through. None: nothing has happened.
+    fn only_scans(&mut self, jvm: &Jvm, ins: Ins, memory: &mut impl AtOnce) -> Option<bool> {
+        let asked = match ins {
+            Ins::Scan(s) => s.request(jvm, &self.slots),
+            Ins::Sum(s @ Sum::Take(_)) => s.request(jvm, &self.slots),
+            _ => return None,
+        };
+        let answer = match asked.as_ref().ok()? {
+            r if jvm.halves(ins, r) => return None,
+            Request::Load { at, size, .. } => Answer::Read(memory.loads(*at, *size)?, Known::default()),
+            Request::Own => Answer::Own,
+            _ => return None,
+        };
+        let done = match ins {
+            Ins::Scan(s) => s.done(jvm, &mut self.slots, answer),
+            Ins::Sum(s) => s.done(jvm, &mut self.slots, asked.ok()?, answer),
+            _ => return None,
+        };
+        Some(done.unwrap_or_else(|_| unreachable!("it knew what to load")))
+    }
+
+    /// The next of some stores that an instruction left to do.
+    fn only_stores_the_next(&mut self, jvm: &Jvm, memory: &mut impl AtOnce) -> bool {
+        let Some(First::Stores { at, bytes, size, .. }) = &self.first else { return false };
+        let is_done = memory.stores(*at, *size, First::value_of(bytes, *size));
+        if is_done {
+            self.stored_the_next(jvm);
+        }
+        is_done
+    }
+
+    /// Those that are left come next.
+    fn stored_the_next(&mut self, jvm: &Jvm) {
+        let Some(First::Stores { at, bytes, size, then }) = &mut self.first else { return };
+        *at += *size as u64;
+        bytes.truncate(bytes.len() - *size as usize);
+        if bytes.is_empty() {
+            let (next, size, then) = (then.pop(), *size, std::mem::take(then));
+            self.first = None;
+            if let Some((at, bytes)) = next {
+                self.stores(jvm, at, bytes, size);
+                if let Some(First::Stores { then: t, .. }) = &mut self.first {
+                    *t = then;
+                }
+            }
+        }
+    }
+
     fn only_stores(&mut self, jvm: &Jvm, ins: Ins, takes: usize, memory: &mut impl AtOnce) -> bool {
         let done = match self.machine(jvm, ins) {
             Ok(r) if jvm.halves(ins, &r) => false,
@@ -1140,23 +1233,140 @@ impl Thread {
         done
     }
 
-    /// Does so many of those one after the other, and what else [`AtOnce`] lets it do, each as [`Thread::done`] does it by itself.
-    /// How many it was: they end before any other instruction. None of them leaves the method.
-    pub fn moves(&mut self, jvm: &Jvm, most: u64, mut memory: impl AtOnce) -> u64 {
-        if self.begins || self.first.is_some() || self.found.is_some() || !self.slots.all_there() {
-            return 0;
+    /// Leaves the method, with what the instruction returns.
+    fn returns(&mut self, ins: Ins, base: usize) {
+        let given = match ins {
+            Ins::ReturnCut(e) => Some((false, e.cut(self.pop()))),
+            Ins::ReturnValue => Some((false, self.pop())),
+            Ins::ReturnWide => Some((true, self.pop_of(Ty::Long))),
+            _ => None,
+        };
+        self.slots.truncate(base);
+        self.frames.pop();
+        match given {
+            Some((wide, v)) => self.push_of(wide, v),
+            None => {
+                if let Some(f) = self.frames.last_mut() {
+                    f.at -= std::mem::take(&mut f.again) as u32;
+                }
+            }
         }
-        let Some(f) = self.frames.last().filter(|f| !f.enters) else { return 0 };
-        let (code, base) = (&jvm.methods[f.method as usize].code, f.base as usize);
-        let (mut n, mut at) = (0, f.at);
+    }
+
+    /// Some more that ask nothing of the machine, and may leave the method: a call of one that is ready to run, or a return, where
+    /// nothing else comes with it: no lock, no fence, no code in the method's place, and enough of the stack. `at` is the next
+    /// instruction. False: nothing has happened.
+    fn goes_on(&mut self, jvm: &Jvm, ins: Ins, at: u32, memory: &mut impl AtOnce) -> bool {
+        if self.reserved.is_some() || self.fails {
+            return false;
+        }
+        let base = self.frame().base as usize;
+        match ins {
+            Ins::PutElement(Element::Any) => {
+                let is_done = self.only_stores(jvm, ins, 3, memory);
+                if is_done {
+                    self.frame().at = at;
+                    self.counts_on(jvm);
+                }
+                return is_done;
+            }
+            Ins::StoreFence(_) if memory.has_ordered_stores() => {
+                self.frame().at = at;
+                return true;
+            }
+            Ins::InstanceOf(k) => {
+                let o = self.top(0);
+                let is = match jvm.object(o) {
+                    _ if o == 0 => false,
+                    Ok(o) => jvm.is_a(o.class, k),
+                    Err(_) => return false,
+                };
+                self.drop(1);
+                self.slots.push(is as i64);
+                self.frame().at = at;
+                return true;
+            }
+            Ins::Captured => {
+                let Ok(Kind::Lambda(v)) = jvm.object(self.slots[base]).map(|o| &o.kind) else { return false };
+                self.slots.extend(v.iter().copied());
+                self.frame().at = at;
+                return true;
+            }
+            Ins::UnlessFinalized => {
+                let Ok(c) = jvm.class_of(self.slots[base]) else { return false };
+                if c.finalizes {
+                    self.frame().at = at;
+                    return true;
+                }
+                let [.., to, _] = &self.frames[..] else { return false };
+                let is_let = memory.enters(jvm, to.method);
+                if is_let {
+                    self.returns(Ins::Return, base);
+                }
+                return is_let;
+            }
+            _ => {}
+        }
+        let receiver = |m: u32| self.top(jvm.methods[m as usize].arguments as usize - 1);
+        let method = match ins {
+            Ins::Call(m) => m,
+            Ins::CallDirect(m) if jvm.object(receiver(m)).is_ok() => m,
+            Ins::CallVirtual(selector, m) => match jvm.simply_selected(receiver(m), selector, None) {
+                Some(m) => m,
+                None => return false,
+            },
+            Ins::CallInterface(selector, m, i) => match jvm.simply_selected(receiver(m), selector, Some((m, i))) {
+                Some(m) => m,
+                None => return false,
+            },
+            _ if ins.returns() && !jvm.returns_behind_stores => {
+                let [.., to, f] = &self.frames[..] else { return false };
+                if f.fences || f.monitor != 0 || self.left_locked(jvm).is_some() || !memory.enters(jvm, to.method) {
+                    return false;
+                }
+                self.returns(ins, base);
+                return true;
+            }
+            _ => return false,
+        };
+        let m = &jvm.methods[method as usize];
+        let is_ready =
+            !m.code.is_empty() && m.instead.is_none() && !m.fences && m.flags & (0x20 | crate::jvm::link::NATIVE) == 0;
+        if !is_ready || !jvm.versions.is_empty() || !memory.enters(jvm, method) {
+            return false;
+        }
+        let Some(below) = self.has_room(jvm, method) else { return false };
+        self.frame().at = at;
+        self.enter_above(jvm, method, below).is_ok()
+    }
+
+    /// Does so many of those one after the other, and what else [`AtOnce`] lets it do, each as [`Thread::done`] does it by itself.
+    /// How many it was: they end before any other instruction.
+    pub fn moves(&mut self, jvm: &Jvm, most: u64, mut memory: impl AtOnce) -> u64 {
+        let mut n = 0;
+        while !self.begins && n < most && self.only_stores_the_next(jvm, &mut memory) {
+            n += 1;
+        }
+        if self.begins || self.first.is_some() || self.found.is_some() || !self.slots.all_there() {
+            return n;
+        }
+        let Some(f) = self.frames.last().filter(|f| !f.enters) else { return n };
+        let (mut code, mut base) = (&jvm.methods[f.method as usize].code, f.base as usize);
+        let mut at = f.at;
         while n < most {
             let mut next = at + 1;
             self.slots.begin(Known::default());
             let ins = code[at as usize];
-            if !self.only_moves(jvm, ins, base, &mut next) && !self.only_loads_or_stores(jvm, ins, &mut memory) {
+            if self.only_moves(jvm, ins, base, &mut next) || self.only_loads_or_stores(jvm, ins, &mut memory) {
+                at = next;
+            } else if let Some(is_through) = self.only_scans(jvm, ins, &mut memory) {
+                at += is_through as u32;
+            } else if self.goes_on(jvm, ins, next, &mut memory) {
+                let f = self.frame();
+                (code, base, at) = (&jvm.methods[f.method as usize].code, f.base as usize, f.at);
+            } else {
                 break;
             }
-            at = next;
             n += 1;
         }
         self.frame().at = at;
@@ -1213,6 +1423,16 @@ impl Thread {
         self.slots.make(ins, of);
         self.push_of(wide, 0);
         true
+    }
+
+    /// Behind a store of `arraycopy`: no other thread can see that it counts, so that takes no step.
+    fn counts_on(&mut self, jvm: &Jvm) {
+        if let Ins::CopyNext(by, body) = self.instruction(jvm) {
+            self.frame().at += 1;
+            // Nor does the next load wait for the value just copied.
+            self.slots.end();
+            self.copies_on(by, body);
+        }
     }
 
     /// `arraycopy` goes on by one element, up or down, if there is one more: its array and index twice, for a load and a store at `body`.
@@ -1469,16 +1689,9 @@ impl Thread {
                 return Ok(());
             }
             Some(First::Put { .. }) => return Ok(()),
-            Some(First::Stores { at, mut bytes, size, mut then }) => {
-                bytes.truncate(bytes.len() - size as usize);
-                if !bytes.is_empty() {
-                    self.first = Some(First::Stores { at: at + size as u64, bytes, size, then });
-                } else if let Some((at, bytes)) = then.pop() {
-                    self.stores(jvm, at, bytes, size);
-                    if let Some(First::Stores { then: t, .. }) = &mut self.first {
-                        *t = then;
-                    }
-                }
+            Some(first @ First::Stores { .. }) => {
+                self.first = Some(first);
+                self.stored_the_next(jvm);
                 return Ok(());
             }
             Some(First::Load { classes, stage }) => return self.loaded(jvm, t, classes, stage, answer),
@@ -1578,6 +1791,9 @@ impl Thread {
             | Ins::Compare(..)
             | Ins::If(..)
             | Ins::IfTwo(..)
+            | Ins::Calculate(..)
+            | Ins::CurrentThread
+            | Ins::CurrentCarrier
             | Ins::Goto(_)
             | Ins::Switch(_)
             | Ins::Pop(_)
@@ -1690,26 +1906,8 @@ impl Thread {
                 self.call(jvm, m)?;
             }
             Ins::UnlessFinalized if jvm.class_of(self.slots[base])?.finalizes => {}
-            Ins::Return | Ins::UnlessFinalized => {
-                self.slots.truncate(base);
-                self.frames.pop();
-                if let Some(f) = self.frames.last_mut() {
-                    f.at -= std::mem::take(&mut f.again) as u32;
-                }
-            }
-            Ins::ReturnCut(e) => {
-                let v = e.cut(self.pop());
-                self.slots.truncate(base);
-                self.slots.push(v);
-                self.frames.pop();
-            }
-            Ins::ReturnValue | Ins::ReturnWide => {
-                let wide = ins == Ins::ReturnWide;
-                let v = self.pop_of(if wide { Ty::Long } else { Ty::Int });
-                self.slots.truncate(base);
-                self.push_of(wide, v);
-                self.frames.pop();
-            }
+            Ins::UnlessFinalized => self.returns(Ins::Return, base),
+            Ins::Return | Ins::ReturnCut(_) | Ins::ReturnValue | Ins::ReturnWide => self.returns(ins, base),
             Ins::Throw => {
                 let e = self.pop();
                 jvm.object(e)?;
@@ -1934,8 +2132,6 @@ impl Thread {
                 jvm.failures.insert(c, self.pop());
             }
             Ins::InitFailure(c) => self.slots.push(jvm.failures[&c]),
-            Ins::CurrentThread => self.slots.push(self.current),
-            Ins::CurrentCarrier => self.slots.push(self.object),
             Ins::ThreadNumber => {
                 let thread = self.pop();
                 self.slots.push(jvm.threads.get(&thread).map_or(0, |t| *t as i64 + 1));
@@ -2025,6 +2221,10 @@ impl Thread {
             Ins::LookInside => {
                 self.drop(3);
                 self.slots.push(if let Answer::Word(found) = answer { found } else { 0 });
+            }
+            Ins::Outdates => {
+                let site = self.pop();
+                self.slots.push(jvm.discard_for(site) as i64);
             }
             Ins::ThreadAfter => {
                 let last = self.pop();
@@ -2344,16 +2544,6 @@ impl Thread {
                 if !s.done(jvm, &mut self.slots, answer)? {
                     self.frame().at -= 1;
                 }
-            }
-            Ins::Calculate(c, asks) => {
-                let (n, wide) = c.shape();
-                let from = self.slots.len() - n;
-                (from..from + n).for_each(|i| {
-                    self.slots.take(i);
-                });
-                let v = c.of(asks, &self.slots[from..]);
-                self.slots.truncate(from);
-                self.push_of(wide && !asks, v);
             }
             Ins::InJava(m) => {
                 let base = self.frame().base as usize;
@@ -2728,12 +2918,8 @@ impl Thread {
             }
             Ins::PutElement(e) => {
                 self.drop(3 + e.wide());
-                // No other thread can see that `arraycopy` counts, so it takes no step.
-                if let (Element::Any, Ins::CopyNext(by, body)) = (e, self.instruction(jvm)) {
-                    self.frame().at += 1;
-                    // Nor does the next load wait for the value just copied.
-                    self.slots.end();
-                    self.copies_on(by, body);
+                if e == Element::Any {
+                    self.counts_on(jvm);
                 }
             }
             Ins::GetAt(e, _) => {
