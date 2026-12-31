@@ -6,6 +6,7 @@ Each machine has one memory model, chosen with `memory=` in `world.java(...)`. T
 |---|---|---|---|
 | `"plain"` (default) | one memory | act in program order only | `amd64` |
 | `"x86"` | store buffers | let a store wait while later loads proceed | `amd64` |
+| `"s390x"` | IBM Z: store buffers that a thread cannot read from | as `x86` | `s390x` |
 | `"views"` | C11-style views; weaker than x86, close to ARM | also return an older value | `amd64` |
 | `"jam"` | JAM: what Java's access modes promise, and no more | as `views`, and lose ordering through a reference | `amd64` |
 | `"arm"` | 64-bit ARM, code of HotSpot's C2 | also be put off, and show load buffering | `aarch64` |
@@ -44,6 +45,17 @@ Monitors on `x86`:
 - Entering a monitor that the thread already holds waits for the thread's stores on JDK 21, which tries a locked instruction first. JDK 25 looks in the thread's own list of held monitors, so its stores can still be waiting. For a monitor that a thread waits on, both wait. OpenJ9's interpreter waits, and its compiled code does not.
 - OpenJ9 reserves the monitor of a `StringBuffer` or a `Random` for the first thread that enters it. That thread's compiled code then enters and leaves it without waiting for its stores. See [OpenJ9](openj9.md#monitors-reserved-for-one-thread).
 - The same holds for a monitor that was let go while another thread stood before it: HotSpot may keep such a monitor inflated for a while, so JDK 21's compiled code can leave it with a plain store later, when no thread is near. Whether it is still inflated then is not modelled: `later` is one of the two ways.
+
+## `s390x`
+
+A model of IBM's z/Architecture (Principles of Operation), 64 bits only. It works like `x86`, with the same `drain` steps, but differs in two points:
+
+- A thread cannot load from a place while its own store to it is waiting. On x86 it takes the value from the buffer, on `s390x` the store has to reach memory first. After `x = 1; r = x;` every other thread therefore sees `x == 1`, while on x86 the store can still be waiting.
+- Numbers in memory are big-endian: the first byte is the highest one. `ByteOrder.nativeOrder()` is `BIG_ENDIAN`, and a program sees the difference through `Unsafe`, native memory, and `VarHandle` views of a `byte[]`. In a [native method written in Python](../../guides/native-libraries.md), `call.read` returns the bytes as they are, so use `int.from_bytes(..., "big")`.
+
+The rest of the model is that of `x86`, for HotSpot and for OpenJ9, with the monitor rules listed there.
+
+Any JDK of the [supported versions](README.md) for Linux runs on it, because its classes are the same for all processors. A JDK built for s390x also works, such as IBM Semeru 21: about 100 test programs print the same with it as on the real Semeru for s390x under QEMU, with known differences that the machine has on x86 as well. HotSpot on s390x has not been compared with a real one. Its stack frames are counted as on ARM.
 
 ## `views`
 

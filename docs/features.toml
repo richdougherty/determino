@@ -84,11 +84,11 @@ about = "See [memory](reference/emulated/memory.md)."
 "ARM64" = "done: four variants, by the instructions that HotSpot generates"
 "ARMv7" = "done: 32-bit"
 "POWER" = "done"
+"s390x" = "done: big-endian"
 "Views" = "done: weaker than x86, for quick checks"
 "Java access modes (JAM)" = "part: plain, opaque, acquire and release, volatile; no load buffering"
 "Java's own memory model" = "todo: all orders permitted by Java on any processor"
 "RISC-V" = "todo"
-"s390x" = "todo"
 
 [areas."Operating systems"]
 about = "Each can be emulated from any host OS. See [macOS](reference/emulated/macos.md) and [Windows](reference/emulated/windows.md)."

@@ -24,6 +24,7 @@ use crate::mapped::Space;
 use crate::on_power::*;
 use crate::power::Power;
 use crate::views::*;
+pub use crate::width::ByteOrder;
 use crate::width::Width;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,6 +173,9 @@ pub mod pairs {
 }
 
 fn number(space: &Space, a: u64, size: u8) -> i64 {
+    if space.byte_order.is_big() {
+        return number_of_big(space, a, size);
+    }
     // Each length by itself: to gather the bytes one by one would make the processor wait for its own stores.
     let there = space.from(a);
     match size {
@@ -181,6 +185,20 @@ fn number(space: &Space, a: u64, size: u8) -> i64 {
         _ => there.first_chunk().map(|b| i64::from_le_bytes(*b)),
     }
     .unwrap_or_else(|| (0..size as u64).filter_map(|i| Some((*space.from(a + i).first()? as i64) << (8 * i))).sum())
+}
+
+/// By itself, so that the loads of all other processors stay as fast as they are.
+#[cold]
+fn number_of_big(space: &Space, a: u64, size: u8) -> i64 {
+    (a..a + size as u64).fold(0, |v, a| v << 8 | space.from(a).first().copied().unwrap_or(0) as i64)
+}
+
+/// What a waiting store has for a part of it, where the highest byte is first. By itself, as x86 has its own in a loop that
+/// has to be fast.
+#[cold]
+fn part_of_big(w: &Waiting, a: u64, size: u8) -> i64 {
+    let after = (w.at + w.size as u64).saturating_sub(a + size as u64);
+    ((w.value as u64) >> (8 * after) & low(size)) as i64
 }
 
 /// A barrier that Java's code asks for by itself.
@@ -245,6 +263,25 @@ impl Memory {
             aside: None,
             streams: BTreeSet::new(),
         }
+    }
+
+    /// IBM's z/Architecture. As on x86 only a load can come before an earlier store. But a processor loads nothing from a
+    /// place until all its own stores to that place are in storage (Principles of Operation, "Storage-Operand Store
+    /// References"), where x86's takes it out of the buffer.
+    pub fn s390x() -> Memory {
+        let mut memory = Memory::x86();
+        memory.space.byte_order = ByteOrder::Big;
+        memory
+    }
+
+    /// Which byte of a number is first.
+    pub fn byte_order(&self) -> ByteOrder {
+        self.space.byte_order
+    }
+
+    /// The only one that has the highest byte first.
+    fn is_s390x(&self) -> bool {
+        self.space.byte_order.is_big()
     }
 
     pub fn views() -> Memory {
@@ -328,6 +365,9 @@ impl Memory {
     /// The JVM is one for 32 bits: on ARM that is another port of HotSpot, with other barriers. No for a processor that
     /// has none.
     pub fn enable_32_bits(&mut self) -> bool {
+        if self.is_s390x() {
+            return false;
+        }
         self.space.has_32_bits();
         match self.own_mut() {
             Backend::Arm { code, .. } => code.all.cpu = Cpu::Narrow,
@@ -431,6 +471,7 @@ impl Memory {
             (Backend::Arm { .. }, Width::Bits32) => "arm",
             _ if self.is_of_32_bits() => "arm",
             (Backend::Power { .. }, _) => "ppc64le",
+            _ if self.is_s390x() => "s390x",
             (_, Width::Bits64) => "amd64",
             (_, Width::Bits32) => "i386",
         }
@@ -440,6 +481,7 @@ impl Memory {
     pub fn model(&self) -> &'static str {
         match self.own() {
             Backend::Plain => "plain",
+            Backend::StoreBuffers(_) if self.is_s390x() => "s390x",
             Backend::StoreBuffers(_) => "x86",
             Backend::Views(v) if v.jam => "jam",
             Backend::Views(_) => "views",
@@ -459,6 +501,7 @@ impl Memory {
         match name {
             "plain" => Some(Memory::plain()),
             "x86" => Some(Memory::x86()),
+            "s390x" => Some(Memory::s390x()),
             "views" => Some(Memory::views()),
             "jam" => Some(Memory::jam()),
             _ => {
@@ -501,6 +544,7 @@ impl Memory {
     }
 
     fn put(&mut self, a: u64, size: u8, v: i64) {
+        let v = self.space.byte_order.as_little(v, size);
         match size {
             1 => self.space.put(a, &(v as u8).to_le_bytes()),
             2 => self.space.put(a, &(v as u16).to_le_bytes()),
@@ -641,15 +685,17 @@ impl Memory {
     }
 
     /// The newest of the thread's waiting stores to any of these bytes.
+    /// Not a part of its callers: with their own code around it the search takes a tenth longer.
+    #[inline(never)]
     fn newest(&self, thread: u32, a: u64, size: u8) -> Option<&Waiting> {
         self.waiting(thread).iter().rev().find(|w| w.overlaps(a, size))
     }
 
     /// Can the thread load this now? Not if a waiting store has only a part of it: the processor then waits until that
-    /// has reached memory (Intel's optimization manual on store forwarding).
+    /// has reached memory (Intel's optimization manual on store forwarding). On s390x it waits for any: see [`Memory::s390x`].
     pub fn can_load_unsplit(&self, thread: u32, a: u64, size: u8) -> bool {
         let within = |w: &Waiting| w.at <= a && a + size as u64 <= w.at + w.size as u64;
-        self.newest(thread, a, size).is_none_or(within)
+        self.newest(thread, a, size).is_none_or(|w| within(w) && !self.is_s390x())
     }
 
     /// How many older values than the last a load may see.
@@ -691,6 +737,8 @@ impl Memory {
             }
         }
         match self.newest(thread, a, size) {
+            // A waiting store of which this is a part.
+            Some(w) if self.is_s390x() => part_of_big(w, a, size),
             Some(w) => ((w.value as u64) >> (8 * a.saturating_sub(w.at)) & low(size)) as i64,
             None => self.at(a, size),
         }
@@ -703,7 +751,9 @@ impl Memory {
         }
         let mut all = self.bytes(from, count);
         for w in self.waiting(thread).iter().filter(|w| w.at < from + count as u64 && w.at + w.size as u64 > from) {
-            for (a, b) in (w.at..w.at + w.size as u64).zip(w.value.to_le_bytes()) {
+            for (a, b) in
+                (w.at..w.at + w.size as u64).zip(self.space.byte_order.as_little(w.value, w.size).to_le_bytes())
+            {
                 if let Some(to) = a.checked_sub(from).and_then(|i| all.get_mut(i as usize)) {
                     *to = b;
                 }

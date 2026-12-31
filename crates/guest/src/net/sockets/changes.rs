@@ -2,6 +2,7 @@
 //! `os/inotify.rs`.
 
 use crate::disk::{Error, Node, Place};
+use crate::memory::ByteOrder;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -86,8 +87,8 @@ impl Changes {
         }
     }
 
-    /// As many whole events as there is room for. None: there is nothing to tell.
-    pub fn read(&mut self, room: usize) -> Result<Option<Vec<u8>>, Error> {
+    /// As many whole events as there is room for, with numbers as the reader's processor has them. None: there is nothing to tell.
+    pub fn read(&mut self, room: usize, order: ByteOrder) -> Result<Option<Vec<u8>>, Error> {
         let mut out = Vec::new();
         while let Some(e) = self.events.front() {
             let name = if e.name.is_empty() { 0 } else { (e.name.len() + 1).next_multiple_of(HEAD) };
@@ -95,7 +96,7 @@ impl Changes {
                 return if out.is_empty() { Err("EINVAL") } else { Ok(Some(out)) };
             }
             for n in [e.watch as u32, e.what, e.rename, name as u32] {
-                out.extend(n.to_le_bytes());
+                out.extend(order.bytes(n as i64, 4));
             }
             let end = out.len() + name;
             out.extend(e.name.as_bytes());
@@ -138,13 +139,13 @@ mod tests {
         c.tell(7, happens::MADE, 0, "0123456789abcde");
         c.tell(7, happens::MADE, 0, "0123456789abcdef");
         c.tell(7, happens::ABOUT, 0, "");
-        assert_eq!(c.read(31), Err("EINVAL"));
-        assert_eq!(c.read(79).unwrap().unwrap().len(), 32);
-        let next = c.read(48).unwrap().unwrap();
+        assert_eq!(c.read(31, ByteOrder::Little), Err("EINVAL"));
+        assert_eq!(c.read(79, ByteOrder::Little).unwrap().unwrap().len(), 32);
+        let next = c.read(48, ByteOrder::Little).unwrap().unwrap();
         assert_eq!((next.len(), next[12], next[31]), (48, 32, b'f'));
         assert_eq!(next[32..], [0; 16]);
-        assert_eq!(c.read(8192).unwrap().unwrap(), [&[1, 0, 0, 0, 4][..], &[0; 11]].concat());
-        assert_eq!(c.read(8192), Ok(None));
+        assert_eq!(c.read(8192, ByteOrder::Little).unwrap().unwrap(), [&[1, 0, 0, 0, 4][..], &[0; 11]].concat());
+        assert_eq!(c.read(8192, ByteOrder::Little), Ok(None));
     }
 
     #[test]

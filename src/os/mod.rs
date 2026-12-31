@@ -63,6 +63,12 @@ pub struct Machine {
     pub most_open: usize,
     /// How long a call takes that waits for the drive, in nanoseconds of the monotonic clock.
     pub disk_latency: u64,
+    /// How many bytes the drive writes in a second for those calls, one call after another. 0: it has no limit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disk_bandwidth: u64,
+    /// By the monotonic clock, when it will have written all that it was given with such a limit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disk_busy_until: u64,
     /// What is open and isn't a file.
     pub sockets: Sockets,
     pub file_locks: FileLocks,
@@ -113,6 +119,10 @@ impl PartialEq for Served {
 }
 impl Eq for Served {}
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 impl Machine {
     /// The process of this number, if it hasn't ended.
     fn running(&self, n: i64) -> Option<&Process> {
@@ -155,6 +165,8 @@ impl Machine {
             open: BTreeMap::new(),
             most_open: MOST_OPEN,
             disk_latency: 0,
+            disk_bandwidth: 0,
+            disk_busy_until: 0,
             sockets: Sockets::default(),
             file_locks: FileLocks::default(),
             random: 1,
@@ -449,6 +461,7 @@ impl Machine {
         let wall = self.clocks.read(&self.counter, Clock::Real);
         self.counter = Counter { cycles: self.counter.hertz, ..self.counter };
         self.clocks.restart(&self.counter, wall);
+        self.disk_busy_until = 0;
         self.disk.power_fail();
         self.processes.clear();
         self.open.clear();

@@ -59,7 +59,7 @@ def ready(test):
         world.run(until=test.replace("#", "."), max_steps=1_000_000_000)
     return world
 
-world = determino.kept(ready, "CounterTest#twoThreadsCount")
+world = determino.cached(ready, "CounterTest#twoThreadsCount")
 ```
 
 Note two details about this setup:

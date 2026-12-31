@@ -52,6 +52,9 @@ public final class Server {
         private final List<byte[]> held = new ArrayList<>();
         private final ByteArrayOutputStream unread = new ByteArrayOutputStream();
         private boolean holding;
+        /** Of a {@link Recording}: the exchange that comes next, and the requests that arrived for it. */
+        private int exchange;
+        private int requests;
         private boolean open = true;
         /** Nothing that is sent from now on arrives: a reply was dropped. */
         private boolean silent;
@@ -118,6 +121,22 @@ public final class Server {
             return Arrays.copyOf(all, count);
         }
 
+        private void replay(Recording recording, int holdFrom) {
+            while (exchange < recording.exchanges.size() && requests >= recording.exchanges.get(exchange).requests()) {
+                Recording.Exchanged next = recording.exchanges.get(exchange);
+                if (exchange >= holdFrom) {
+                    hold(true);
+                    next.replies().forEach(this::send);
+                } else {
+                    ByteArrayOutputStream all = new ByteArrayOutputStream();
+                    next.replies().forEach(all::writeBytes);
+                    send(all.toByteArray());
+                }
+                requests -= next.requests();
+                exchange++;
+            }
+        }
+
         /** Closes the server's end. The program reads the end of the stream. */
         public void close() {
             if (open) {
@@ -154,18 +173,56 @@ public final class Server {
          * What the program may be waiting for on this connection, in words: replies that are kept back, or none to what it sent
          * last. Empty if the server sent last, or the connection is closed.
          */
-        public Optional<String> owes() {
+        public Optional<String> pendingReply() {
             if (!open) {
                 return Optional.empty();
             }
             if (!held.isEmpty()) {
-                return Optional.of("keeps " + held.size() + (held.size() == 1 ? " reply" : " replies") + " back until `release`");
+                return Optional.of("holds " + held.size() + (held.size() == 1 ? " reply" : " replies") + " until `release`");
             }
             if (log.isEmpty() || !log.get(log.size() - 1).received()) {
                 return Optional.empty();
             }
             byte[] last = log.get(log.size() - 1).data();
             return Optional.of("has not replied to " + shown(last));
+        }
+
+        /**
+         * Shows whether the program depends on how data is divided into TCP segments. Runs {@code outcome} with the data sent in one
+         * piece, then once for each place to cut it, where the program reads the first part before the rest is sent, and once with
+         * every byte by itself. Each run starts from a copy of the world as it is now, and the world itself does not move.
+         *
+         * <pre>{@code
+         * Splits<String> splits = connection.eachSplit("PING\r\n".getBytes(), w -> outputOf(w));
+         * assertEquals(List.of(), splits.different(), splits.toString());
+         * }</pre>
+         *
+         * @param outcome runs the world that it is given and returns what a user would notice. {@link #on(World)} is this connection in
+         *     that world. What it throws in a run with divided data counts as an outcome
+         */
+        public <O> Splits<O> eachSplit(byte[] data, Function<? super World, ? extends O> outcome) {
+            return eachSplit(data, outcome, 1);
+        }
+
+        /**
+         * The same with up to {@code cuts} cuts in each run, only at these places if there are any, as offsets in bytes. The number
+         * of runs grows quickly: 10 bytes have 36 pairs of places, and 100 have 4,851.
+         */
+        public <O> Splits<O> eachSplit(byte[] data, Function<? super World, ? extends O> outcome, int cuts, int... places) {
+            if (cuts < 1) {
+                throw new IllegalArgumentException("cuts=" + cuts + ": at least 1");
+            }
+            return Splits.of(server.world, (w, part) -> on(w).send(part), w -> on(w).close(), data, outcome, cuts, places);
+        }
+
+        /** The same with one cut, where the connection is closed after the first part: what does the program do with half a message? */
+        public <O> Splits<O> eachTruncation(byte[] data, Function<? super World, ? extends O> outcome) {
+            return Splits.of(server.world, (w, part) -> on(w).send(part), w -> on(w).close(), data, outcome, 0);
+        }
+
+        /** This connection in a copy of its world. */
+        public Connection on(World copy) {
+            return server.on(copy).connections.get(number);
         }
 
         private void write(byte[] data) {
@@ -201,6 +258,8 @@ public final class Server {
             copy.held.addAll(held);
             copy.unread.writeBytes(unread.toByteArray());
             copy.holding = holding;
+            copy.exchange = exchange;
+            copy.requests = requests;
             copy.open = open;
             copy.silent = silent;
             return copy;
@@ -260,6 +319,30 @@ public final class Server {
     public Server onClose(Consumer<? super Connection> handler) {
         onClose = handler::accept;
         return this;
+    }
+
+    /** {@link #replay(Recording, int)} without holding any reply. */
+    public Server replay(Recording recording) {
+        return replay(recording, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Repeats on each connection what a recorded server sent. The requests are counted and not compared, because they differ
+     * from run to run (process ids, names, times): what the recorded server sent after the client's n-th message is sent after
+     * the n-th message again. This replaces the handlers of {@link #onConnect} and {@link #onData}.
+     *
+     * @param holdFrom from this exchange on, {@link Connection#hold} is on: {@link Connection#release(int)} sends single messages.
+     *     {@link Recording#exchangeContaining} finds one by what the client sent
+     */
+    public Server replay(Recording recording, int holdFrom) {
+        onConnect(c -> c.replay(recording, holdFrom));
+        return onData((c, data) -> {
+            for (byte[] request : recording.messages.apply(c.unread())) {
+                c.consume(request.length);
+                c.requests++;
+            }
+            c.replay(recording, holdFrom);
+        });
     }
 
     /** The machine that the server runs on. */
@@ -362,10 +445,10 @@ public final class Server {
         copy.servers.put(process.id, twin);
     }
 
-    /** What it owes on each connection, as a run's diagnostics say it. */
+    /** What is pending on each connection, as a run's diagnostics say it. */
     List<String> diagnostics() {
         return connections.stream()
-                .flatMap(c -> c.owes().map(o -> "the server on port " + port + " " + o + " on connection " + c.number).stream())
+                .flatMap(c -> c.pendingReply().map(o -> "the server on port " + port + " " + o + " on connection " + c.number).stream())
                 .toList();
     }
 

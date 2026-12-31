@@ -152,6 +152,47 @@ public final class Client {
     }
 
     /**
+     * Shows whether the program depends on how data is divided into TCP segments. Runs {@code outcome} with the data sent in one
+     * piece, then once for each place to cut it, where the program reads the first part before the rest is sent, and once with
+     * every byte by itself. Each run starts from a copy of the world as it is now, and the world itself does not move.
+     *
+     * <pre>{@code
+     * Splits<String> splits = client.eachSplit("GET\r\n".getBytes(), w -> new String(client.on(w).request()));
+     * assertEquals(List.of(), splits.different(), splits.toString());
+     * }</pre>
+     *
+     * @param outcome runs the world that it is given and returns what a user would notice. {@link #on} is this connection in
+     *     that world. What it throws in a run with divided data counts as an outcome
+     */
+    public <O> Splits<O> eachSplit(byte[] data, Function<? super World, ? extends O> outcome) {
+        return eachSplit(data, outcome, 1);
+    }
+
+    /**
+     * The same with up to {@code cuts} cuts in each run, only at these places if there are any, as offsets in bytes. The number
+     * of runs grows quickly: 10 bytes have 36 pairs of places, and 100 have 4,851.
+     */
+    public <O> Splits<O> eachSplit(byte[] data, Function<? super World, ? extends O> outcome, int cuts, int... places) {
+        if (cuts < 1) {
+            throw new IllegalArgumentException("cuts=" + cuts + ": at least 1");
+        }
+        return Splits.of(world, (w, part) -> on(w).sendPart(part), w -> on(w).close(), data, outcome, cuts, places);
+    }
+
+    /** The same with one cut, where the connection is closed after the first part: what does the program do with half a message? */
+    public <O> Splits<O> eachTruncation(byte[] data, Function<? super World, ? extends O> outcome) {
+        return Splits.of(world, (w, part) -> on(w).sendPart(part), w -> on(w).close(), data, outcome, 0);
+    }
+
+    private void sendPart(byte[] part) {
+        socket.process().act(ScriptedProcess.Act.write(socket, part));
+    }
+
+    private void close() {
+        socket.process().act(ScriptedProcess.Act.close(socket));
+    }
+
+    /**
      * Sends each of the messages from this moment, each in its own copy of the world, and lists the replies. With a greater depth,
      * each message is sent again after each of these, and so on: all sequences of up to {@code depth} messages. What does the
      * server allow before a login, or after half of one?

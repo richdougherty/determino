@@ -30,7 +30,7 @@ def reasons(world: World, points: list[tuple[list[_Who], Point]], held: Iterable
     for act in world._attached.values():
         server = getattr(act, "__self__", None)
         if isinstance(server, Server):
-            found += [f"the server on port {server.port} {c.owes} on connection {c.number}" for c in server.connections if c.owes]
+            found += [f"the server on port {server.port} {c.pending_reply} on connection {c.number}" for c in server.connections if c.pending_reply]
     for m in world.machines:
         # What ended a thread, or kept the program from starting, stands on the console and nowhere else.
         said = [line.strip() for line in m.console.splitlines() if line.startswith(("Exception in thread ", "Error: "))]

@@ -219,7 +219,12 @@ impl Inner {
 }
 
 fn read(path: &str, bytes: Vec<u8>) -> Option<Inner> {
-    let number = |i: usize| Some(u32::from_le_bytes(bytes.get(4 * i..4 * i + 4)?.try_into().ok()?));
+    // In the byte order of the processor that it is for.
+    let is_big = bytes.starts_with(&0xCAFE_DADA_u32.to_be_bytes());
+    let number = |i: usize| {
+        let four = bytes.get(4 * i..4 * i + 4)?.try_into().ok()?;
+        Some(if is_big { u32::from_be_bytes(four) } else { u32::from_le_bytes(four) })
+    };
     if number(0)? != 0xCAFE_DADA {
         return None;
     }

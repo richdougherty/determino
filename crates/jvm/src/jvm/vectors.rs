@@ -11,11 +11,11 @@ pub(crate) fn is_of_vectors(option: &str) -> bool {
 
 impl Jvm {
     /// The widest vectors of the processor, in bytes: those of AVX2, NEON, or VSX. HotSpot for ARM of 32 bits uses half of
-    /// what NEON has.
+    /// what NEON has, and on s390x a register for numbers.
     fn usual_width(&self) -> u32 {
         match &*self.architecture {
             "amd64" | "i386" => 32,
-            "arm" => 8,
+            "arm" | "s390x" => 8,
             _ => 16,
         }
     }
@@ -26,7 +26,11 @@ impl Jvm {
         if self.flavour == Flavour::OpenJ9 {
             return Some(Err(format!("not an option that this JVM has: {text}")));
         }
-        let most = if self.usual_width() == 32 { 64 } else { 16 };
+        let most = match &*self.architecture {
+            "amd64" | "i386" => 64,
+            "s390x" => 8,
+            _ => 16,
+        };
         Some(match n.parse() {
             Ok(n) if (4..=most).contains(&n) && u32::is_power_of_two(n) => {
                 self.vectors = n;

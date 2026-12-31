@@ -96,7 +96,7 @@ Context manager that profiles steps executed by threads inside the block, howeve
     print(p)
 
 Samples one of every `every` steps. The run matches one without profiling, and identical runs produce the same profile.
-Steps run via `World.step` and `Thread.step` are excluded.
+Steps run via `World.step` and `Thread.step` are excluded. For a run that is over, see `history_profile`.
 
 **`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
 
@@ -104,7 +104,7 @@ Creates a machine that runs a Java program.
 
 - `files`: a directory of class files, a jar, or a class path of several separated by `os.pathsep`.
 - `class_path`: names within that directory, separated by commas.
-- `memory`: plain, x86, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
+- `memory`: plain, x86, s390x, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
     -mixed.
 - `jdk`: directory of a JDK (version 17 for Linux, or 21 and later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
     Linux, macOS, or Windows 11.
@@ -455,6 +455,17 @@ did is not listed.
 
 Loads and stores that an intrinsic does in one step with others, such as those of `System.arraycopy`, are not listed.
 
+**`history_profile(every=1009)`**
+
+Returns the profile of everything that happened since the history began, including single steps:
+
+    world.history = True
+    world.run()
+    print(world.history_profile())
+
+The history is replayed, which takes as long as the run did, and the world stays as it is. Samples one of every `every`
+steps. See `profile`.
+
 **`timeline(width=100)`**
 
 Returns when each thread ran since the history began, and what state it was in otherwise. Printed, it is a chart with one
@@ -795,7 +806,7 @@ Whether two worlds have identical state.
 
 Saves the world to a file for `World.load` to read back, requiring the same version of determino and the same JDK.
 With `world.history`, everything available to rewind is saved too, so whoever loads it can go forward or backward from
-the same place. `determino.kept` manages saving and rebuilding automatically.
+the same place. `determino.cached` manages saving and rebuilding automatically.
 
 **`World.load(path)`**
 
@@ -1134,6 +1145,18 @@ across power failures; `0` clears it.
 **`disk_latency`**
 
 The latency that `set_disk_latency` has set, in seconds.
+
+**`limit_disk_bandwidth(bytes_per_second)`**
+
+Limits how much data the machine's drive writes per second. A call that waits for the drive (see `set_disk_latency`) then
+also takes the time to write its data: for `FileChannel.force` the file's dirty pages, for a file opened with `SYNC` the
+bytes of the write. The calls share the drive and are served one after another, so a small `force` waits for a large one
+that began before it. `None` removes the limit. Dirty pages are known only on a disk with the rules of a file system, such
+as `disk="ext4"`.
+
+**`disk_bandwidth`**
+
+The limit that `limit_disk_bandwidth` has set, in bytes per second.
 
 **`limit_open_files(count)`**
 
@@ -1505,7 +1528,7 @@ Each run starts from a copy of the world as it is now, and the world itself does
 - `at`: only these offsets, in bytes.
 - `truncate`: closes the connection after the first part instead of writing the rest.
 
-**`owes`**
+**`pending_reply`**
 
 What the program may be waiting for on this connection, in words: replies that are kept back, or none to what it said last. Empty
 if the server spoke last, or the connection is closed.
@@ -1538,11 +1561,11 @@ A `Server` that says again what a real server said, from a recording made with `
 (a file's name, or its content). `messages` tells where one message of the protocol ends: `mysql_packets` or `lines`.
 `connection` chooses which of the recorded connections is played.
 
-`turns`: for each, how many messages the client sends first and the messages the server answers with. A
-recording that begins with the server speaking has a first turn of no client messages.
+`exchanges`: for each, how many messages the client sends first and the messages the server answers with. A
+recording that begins with the server speaking has a first exchange of no client messages.
 
-`keep_back_from`: from this turn on the answers are not sent but kept, message by message, in the connection's
-`held`, for the script to let go with `connection.release(count)`.
+`hold_from`: from this exchange on the answers are not sent but held, message by message, in the connection's
+`held`, for the script to send with `connection.release(count)`.
 
 **`on(world)`**
 
@@ -1574,10 +1597,14 @@ world itself does not move.
 
 What went over each connection, for a person to read.
 
-**`turn_asking(words)`**
+**`exchange_containing(words)`**
 
-The number of the first turn before which the recorded client sent these words (bytes or a string), for
-`keep_back_from`: `database.keep_back_from = database.turn_asking("SELECT 1")`.
+The number of the first exchange in which the recorded client sent these words (bytes or a string), for
+`hold_from`: `database.hold_from = database.exchange_containing("SELECT 1")`.
+
+**`keep_back_from`**
+
+The name of `hold_from` before 0.109.
 
 ## NativeLibrary
 
@@ -2126,7 +2153,7 @@ seconds: how far the world's time advanced during the run, on the machine where 
 held: the threads that reached a point of `hold_at`, in the order in which they did.
 diagnostics: possible reasons why a run reached none of its points, in words, which `str` includes: a point names a class,
     method, field or line that nothing loaded so far has, a thread waits for a lock that a held thread has, or was held
-    itself or has ended, a played server owes a reply, or the program has ended or has an exception on its console.
+    itself or has ended, a played server has a reply pending, or the program has ended or has an exception on its console.
 
 ## Rest
 
@@ -2510,7 +2537,7 @@ step: the world's step count at that step.
 
 ## Profile
 
-Profile of where a program's steps went, created by `World.profile`. Printed, it shows a table of the methods with the
+Profile of where a program's steps went, created by `World.profile` or `World.history_profile`. Printed, it shows a table of the methods with the
 most steps. A step is not time: code taking many steps here may run quickly on a real JVM whose compiler optimizes much
 of it out.
 
@@ -2626,7 +2653,7 @@ See [points and steps](points-and-steps.md).
 
 **`kept(make, *of)`**
 
-Return the world produced by `make(*of)`. On the first call, `make(*of)` builds the world; after that, `kept` reads
+Return the world produced by `make(*of)`. On the first call, `make(*of)` builds the world; after that, `cached` reads
 it from this computer's disk, including in other processes.
 
     def ready(library):
@@ -2635,15 +2662,15 @@ it from this computer's disk, including in other processes.
         world.run(until="says ready")
         return world
 
-    world = determino.kept(ready, "jetty")
+    world = determino.cached(ready, "jetty")
 
 The world is rebuilt when any of its inputs change: determino, the JDK, the files given to `World.java` and
 `Machine.java`, the function's own code, and `of`. **Anything else it uses must be in `of`**: other functions' code, an
 external variable, or the contents of a file it reads itself. They count by their `repr`.
 
 A world read back from disk is in the same state as when it was saved. Its threads and machines are in
-`world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_KEPT,
-where only you can read them because they hold everything the program had in memory. Setting DETERMINO_KEPT to "off"
+`world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_CACHE,
+where only you can read them because they hold everything the program had in memory. Setting DETERMINO_CACHE to "off"
 keeps nothing.
 
 **`begins(name='')`**

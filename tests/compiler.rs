@@ -1733,7 +1733,7 @@ fn openj9_stores_one_statement_of_four_turns_before_the_next() {
 #[test]
 fn openj9_makes_vectors_of_whole_loops_over_arrays_in_locals() {
     let made =
-        "addInt addLong addFloat addDouble copyInt copyShort copyLong three same ahead shifted two chain local bits";
+        "addInt addLong timesLong addFloat addDouble copyInt copyShort copyLong three same ahead shifted two chain local bits";
     let not = "addByte sums back down step when objects divide index fields mixed";
     let mut w = java_by("openj9", "Packs", "plain");
     let count = made.split(' ').chain(not.split(' ')).count();
@@ -1764,6 +1764,52 @@ fn openj9_makes_vectors_of_whole_loops_over_arrays_in_locals() {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[..count], lines[count..]);
     }
+}
+
+/// The vectors that these methods store when all loops become as wide as they can. What they print stays the same.
+fn vectors_stored(jvm: &str, memory: &str, main: &str, names: &str, lines: usize) -> String {
+    let mut w = java_by(jvm, main, memory);
+    while w.console(0).lines().count() < lines {
+        // It may have to wait for a store of its own.
+        if !w.step(step(MAIN)).is_ok_and(|did| did) {
+            w.must_step(Step::Drain(0, 0, 0)).unwrap();
+        }
+    }
+    let mut usual = w.clone();
+    usual.run_cooperative(u64::MAX).unwrap();
+    let mut made = vec![];
+    for name in names.split(' ') {
+        let full = format!("{main}.{name}");
+        let ways = |c: &Choice| match c.about {
+            About::Loop => c.of - 1,
+            About::Poll | About::Vector => 1,
+            _ => 0,
+        };
+        let number = w.number_for((0, 0), method(&w, &full), 0, ways).unwrap();
+        compile(&mut w, &full, 0, number);
+        let code = w.code(0, 0, &full).unwrap();
+        if let Some(at) = code.find("PutVector(") {
+            let what: String = code[at + 10..].chars().take_while(|c| *c != ')').collect();
+            made.push(format!("{}: {what}", name.split('(').next().unwrap()));
+        }
+    }
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), usual.console(0));
+    made.join("; ")
+}
+
+/// There OpenJ9 has no vectors of products of longs, and C2 has 8 bytes at a time, of copies and of one value only.
+#[test]
+fn on_s390x_there_are_vectors_of_fewer_loops() {
+    let names = "addInt()V addLong()V timesLong()V copyShort()V addByte()V";
+    let made = |memory| vectors_stored("openj9", memory, "Packs", names, 27);
+    assert_eq!(made("x86"), "addInt: Int, 4; addLong: Wide, 2; timesLong: Wide, 2; copyShort: Short, 8");
+    assert_eq!(made("s390x"), "addInt: Int, 4; addLong: Wide, 2; copyShort: Short, 8");
+    let filled =
+        |memory| vectors_stored("hotspot", memory, "Compiles", "over(LCompiles$Box;I)I", 4 * METHODS.len() + 1);
+    let calculated = |memory| vectors_stored("hotspot", memory, "Packs", "same()V", 27);
+    assert_eq!((filled("x86").as_str(), calculated("x86").as_str()), ("over: Int, 8", "same: Int, 8"));
+    assert_eq!((filled("s390x").as_str(), calculated("s390x").as_str()), ("over: Int, 2", ""));
 }
 
 /// C2 packs loads and stores of numbers only, so an array of references is filled one element after the other.

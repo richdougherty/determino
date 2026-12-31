@@ -84,6 +84,18 @@ fn on_25_a_notice_is_for_the_newest_virtual_thread() {
     }
 }
 
+/// With OpenJ9's own library `wait` goes by another native method. Not run without a Semeru.
+#[test]
+fn a_virtual_thread_leaves_its_carrier_on_a_semeru_25_where_it_does_on_a_real_one() {
+    let Ok(home) = std::env::var("SEMERU25") else {
+        eprintln!("not run: no SEMERU25");
+        return;
+    };
+    let on = |folder, main| printed(new_on(Image::of(Path::new(&home)).unwrap(), folder, main, &[]));
+    assert_eq!(on("tests/guests/classes", "Pins"), include_str!("guests/Pins-25.expected"));
+    assert_eq!(on("tests/guests/openj9/classes", "Newest"), own("Newest"));
+}
+
 #[test]
 fn on_25_openj9_has_the_same_words_and_the_same_way_with_references() {
     for main in ["Tells", "OneThread", "Removes"] {
@@ -287,20 +299,21 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
     }
 }
 
-/// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of its folders, its
-/// disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: the order in which the verifier asks
-/// for classes, digests by OpenSSL, constraints of a loader that is gone. And one that needs arguments.
-const NOT_COMPARED: [&str; 13] = [
+/// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of
+/// its folders, its disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: digests by OpenSSL,
+/// constraints of a loader that is gone. And one that needs arguments.
+const NOT_COMPARED: [&str; 12] = [
     "Agrees", "Curves", "Digests", "Edges", "Handles", "Heaps", "Limits", "Loaders", "Names", "Rooms", "Spent",
-    "Verifies", "Watches",
+    "Watches",
 ];
 
 /// Compiled with the preview features of 21.
 const PREVIEWS: [&str; 3] = ["Previewed", "Scoped", "Tasks"];
 
 /// On 25 these say other line numbers or names.
-const ON_21_ONLY: [&str; 12] = [
-    "Carried", "Context", "Fails", "Loads", "OverSix", "Reflects", "Sockets", "Told", "Walks", "Web", "Watches", "Zips",
+const ON_21_ONLY: [&str; 13] = [
+    "Carried", "Context", "Fails", "Loads", "OverSix", "Pins", "Reflects", "Sockets", "Told", "Walks", "Web",
+    "Watches", "Zips",
 ];
 
 /// One part in `parts` of the programs, on a machine whose JDK is a Semeru: OpenJ9 with its own class library. Not run

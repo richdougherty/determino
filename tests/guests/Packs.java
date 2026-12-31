@@ -36,6 +36,7 @@ public class Packs {
 
     void addInt() { int[] a = this.a, b = this.b; for (int i = 0; i < a.length; i++) { a[i] = b[i] + 1; } }
     void addLong() { long[] a = l, b = m; for (int i = 0; i < a.length; i++) { a[i] = b[i] + 1; } }
+    void timesLong() { long[] a = l, b = m; for (int i = 0; i < a.length; i++) { a[i] = b[i] * 3; } }
     void addFloat() { float[] a = f, b = g; for (int i = 0; i < a.length; i++) { a[i] = b[i] + 1; } }
     void addDouble() { double[] a = d, b = e; for (int i = 0; i < a.length; i++) { a[i] = b[i] * 2; } }
     void copyInt() { int[] a = this.a, b = this.b; for (int i = 0; i < a.length; i++) { a[i] = b[i]; } }
@@ -69,6 +70,7 @@ public class Packs {
             switch (name) {
                 case "addInt" -> p.addInt();
                 case "addLong" -> p.addLong();
+                case "timesLong" -> p.timesLong();
                 case "addFloat" -> p.addFloat();
                 case "addDouble" -> p.addDouble();
                 case "copyInt" -> p.copyInt();
@@ -101,8 +103,8 @@ public class Packs {
     }
 
     static final String[] ALL = {
-        "addInt", "addLong", "addFloat", "addDouble", "copyInt", "copyShort", "copyLong", "three", "same", "ahead", "shifted", "two",
-        "chain", "local", "bits", "addByte", "sums", "back", "down", "step", "when", "objects", "divide", "index", "fields", "mixed",
+        "addInt", "addLong", "timesLong", "addFloat", "addDouble", "copyInt", "copyShort", "copyLong", "three", "same", "ahead", "shifted",
+        "two", "chain", "local", "bits", "addByte", "sums", "back", "down", "step", "when", "objects", "divide", "index", "fields", "mixed",
     };
 
     public static void main(String[] args) {

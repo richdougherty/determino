@@ -205,6 +205,23 @@ test("when each thread ran, and what state it was in otherwise", () => {
   assert.ok(lanes[0].spans.some((s) => s.state === "RUNNING") && lanes[0].spans.some((s) => s.state === "WAITING"));
 });
 
+test("where the steps of a history went", () => {
+  const { world } = start("Tills", { memory: "plain" });
+  world.history = true;
+  world.run();
+  const { steps } = world;
+  world.reverseSteps(3);
+  const profile = world.profile(1);
+  assert.equal(world.steps, steps - 3, "the world stays where it is");
+  assert.ok(profile.steps <= steps && profile.steps > steps * 0.9, `${profile.steps} of ${steps}`);
+  const [self, total] = [profile.by("self"), profile.by("total")];
+  for (const [name, n] of self) assert.ok(total.get(name) >= n);
+  assert.equal([...profile.by("thread").values()].reduce((a, b) => a + b), profile.steps);
+  assert.ok(profile.by("thread").has("main") && !profile.by("thread").has("DestroyJavaVM"));
+  assert.ok(total.get("Tills.main") > self.get("Tills.main") && profile.by("kind").get("store") > 0);
+  assert.throws(() => profile.by("time"), TypeError);
+});
+
 test("the script as the client of a server", () => {
   const talks = () => {
     const { world } = start("Talks");

@@ -532,12 +532,12 @@ answer: a recorded answer
 
 The server counts the client's requests rather than comparing them, because requests differ between runs (process ids, names, times). What the server sent after the client's n-th message is sent after the n-th again. A function defines where one message of the protocol ends: `determino.mysql_packets` (the default) for the MySQL protocol, `determino.lines` for protocols of lines, or your own.
 
-To hold replies back from some point on, set `keep_back_from` to a turn number. `turn_asking` finds the turn by what the recorded client sent:
+To hold replies back from some point on, set `hold_from` to the number of an exchange. `exchange_containing` finds it by what the recorded client sent:
 
 ```python
 world = determino.World()
 recorded = determino.Replayed(world, 7000, "session.json", determino.lines)
-recorded.keep_back_from = recorded.turn_asking("ask")
+recorded.hold_from = recorded.exchange_containing("ask")
 program = world.java("classes", "AsksLater", arguments=[recorded.machine.address, "7000"])
 world.advance_time(5)
 print(recorded.connections[0].held)
@@ -550,6 +550,17 @@ print(program.console)
 [b'a recorded answer\n']
 answer: a recorded answer
 ```
+
+In Java, `replay` takes the number of the exchange from which replies are held:
+
+```java
+Recording session = Recording.read(Path.of("session.json"), Recording::lines);
+Server server = world.server(7000).replay(session, session.exchangeContaining("ask"));
+// ... run, then let one message of the answer go:
+server.connections().get(0).release(1);
+```
+
+`java -cp determino.jar nz.rd.determino.world.Recording 3399 3306 session.json` records without Python.
 
 A replayed server knows only the recorded conversation. If the program takes a path that the real client did not take, the server sends nothing more. The run stops with the program waiting, and `world.where()` shows where.
 

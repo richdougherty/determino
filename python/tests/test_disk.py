@@ -51,6 +51,30 @@ class Disk(unittest.TestCase):
         jvm.fail_power()
         self.assertFalse(jvm.read_file("/tmp/journal"))
 
+    def test_a_small_force_waits_for_a_large_one_that_the_drive_got_before(self):
+        for disk, limit, large, small in (("ext4", None, 0, 0), ("ext4", 1 << 20, 10, 10), ("ext4", 1 << 19, 20, 20),
+                                          ("btrfs", 1 << 20, 10, 10), (None, 1 << 20, 0, 0)):
+            w, jvm = world("SharedDrive", disk=disk)
+            jvm.limit_disk_bandwidth(limit)
+            self.assertEqual(jvm.disk_bandwidth, limit)
+            log = w.run(until=determino.begins("log")).thread
+            first = w.run(until=determino.text("sync fd"), hold=[log]).thread
+            first.step()
+            self.assertEqual(first.can_go, not large, disk)
+            w.run()
+            self.assertEqual(sorted(said(jvm).splitlines()), [f"/tmp/checkpoint {large} tenths", f"/tmp/log {small} tenths"])
+        self.assertIn("disk bandwidth 1048576 bytes/s", jvm.look("os"))
+        with self.assertRaises(ValueError):
+            jvm.limit_disk_bandwidth(0)
+        # With both, each call has the latency too. The step says it in bytes, and the power's failure leaves the limit.
+        w, jvm = world("SharedDrive", disk="ext4")
+        jvm.set_disk_latency(0.5)
+        w.step("disk-bandwidth 0/1048576")
+        w.run()
+        self.assertIn("/tmp/checkpoint 15 tenths", said(jvm))
+        jvm.fail_power()
+        self.assertEqual((jvm.disk_bandwidth, jvm.disk_latency), (1 << 20, 0.5))
+
     def test_the_files_say_what_a_power_failure_would_leave(self):
         w, jvm = world("Journal", disk="ext4")
         writer = w.run(until=determino.text("sync fd")).thread

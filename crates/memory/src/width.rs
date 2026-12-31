@@ -1,4 +1,4 @@
-//! How long addresses are, and what follows from it.
+//! How long addresses are, and what follows from it; and which byte of a number is first.
 
 use crate::mapped;
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,54 @@ pub enum Width {
     #[default]
     Bits64,
     Bits32,
+}
+
+/// Which byte of a number has the lowest address: of the processors here, only s390x's is the highest one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ByteOrder {
+    #[default]
+    Little,
+    Big,
+}
+
+impl ByteOrder {
+    /// Of a processor, by the name that Java has for it.
+    pub fn of(architecture: &str) -> ByteOrder {
+        if architecture == "s390x" {
+            ByteOrder::Big
+        } else {
+            ByteOrder::Little
+        }
+    }
+
+    pub fn is_big(self) -> bool {
+        self == ByteOrder::Big
+    }
+
+    /// What the lowest bytes of a number, so many, are in the other order, without a sign. Where the lowest byte is first:
+    /// the number itself. So it makes of a loaded number what a little processor loads there, and back.
+    #[inline]
+    pub fn as_little(self, v: i64, size: u8) -> i64 {
+        match self {
+            ByteOrder::Little => v,
+            ByteOrder::Big => ((v as u64).swap_bytes() >> (64 - 8 * size as u32)) as i64,
+        }
+    }
+
+    /// The lowest bytes of a number, so many up to 8, as they are in memory.
+    pub fn bytes(self, v: i64, size: usize) -> Vec<u8> {
+        match self {
+            ByteOrder::Little => v.to_le_bytes()[..size].to_vec(),
+            ByteOrder::Big => v.to_be_bytes()[8 - size..].to_vec(),
+        }
+    }
+
+    /// The number that these are, up to 8, without a sign.
+    pub fn number(self, bytes: &[u8]) -> i64 {
+        let mut all = [0; 8];
+        all[..bytes.len()].copy_from_slice(bytes);
+        self.as_little(i64::from_le_bytes(all), bytes.len() as u8)
+    }
 }
 
 impl Width {

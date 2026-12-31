@@ -122,6 +122,28 @@ impl Did {
             Does::Unknown => self.again(world, self.steps),
         }
     }
+
+    /// All of it, looked at by a profile.
+    fn profiled(&self, world: &mut World, profile: &mut Profile) -> Result<(), Stop> {
+        match &self.does {
+            Does::Run(run) => {
+                world.is_told_until(Some(self.told));
+                let done = world.run_with(&Run { most: self.steps, ..run.clone() }, Some(profile));
+                world.is_told_until(None);
+                done.map(|_| ())
+            }
+            Does::Steps(all) => all.iter().try_for_each(|s| {
+                let who = s.thread().filter(|_| profile.is_due());
+                let seen = who.and_then(|who| profile.looks(world, who));
+                world.must_step(*s)?;
+                if s.thread().is_some() {
+                    profile.passes(1, seen);
+                }
+                Ok(())
+            }),
+            Does::Unknown => self.again(world, self.steps),
+        }
+    }
 }
 
 /// Points, each with the threads that it is for: none are all.
@@ -688,6 +710,21 @@ impl History {
             steps += did.steps;
         }
         Ok(lanes.all())
+    }
+
+    /// Where the steps of the whole history went, of so many steps one looked at: see [`Profile`]. The history stays where it is.
+    pub fn profile(&self, every: u64) -> Result<Profile, Stop> {
+        if self.now.is_live() {
+            return Err(Stop(LIVE.into()));
+        }
+        let (mut world, mut profile) = (self.world_at((0, 0))?, Profile::new(every));
+        for (i, did) in (1..).zip(&self.done) {
+            match (&did.does, self.kept.get(&i)) {
+                (Does::Unknown, Some(after)) => world = after.clone(),
+                _ => did.profiled(&mut world, &mut profile)?,
+            }
+        }
+        Ok(profile)
     }
 
     /// Back to before the last thing that was done: a run, a change, or some steps on end. False: there is none.

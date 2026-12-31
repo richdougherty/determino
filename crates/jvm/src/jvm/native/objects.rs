@@ -93,7 +93,13 @@ impl Jvm {
             // The bits are what is there.
             ("java/lang/Float", "floatToRawIntBits(F)I" | "intBitsToFloat(I)F") => vec![Local(0), ReturnValue],
             ("java/lang/Double", "doubleToRawLongBits(D)J" | "longBitsToDouble(J)D") => vec![LocalWide(0), ReturnWide],
-            ("java/lang/StringUTF16", "isBigEndian()Z") => vec![Const(0), ReturnValue],
+            ("java/lang/StringUTF16", "isBigEndian()Z") => {
+                vec![Const(self.byte_order().is_big() as i64), ReturnValue]
+            }
+            // A constant of the JDK that is there, which may be one for another processor.
+            ("jdk/internal/util/Architecture", "isLittleEndian()Z") => {
+                vec![Const(!self.byte_order().is_big() as i64), ReturnValue]
+            }
             ("java/lang/String", "intern()Ljava/lang/String;") => {
                 let (value, coder) = (self.get(class, "value", "[B"), self.get(class, "coder", "B"));
                 vec![Local(0), Local(0), value, Local(0), coder, Intern, ReturnValue]

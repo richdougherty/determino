@@ -77,6 +77,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `partly m/p/t/n` \* | on Linux: the thread performs the next `n` bytes of the file read or write it stands before, and stays [in the middle of it](emulated/files.md#in-the-middle-of-a-write) |
 | `send m/n`, `page m/n/p`, `commit m`, `written m/n` | the disk performs a waiting operation: see [files](emulated/files.md) |
 | `disk-latency m/n` \* | from now on, each call that [waits for the drive](emulated/files.md#time-on-the-disk) takes `n` nanoseconds; 0 removes the latency |
+| `disk-bandwidth m/n` \* | from now on, the drive writes `n` [bytes per second](emulated/files.md#time-on-the-disk) for these calls; 0 removes the limit |
 | `open-files m/n` \* | each process of the machine can have at most `n` [files and sockets open](emulated/files.md#a-limit-on-open-files); -1 restores the usual 1024 |
 | `native-memory m/n` \* | how [wrong uses of off-heap memory](../guides/native-memory.md) are handled: the sum of 1 (report and continue), 2 (reuse freed addresses), and 4 (detect uninitialized reads) |
 | `disk-space m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |

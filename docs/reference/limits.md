@@ -36,7 +36,7 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 - A volatile `long` in two pieces, as some 32-bit ARM processors could produce; here it is always one piece.
 - Everything a compiler may do. HotSpot's C1 and C2 are present only where the script asks for them, and C2 only with [these choices](emulated/compiler.md).
 - HotSpot 21's code for looping over multiple blocks of a SHA-2 digest: in HotSpot 21 no collection occurs between two blocks of one `update`, whereas here one can. Its [intrinsics](emulated/compiler.md#hotspots-intrinsics) for one block are present.
-- Memory of older processors or other vendors than [the ones available](emulated/memory.md): there is no RISC-V or s390x.
+- Memory of older processors or other vendors than [the ones available](emulated/memory.md): there is no RISC-V.
 - On POWER and 32-bit ARM, two processes that see two stores to a mapped file in opposite orders: a store reaches all threads of all processes [at the same step](emulated/files.md#mapped-files). A load can still read a value from before it.
 
 ## Libraries

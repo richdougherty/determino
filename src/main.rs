@@ -10,12 +10,12 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 const USAGE: &str =
-    "determino [x86 | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | views | jam] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
+    "determino [x86 | s390x | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | views | jam] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
             [processors:N] [jvm:openj9] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
   give: an argument for the main class, each with a give: of its own; processors: how many a program is told of (4);
-  x86: stores wait in a buffer;
+  x86: stores wait in a buffer; s390x: the same, but a thread can't load what waits, and numbers have the highest byte first;
   arm: a 64-bit ARM processor, where loads and stores may act in another order than the program's: with the instructions
   that HotSpot's C2 makes; arm-interpreted: with its interpreter's; arm-8.0, arm-8.0-interpreted: for a processor
   without atomic instructions; arm-neoverse: for those on which JDK 25 makes some barriers differently;

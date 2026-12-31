@@ -48,15 +48,13 @@ const JVM_PROPERTIES: [(&str, &str); 8] = [
 
 /// By the names that `SystemProps.Raw` has for their numbers. Those differ between versions and vendors, who add some.
 /// A name that a JDK doesn't have is left out.
-const PLATFORM_PROPERTIES: [(&str, &str); 14] = [
+const PLATFORM_PROPERTIES: [(&str, &str); 12] = [
     ("display_language", "en"),
     ("file_separator", "/"),
     ("line_separator", "\n"),
     ("path_separator", ":"),
     ("stderr_encoding", "UTF-8"),
     ("stdout_encoding", "UTF-8"),
-    ("sun_cpu_endian", "little"),
-    ("sun_io_unicode_encoding", "UnicodeLittle"),
     ("sun_jnu_encoding", "UTF-8"),
     ("file_encoding", "UTF-8"),
     ("native_encoding", "UTF-8"),

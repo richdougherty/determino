@@ -9,6 +9,7 @@ use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::sys::Sys as Kernel;
 use crate::jvm::native::*;
 use crate::jvm::{Do, Element, If, Ins, Jvm, Now, Ref, Ty};
+use crate::memory::width::ByteOrder;
 use crate::memory::Order;
 use std::collections::BTreeMap;
 use Ins::*;
@@ -93,6 +94,10 @@ impl Jvm {
                 let directory = self.directory.clone();
                 let mut all: BTreeMap<_, _> =
                     all.chain([("os_arch", &*architecture), ("sun_arch_data_model", bits)]).collect();
+                all.extend(match self.byte_order() {
+                    ByteOrder::Little => [("sun_cpu_endian", "little"), ("sun_io_unicode_encoding", "UnicodeLittle")],
+                    ByteOrder::Big => [("sun_cpu_endian", "big"), ("sun_io_unicode_encoding", "UnicodeBig")],
+                });
                 if !(self.system.is_windows() && directory == "/") {
                     all.insert("user_dir", &directory);
                 }
@@ -124,9 +129,10 @@ impl Jvm {
             // HotSpot puts these there itself. The size of a page, and that numbers may lie across the ends of words.
             ("jdk/internal/misc/UnsafeConstants", "<clinit>()V") => {
                 let (page, address) = (self.system.page(&self.architecture), self.width.address());
+                let big = self.byte_order().is_big() as i64;
                 let mut put = |name: &str, d: &str| self.field_of(0xb3, class, name, d);
                 let sizes = [Const(address), put("ADDRESS_SIZE0", "I"), Const(page), put("PAGE_SIZE", "I")];
-                let (across, end) = (put("UNALIGNED_ACCESS", "Z"), [Const(0), put("BIG_ENDIAN", "Z"), Return]);
+                let (across, end) = (put("UNALIGNED_ACCESS", "Z"), [Const(big), put("BIG_ENDIAN", "Z"), Return]);
                 [&sizes[..], &[Const(1), across], &end].concat()
             }
             ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled()Z") => {

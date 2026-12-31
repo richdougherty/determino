@@ -27,6 +27,17 @@ class Profiles(unittest.TestCase):
             with open(os.path.join(d, "putoff.txt")) as f:
                 self.assertTrue(any(line.startswith("Thread-0;") and "PutOff.goes " in line for line in f))
 
+    def test_the_profile_of_a_history_is_that_of_its_run(self):
+        w, jvm = world("PutOff", memory="x86")
+        with self.assertRaisesRegex(ValueError, "no history recorded"):
+            w.history_profile()
+        w.history = True
+        with w.profile(every=1) as p:
+            w.run()
+        there = w.copy()
+        self.assertEqual(w.history_profile(every=1).samples, p.samples)
+        self.assertTrue(w.state_equals(there))
+
     def test_a_profile_of_some_steps_is_near_that_of_more_and_the_same_each_time(self):
         def seen(every):
             w, jvm = world("Digests")

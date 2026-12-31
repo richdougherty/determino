@@ -18,17 +18,21 @@ NAMES = {
 }
 
 
-#: The same since 0.108.
-LATER = {"partial_io": "step_io"}
+#: The same, with the version since which they have it.
+LATER = {
+    "partial_io": ("step_io", "0.108"),
+    # A played server
+    "owes": ("pending_reply", "0.109"), "turns": ("exchanges", "0.109"), "turn_asking": ("exchange_containing", "0.109"),
+}
 
 
 class Renamed:
     """Python asks `__getattr__` only for a name that a class doesn't have."""
 
     def __getattr__(self, name: str) -> Any:
-        new = LATER.get(name) or NAMES.get(name)
+        new, since = LATER.get(name) or (NAMES.get(name), "0.92")
         if new and hasattr(type(self), new):
-            hint = f"; it is named '{new}' since {'0.108' if name in LATER else '0.92'}"
+            hint = f"; it is named '{new}' since {since}"
         else:
             near = difflib.get_close_matches(name, [n for n in dir(type(self)) if not n.startswith("_")], 1)
             hint = f". Did you mean: '{near[0]}'?" if near else ""

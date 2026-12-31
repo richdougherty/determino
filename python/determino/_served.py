@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Callable, Iterable, Optional, Union
 
 from ._dropped import DroppedReplies, Reply, Watch, each_dropped_reply
 from ._errors import NotReached
+from ._renamed import Renamed
 
 if TYPE_CHECKING:
     from ._machine import Machine
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
     from ._world import World
 
 
-class Connection:
+class Connection(Renamed):
     """One connection that a `Server` has accepted. `server.connections` lists them in the order they were accepted."""
 
     def __init__(self, server: Server, file: File, number: int):
@@ -90,13 +91,13 @@ class Connection:
                           data, outcome, cuts, at, truncate)
 
     @property
-    def owes(self) -> str:
+    def pending_reply(self) -> str:
         """What the program may be waiting for on this connection, in words: replies that are kept back, or none to what it said last. Empty
         if the server spoke last, or the connection is closed."""
         if not self.open:
             return ""
         if self.held:
-            return f"keeps {len(self.held)} repl{'ies' if self.held[1:] else 'y'} back until `release`"
+            return f"holds {len(self.held)} repl{'ies' if self.held[1:] else 'y'} until `release`"
         if self.log and self.log[-1][0] == "in":
             said = self.log[-1][1]
             return f"has not replied to {said[:60]!r}{'...' if said[60:] else ''}"
@@ -118,7 +119,7 @@ class Connection:
         return f"<connection {self.number}>"
 
 
-class Server:
+class Server(Renamed):
     """A server that the script plays, listening on `port` of a machine of its own (or of `machine`).
 
     Set the handlers to say what it does: `on_connect(connection)`, `on_data(connection, data)` and

@@ -216,7 +216,7 @@ A `NullPointerException` thrown by the JVM prints what HotSpot prints, for examp
 
 Programs that use `jdk.incubator.vector` run with `options=["--add-modules=jdk.incubator.vector"]`. Each vector operation runs the JDK's Java code for it, which works lane by lane, as in HotSpot's interpreter. A program's results are the same as on a real JVM.
 
-- `SPECIES_PREFERRED` is 256 bits on x86 (AVX2), and 128 bits on 64-bit ARM (NEON) and POWER (VSX). HotSpot for 32-bit ARM has 64 bits. `-XX:MaxVectorSize=N` in `options=` sets another width in bytes for HotSpot, such as 64 for AVX-512.
+- `SPECIES_PREFERRED` is 256 bits on x86 (AVX2), and 128 bits on 64-bit ARM (NEON) and POWER (VSX). HotSpot for 32-bit ARM and for s390x has 64 bits. `-XX:MaxVectorSize=N` in `options=` sets another width in bytes for HotSpot, such as 64 for AVX-512.
 - Loading or storing a vector takes a separate memory access for each lane, lowest first, and other threads can run in between. A JIT compiler's code uses vector instructions, which are not modelled here: they may access the lanes in another order. For loops that C2 vectorizes by itself, see [vector instructions](compiler.md#vector-instructions).
 - Vector code is slow here: each operation runs a few hundred bytecodes.
 

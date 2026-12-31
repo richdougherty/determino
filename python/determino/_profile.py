@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Iterable, NamedTuple
+from typing import Callable, Iterable, NamedTuple, Optional
 
 from ._determino import Profile as _NativeProfile
 
@@ -16,12 +16,12 @@ class Steps(NamedTuple):
 
 
 class Profile:
-    """Profile of where a program's steps went, created by `World.profile`. Printed, it shows a table of the methods with the
+    """Profile of where a program's steps went, created by `World.profile` or `World.history_profile`. Printed, it shows a table of the methods with the
     most steps. A step is not time: code taking many steps here may run quickly on a real JVM whose compiler optimizes much
     of it out."""
 
-    def __init__(self, every: int = 1009):
-        self._native = _NativeProfile(every)
+    def __init__(self, every: int = 1009, _native: Optional[_NativeProfile] = None):
+        self._native = _native or _NativeProfile(every)
 
     @property
     def samples(self) -> list[Steps]:

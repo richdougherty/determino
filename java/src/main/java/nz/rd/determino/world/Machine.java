@@ -175,6 +175,8 @@ public final class Machine extends AbstractProcess {
             if (!namesJdk && Runtime.version().feature() >= 21) {
                 all.add("jdk=" + System.getProperty("java.home"));
             }
+            Cached.noteInput(files);
+            all.stream().map(Object::toString).filter(w -> w.startsWith("jdk=")).forEach(w -> Cached.noteInput(w.substring(4)));
             return new Machine(world, Integer.parseInt(world.ask("java", all.toArray()).get(0)));
         }
     }
@@ -209,6 +211,7 @@ public final class Machine extends AbstractProcess {
 
         /** Adds a directory of extra class files, or a jar, to place on the disk. */
         public ProcessSettings files(String path) {
+            Cached.noteInput(path);
             return with("files", path);
         }
 
@@ -461,6 +464,24 @@ public final class Machine extends AbstractProcess {
     /** Returns the latency that {@link #setDiskLatency} has set. */
     public Duration diskLatency() {
         return Duration.ofNanos(Long.parseLong(world.ask("disk latency", number).get(0)));
+    }
+
+    /**
+     * Limits how much data the machine's drive writes per second. A call that waits for the drive ({@link #setDiskLatency}) then
+     * also takes the time to write its data: for {@code FileChannel.force} the file's dirty pages, for a file opened with {@code SYNC}
+     * the bytes of the write. The calls share the drive and are served one after another, so a small {@code force} waits for a large
+     * one that began before it. Dirty pages are known only on a disk with the rules of a file system, such as {@code disk("ext4")}.
+     *
+     * @param bytesPerSecond zero removes the limit
+     */
+    public void limitDiskBandwidth(long bytesPerSecond) {
+        world.step("disk-bandwidth " + number + "/" + bytesPerSecond);
+    }
+
+    /** Returns the limit that {@link #limitDiskBandwidth} has set, in bytes per second. Empty without a limit. */
+    public OptionalLong diskBandwidth() {
+        long limit = Long.parseLong(world.ask("disk latency", number).get(1));
+        return limit == 0 ? OptionalLong.empty() : OptionalLong.of(limit);
     }
 
     /** Returns the machine's processor cycles, monotonic clock and wall clock. */

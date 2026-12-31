@@ -22,7 +22,7 @@ from ._compiled import Compiled, Way
 from ._determino import CHOICES, COMPONENTS
 from ._errors import DeterminoError, NativeMemoryError, NotModelled, NotReached
 from ._files import FileState
-from ._kept import kept
+from ._cached import cached, kept
 from ._machine import Machine
 from ._native_library import JavaException, NativeCall, NativeLibrary
 from ._native_memory import NativeAccessError, NativeBlock, NativeSite

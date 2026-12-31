@@ -1,5 +1,22 @@
 # Changes
 
+## 0.109.0, 31 December 2026
+
+- `machine.limit_disk_bandwidth(bytes_per_second)` (`limitDiskBandwidth` in Java) [limits how fast the drive writes](docs/reference/emulated/files.md#time-on-the-disk): `FileChannel.force` takes longer the more data waits, and a small one waits for a large one before it.
+- In Java, `World.cached(name, () -> …)` [keeps a started world in a file](docs/guides/java.md#start-a-slow-program-only-once), so that a slow start runs only once.
+- Also in Java: `world.server(port).replay(Recording.read(file, Recording::lines))` [repeats what a real server sent](docs/guides/played-server.md#replay-a-recorded-server), and the class `Recording` records it.
+- **IBM Z:** `memory="s390x"` is a [big-endian processor](docs/reference/emulated/memory.md#s390x), for HotSpot and for OpenJ9. Stores wait in a buffer as on x86, but a thread cannot load from a place before its own store to it has reached memory.
+- In Java, `client.eachSplit(data, outcome)` and `connection.eachSplit` [divide what a test sends at every byte](docs/guides/played-server.md#split-a-request-at-every-byte), one place per run, and list the places where the program behaves differently. `eachTruncation` closes the connection there instead.
+- `world.history_profile()` (`historyProfile` in Java, `profile` in JavaScript) shows [where the steps of a recorded run went](docs/guides/tests.md#profile-slow-tests), after the run.
+- **Renamed in Python.** `determino.kept`, `DETERMINO_KEPT` and `keep_back_from` still work:
+  | Old name | New name |
+  | --- | --- |
+  | `determino.kept(make)`, `DETERMINO_KEPT` | `determino.cached(make)`, `DETERMINO_CACHE` |
+  | `replayed.turns`, `replayed.turn_asking(words)`, `replayed.keep_back_from` | `exchanges`, `exchange_containing(words)`, `hold_from` |
+  | `connection.owes` (in Java `owes()`) | `connection.pending_reply` (in Java `pendingReply()`) |
+- **Fixed:** a class with an instruction that finds too little on the operand stack, or names a local variable or a jump target that the method lacks, gets the right `VerifyError` message for HotSpot and for OpenJ9. On OpenJ9 `defineClass` itself throws it for unknown instructions, variables and targets.
+- **Fixed:** on a Semeru 25 a virtual thread in `Object.wait` leaves its carrier, as on HotSpot 25. It kept it.
+
 ## 0.108.0, 31 December 2026
 
 - With `jvm="openj9"`, a loop over arrays in local variables can use [vector instructions](docs/reference/emulated/openj9.md#vector-loops): four turns' stores to one `int` array come before their stores to the next. **Changed:** choice numbers of methods with such loops may stand for other code.

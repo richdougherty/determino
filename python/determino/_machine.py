@@ -5,7 +5,7 @@ from __future__ import annotations
 import ipaddress
 from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Optional
 
-from . import _kept
+from . import _cached
 from ._failed import FileSyscall, PowerCuts, each_power_cut
 from ._points import Point
 from ._process import Process, _ProcessBase
@@ -72,7 +72,7 @@ class Machine(_ProcessBase):
         environment: defaults to the first process's environment.
 
         Other parameters match `World.java`. On power failure, only the first process starts again."""
-        _kept.note_input(files)
+        _cached.note_input(files)
         number = self._world._native.java_on(self.number, main, files, class_path, strings(arguments=arguments), strings(options=options),
                                              None if environment is None else environment_lines(environment), seed, stack, heap, start)
         return Process(self._world, self.number, number)
@@ -210,6 +210,21 @@ class Machine(_ProcessBase):
     def disk_latency(self) -> float:
         """The latency that `set_disk_latency` has set, in seconds."""
         return self._world._native.disk_latency(self.number) / 1e9
+
+    def limit_disk_bandwidth(self, bytes_per_second: Optional[int]) -> None:
+        """Limits how much data the machine's drive writes per second. A call that waits for the drive (see `set_disk_latency`) then
+        also takes the time to write its data: for `FileChannel.force` the file's dirty pages, for a file opened with `SYNC` the
+        bytes of the write. The calls share the drive and are served one after another, so a small `force` waits for a large one
+        that began before it. `None` removes the limit. Dirty pages are known only on a disk with the rules of a file system, such
+        as `disk="ext4"`."""
+        if bytes_per_second is not None and bytes_per_second < 1:
+            raise ValueError("bandwidth must be positive, or None for no limit")
+        self._world.step(f"disk-bandwidth {self.number}/{bytes_per_second or 0}")
+
+    @property
+    def disk_bandwidth(self) -> Optional[int]:
+        """The limit that `limit_disk_bandwidth` has set, in bytes per second."""
+        return self._world._native.disk_bandwidth(self.number) or None
 
     def limit_open_files(self, count: Optional[int]) -> None:
         """Limits how many files, sockets and pipes each process of the machine can have open, like `ulimit -n`. At the limit,

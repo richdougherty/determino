@@ -188,8 +188,15 @@ By default, calls to the disk take no time of their own. `machine.set_disk_laten
 Other reads and writes use the page cache and take no time. `thread.delay(0.05)` (step `delay 0/0/1/50000000`) delays the single call that a thread is about to make, whatever it is: a read, an open, or a name lookup.
 
 - The call takes effect when the delay finishes. If power fails before then, the data is not persisted.
-- Concurrent calls from different threads overlap: each takes the full time, as on a drive with a deep queue. There is no bandwidth limit.
+- Concurrent calls from different threads overlap: each takes the full time, as on a drive with a deep queue.
 - An interrupt does not end the wait.
+
+`machine.limit_disk_bandwidth(1_000_000)` (in Java `limitDiskBandwidth`, as a step `disk-bandwidth 0/1000000`) limits the drive to one million bytes per second. The same calls then also take the time to write their data:
+
+- A `force` or `sync` writes the file's dirty pages. These are known only on a disk with file system rules: `disk="ext4"`, `"btrfs"`, or `"apfs"`. Without the rules, only the latency counts.
+- A write to a file opened with `SYNC` or `DSYNC` writes its own bytes.
+- The calls share the drive and are served one after another. A small `force` waits for a large one that began earlier, as when a checkpoint delays a log. The latency is added to each call.
+- Simplified: metadata and the journal use no bandwidth, and neither do pages that the kernel writes back by itself.
 
 ## A limit on open files
 

@@ -3,6 +3,7 @@
 use determino::drive::change::Given;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
+use determino::drive::profile::Profile;
 use determino::drive::timeline::Did;
 use determino::drive::{java_machine, started, Who};
 use determino::drive::{Ended, Point, Run, StepScope, Value};
@@ -389,4 +390,27 @@ fn a_timeline_has_each_threads_turns_and_what_it_waited_for() {
     }
     // One thread at a time, and little else than their steps.
     assert!(ran <= end && ran > end * 9 / 10, "{ran} of {end}");
+}
+
+#[test]
+fn a_profile_of_a_history_is_that_of_its_run() {
+    let run = Run { turn: 7, ..Run::default() };
+    let (mut h, mut same) = (buffers("x86"), Profile::new(3));
+    let mut world = h.world().clone();
+    world.run_with(&run, Some(&mut same)).unwrap();
+    h.run(&run).unwrap();
+    assert_eq!(h.profile(3).unwrap().steps(), same.steps());
+
+    // Steps on their own count as well, and with each looked at none is left out but those of no thread.
+    let mut h = buffers("x86");
+    for _ in 0..50 {
+        h.step(Step::Thread(0, 0, 0)).unwrap();
+    }
+    h.run(&run).unwrap();
+    let end = h.steps();
+    h.back_by(5).unwrap();
+    let here = h.world().clone();
+    let all: u64 = h.profile(1).unwrap().steps().iter().map(|s| s.steps).sum();
+    assert!(*h.world() == here && h.steps() == end - 5);
+    assert!(all <= end && all > end * 9 / 10, "{all} of {end}");
 }

@@ -9,7 +9,7 @@ import os
 from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
 from ._renamed import Renamed
-from . import _kept
+from . import _cached
 from ._determino import World as _NativeWorld
 from ._errors import NotReached
 from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTransfers, each_failed_syscall,
@@ -48,7 +48,7 @@ class Ended:
     held: the threads that reached a point of `hold_at`, in the order in which they did.
     diagnostics: possible reasons why a run reached none of its points, in words, which `str` includes: a point names a class,
         method, field or line that nothing loaded so far has, a thread waits for a lock that a held thread has, or was held
-        itself or has ended, a played server owes a reply, or the program has ended or has an exception on its console."""
+        itself or has ended, a played server has a reply pending, or the program has ended or has an exception on its console."""
 
     def __init__(self, reason: str, thread: Optional[Thread], point: Optional[Point], steps: int,
                  steps_by_thread: Iterable[tuple[Thread, int]] = (), seconds: float = 0.0, diagnostics: Iterable[str] = ()):
@@ -247,7 +247,7 @@ class World(Renamed):
             print(p)
 
         Samples one of every `every` steps. The run matches one without profiling, and identical runs produce the same profile.
-        Steps run via `World.step` and `Thread.step` are excluded."""
+        Steps run via `World.step` and `Thread.step` are excluded. For a run that is over, see `history_profile`."""
         before, self._profile = self._profile, Profile(every)
         try:
             yield self._profile
@@ -265,7 +265,7 @@ class World(Renamed):
 
         files: a directory of class files, a jar, or a class path of several separated by `os.pathsep`.
         class_path: names within that directory, separated by commas.
-        memory: plain, x86, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
+        memory: plain, x86, s390x, views, jam, arm, arm-8.0, arm-neoverse, armv7, or power; the last five also accept -interpreted or
             -mixed.
         jdk: directory of a JDK (version 17 for Linux, or 21 and later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
             Linux, macOS, or Windows 11.
@@ -291,8 +291,8 @@ class World(Renamed):
         disk: ext4, btrfs, or apfs filesystem rules for what survives a power failure, or None if all writes are durable at once."""
         if seed is None and self._native.machines:
             seed = self._native.machines
-        for path in (files, jdk or _kept.default_jdk()):
-            _kept.note_input(path)
+        for path in (files, jdk or _cached.default_jdk()):
+            _cached.note_input(path)
         number = self._native.java(files, main, class_path, memory, jdk, name or self._next_name(), seed, stack, heap, gc,
                                    disk, pace, strings(options=options), strings(arguments=arguments), environment_lines(environment), processors, bits,
                                    ipv6, list(quirks.items()), start, jvm)
@@ -875,6 +875,18 @@ class World(Renamed):
         return [LoggedAccess(name, Access(*access), *rest)
                 for name, access, *rest in self._native.access_log([as_place(p).words for p in places])]
 
+    def history_profile(self, every: int = 1009) -> Profile:
+        """Returns the profile of everything that happened since the history began, including single steps:
+
+            world.history = True
+            world.run()
+            print(world.history_profile())
+
+        The history is replayed, which takes as long as the run did, and the world stays as it is. Samples one of every `every`
+        steps. See `profile`."""
+        self._require_history()
+        return Profile(_native=self._native.history_profile(every))
+
     def timeline(self, width: int = 100) -> Timeline:
         """Returns when each thread ran since the history began, and what state it was in otherwise. Printed, it is a chart with one
         line for each thread:
@@ -1249,12 +1261,12 @@ class World(Renamed):
     def save(self, path: str) -> None:
         """Saves the world to a file for `World.load` to read back, requiring the same version of determino and the same JDK.
         With `world.history`, everything available to rewind is saved too, so whoever loads it can go forward or backward from
-        the same place. `determino.kept` manages saving and rebuilding automatically."""
+        the same place. `determino.cached` manages saving and rebuilding automatically."""
         self._native.save(path)
 
     @staticmethod
     def load(path: str) -> World:
-        _kept.note_input(path)
+        _cached.note_input(path)
         world = World()
         world._native = _NativeWorld.load(path)
         return world

@@ -502,6 +502,8 @@ order 2 is lost: the journal is busy
 
 `thread.delay` works for any system call, including reads and name lookups. In Java, use `machine.setDiskLatency(duration)` and `thread.delay(duration)`, and in the debugger, `disk-latency 0.5` and `delay 0.5`. See [time on the disk](../reference/emulated/files.md#time-on-the-disk).
 
+On a disk with file system rules, `machine.limit_disk_bandwidth(1_000_000)` makes `force` take longer the more data waits to be written, and a small `force` wait for a large one that began before it. This shows what a checkpoint or a compaction does to the latency of a log on the same drive.
+
 ## Flip a bit on the drive
 
 `flip_bit` changes one bit of a file on the machine's drive. No program wrote it, the kernel reports no error, and the next read returns the changed byte:

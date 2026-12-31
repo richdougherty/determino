@@ -27,6 +27,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// Each by its number. A number is never given twice: whoever still has a closed world's is told so.
 static WORLDS: Mutex<BTreeMap<i64, Arc<Mutex<History>>>> = Mutex::new(BTreeMap::new());
 
+fn profile_words(profile: &Profile) -> Vec<String> {
+    let words = |s: determino::drive::profile::Steps| {
+        [s.thread, s.kind.into(), s.steps.to_string(), s.calls.len().to_string()].into_iter().chain(s.calls)
+    };
+    profile.steps().into_iter().flat_map(words).collect()
+}
+
 /// Those of the worlds whose runs are profiled.
 static PROFILES: Mutex<BTreeMap<i64, Profile>> = Mutex::new(BTreeMap::new());
 static MADE: AtomicI64 = AtomicI64::new(0);
@@ -789,7 +796,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("disk latency", [m]) => {
             let machine = w.machines.get(number::<usize>(m)?).ok_or("no such machine")?;
-            vec![machine.disk_latency.to_string()]
+            vec![machine.disk_latency.to_string(), machine.disk_bandwidth.to_string()]
         }
         ("pending stores", [t]) => vec![w.pending_store_count(who(t)?).to_string()],
         ("views", [p, name, object]) => {
@@ -816,13 +823,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             vec![]
         }
         // It ends. Of the same steps in the same calls: the thread, the kind, how many, and how many calls, and these.
-        ("profiled", _) => {
-            let words = |s: determino::drive::profile::Steps| {
-                [s.thread, s.kind.into(), s.steps.to_string(), s.calls.len().to_string()].into_iter().chain(s.calls)
-            };
-            let all = locked(&PROFILES).remove(&world);
-            all.iter().flat_map(|p| p.steps()).flat_map(words).collect()
-        }
+        ("profiled", _) => locked(&PROFILES).remove(&world).map_or(vec![], |p| profile_words(&p)),
+        ("history profile", [every]) => profile_words(&w.profile(number(every)?)?),
         ("touches", [t, most, points @ ..]) => touches(w, who(t)?, number(most)?, points)?,
         // Of each read or write of a connection: the thread, the step, both in words, whether it wrote, the socket's
         // own address and the other end's, and the bytes.

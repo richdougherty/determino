@@ -48,6 +48,7 @@ import nz.rd.determino.world.Point;
 import nz.rd.determino.world.Race;
 import nz.rd.determino.world.RaceOptions;
 import nz.rd.determino.world.Rest;
+import nz.rd.determino.world.Recording;
 import nz.rd.determino.world.ScriptedProcess;
 import nz.rd.determino.world.Server;
 import nz.rd.determino.world.Client;
@@ -60,6 +61,7 @@ import nz.rd.determino.world.Profile;
 import nz.rd.determino.world.Timeline;
 import nz.rd.determino.world.Views;
 import nz.rd.determino.world.SocketState;
+import nz.rd.determino.world.Splits;
 import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
 import nz.rd.determino.world.TriedOrder;
@@ -403,6 +405,138 @@ public class WorldTest {
         }
     }
 
+    static void aRequestIsDividedAtEveryByte() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Commands").start();
+            w.run().go();
+            Client client = w.connectClient(7000);
+            Splits<byte[]> splits = client.eachSplit("GET\r\nSET\r\n".getBytes(), copy -> client.on(copy).request());
+            same("""
+                    split 10 bytes in 10 ways, one per run; 3 differ from the baseline "<GET><SET>"
+                    at 4: "<GET><><SET>"
+                    at 9: "<GET><SET><>"
+                    at every byte: "<GET><><SET><>"
+                    first: "GET\\r" | "\\nSET\\r\\n\"""", splits.toString());
+            same(3, client.eachSplit("GET\r\n".getBytes(), copy -> text(client.on(copy).request()), 2, 3, 4).runs().size());
+            same(4, client.eachTruncation("GET\r\n".getBytes(), copy -> copy.run().go().reason()).runs().size());
+        }
+        try (World w = new World()) {
+            Server server = w.server(7000);
+            Machine jvm = w.java(Buys.class).arguments(server.address()).start();
+            w.run().holdTime().go();
+            Splits<String> splits = server.connections().get(0).eachSplit("yes".getBytes(), copy -> {
+                copy.run().go();
+                return said(copy.machines().get(jvm.number()));
+            });
+            same("got yes\n", splits.baseline());
+            same(List.of(), splits.different());
+            same(3, splits.runs().size());
+        }
+    }
+
+    static void aWorldIsKeptInAFileUntilSomethingOfItChanges() throws java.io.IOException {
+        int[] made = {0};
+        java.util.function.Supplier<World> make = () -> {
+            made[0]++;
+            World w = new World();
+            w.java(GUESTS, "Tills").start();
+            return w;
+        };
+        String now = Long.toString(System.nanoTime());
+        for (String of : List.of("a", "a", "b")) {
+            try (World w = World.cached("tills " + now, make, of)) {
+                w.run().go();
+                same(java.util.OptionalInt.of(0), w.machines().get(0).status());
+            }
+        }
+        same(2, made[0]);
+        same(true, message(() -> World.cached("served " + now, () -> {
+            World w = new World();
+            w.server(7000);
+            return w;
+        })).startsWith("cannot keep a world with a server"));
+    }
+
+    static void aServerRepeatsARecording() throws java.io.IOException {
+        String[][] chunks = {{"s", "hello\n"}, {"c", "login pid=4711\n"}, {"s", "welcome\n"}, {"c", "list\n"}, {"s", "one\ntwo\n"}, {"s", "three\n"}};
+        String all = java.util.stream.Stream.of(chunks)
+                .map(c -> "[\"" + c[0] + "\", \"" + java.util.HexFormat.of().formatHex(c[1].getBytes()) + "\"]")
+                .collect(java.util.stream.Collectors.joining(", "));
+        Path file = java.nio.file.Files.createTempFile("session", ".json");
+        java.nio.file.Files.writeString(file, "[[], [" + all + "]]");
+        Recording session = Recording.read(file, Recording::lines, 1);
+        same(3, session.exchanges());
+        same(1, session.exchangeContaining("login"));
+        same(true, message(() -> session.exchangeContaining("logout")).contains("never sent \"logout\""));
+        same(true, message(() -> Recording.read(file, Recording::lines, 2)).contains("no connection 2: the recording has 2"));
+        try (World w = new World()) {
+            Server server = w.server(7000).replay(session, session.exchangeContaining("list"));
+            Client client = w.connectClient(7000, server.machine());
+            // Half a request, and then its rest with the next one.
+            same("hello\n", text(client.request("login pid")));
+            same("0 -> \"hello\\n\"\n0 <- \"login pid\"", server.transcript());
+            try (World copy = w.copy()) {
+                same("welcome\n", text(client.on(copy).request("=9\nlist\n")));
+                Server.Connection c = server.on(copy).connections().get(0);
+                same(List.of("one\n", "two\n", "three\n"), c.held().stream().map(WorldTest::text).toList());
+                c.release(1);
+                same(true, server.on(copy).transcript().endsWith("0 -> \"welcome\\n\"\n0 -> \"one\\n\""));
+            }
+            same(List.of(), server.connections().get(0).held());
+        }
+        same(List.of("ab", "c"), Recording.mysqlPackets("\2\0\0\0ab\1\0\0\1c\5\0\0\2x".getBytes()).stream().map(p -> text(p).substring(4)).toList());
+    }
+
+    static void aRecordingHasWhatARealClientAndServerSent() throws Exception {
+        java.net.InetAddress here = java.net.InetAddress.getLoopbackAddress();
+        Path file = java.nio.file.Files.createTempDirectory("recording").resolve("session.json");
+        int port;
+        try (java.net.ServerSocket probe = new java.net.ServerSocket(0)) {
+            port = probe.getLocalPort();
+        }
+        try (java.net.ServerSocket real = new java.net.ServerSocket(0, 5, here)) {
+            Thread recorder = new Thread(() -> {
+                try {
+                    Recording.record(port, real.getLocalPort(), file);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
+            recorder.setDaemon(true);
+            recorder.start();
+            java.net.Socket client = null;
+            while (client == null) {
+                try {
+                    client = new java.net.Socket(here, port);
+                } catch (java.net.ConnectException notYet) {
+                    Thread.sleep(20);
+                }
+            }
+            try (java.net.Socket c = client; java.net.Socket served = real.accept()) {
+                served.getOutputStream().write("hello\n".getBytes());
+                same("hello\n", text(c.getInputStream().readNBytes(6)));
+                c.getOutputStream().write("list\n".getBytes());
+                same("list\n", text(served.getInputStream().readNBytes(5)));
+                served.getOutputStream().write("LIST\n".getBytes());
+                same("LIST\n", text(c.getInputStream().readNBytes(5)));
+            }
+        }
+        while (!java.nio.file.Files.exists(file)) {
+            Thread.sleep(20);
+        }
+        same("[[[\"s\", \"68656c6c6f0a\"], [\"c\", \"6c6973740a\"], [\"s\", \"4c4953540a\"]]]", java.nio.file.Files.readString(file));
+    }
+
+    static void aRunIsProfiledAfterItIsOver() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Tills").start();
+            fails(IllegalStateException.class, w::historyProfile);
+            w.recordHistory(true);
+            Profile during = w.profile(() -> w.run().go());
+            same(during.bySelf(), w.historyProfile().bySelf());
+        }
+    }
+
     static void aTestPlaysAServer() {
         try (World w = new World()) {
             List<String> closed = new ArrayList<>();
@@ -412,7 +546,7 @@ public class WorldTest {
                     .onClose(c -> closed.add(c.toString()));
             Machine jvm = w.java(Buys.class).arguments(server.address()).start();
             Ended ended = w.run().holdTime().go();
-            same(List.of("the server on port 7000 keeps 1 reply back until `release` on connection 0"),
+            same(List.of("the server on port 7000 holds 1 reply until `release` on connection 0"),
                     ended.diagnostics().stream().filter(d -> d.contains("server")).toList());
             // The copy has a server of its own, with the reply that is kept back.
             try (World late = w.copy()) {
@@ -483,6 +617,10 @@ public class WorldTest {
             Machine m = w.java(GUESTS, "Midway").arguments("over").start();
             m.setDiskLatency(Duration.ofMillis(5));
             same(Duration.ofMillis(5), m.diskLatency());
+            same(java.util.OptionalLong.empty(), m.diskBandwidth());
+            m.limitDiskBandwidth(1_000_000);
+            same(java.util.OptionalLong.of(1_000_000), m.diskBandwidth());
+            m.limitDiskBandwidth(0);
             EmulatedThread writer = w.run().until(Point.begins("Thread-0")).go().at();
             EmulatedThread reader = w.run().hold(writer).until(Point.begins("Thread-1")).go().at();
             same(Optional.empty(), writer.fileSyscall());

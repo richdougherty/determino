@@ -375,6 +375,15 @@ fn a_class_is_verified_before_its_first_use_as_a_real_jvm_does_it() {
     on_25("Verifies", include_str!("../guests/Verifies.expected"));
 }
 
+/// An instruction with too little on the stack, or for a local variable that the method doesn't have.
+#[test]
+fn the_verifier_names_the_first_thing_that_is_wrong_as_a_real_jvm_does() {
+    let mut w = java("TooFew", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/TooFew.expected"));
+    on_25("TooFew", include_str!("../guests/TooFew.expected"));
+}
+
 /// `-XX:-BytecodeVerificationRemote`: a class is loaded only when an instruction needs it.
 #[test]
 fn an_option_switches_verification_off() {

@@ -8,6 +8,7 @@
 
 use crate::jvm::loaders::{is_name, plain, shown};
 use crate::jvm::Trouble;
+use crate::memory::width::ByteOrder;
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 
@@ -212,7 +213,7 @@ impl Flavour {
         );
         // Without what stands after the build's number.
         let build = version.find('+').and_then(|at| Some(at + version[at..].find('-')?)).unwrap_or(version.len());
-        let is_big = matches!(architecture, "ppc64" | "s390x");
+        let is_big = ByteOrder::of(architecture).is_big();
         let mut all = vec![
             ("java.vm.name", "Eclipse OpenJ9 VM".into()),
             ("java.vm.vendor", "Eclipse OpenJ9".into()),
