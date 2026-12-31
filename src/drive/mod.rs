@@ -21,6 +21,7 @@ mod notes;
 mod order;
 mod point;
 pub mod profile;
+mod quick_map;
 mod races;
 mod rests;
 mod run;

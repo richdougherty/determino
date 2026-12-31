@@ -182,5 +182,6 @@ jobs:
       - name: A Maven project
         run: |
           version=$(ls maven/nz/rd/determino/determino)
-          mvn --batch-mode --no-transfer-progress -f java/example/pom.xml test \
+          # Maven Central can refuse a runner for a while (429): up to three minutes for a file.
+          mvn --batch-mode --no-transfer-progress -Daether.connector.http.retryHandler.count=8 -f java/example/pom.xml test \
             "-Ddetermino.version=$version" "-Ddetermino.repository=file:///$(pwd -W 2>/dev/null || pwd | cut -c 2-)/maven"

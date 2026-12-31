@@ -230,6 +230,7 @@ about = "A script drives one schedule. These features would search schedules aut
 "What a race or a lost update does in its other orders" = "done: `world.try_race(race, outcome)`. [How](guides/tests.md#try-the-other-orders-of-a-race)"
 "One run for each hit of a point, with an exception thrown there" = "done: `world.each_thrown_exception(point, outcome, exception)`. [How](guides/tests.md#throw-an-exception-at-each-hit-of-a-point)"
 "One run for each call of a method, with that call skipped or repeated" = "done: `world.each_skipped_call(method, outcome)`, `world.each_repeated_call(method, outcome)`. [How](guides/tests.md#skip-or-repeat-each-call-of-a-method)"
+"One run for each wait, which then ends for no reason" = "done: `world.each_spurious_wakeup(outcome)`. [How](guides/tests.md#wake-each-waiting-thread-for-no-reason)"
 "One run for each read of the wall clock, with the clock shifted there" = "done: `world.each_clock_shift(seconds, outcome)`. [How](guides/failures.md#shift-the-clock-at-each-read-in-turn)"
 "One run for each hit of a point, with that thread delayed" = "done: `world.each_delayed_hit(point, outcome)`. [How](guides/tests.md#delay-each-hit-of-a-point)"
 "Every hit of a point, with values" = "done: `world.trace(point)`. [How](guides/tests.md#list-every-hit-of-a-point)"

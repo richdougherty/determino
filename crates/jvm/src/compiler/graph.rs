@@ -9,6 +9,7 @@ use crate::compiler::directly::Base;
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::handles::{ahead, is_for_compilers};
 use crate::compiler::j9;
+use crate::compiler::leaf::is_leaf;
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 use crate::jvm::compiled::{live, next};
@@ -1224,6 +1225,21 @@ impl<'m> Graph<'m> {
                     }
                     if &*jvm.methods[m as usize].name == CURRENT_THREAD {
                         push!(self.node(Op::Pure(Ins::CurrentThread), vec![], b, at));
+                        continue;
+                    }
+                    if is_leaf(jvm, ins) {
+                        if jvm.methods[m as usize].name.starts_with("java/lang/Class.isAssignableFrom(") {
+                            b = self.check(b, Check::NotNull, vec![of[1]], at, depth);
+                        }
+                        depth -= given;
+                        let gives = gives(jvm, m)?;
+                        let next = self.ends_in_call(b, ins, of, gives, false, at, &mut depth);
+                        // Nothing is thrown there, so nobody asks what the locals are.
+                        let none = self.constant(0);
+                        if let End::Call(.., exit) = &mut self.blocks[b].end {
+                            exit.frames.iter_mut().for_each(|f| f.values.fill(none));
+                        }
+                        b = next;
                         continue;
                     }
                     let before = depth;

@@ -1,8 +1,8 @@
 //! A map from addresses, in parts that the copies of a world share until one of them changes the part. What races keep of a run is
 //! gigabytes for a large one, and a copy that goes on for a few thousand steps comes to few of the addresses.
 
+use super::quick_map::QuickMap;
 use super::races::At;
-use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ impl Key for (At, u8) {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Shards<K, V>(Vec<Arc<HashMap<K, V>>>);
+pub(super) struct Shards<K, V>(Vec<Arc<QuickMap<K, V>>>);
 
 impl<K, V> Default for Shards<K, V> {
     fn default() -> Self {

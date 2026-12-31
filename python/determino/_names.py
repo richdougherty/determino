@@ -9,7 +9,7 @@ from typing import Iterable, Iterator, NamedTuple, Optional
 from ._determino import members_of
 from ._errors import NotModelled
 from ._expressions import Refused
-from ._points import Point
+from ._points import Point, is_class
 from ._process import Process
 
 #: Classes of these packages are the JDK's: there are too many of them to name as near matches.
@@ -32,11 +32,6 @@ def near(wrong: str, names: Iterable[str]) -> str:
     if found:
         return f"; near matches: {', '.join(found)}"
     return f"; there are: {', '.join(names)}" if 0 < len(names) <= 8 else ""
-
-
-def is_class(name: str, wanted: str) -> bool:
-    """`java.util.Map$Entry` is `java.util.Map$Entry`, `Map$Entry` and `Entry`."""
-    return name == wanted or name.endswith(("." + wanted, "$" + wanted))
 
 
 class Names:

@@ -1,6 +1,7 @@
 package nz.rd.determino.world;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -11,8 +12,9 @@ import java.util.stream.Stream;
  * @param baseline the outcome without a change
  * @param runs the runs with a change, each on a copy of the world
  * @param cut whether the point was reached more often than was tried
+ * @param unreached why the point was not reached at all, as far as it is known; empty if it was
  */
-public record AlteredHits<O>(O baseline, List<AlteredHit<O>> runs, boolean cut) {
+public record AlteredHits<O>(O baseline, List<AlteredHit<O>> runs, boolean cut, Optional<String> unreached) {
     /** Those of the runs whose outcome differs from the baseline, or that threw. */
     public List<AlteredHit<O>> different() {
         return runs.stream().filter(r -> r.differs(baseline)).toList();
@@ -24,7 +26,8 @@ public record AlteredHits<O>(O baseline, List<AlteredHit<O>> runs, boolean cut) 
         List<AlteredHit<O>> different = different();
         String head = runs.size() + (runs.size() == 1 ? " run" : " runs") + " with one hit altered, " + different.size()
                 + (different.size() == 1 ? " differs" : " differ") + " from the baseline " + FaultSweep.shown(baseline)
-                + (cut ? ", and the point was reached more often than was tried" : "");
+                + (cut ? ", and the point was reached more often than was tried" : "")
+                + unreached.map(u -> "; " + u).orElse("");
         return Stream.concat(Stream.of(head), different.stream().map(AlteredHit::toString)).collect(Collectors.joining("\n"));
     }
 }

@@ -307,6 +307,30 @@ export class World {
     return this.conflicts().lostUpdates;
   }
 
+  /**
+   * Tries the other orders of the two accesses of a race, a potential race or a lost update, and compares the outcomes: does it do harm?
+   * Each order runs in a copy, in which one thread is held right before its access while the others go on; on ARM and POWER also with
+   * the store deferred, and with an older value for the load. This world stays as it is.
+   *
+   *     world.history = true;
+   *     world.run();
+   *     const tried = world.tryRace(world.races()[0], (w) => (w.run(), w.machines[0].console));
+   *
+   * race: one of `races()`, `potentialRaces()` or `lostUpdates()`.
+   * outcome: is given a copy, runs it on, and returns what is to be compared, as data. What it throws is an outcome as well.
+   *
+   * maxSteps: so many steps the others go on at the most while a thread is held.
+   *
+   * Call it on the world with a history that had the race. Or on a copy from before a plain `run()` in which it was found.
+   *
+   * Gives `{race, baseline, runs, different}`. Each of `runs` is `{thread, place, others, outcome, unreached}`: the thread that was held
+   * and where, what the others did meanwhile, and what the run came to, or why the order was not reached. `different` has those
+   * with another outcome than `baseline`, which is that without a thread held.
+   */
+  tryRace(race, outcome, { maxSteps = 100_000_000 } = {}) {
+    return new Orders(this, race, outcome, maxSteps).tried();
+  }
+
   /** Whether what is done can be gone back over. */
   get history() {
     return this.#native.history;
@@ -333,6 +357,11 @@ export class World {
   /** How many steps there are to go back over. */
   get steps() {
     return this.#native.steps;
+  }
+
+  /** How many steps its threads have done since it began, as the `step` of an access counts them. */
+  get stepsDone() {
+    return this.#native.stepsDone;
   }
 
   redo() {
@@ -375,6 +404,249 @@ export const isOfTheJdk = (name) => /^(java|javax|jdk|sun|com\.sun)\./.test(name
 function pointsOf(until) {
   if (until instanceof Map) return [...until].flatMap(([t, all]) => list(all).map((at) => ({ at, threads: [t.id] })));
   return list(until).map((at) => ({ at, threads: [] }));
+}
+
+const PAST = "past the other access", FAR = "until they all wait";
+/** So many steps of a thread between its load and its store are looked at. */
+const MOST_BETWEEN = 100_000;
+
+/** Brings about the other orders of two accesses, each in a copy of a world: for `World.tryRace`. */
+class Orders {
+  /** By the step of an access: the world right before it, and why its thread doesn't stand there, if so. */
+  #before = new Map();
+  #runs = [];
+
+  constructor(world, race, outcome, maxSteps) {
+    Object.assign(this, { world, race, outcome, maxSteps, name: race.name });
+  }
+
+  tried() {
+    const { race } = this, { first, second } = race;
+    if (first?.op === "call") throw new Error("tryRace takes races of fields and lost updates, not calls");
+    try {
+      const baseline = this.#using(this.world.copy(), (copy) => {
+        copy.detectRaces(false);
+        return this.#cameTo(copy);
+      });
+      if (race.load) {
+        for (const how of [PAST, FAR]) this.#between(race, how);
+      } else {
+        // The run did `first` before `second`. The other way round needs `first` held. `second` held longer than it was lets what comes
+        // after `first` happen before it, too.
+        this.#held(first, second, PAST);
+        this.#held(first, second, FAR);
+        this.#held(second, first, FAR);
+        this.#torn(first, second);
+        this.#deferred(first, second);
+        this.#older(first, second);
+      }
+      const plain = JSON.stringify(baseline), runs = this.#runs;
+      return { race, baseline, runs, different: runs.filter((r) => !r.unreached && JSON.stringify(r.outcome) !== plain) };
+    } finally {
+      for (const { copy } of this.#before.values()) copy.free();
+    }
+  }
+
+  #using(copy, does) {
+    try {
+      return does(copy);
+    } finally {
+      copy.free();
+    }
+  }
+
+  #cameTo(copy) {
+    try {
+      return this.outcome(copy);
+    } catch (e) {
+      return String(e);
+    }
+  }
+
+  #ran(held, place, others, copy, unreached = null) {
+    this.#runs.push({ thread: held.name || held.thread, place, others, outcome: unreached ? null : this.#cameTo(copy), unreached });
+  }
+
+  /** In a copy of the world right before an access, with the thread that is to do it; nothing if it isn't reached. */
+  #at(access, does) {
+    const { copy, unreached } = this.#rightBefore(access);
+    if (!unreached) this.#using(copy.copy(), (c) => does(c, c.thread(access.thread)));
+  }
+
+  #rightBefore(access) {
+    if (!this.#before.has(access.step)) {
+      const copy = this.world.copy();
+      this.#before.set(access.step, { copy, unreached: this.#goesTo(copy, access) });
+    }
+    return this.#before.get(access.step);
+  }
+
+  #goesTo(copy, access) {
+    // Nobody asks the copy for its races. With the notes for them it would take several times as long, and gigabytes.
+    copy.detectRaces(false);
+    const steps = access.step - 1 - copy.stepsDone;
+    if (steps < 0) {
+      if (!copy.history) {
+        return "the world is already past the access; take a copy before the run that you watch, and call tryRace on that, or set history = true before that run";
+      }
+      copy.reverseSteps(-steps);
+      if (copy.stepsDone !== access.step - 1) return "the access was before history = true";
+    } else if (steps > 0) {
+      // Up to here it is the run in which the race was seen, step for step, if that was a plain one.
+      copy.run({ maxSteps: steps });
+    }
+    return isAboutTo(copy.thread(access.thread), this.name, access.op)
+      ? null
+      : "the thread is elsewhere at this step; the run that you watched wasn't a plain run() from this world; set history = true before it, and call tryRace on the world that ran";
+  }
+
+  #held(held, other, how) {
+    const place = `before its ${held.op} at ${held.location}`, { copy, unreached } = this.#rightBefore(held);
+    if (unreached) return this.#ran(held, place, how, copy, unreached);
+    this.#at(held, (c, thread) => this.#ran(held, place, how, c, this.#othersGo(c, thread, other, how)));
+  }
+
+  #between({ load, store, other }, how) {
+    const place = `between its load at ${load.location} and its store at ${store.location}`, { copy, unreached } = this.#rightBefore(load);
+    if (unreached) return this.#ran(load, place, how, copy, unreached);
+    // Between the load and the store the thread may still have the lock of the one, or already that of the other. It is held after the
+    // load, or else after the first lock that it gives back with which the other gets past.
+    this.#at(load, (c, thread) => {
+      thread.step();
+      for (let first; ; ) {
+        const why = this.#using(c.copy(), (here) => {
+          const why = this.#othersGo(here, here.thread(load.thread), other, PAST);
+          if (!why && how === PAST) this.#ran(load, place, how, here);
+          return why;
+        });
+        if (!why) return how === PAST ? undefined : this.#ran(load, place, how, c, this.#othersGo(c, thread, other, how));
+        first ??= why;
+        if (!this.#givesALockBack(thread, store)) return this.#ran(load, place, how, c, first);
+      }
+    });
+  }
+
+  /** On 32 bits, a half of a long is seen. */
+  #torn(held, other) {
+    this.#at(held, (c, thread) => {
+      thread.step();
+      // On x86 the half waits in the store buffer, behind the stores before it.
+      while (canHappen(c, (s) => s === `drain ${thread.id}`)) c.step(`drain ${thread.id}`);
+      if (!isAboutTo(thread, `${this.name}+4`, held.op)) return;
+      this.#ran(held, `between the two halves of its ${held.op} at ${held.location}`, PAST, c, this.#othersGo(c, thread, other, PAST));
+    });
+  }
+
+  /** ARM and POWER do a store after what follows it. */
+  #deferred(held, other) {
+    if (held.op !== "store") return;
+    this.#at(held, (c, thread) => {
+      if (!canHappen(c, (s) => s === `later ${thread.id}`)) return;
+      thread.defer();
+      const place = `defers its store at ${held.location}`;
+      // The others see the store missing for as long as nothing forces it out, so the thread stops right before that. If it then has a
+      // lock that the others need, they go on together with it.
+      this.#using(asFarAsItIsLate(c, thread), (far) => {
+        const late = far.thread(thread.id), why = this.#othersGo(far, late, other, PAST);
+        if (why && !this.#othersGo(c, null, other, PAST) && isLate(c, thread)) return this.#ran(held, place, PAST, c);
+        this.#ran(held, place, PAST, far, why && `the processor does the store at the latest before ${nextShown(late)}, and until then ${why}`);
+      });
+    });
+  }
+
+  /** The other side of what ARM and POWER do: the load, which came after the store, returns a value from before it. */
+  #older(store, load) {
+    if (store.op !== "store" || load.op !== "load") return;
+    this.#at(load, (c, { id }) => {
+      const steps = c.possibleSteps().map((s) => s.step), older = `older ${id}/`;
+      const back = steps.filter((s) => s.startsWith(older)).map((s) => Number(s.slice(older.length))).sort((a, b) => a - b);
+      if (!back.length && steps.includes(`later ${id}`)) {
+        this.#ran(load, `loads a stale value at ${load.location}`, PAST, c, "no older value is available to it");
+      }
+      // The nearest one, and the one furthest back: a field that is stored in a loop has many.
+      for (const n of new Set(back.length ? [back[0], back.at(-1)] : [])) {
+        this.#at(load, (c, thread) => {
+          thread.loadOlder(n);
+          this.#ran(load, `loads a stale value (${n} store${n > 1 ? "s" : ""} older) at ${load.location}`, PAST, c);
+        });
+      }
+    });
+  }
+
+  /** The others go on while the thread is held. Returns why they can't, or null. */
+  #othersGo(copy, held, other, how) {
+    if (how === FAR) {
+      // Not on into the time: a program with a timer would never come to an end.
+      const ended = copy.run({ hold: [...list(held), "time"], maxSteps: this.maxSteps });
+      if (ended.reason === "limit") return `the others still ran after ${ended.steps} steps`;
+      return ended.steps ? null : "nothing else can go on while it is held";
+    }
+    const passing = copy.thread(other.thread), who = other.name || "the other thread", line = other.location.split(" from ")[0];
+    if (!/:\d+$/.test(line)) return `${who} has no line at ${other.location}`;
+    const ended = copy.run({ until: new Map([[passing, line]]), hold: list(held), maxSteps: this.maxSteps });
+    if (ended.reason !== "reached") return `${who} doesn't come to ${other.location}: ${ended}`;
+    // The thread, which stands at the line, goes to the access itself and past it.
+    for (let i = 0; i < 1000 && passing.canGo; i++) {
+      const done = isAboutTo(passing, this.name, other.op);
+      passing.step();
+      if (!done) continue;
+      if (isAboutTo(passing, `${this.name}+4`, other.op)) passing.step();
+      return null;
+    }
+    return `${who} reached ${other.location} without accessing ${this.name}`;
+  }
+
+  /** Moves the thread on to right after the next lock that it gives back, unless its store comes first. */
+  #givesALockBack(thread, store) {
+    for (let i = 0; i < MOST_BETWEEN; i++) {
+      if (!thread.canGo || isAboutTo(thread, this.name, store.op)) return false;
+      const step = thread.nextStep;
+      thread.step();
+      if (step.startsWith("unlock ") || /^store .*Sync.*\.state = 0/.test(step)) return true;
+    }
+    return false;
+  }
+}
+
+const canHappen = (world, which) => world.possibleSteps().some((s) => which(s.step));
+const isLate = (world, thread) => canHappen(world, (s) => s.startsWith(`late ${thread.id}/`));
+
+/** A copy in which the thread went on by itself, to right before the step that forces its deferred store out. */
+function asFarAsItIsLate(world, thread) {
+  const after = (steps) => {
+    const copy = world.copy();
+    if (steps) copy.run({ only: [copy.thread(thread.id)], maxSteps: steps });
+    return copy;
+  };
+  const isLateAfter = (steps) => {
+    const copy = after(steps), is = isLate(copy, thread);
+    copy.free();
+    return is;
+  };
+  let low = 0, high = 1;
+  for (; high < MOST_BETWEEN && isLateAfter(high); high *= 2) low = high;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (isLateAfter(middle)) low = middle;
+    else high = middle;
+  }
+  return after(low);
+}
+
+/** What a thread does next and where, such as `store Till.open = 1 at shop.Till.open:12`. */
+function nextShown(thread) {
+  if (thread.isGone) return "its end";
+  const calls = thread.calls.filter((c) => c.line), shown = (c) => `${c.class}.${c.method}:${c.line}`;
+  const own = calls.find((c) => !isOfTheJdk(c.class)), from = own && own !== calls[0] ? ` from ${shown(own)}` : "";
+  return `${thread.nextStep}${calls.length ? ` at ${shown(calls[0])}` : ""}${from}`;
+}
+
+/** Whether a thread's next step is this access of this field or element. */
+function isAboutTo(thread, name, op) {
+  if (thread.isGone) return false;
+  // A step says `store shop.Till@449696.left = 1`. A class of another loader than the program's has that in the race's name only.
+  const plain = (s) => s.replace(/ of loader \d+/g, ""), step = plain(thread.nextStep), access = `${op} ${plain(name)}`;
+  return step === access || step.startsWith(`${access} `) || step.startsWith(`${access},`);
 }
 
 /** One connection that a server has accepted. */

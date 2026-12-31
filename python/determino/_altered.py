@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Optional
 
-from ._compared import Compared, came_to
+from ._compared import HitRuns, came_to
 from ._traced import Sweep, _each_hit, _in_brackets
 
 if TYPE_CHECKING:
@@ -30,20 +30,17 @@ class AlteredHit(NamedTuple):
         return f"hit {self.number}, {self.thread or 'a thread'} at {self.location}{_in_brackets(self.shown)}: {self.outcome!r}"
 
 
-class AlteredHits(Compared[AlteredHit]):
+class AlteredHits(HitRuns[AlteredHit]):
     """The results of `World.each_altered_hit`, `World.each_skipped_call` and `World.each_repeated_call`: `baseline`, the outcome without a change; `runs`, one for
-    each hit; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones."""
+    each hit; `different`, those whose outcome is not the baseline's; `cut`, whether there were more hits than `most`; `unreached`, why
+    there was none, or None. Printed, it lists the different ones."""
 
-    def __init__(self, baseline: object, runs: list[AlteredHit], cut: bool, how: str):
-        super().__init__(baseline, runs)
-        #: Whether the point was reached more often than `most`, so that later times were not tried.
-        self.cut = cut
+    def __init__(self, baseline: object, runs: list[AlteredHit], cut: bool, unreached: Optional[str], how: str):
+        super().__init__(baseline, runs, cut, unreached)
         self._how = how
 
     def __str__(self) -> str:
-        lines = [f"{len(self.runs)} run{'s' * (len(self.runs) != 1)} with one {self._how}, {self._differ()}"
-                 + (", and the point was reached more often than was tried (most)" if self.cut else "")]
-        return "\n".join(lines + [f"  {run}" for run in self.different])
+        return "\n".join(self._shown(f"one {self._how}"))
 
 
 def each_altered_hit(world: World, sweep: Sweep, outcome: Callable[[World], object], how: str,

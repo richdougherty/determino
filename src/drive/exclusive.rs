@@ -80,7 +80,7 @@ impl Exclusive {
 pub(super) fn is_the_class(name: &str, wanted: &str) -> bool {
     let (class, wanted) = (told(name), wanted.replace('/', "."));
     let class = class.split(" of loader ").next().unwrap_or(&class);
-    is_class(class, &wanted) || is_class(&class.replace('$', "."), &wanted)
+    is_class(class, &wanted)
 }
 
 impl Exclusive {

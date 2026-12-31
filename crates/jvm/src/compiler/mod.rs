@@ -14,12 +14,14 @@ pub mod graph;
 mod handles;
 mod j9;
 mod joins;
+mod leaf;
 mod quick;
 mod regions;
 pub(crate) mod rewrite;
 
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::graph::{Draw, End, Exit, Graph, Op, Place, Slice, N};
+use crate::compiler::leaf::is_leaf;
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 pub use crate::jvm::compiled::{About, Choice, Compiled};
@@ -106,7 +108,8 @@ impl Placed {
                     User::End(b) => {
                         let makes = |i| matches!(i, Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..));
                         s.is_held()
-                            && matches!(g.blocks[b].end, End::Call(i, ..) if !makes(i) || g.changes_native(s, i))
+                            && matches!(g.blocks[b].end, End::Call(i, ..)
+                                if !makes(i) && !is_leaf(jvm, i) || g.changes_native(s, i))
                     }
                 })
                 .collect()

@@ -9,7 +9,7 @@ from ._renamed import Renamed
 from ._compiled import Compiled, Way
 from ._errors import NotReached
 from ._native_library import NativeCall
-from ._points import Point, as_point, next_line_point
+from ._points import Point, as_point, is_class, next_line_point
 from ._values import Call, to_native
 
 if TYPE_CHECKING:
@@ -191,8 +191,7 @@ class Thread(Renamed):
         name, _, line = method.partition(":")
         of, _, wanted = name.rpartition(".")
         for c in self.calls:
-            is_class = c.class_name == of or c.class_name.endswith(("." + of, "$" + of))
-            if is_class and c.method == wanted and (not line or str(c.line) == line):
+            if is_class(c.class_name, of) and c.method == wanted and (not line or str(c.line) == line):
                 return True
         return False
 

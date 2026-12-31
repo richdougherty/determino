@@ -38,6 +38,7 @@ console.log(machine.console);                 // left: -60
 | `world.leakedThreads()` | list the threads that nothing can wake, such as one that waits for a future the program lost |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.potentialRaces()` | lists the pairs that a lock put in order only by chance |
+| `world.tryRace(race, outcome, {maxSteps})` | tries the other orders of a race or lost update in copies, and compares the outcomes |
 | `world.happensBefore(first, second)` | what orders two accesses, such as `unlock` and `lock` of a monitor; null if nothing does |
 | `world.accessLog(places)` | lists each load and store of a field such as `Till.balance`: thread, line, value, and whether a load was stale |
 | `world.traffic()` | lists what threads read from connections and wrote to them |

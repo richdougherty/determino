@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
 fs.rmSync(out, { recursive: true });
@@ -367,6 +367,75 @@ test("an exception thrown where a thread stands", () => {
   const { world } = start("Forgotten");
   world.run();
   assert.throws(() => world.threads.find((t) => t.name === "main").throwException("java.lang.Error"), /cannot throw java\.lang\.Error here/);
+});
+
+const said = (world) => (world.run(), world.machines[0].console.trim().split(/\s+/).join(" "));
+/** The races and lost updates of a plain run, by the field. */
+const watched = (from) => {
+  const copy = from.copy();
+  copy.detectRaces();
+  copy.run();
+  return Object.fromEntries([...copy.races(), ...copy.lostUpdates()].map((r) => [r.name, r]));
+};
+
+test("the other orders of a race or a lost update are tried", () => {
+  const { world } = start("Tills"), found = watched(world);
+  let tried = world.tryRace(found["Tills.left"], said);
+  assert.equal(tried.baseline, "4 8");
+  assert.deepEqual([tried.runs.length, tried.different.length], [2, 2]);
+  assert.ok(tried.runs.every((r) => /^between its load at Tills\.left:/.test(r.place) && r.outcome.endsWith("9")), JSON.stringify(tried.runs));
+  tried = world.tryRace(found["Tills.name"], said);
+  assert.deepEqual([...new Set(tried.different.map((r) => r.outcome))], ["no name 8"]);
+  tried = world.tryRace(found["Tills.statistics"], said);
+  assert.deepEqual([tried.runs.length, tried.different.length, tried.runs.some((r) => r.unreached)], [3, 0, false]);
+  assert.equal(world.machines[0].console, "", "the world itself stays where it was");
+  tried = world.tryRace(found["Tills.left"], (w) => {
+    if (!said(w).endsWith("8")) throw new Error("a sale is lost");
+  });
+  assert.deepEqual([...new Set(tried.different.map((r) => r.outcome))], ["Error: a sale is lost"]);
+  tried = world.tryRace(found["Tills.statistics"], said, { maxSteps: 3 });
+  assert.match(tried.runs[1].unreached, /^the others still ran after 3 steps/);
+  const late = world.copy();
+  late.run();
+  assert.match(late.tryRace(found["Tills.name"], said).runs[0].unreached, /take a copy before the run that you watch/);
+});
+
+test("a directed run with a history is tried from its end", () => {
+  const { world } = start("Tills");
+  world.history = true;
+  const { thread } = world.run({ until: "Tills.setLeft:16" });
+  assert.equal(thread.name, "ann");
+  world.run({ hold: [thread] });
+  world.run();
+  const printed = world.machines[0].console, tried = world.tryRace(world.races().find((r) => r.name === "Tills.name"), said);
+  assert.match(tried.baseline, /^no name/);
+  assert.ok(tried.different.some((r) => r.outcome.startsWith("4 ")), JSON.stringify(tried.runs));
+  assert.equal(world.machines[0].console, printed);
+});
+
+test("the orders that only ARM, POWER or 32 bits have", () => {
+  const tried = (field, main, options) => {
+    const { world } = start(main, options), race = Object.values(watched(world)).find((r) => r.name.startsWith(main) && r.name.endsWith(field));
+    return Object.fromEntries(world.tryRace(race, said).runs.map((r) => [r.place.split(" at ")[0], r.outcome]));
+  };
+  for (const memory of ["arm", "power"]) assert.match(tried(".size", "Shares", { memory })["defers its store"], /box 0,/);
+  assert.equal(tried(".size", "Shares", { memory: "x86" })["defers its store"], undefined);
+  assert.equal(tried(".size", "Announces", { memory: "arm" })["defers its store"], "box 0");
+  assert.match(tried(".wide", "Shares", { memory: "x86", bits: 32 })["between the two halves of its store"], /wide 4294967295/);
+  const held = (main, field, options) => {
+    const { world } = start(main, options);
+    world.history = true;
+    world.detectRaces(true, [main]);
+    world.run({ hold: ["looks*"] });
+    world.run();
+    return world.tryRace(world.races().find((r) => r.name.endsWith(field)), said).runs;
+  };
+  const stale = (options) => held("Stale", "Stale.value", options).filter((r) => r.place.includes("stale value"));
+  assert.deepEqual([...new Set(stale({ memory: "arm" }).map((r) => r.outcome))], ["value 0"]);
+  assert.deepEqual(stale({ memory: "x86" }), []);
+  assert.equal(stale({ memory: "arm", arguments: ["fence"] }).filter((r) => !r.unreached).length, 0);
+  assert.match(held("Fenced", ".size", { memory: "arm" }).find((r) => r.place.startsWith("defers")).unreached,
+    /^the processor does the store at the latest before .* at Fenced\.fill:\d+, and until then looks /);
 });
 
 test("a method returns at once, or is called twice", () => {

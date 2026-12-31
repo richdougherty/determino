@@ -102,10 +102,11 @@ def signature(name, of):
 
 def said(of):
     """The words, with each `name: what it is` as an item of a list."""
-    items = re.compile(r"(?:^|(?<=\. ))([a-z_]+(?: of \w+)?): (?=\S)", re.M)
+    items = re.compile(r"(?:^|(?<=\. ))([a-z_]+(?: of \w+)?|[a-z_]+(?:, [a-z_]+)+): (?=\S)", re.M)
     text = inspect.getdoc(of) or ""
     names = set(inspect.signature(of).parameters) if inspect.isfunction(of) else set()
-    text = items.sub(lambda m: f"\n- `{m[1]}`: " if m[1] in names else m[0], text)
+    listed = lambda m: "\n- " + ", ".join(f"`{name}`" for name in m[1].split(", ")) + ": "
+    text = items.sub(lambda m: listed(m) if set(m[1].split(", ")) <= names else m[0], text)
     text = re.sub(r"\n\n+(?=- `)", "\n", re.sub(r"[ \t]+\n", "\n", text))
     return re.sub(r"(?<!\n)\n(- `)", r"\n\n\1", text, count=1).strip()
 

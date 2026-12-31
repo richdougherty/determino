@@ -1533,6 +1533,23 @@ mod tests {
         }
     }
 
+    /// On ARMv8 a load passes one that was put off over some of the same bytes, and could leave it without a way. Here it waits for that.
+    #[test]
+    fn a_load_waits_for_one_before_it_that_has_some_of_its_bytes() {
+        let (mut power, nothing, last) = (Power::default(), Known::default(), |_| 0);
+        power.begin(0, 1);
+        for at in [4, 0] {
+            let n = power.store(0, Part::of(at, 4), 1, nothing, nothing, &last);
+            power.brings_to_all(n, &last);
+        }
+        let (low, whole, high) = (Part::of(0, 4), Part::of(0, 8), Part::of(4, 4));
+        let newest = power.reads(1, low, nothing, false, 0)[0];
+        power.load(1, low, nothing, newest);
+        assert_eq!(power.reads(1, high, nothing, false, 0).len(), 2);
+        power.leave_open(1, whole, nothing);
+        assert_eq!((power.reads(1, high, nothing, false, 0).len(), power.late(1, 0, last)), (0, 1));
+    }
+
     /// Whether a program can end so.
     fn gives(program: &str, outcome: &str) -> bool {
         let line = format!("one 2|{program}||{outcome}");

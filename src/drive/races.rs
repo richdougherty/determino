@@ -17,13 +17,14 @@
 
 use super::ledgers::Origin;
 use super::notes::{Few, Note, Shared};
+use super::quick_map::QuickMap;
 use super::shards::Shards;
 use super::Who;
 use crate::guest::Request;
 use crate::memory::{Order, Swaps};
 use crate::os::{Body, Process};
 use crate::world::{Step, World};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// How often each thread, by its place in [`Races::threads`], had let others know something.
@@ -136,9 +137,9 @@ pub struct Races {
     numbers: BTreeMap<Who, usize>,
     threads: Vec<Thread>,
     /// What whoever takes the monitor, or loads the value, knows from then on.
-    told: HashMap<At, Clock>,
+    told: QuickMap<At, Clock>,
     /// The same of a lock's state, by those that let go what they had to read: only one that takes it to write knows that.
-    read: HashMap<At, Clock>,
+    read: QuickMap<At, Clock>,
     /// By the eight bytes that a value is in.
     words: Shards<At, Word>,
     /// How many cells they have.
@@ -148,7 +149,7 @@ pub struct Races {
     nothing: Arc<Clock>,
     found: Vec<Race>,
     /// Which of them it is. None: one that nobody is told of.
-    known: HashMap<((u32, u32), Places), Option<usize>>,
+    known: QuickMap<((u32, u32), Places), Option<usize>>,
     /// Those that only locks put in order, if that is asked for.
     through_locks: Option<ThroughLocks>,
     /// How often a lock was taken.
@@ -158,7 +159,7 @@ pub struct Races {
     /// If it isn't empty, only these count: accesses to objects of these packages or classes, and accesses by their methods.
     packages: Vec<String>,
     /// For each class and method that was asked for, by its process and number.
-    counts: HashMap<((u32, u32), Named), bool>,
+    counts: QuickMap<((u32, u32), Named), bool>,
     pub(super) updates: super::lost_updates::Updates,
     /// The calls that count too, if somebody asked.
     pub(super) exclusive: Option<super::exclusive::Exclusive>,
@@ -176,9 +177,9 @@ pub struct Races {
 /// a volatile store there isn't taken for ordered; the locks that readers share order as before.
 #[derive(Clone, Debug, Default)]
 struct ThroughLocks {
-    told: HashMap<At, Clock>,
+    told: QuickMap<At, Clock>,
     found: Vec<Race>,
-    known: HashMap<((u32, u32), Places), Option<usize>>,
+    known: QuickMap<((u32, u32), Places), Option<usize>>,
 }
 
 /// What a step is about to do, as far as races go.
@@ -640,47 +641,49 @@ impl World {
                     }
                 }
                 let counts = races.counts(process, of, &l);
-                let object = process.thread_object(t);
                 let through_locks = races.through_locks.is_some();
-                let without_locks =
-                    if through_locks { races.knows_without_locks(thread) } else { races.nothing.clone() };
-                let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
-                let known = &races.threads[thread];
-                let (clock, initializes) = (known.clock[thread], known.initializes > 0);
-                let (held, family) = (known.held.clone(), known.family.clone());
-                let own = l.own;
-                let is_guarded = !held.is_empty();
-                let mut a = Access {
-                    origin,
-                    stores,
-                    loads,
-                    calls: false,
-                    own,
-                    is_plain,
-                    initializes,
-                    thread,
-                    clock,
-                    held,
-                    family,
-                    without_locks,
-                };
-                if through_locks && !l.is_chance {
-                    races.is_left_something(of, l.object, at, size, &mut a);
-                }
-                let note = races.shared.note(&a);
-                if through_locks && !counts && is_guarded && !l.is_chance {
-                    // A queue of the JDK's within a lock hands things over, too.
-                    races.access(of, l.object, at, size, &note);
-                }
-                if counts {
-                    let (found, chance) = races.access(of, l.object, at, size, &note);
-                    for first in found {
-                        races.finds(process, of, at, first, a.clone(), false);
+                if counts || through_locks {
+                    let object = process.thread_object(t);
+                    let without_locks =
+                        if through_locks { races.knows_without_locks(thread) } else { races.nothing.clone() };
+                    let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
+                    let known = &races.threads[thread];
+                    let (clock, initializes) = (known.clock[thread], known.initializes > 0);
+                    let (held, family) = (known.held.clone(), known.family.clone());
+                    let own = l.own;
+                    let is_guarded = !held.is_empty();
+                    let mut a = Access {
+                        origin,
+                        stores,
+                        loads,
+                        calls: false,
+                        own,
+                        is_plain,
+                        initializes,
+                        thread,
+                        clock,
+                        held,
+                        family,
+                        without_locks,
+                    };
+                    if through_locks && !l.is_chance {
+                        races.is_left_something(of, l.object, at, size, &mut a);
                     }
-                    for first in chance.into_iter().filter(|_| !l.is_chance) {
-                        races.finds(process, of, at, first, a.clone(), true);
+                    let note = races.shared.note(&a);
+                    if through_locks && !counts && is_guarded && !l.is_chance {
+                        // A queue of the JDK's within a lock hands things over, too.
+                        races.access(of, l.object, at, size, &note);
                     }
-                    races.updates.note((of, at), size, l.object, note);
+                    if counts {
+                        let (found, chance) = races.access(of, l.object, at, size, &note);
+                        for first in found {
+                            races.finds(process, of, at, first, a.clone(), false);
+                        }
+                        for first in chance.into_iter().filter(|_| !l.is_chance) {
+                            races.finds(process, of, at, first, a.clone(), true);
+                        }
+                        races.updates.note((of, at), size, l.object, note);
+                    }
                 }
                 if tells && !l.links {
                     if !l.is_chance {

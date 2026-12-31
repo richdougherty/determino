@@ -332,7 +332,7 @@ Headers do not count. For one direction only, use `step("bandwidth 0/1/125000")`
 Injects a datagram that no program sent, with any sender address (a spoofed datagram). It arrives by a network step,
 like any other. Injecting the data and addresses of an earlier datagram resends it, at any later time.
 
-sender, receiver: an IPv4 address and a port, such as `(machine.address, 7800)`. The receiver is a machine or a group (multicast);
+- `sender`, `receiver`: an IPv4 address and a port, such as `(machine.address, 7800)`. The receiver is a machine or a group (multicast);
 the sender need not exist.
 
 **`set_addresses(name, addresses)`**
@@ -465,7 +465,7 @@ nothing orders them: then they can be a data race.
 
 The world needs a history (`world.history = True` before the first run), which is replayed, as for `access_log`.
 
-first, second: two accesses (`Access`) of this world, from `access_log`, `races` or `lost_updates`, in either order. They can
+- `first`, `second`: two accesses (`Access`) of this world, from `access_log`, `races` or `lost_updates`, in either order. They can
     be accesses to two different values.
 
 **`races(package=None)`**
@@ -713,7 +713,7 @@ fails per run: a pool that refuses one task, a listener that throws for one mess
 
 - `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
     called once on a copy without a failure first.
-exception, message: what is thrown, as `Thread.throw_exception` takes it.
+- `exception`, `message`: what is thrown, as `Thread.throw_exception` takes it.
 - `when`: only the times for which this returns true of the thread at the point (see `run`).
 - `show`: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
 - `shard`: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
@@ -739,8 +739,28 @@ go by this clock. Reads by the JDK or the JVM for itself are left out.
 - `package`: only reads whose innermost method that is not the JDK's is in this package or class.
 - `when`: only the reads for which this returns true of the thread there (see `run`).
 - `show`: called with the thread there; what it returns is the entry's `shown`, as for `trace`.
-shard, on_run: as for `each_delayed_hit`.
+- `shard`, `on_run`: as for `each_delayed_hit`.
 - `most`: the number of reads tried at most; `ClockShifts.cut` says whether there were more.
+
+**`each_spurious_wakeup(outcome, *, package=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+
+Runs a copy of this world once for each time a thread waits in `Object.wait` or `LockSupport.park`, and in that run the
+wait ends at once for no reason; then `outcome` finishes the run. It lists the runs whose outcome differs. Java allows such
+a wake-up at any time, and a permit left over from an earlier `unpark` has the same effect, so every wait belongs in a loop
+that checks its condition and the time that is left:
+
+    print(world.each_spurious_wakeup(lambda world: (world.run(), world.machines[0].console)[1]))
+
+Waits inside the JDK count too when the program called it: for a lock, a condition, a queue, a future. `Thread.sleep` and
+entering a `synchronized` block do not end early and are left out.
+
+- `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
+    called once on a copy without a wake-up first.
+- `package`: only waits whose innermost method that is not the JDK's is in this package or class.
+- `when`: only the waits for which this returns true of the thread there (see `run`).
+- `show`: called with the thread there; what it returns is the entry's `shown`, as for `trace`.
+- `shard`, `on_run`: as for `each_delayed_hit`.
+- `most`: the number of waits tried at most; `AlteredHits.cut` says whether there were more.
 
 **`partition(*groups)`**
 
@@ -961,7 +981,7 @@ All processes since boot, including those that have ended.
 
 Adds a scripted process, which does what the methods of `ScriptedProcess` tell it.
 
-name, arguments: command name and arguments visible to others via `ProcessHandle.info()`.
+- `name`, `arguments`: command name and arguments visible to others via `ProcessHandle.info()`.
 
 **`register_program(path)`**
 
@@ -1069,7 +1089,7 @@ such as `disk="ext4"`.
     assert. The console still has what the program printed before the cut, so it can check that what was reported
     as saved is there.
 - `only`: cuts the power only before the calls for which this returns true, and at the end.
-until, seconds: where the run ends, as for `World.run`, if the program does not end by itself.
+- `until`, `seconds`: where the run ends, as for `World.run`, if the program does not end by itself.
 - `max_states`: how many disk states are tried at each call; an error if that is not enough.
 - `representative`: tries a subset of the states at each call, as `after_power_cuts` describes, for programs that write much at once.
 
@@ -1353,7 +1373,7 @@ sequence stops where the server ends the connection. This client stays where it 
     of bytes, which are then their own names. Or a function that is given the last `Exchange`, None at first, and returns
     one of these: for a message that repeats something from the reply, such as a token.
 - `most`: ValueError if there are more exchanges. 10 messages with a depth of 3 are 1110.
-seconds, max_steps: as for `request`, for each message.
+- `seconds`, `max_steps`: as for `request`, for each message.
 
 ## Exchanges
 
@@ -2361,10 +2381,8 @@ shown: what `show` returned for it, or the exception it raised, in words.
 
 The results of `World.each_delayed_hit`: `baseline`, the outcome without a wait; `runs`, one for each time the point was reached;
 `different`, those whose outcome is not the baseline's; `outliers`, those in which the other threads stayed busy; `blocking_hits`, those in
-which the held thread had a lock that others waited for. Printed, it lists the different ones and the outliers, and counts the blocking
-ones.
-
-**`different`**
+which the held thread had a lock that others waited for; `cut`, whether there were more hits than `most`; `unreached`, why there was
+none, or None. Printed, it lists the different ones and the outliers, and counts the blocking ones.
 
 **`outliers`**
 
@@ -2394,9 +2412,8 @@ a lock of a thread that did.
 ## AlteredHits
 
 The results of `World.each_altered_hit`, `World.each_skipped_call` and `World.each_repeated_call`: `baseline`, the outcome without a change; `runs`, one for
-each hit; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones.
-
-**`different`**
+each hit; `different`, those whose outcome is not the baseline's; `cut`, whether there were more hits than `most`; `unreached`, why
+there was none, or None. Printed, it lists the different ones.
 
 ## AlteredHit
 
@@ -2411,9 +2428,8 @@ shown: what `show` returned for the thread at the point.
 ## ThrownExceptions
 
 The results of `World.each_thrown_exception`: `baseline`, the outcome without an exception; `runs`, one for each time the point was
-reached; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones.
-
-**`different`**
+reached; `different`, those whose outcome is not the baseline's; `cut`, whether there were more hits than `most`; `unreached`, why there
+was none, or None. Printed, it lists the different ones.
 
 ## ThrownException
 

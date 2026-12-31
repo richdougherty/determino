@@ -19,7 +19,7 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 18 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 19 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 14 | 3 | 3 |  |  |
 | [Installation and startup](#installation-and-startup) | 7 | 1 | 5 |  |  |
 
@@ -258,6 +258,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | What a race or a lost update does in its other orders | `world.try_race(race, outcome)`. [How](guides/tests.md#try-the-other-orders-of-a-race) |
 | ✅ | One run for each hit of a point, with an exception thrown there | `world.each_thrown_exception(point, outcome, exception)`. [How](guides/tests.md#throw-an-exception-at-each-hit-of-a-point) |
 | ✅ | One run for each call of a method, with that call skipped or repeated | `world.each_skipped_call(method, outcome)`, `world.each_repeated_call(method, outcome)`. [How](guides/tests.md#skip-or-repeat-each-call-of-a-method) |
+| ✅ | One run for each wait, which then ends for no reason | `world.each_spurious_wakeup(outcome)`. [How](guides/tests.md#wake-each-waiting-thread-for-no-reason) |
 | ✅ | One run for each read of the wall clock, with the clock shifted there | `world.each_clock_shift(seconds, outcome)`. [How](guides/failures.md#shift-the-clock-at-each-read-in-turn) |
 | ✅ | One run for each hit of a point, with that thread delayed | `world.each_delayed_hit(point, outcome)`. [How](guides/tests.md#delay-each-hit-of-a-point) |
 | ✅ | Every hit of a point, with values | `world.trace(point)`. [How](guides/tests.md#list-every-hit-of-a-point) |

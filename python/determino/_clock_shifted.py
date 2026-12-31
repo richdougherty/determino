@@ -84,4 +84,5 @@ def each_clock_shift(world: World, sweep: Sweep, seconds: float, outcome: Callab
         return ClockShift(number, name, where, came_to(lambda: outcome(copy)), shown)
 
     baseline = came_to(lambda: outcome(world.copy()))
-    return ClockShifts(baseline, *_each_hit(world, sweep._replace(when=is_wanted), shifted), seconds)
+    runs, cut, _ = _each_hit(world, sweep._replace(when=is_wanted), shifted)
+    return ClockShifts(baseline, runs, cut, seconds)
