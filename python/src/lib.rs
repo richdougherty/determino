@@ -712,6 +712,12 @@ impl PyWorld {
         Ok(all.into_iter().map(words).collect())
     }
 
+    /// Where the steps of the whole history went.
+    fn history_profile(&self, py: Python<'_>, every: u64) -> PyResult<PyProfile> {
+        let h = &self.0;
+        Ok(PyProfile(py.detach(|| h.profile(every)).map_err(stopped)?))
+    }
+
     /// Of each thread the spans of steps in which it ran or had another state, and all of it as text of this width.
     #[allow(clippy::type_complexity)]
     fn timeline(
@@ -870,6 +876,11 @@ impl PyWorld {
     fn disk_latency(&self, m: u32) -> PyResult<u64> {
         self.has(m)?;
         Ok(self.0.machines[m as usize].disk_latency)
+    }
+
+    fn disk_bandwidth(&self, m: u32) -> PyResult<u64> {
+        self.has(m)?;
+        Ok(self.0.machines[m as usize].disk_bandwidth)
     }
 
     fn threads(&self) -> Vec<Who> {

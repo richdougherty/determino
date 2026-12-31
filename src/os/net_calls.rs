@@ -334,7 +334,8 @@ impl Machine {
             }
             (Request::EndWatch { watch, .. }, Thing::Changes(c)) => self.ends_watch(*c, *watch).map(Ok),
             (Request::Read { max, at: None, .. }, Thing::Changes(c)) => {
-                Ok(self.changes(*c).read(*max as usize)?.map(Answer::Bytes).ok_or(Waits(0)))
+                let order = self.processes[p as usize].memory.byte_order();
+                Ok(self.changes(*c).read(*max as usize, order)?.map(Answer::Bytes).ok_or(Waits(0)))
             }
             (Request::WatchPath { .. } | Request::EndWatch { .. }, _) => Err("EINVAL"),
             (Request::Watch { .. } | Request::Watched { .. }, _) => Err("EINVAL"),
@@ -350,7 +351,11 @@ impl Machine {
             }
             (Request::Read { .. }, Thing::Counter(c)) => {
                 let n = std::mem::take(self.sockets.counters.get_mut(c).expect("open"));
-                Ok(if n == 0 { Err(Waits(0)) } else { Ok(Answer::Bytes(n.to_le_bytes().to_vec())) })
+                Ok(if n == 0 {
+                    Err(Waits(0))
+                } else {
+                    Ok(Answer::Bytes(self.processes[p as usize].memory.byte_order().bytes(n as i64, 8)))
+                })
             }
             (Request::Write { bytes: b, at: None, .. }, Thing::Pipe { of, writes: true }) => {
                 let b = &bytes(b)[done..];
@@ -378,7 +383,8 @@ impl Machine {
             }
             (Request::Write { bytes: b, .. }, Thing::Counter(c)) => {
                 let b: [u8; 8] = bytes(b).try_into().map_err(|_| "EINVAL")?;
-                *self.sockets.counters.get_mut(c).expect("open") += u64::from_le_bytes(b);
+                *self.sockets.counters.get_mut(c).expect("open") +=
+                    self.processes[p as usize].memory.byte_order().number(&b) as u64;
                 Ok(Ok(Answer::Word(8)))
             }
             (Request::Read { .. } | Request::Write { .. }, Thing::Pipe { .. }) => Err("EBADF"),

@@ -25,6 +25,9 @@ public record FaultSweep<O>(String description, O baseline, List<Syscall> calls,
     }
 
     static String shown(Object outcome) {
+        if (outcome instanceof byte[] bytes) {
+            return '"' + Exchange.shown(bytes) + '"';
+        }
         return outcome instanceof Object[] all ? java.util.Arrays.deepToString(all) : String.valueOf(outcome);
     }
 

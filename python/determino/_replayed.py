@@ -9,7 +9,7 @@ and MariaDB, `lines` for protocols of lines.
     python3 -m determino.record 3399 3306 session.json      # then run the real client against port 3399
 
     database = determino.Replayed(world, 3306, "session.json")
-    database.keep_back_from = 3          # from the fourth turn on, the script lets each message go itself
+    database.hold_from = 3               # from the fourth exchange on, the script releases each message itself
     ...
     database.connections[0].release(1)
 """
@@ -49,11 +49,11 @@ class Replayed(Server):
     (a file's name, or its content). `messages` tells where one message of the protocol ends: `mysql_packets` or `lines`.
     `connection` chooses which of the recorded connections is played.
 
-    `turns`: for each, how many messages the client sends first and the messages the server answers with. A
-    recording that begins with the server speaking has a first turn of no client messages.
+    `exchanges`: for each, how many messages the client sends first and the messages the server answers with. A
+    recording that begins with the server speaking has a first exchange of no client messages.
 
-    `keep_back_from`: from this turn on the answers are not sent but kept, message by message, in the connection's
-    `held`, for the script to let go with `connection.release(count)`."""
+    `hold_from`: from this exchange on the answers are not sent but held, message by message, in the connection's
+    `held`, for the script to send with `connection.release(count)`."""
 
     def __init__(self, world: World, port: int, recording: Union[str, list], messages: Messages = mysql_packets, *,
                  connection: int = 0, **more: object):
@@ -62,31 +62,40 @@ class Replayed(Server):
         if isinstance(recording, str):
             with open(recording, encoding="utf-8") as f:
                 recording = json.load(f)
-        self.turns: list[tuple[int, list[bytes]]] = []
-        #: For each turn, what the client had sent before it when the recording was made.
+        self.exchanges: list[tuple[int, list[bytes]]] = []
+        #: For each exchange, what the client had sent before it when the recording was made.
         self.asked: list[bytes] = []
         asked, said = b"", b""
         for way, data in [*recording[connection], ["c", ""]]:
             data = bytes.fromhex(data)
             if way == "c" and said:
-                self.turns.append((len(messages(asked)[0]), messages(said)[0]))
+                self.exchanges.append((len(messages(asked)[0]), messages(said)[0]))
                 self.asked.append(asked)
                 asked, said = b"", b""
             if way == "c":
                 asked += data
             else:
                 said += data
-        self.keep_back_from: Optional[int] = None
-        #: For each connection's number: [the turn it is at, the client's messages seen in it].
+        self.hold_from: Optional[int] = None
+        #: For each connection's number: [the exchange it is at, the client's messages seen in it].
         self.at: dict[int, list[int]] = {}
         self.on_connect = self._connected
         self.on_data = self._heard
 
-    def turn_asking(self, words: Union[bytes, str]) -> int:
-        """The number of the first turn before which the recorded client sent these words (bytes or a string), for
-        `keep_back_from`: `database.keep_back_from = database.turn_asking("SELECT 1")`."""
+    def exchange_containing(self, words: Union[bytes, str]) -> int:
+        """The number of the first exchange in which the recorded client sent these words (bytes or a string), for
+        `hold_from`: `database.hold_from = database.exchange_containing("SELECT 1")`."""
         words = words.encode() if isinstance(words, str) else words
         return next(number for number, asked in enumerate(self.asked) if words in asked)
+
+    @property
+    def keep_back_from(self) -> Optional[int]:
+        """The name of `hold_from` before 0.109."""
+        return self.hold_from
+
+    @keep_back_from.setter
+    def keep_back_from(self, exchange: Optional[int]) -> None:
+        self.hold_from = exchange
 
     def _connected(self, connection: Connection) -> None:
         self.at[connection.number] = [0, 0]
@@ -99,13 +108,13 @@ class Replayed(Server):
 
     def _say(self, connection: Connection) -> None:
         at = self.at[connection.number]
-        while at[0] < len(self.turns) and at[1] >= self.turns[at[0]][0]:
-            answers = self.turns[at[0]][1]
-            if self.keep_back_from is not None and at[0] >= self.keep_back_from:
+        while at[0] < len(self.exchanges) and at[1] >= self.exchanges[at[0]][0]:
+            answers = self.exchanges[at[0]][1]
+            if self.hold_from is not None and at[0] >= self.hold_from:
                 connection.held.extend(answers)
             else:
                 connection.send(b"".join(answers))
-            at[1] -= self.turns[at[0]][0]
+            at[1] -= self.exchanges[at[0]][0]
             at[0] += 1
 
 

@@ -1023,7 +1023,7 @@ test_one_taker_gets_the_bread()
 
 A copy shares its memory with the original, page by page, until one of them stores to a page. Copying a world takes about a millisecond even when its programs use tens of megabytes, and the copies kept by the debugger take only the space of the pages that differ.
 
-A server can take a minute to start. `determino.kept` starts it once and keeps the world in a file for subsequent test runs:
+A server can take a minute to start. `determino.cached` starts it once and keeps the world in a file for subsequent test runs:
 
 ```python
 def started(main):
@@ -1031,15 +1031,15 @@ def started(main):
     world.java("classes", main)
     return world
 
-world = determino.kept(started, "Queue")
+world = determino.cached(started, "Queue")
 ```
 
-Keep these rules in mind when you use `determino.kept`:
+Keep these rules in mind when you use `determino.cached`:
 
-- `determino.kept` rebuilds the saved world when determino, the JDK, the classes, the function, or its arguments change.
+- `determino.cached` rebuilds the saved world when determino, the JDK, the classes, the function, or its arguments change.
 - Pass anything else the function uses, such as an external variable, as an argument.
 - Everything that follows continues from that single startup thread order, so keep what you want to test out of that function.
-- `determino.kept` stores files in your cache directory, or in `DETERMINO_KEPT`.
+- `determino.cached` stores files in your cache directory, or in `DETERMINO_CACHE`.
 
 ## Go quickly to the code under test
 
@@ -1055,7 +1055,7 @@ world.run()  # from here on with all that an ARM processor does
 
 Inside a `fast_forward` block, every load and store takes effect immediately, and whole-array operations, such as unpacking a jar, take only a few steps. Everything that happens there can happen on a real JVM, but fewer outcomes are possible: a fault that needs a delayed store will not appear in that part.
 
-End the `fast_forward` block before the code under test begins. It pairs well with `determino.kept`: save the world as it is at the end of the `fast_forward` part.
+End the `fast_forward` block before the code under test begins. It pairs well with `determino.cached`: save the world as it is at the end of the `fast_forward` part.
 
 ## Profile slow tests
 
@@ -1073,6 +1073,8 @@ Profiling does not change the run. Use the profile `p` to inspect step counts:
 - `print(p)` prints a table of the methods with the most steps.
 - `p.by("total")` gives each method's steps including everything it called.
 - `p.save(path)` writes a file for a flame graph.
+
+In a world with a history (`world.history = True` before the run), `world.history_profile()` gives the same profile after the run.
 
 Hashing, compression, and other work that a real JVM does in a few instructions can take most of the steps. [`machine.intrinsic`](../reference/emulated/compiler.md) executes those at once.
 

@@ -30,7 +30,7 @@ pub(crate) const MORE: [(&str, Intrinsic); 3] = [
 
 /// `architecture`: as `os.arch` has it.
 pub(crate) fn of(method: &str, architecture: &str) -> Has {
-    let (x86, power) = (architecture == "amd64", architecture == "ppc64le");
+    let [x86, power, z] = ["amd64", "ppc64le", "s390x"].map(|a| a == architecture);
     let on = |is_there: bool| if is_there { OWN } else { NOTHING };
     match method {
         "jdk/internal/util/ArraysSupport.vectorizedMismatch(Ljava/lang/Object;JLjava/lang/Object;JII)I"
@@ -42,7 +42,7 @@ pub(crate) fn of(method: &str, architecture: &str) -> Has {
         | "java/lang/StringUTF16.toBytes([CII)[B"
         | "java/lang/StringUTF16.getChar([BI)C"
         | "java/lang/StringUTF16.putChar([BII)V" => OWN,
-        "jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I" => on(x86 || power),
+        "jdk/internal/util/ArraysSupport.vectorizedHashCode(Ljava/lang/Object;IIII)I" => on(x86 || power || z),
         "java/util/zip/CRC32C.updateBytes(I[BII)I" | "java/util/zip/CRC32C.updateDirectByteBuffer(IJII)I" => on(!x86),
         "java/lang/StringUTF16.indexOf([BI[BII)I"
         | "java/lang/StringUTF16.indexOfUnsafe([BI[BII)I"

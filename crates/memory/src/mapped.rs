@@ -11,6 +11,7 @@
 //! copy of what the file held then; POSIX leaves open whether it sees later changes.
 
 use crate::pages::Pages;
+use crate::width::ByteOrder;
 use determino_base::modules::Image;
 use determino_base::places::{Node, Place, SUSPECT};
 use determino_base::shared::Shared;
@@ -38,6 +39,13 @@ pub struct Space {
     files: Vec<Option<Mapped>>,
     /// What stores changed of files, by number: from where, and how many bytes. Empty between two steps.
     touched: Vec<(usize, u64, u64)>,
+    /// How the processor has numbers there.
+    #[serde(default, skip_serializing_if = "is_little")]
+    pub byte_order: ByteOrder,
+}
+
+fn is_little(order: &ByteOrder) -> bool {
+    !order.is_big()
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -78,7 +86,8 @@ fn in_pages(mut bytes: Vec<u8>) -> Vec<u8> {
 
 impl Default for Space {
     fn default() -> Space {
-        Space { own: Pages::default(), from: FILES, starts: vec![FILES], files: vec![], touched: vec![] }
+        let byte_order = ByteOrder::Little;
+        Space { own: Pages::default(), from: FILES, starts: vec![FILES], files: vec![], touched: vec![], byte_order }
     }
 }
 

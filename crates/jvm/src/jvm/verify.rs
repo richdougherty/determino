@@ -21,10 +21,16 @@ use std::collections::{BTreeSet, HashMap};
 
 /// Class files have the types from this version on.
 const FIRST: u16 = 50;
+/// From this version on a class may have no `jsr`.
+const WITHOUT_SUBROUTINES: u16 = 51;
 const PROTECTED: u16 = 4;
 const OBJECT: &str = "java/lang/Object";
 const THROWABLE: &str = "java/lang/Throwable";
 const INIT: &str = "<init>";
+
+const UNDERFLOW: &str = "Operand stack underflow";
+/// Only OpenJ9 has words of its own for that.
+const NOT_THROWN: &str = "Not throwable";
 
 /// What a class file gets wrong.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -126,6 +132,7 @@ fn wrong<T>(says: impl Into<String>) -> Goes<T> {
 struct Checker<'a> {
     file: &'a ClassFile,
     above: &'a dyn Above,
+    is_openj9: bool,
     this: String,
     names: Vec<String>,
     numbers: HashMap<String, u32>,
@@ -141,10 +148,11 @@ struct Checker<'a> {
     frames: Vec<(u32, Frame)>,
 }
 
-pub(crate) fn check(file: &ClassFile, above: &dyn Above) -> Checked {
+pub(crate) fn check(file: &ClassFile, above: &dyn Above, is_openj9: bool) -> Checked {
     let mut c = Checker {
         file,
         above,
+        is_openj9,
         this: plain(&file.name),
         names: vec![],
         numbers: HashMap::new(),
@@ -185,10 +193,13 @@ fn length(b: &[u8], at: usize) -> Option<usize> {
         0xab => switch - at + 8 + 8 * usize::try_from(four(switch + 4)?).ok().filter(|n| *n <= 65535)?,
         0xc4 => match b.get(at + 1)? {
             0x84 => 6,
-            0x15..=0x19 | 0x36..=0x3a => 4,
+            0x15..=0x19 | 0x36..=0x3a | 0xa9 => 4,
             _ => return None,
         },
-        0xa8 | 0xa9 | 0xc9.. => return None,
+        0xa8 => 3,
+        0xa9 => 2,
+        0xc9 => 5,
+        0xcb.. => return None,
         _ => 1,
     };
     (at + n <= b.len()).then_some(n)
@@ -292,9 +303,12 @@ impl Checker<'_> {
     fn pop(&mut self, f: &mut Frame, wants: Wants) -> Goes<V> {
         const BAD: &str = "Bad type on operand stack";
         if let Wants::A(v @ (V::Long | V::Double)) = wants {
+            if f.stack.len() < 2 {
+                return wrong(UNDERFLOW);
+            }
             self.pop(f, Wants::A(v.end().expect("it has one")))?;
         }
-        let Some(v) = f.stack.pop() else { return wrong("Operand stack underflow") };
+        let Some(v) = f.stack.pop() else { return wrong(UNDERFLOW) };
         let fits = match wants {
             Wants::A(to) => self.fits(v, to, false, BAD),
             Wants::Reference => v.is_reference(),
@@ -309,7 +323,7 @@ impl Checker<'_> {
     /// Any that is one long; if `end`, the second half of one of two.
     fn pop_slot(&mut self, f: &mut Frame, end: bool) -> Goes<V> {
         match f.stack.pop() {
-            None => wrong("Operand stack underflow"),
+            None => wrong(UNDERFLOW),
             Some(V::Long | V::Double) if !end => wrong("Bad type on operand stack"),
             Some(v) if v.is_end() == end && !(end && !matches!(f.stack.last(), Some(V::Long | V::Double))) => Ok(v),
             Some(_) => wrong("Bad type on operand stack"),
@@ -317,6 +331,9 @@ impl Checker<'_> {
     }
 
     fn get(&mut self, f: &Frame, i: usize, wants: Wants) -> Goes<V> {
+        if matches!(wants, Wants::A(V::Long | V::Double)) && i + 1 >= f.count {
+            return wrong("get long/double overflows locals");
+        }
         let Some(v) = f.locals.get(i).copied() else { return wrong("Local variable table overflow") };
         let fits = match wants {
             Wants::A(to) => v == to && to.end().is_none_or(|e| f.locals.get(i + 1) == Some(&e)),
@@ -538,7 +555,7 @@ impl Checker<'_> {
         }
         self.at = 0;
         self.written(&f, code)?;
-        let (mut at, mut goes_on, mut next) = (0, true, 0);
+        let (mut at, mut last, mut goes_on, mut next) = (0, 0, true, 0);
         while at < b.len() {
             self.at = at as u32;
             let written = self.frames.get(next).filter(|f| f.0 == self.at).is_some();
@@ -550,8 +567,12 @@ impl Checker<'_> {
                 f = self.frames[next].1.clone();
                 next += 1;
             } else if !goes_on {
+                if self.is_openj9 {
+                    self.at = last;
+                }
                 return wrong("Expecting a stack map frame");
             }
+            last = at as u32;
             let n = length(b, at).expect("looked at above");
             let (op, i) = match b[at] {
                 0xc4 => (b[at + 1], two(b, at + 2) as usize),
@@ -563,6 +584,9 @@ impl Checker<'_> {
                 self.throws(&f, code, false)?;
             }
             let made;
+            if self.is_openj9 && f.stack.len() < takes_at_once(op) {
+                return wrong(UNDERFLOW);
+            }
             (goes_on, made) = self.does(&mut f, m, code, op, i, at)?;
             if !stores {
                 self.throws(&f, code, made)?;
@@ -685,7 +709,14 @@ impl Checker<'_> {
                 let k = op as usize - 0xac;
                 let v = match k {
                     4 => self.pop(f, Wants::Reference)?,
-                    _ => self.pop(f, Wants::A([V::Int, V::Long, V::Float, V::Double][k]))?,
+                    _ => {
+                        let v = [V::Int, V::Long, V::Float, V::Double][k];
+                        // Unlike elsewhere, the upper half is looked at before it matters whether there is a lower one.
+                        if v.end().is_some_and(|e| f.stack.last().is_some_and(|top| *top != e)) {
+                            return wrong("Bad type on operand stack");
+                        }
+                        self.pop(f, Wants::A(v))?
+                    }
                 };
                 let to = self.typed(types(&m.descriptor).1);
                 if to == V::Top {
@@ -738,9 +769,16 @@ impl Checker<'_> {
                 }
                 self.push(f, V::Int)?;
             }
+            // Those of subroutines, and a debugger's: they are known, but have no place here.
+            0xa9 if b[at] == 0xc4 => return wrong("Bad wide instruction"),
+            0xa8 | 0xa9 | 0xc9 | 0xca => return wrong(format!("Bad instruction: {op:x}")),
             0xbf => {
                 let throwable = self.class(THROWABLE);
-                self.pop(f, Wants::A(throwable))?;
+                let Some(v) = f.stack.pop() else { return wrong(UNDERFLOW) };
+                let says = if self.is_openj9 { NOT_THROWN } else { "Bad type on operand stack" };
+                if !self.fits(v, throwable, false, says) {
+                    return wrong(says);
+                }
                 return ENDS;
             }
             0xc0 | 0xc1 => {
@@ -868,7 +906,7 @@ impl Checker<'_> {
             }
             _ => {
                 self.pop(f, Wants::A(v))?;
-                let Some(mut on) = f.stack.pop() else { return wrong("Operand stack underflow") };
+                let Some(mut on) = f.stack.pop() else { return wrong(UNDERFLOW) };
                 let this = self.itself();
                 let own = |m: &Member| m.name == name && plain(&m.descriptor) == plain(d);
                 if on == V::This && class == this && file.fields.iter().any(own) {
@@ -1038,6 +1076,29 @@ impl Named for (&Jvm, u32) {
 }
 
 impl Jvm {
+    /// OpenJ9 goes over all methods' instructions as it reads a class: whether there is each, and the local variables and the
+    /// places that it names. A class with others isn't defined at all.
+    pub(crate) fn has_all_that_is_used(&self, file: &ClassFile, name: &str) -> Result<(), Trouble> {
+        if self.flavour != Flavour::OpenJ9 || !self.verifies {
+            return Ok(());
+        }
+        let codes = || file.methods.iter().filter_map(|m| m.code.as_ref().map(|code| (m, code)));
+        let mut found = codes().find_map(|(m, code)| uses_what_is_not_there(code).map(|(at, says)| (m, at, says)));
+        // It doesn't tell where that is.
+        if found.is_none()
+            && file.version >= WITHOUT_SUBROUTINES
+            && codes().any(|(_, code)| has_subroutines(&code.bytes))
+        {
+            let says = "JVMCFRE120 jsr and jsr_w opcodes are not valid in class files with versions >= 51.0";
+            found = Some((&file.methods[0], 0, says));
+        }
+        let Some((m, at, says)) = found else { return Ok(()) };
+        let (class, method) = (plain(name), format!("{}{}", m.name, plain(&m.descriptor)));
+        let first = format!("{says}; class={class}, method={method}, pc={at}");
+        let says = format!("{first}\nException Details:\n  Location:\n    {class}.{method} @{at}\n");
+        Err(Trouble::Throw("java/lang/VerifyError", Some(says)))
+    }
+
     /// Whether a class has to be looked at before it is used: a program's is, the JDK's are taken to be right.
     pub(crate) fn needs_check(&self, c: u32) -> bool {
         self.verifies && self.classes[c as usize].file.as_ref().is_some_and(|f| f.program) && !self.checked.contains(&c)
@@ -1068,7 +1129,11 @@ impl Jvm {
             if !self.checks.contains_key(&c) {
                 let file = self.classes[c as usize].file.clone().expect("it has one");
                 let is_old = file.version < FIRST;
-                let checked = if is_old { Checked::default() } else { check(&file, &(&*self, c)) };
+                let checked = if is_old {
+                    Checked::default()
+                } else {
+                    check(&file, &(&*self, c), self.flavour == Flavour::OpenJ9)
+                };
                 self.checks.insert(c, (checked, 0));
             }
             let (all, done) = &self.checks[&c];
@@ -1146,6 +1211,75 @@ impl Jvm {
     }
 }
 
+/// The first instruction that OpenJ9 has something against as it reads the class. It goes over them three times: whether there is
+/// each, then for what they name, then for where they jump to.
+fn uses_what_is_not_there(code: &Code) -> Option<(usize, &'static str)> {
+    let b = &code.bytes;
+    let mut begins = vec![false; b.len()];
+    let mut at = 0;
+    while at < b.len() {
+        begins[at] = true;
+        match length(b, at) {
+            _ if b[at] > 0xc9 => return Some((at, "JVMCFRE004 unknown bytecode")),
+            Some(n) => at += n,
+            None if matches!(b[at], 0xaa | 0xab) => return None,
+            None if b[at] == 0xc4 => return Some((at, "JVMCFRE043 bytecode cannot be made wide")),
+            None => return Some((at, "JVMCFRE034 bytecode incomplete")),
+        }
+    }
+    let mut at_no_instruction = None;
+    for at in (0..b.len()).filter(|at| begins[*at]) {
+        let (op, local) = match b[at] {
+            0xc4 => (b[at + 1], two(b, at + 2) as usize),
+            op => (op, b.get(at + 1).map_or(0, |i| *i as usize)),
+        };
+        // Those with the number in them are four of each kind: int, long, float, double, object.
+        let (kind, local, says) = match op {
+            0x15..=0x19 => (op - 0x15, local, "JVMCFRE039 local variable index out of range in load"),
+            0x1a..=0x2d => {
+                let i = op - 0x1a;
+                (i / 4, i as usize % 4, "JVMCFRE039 local variable index out of range in load")
+            }
+            0x36..=0x3a => (op - 0x36, local, "JVMCFRE048 local variable index out of range in store"),
+            0x3b..=0x4e => {
+                let i = op - 0x3b;
+                (i / 4, i as usize % 4, "JVMCFRE048 local variable index out of range in store")
+            }
+            0x84 => (0, local, "JVMCFRE016 local variable index out of range in increment"),
+            0xa9 => (0, local, "JVMCFRE058 local variable index out of range in subroutine return"),
+            0x99..=0xa8 | 0xc6..=0xc9 => {
+                let by = match op {
+                    0xc8 | 0xc9 => i32::from_be_bytes(b[at + 1..at + 5].try_into().expect("four")) as i64,
+                    _ => two(b, at + 1) as i16 as i64,
+                };
+                match usize::try_from(at as i64 + by).ok().and_then(|to| begins.get(to)) {
+                    None => return Some((at, "JVMCFRE107 offset out of range in jump bytecode")),
+                    Some(true) => {}
+                    Some(false) => at_no_instruction = at_no_instruction.or(Some(at)),
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        if local + matches!(kind, 1 | 3) as usize >= code.locals as usize {
+            return Some((at, says));
+        }
+    }
+    at_no_instruction.map(|at| (at, "JVMCFRE036 target not instruction in jump bytecode"))
+}
+
+/// Whether it has an instruction for subroutines: `jsr`, `jsr_w` or `ret`.
+fn has_subroutines(b: &[u8]) -> bool {
+    let mut at = 0;
+    while let Some(n) = b.get(at).and_then(|_| length(b, at)) {
+        if matches!(b[at], 0xa8 | 0xa9 | 0xc9) || b[at] == 0xc4 && b[at + 1] == 0xa9 {
+            return true;
+        }
+        at += n;
+    }
+    false
+}
+
 fn last_instruction(b: &[u8]) -> usize {
     let mut at = 0;
     while let Some(n) = length(b, at).filter(|n| at + n < b.len()) {
@@ -1154,11 +1288,29 @@ fn last_instruction(b: &[u8]) -> usize {
     at
 }
 
+/// How many places of the stack an instruction takes, where OpenJ9 knows that from the instruction alone and it is more than
+/// one: it looks whether so many are there before it looks what they are.
+fn takes_at_once(op: u8) -> usize {
+    match op {
+        // Their kinds go round: int, long, float, double.
+        0x60..=0x73 => 2 + 2 * (op as usize & 1),
+        0x74..=0x77 => 1 + (op as usize & 1),
+        0x78..=0x7d => 2 + (op as usize & 1),
+        0x7e..=0x83 => 2 + 2 * (op as usize & 1),
+        0x50 | 0x52 | 0x94 | 0x97 | 0x98 => 4,
+        0x4f | 0x51 | 0x53..=0x56 => 3,
+        0x2e..=0x35 | 0x37 | 0x39 | 0x3f..=0x42 | 0x47..=0x4a | 0x58 | 0x88..=0x8a | 0x8e..=0x90 => 2,
+        0x95 | 0x96 | 0x9f..=0xa6 => 2,
+        _ => 0,
+    }
+}
+
 /// OpenJ9's number and words for what is wrong. It has one for most of what doesn't fit.
 fn openj9_says(says: &str) -> &'static str {
     let is = |begins: &[&str]| begins.iter().any(|b| says.starts_with(b));
     match says {
-        _ if is(&["Operand stack underflow"]) => "JVMVRFY036 stack underflow",
+        _ if is(&[NOT_THROWN]) => "JVMVRFY021 thrown object not throwable",
+        _ if is(&[UNDERFLOW]) => "JVMVRFY036 stack underflow",
         _ if is(&["Operand stack overflow"]) => "JVMVRFY018 max stack exceeded",
         _ if is(&["Constructor must call"]) => "JVMVRFY017 <init> does not call this <init> or super <init>",
         _ if is(&["Bad instruction"]) => "JVMVRFY039 unknown bytecode",
@@ -1201,7 +1353,7 @@ mod tests {
                 continue;
             }
             let file = ClassFile::read(image.file(path).unwrap()).unwrap();
-            let checked = check(&file, &Nothing);
+            let checked = check(&file, &Nothing, false);
             assert_eq!(checked.fault, None, "{path}");
             (classes, asks) = (classes + 1, asks + checked.asks.len());
         }

@@ -68,7 +68,7 @@ impl Row {
             Row::Load(_) => Request::Peek(Bytes::At { from: first.at, count: (count * e.size() as i64) as u32 }),
             Row::Store(_) => {
                 let all = elements(jvm, e, &slots[first.value..top - 1]);
-                let bytes = all.iter().flat_map(|v| v.to_le_bytes().into_iter().take(e.size() as usize)).collect();
+                let bytes = all.iter().flat_map(|v| jvm.byte_order().bytes(*v as i64, e.size() as usize)).collect();
                 Request::Put { at: first.at, bytes }
             }
         })
@@ -94,7 +94,7 @@ impl Row {
     /// Whether it is through. `whole`: as in [`Row::request`].
     pub(crate) fn done(self, jvm: &Jvm, slots: &mut Slots, answer: Answer, whole: bool) -> Result<bool, Trouble> {
         if let (Row::Load(e), Answer::Bytes(bytes)) = (self, &answer) {
-            let word = |b: &[u8]| b.iter().rev().fold(0, |v, b| v << 8 | *b as u64);
+            let word = |b: &[u8]| jvm.byte_order().number(b) as u64;
             let all: Vec<_> = bytes.chunks(e.size() as usize).map(word).collect();
             slots.leave(2);
             slots.give_row(jvm, e, &all);

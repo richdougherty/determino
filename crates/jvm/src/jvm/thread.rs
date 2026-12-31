@@ -479,7 +479,7 @@ impl Thread {
             }
             Some(First::Fill { at, bytes, .. }) => return Ok(Request::Fill { at: *at as u64, bytes: bytes.clone() }),
             Some(First::TellOfWide { at, flag }) => {
-                return Ok(Request::Fill { at: *at, bytes: (*flag as u32).to_le_bytes().to_vec() })
+                return Ok(Request::Fill { at: *at, bytes: jvm.byte_order().bytes(*flag, 4) })
             }
             Some(First::Put { at, bytes }) => return Ok(Request::Put { at: *at, bytes: bytes.clone() }),
             Some(First::Stores { at, bytes, size, .. }) => {
@@ -1547,7 +1547,7 @@ impl Thread {
         matches!(&self.first, Some(First::Vector(v)) if v.streams && !v.loads)
     }
 
-    fn vector_goes_on(&mut self, mut v: Vector, answer: Answer) -> Result<(), Trouble> {
+    fn vector_goes_on(&mut self, jvm: &Jvm, mut v: Vector, answer: Answer) -> Result<(), Trouble> {
         if v.loads {
             self.slots.begin(answer.known().and(v.address));
             self.slots.promised(v.each);
@@ -1567,8 +1567,12 @@ impl Thread {
             self.slots.leave(v.count as usize * v.slots as usize);
         } else if let Some(e) = v.parts_of {
             let from = self.slots.len() - v.count as usize;
-            let of: Vec<_> = (from..self.slots.len()).map(|i| (self.slots[i], self.slots.known_at(i))).collect();
+            let mut of: Vec<_> = (from..self.slots.len()).map(|i| (self.slots[i], self.slots.known_at(i))).collect();
             self.slots.leave(of.len());
+            // It takes the lowest first.
+            if jvm.byte_order().is_big() {
+                of.reverse();
+            }
             self.slots.makes_of(Ins::Together(e, v.each), of);
         }
         Ok(())
@@ -1576,15 +1580,19 @@ impl Thread {
 
     /// It stands before a plain access of `Unsafe`'s that isn't at a multiple of its size. The processors do such a one in
     /// parts if they have to, so each part that is at a multiple of its own size is an access. Any can be the first.
-    fn goes_in_parts(&mut self, ins: Ins, (at, e, each): (u64, Element, Element)) {
+    fn goes_in_parts(&mut self, jvm: &Jvm, ins: Ins, (at, e, each): (u64, Element, Element)) {
         let n = matches!(ins, Ins::PutAt(..)) as usize;
         let (base, address) = (self.top(1 + n), self.slots.known(n).and(self.slots.known(1 + n)));
-        let count = e.size() / each.size();
+        let (count, order) = (e.size() / each.size(), jvm.byte_order());
         let value = (self.top(0), self.slots.known(0));
         self.slots.leave(2 + n);
         match n {
             0 => self.slots.fill_up(self.slots.len() + count as usize),
-            _ => (0..count).for_each(|i| self.slots.makes_of(Ins::Split(each, i), vec![value])),
+            _ => (0..count).for_each(|i| {
+                // Which one counted from the lowest.
+                let i = if order.is_big() { count - 1 - i } else { i };
+                self.slots.makes_of(Ins::Split(each, i), vec![value])
+            }),
         }
         let v = Vector { parts_of: Some(e), ..Vector::new(base, at, address, each, count, n == 0) };
         self.first = Some(First::Vector(v));
@@ -1726,7 +1734,7 @@ impl Thread {
                 return Err(fault(jvm, !v.loads));
             }
             Some(First::Halves(h)) => return self.half_done(h, answer),
-            Some(First::Vector(v)) => return self.vector_goes_on(v, answer),
+            Some(First::Vector(v)) => return self.vector_goes_on(jvm, v, answer),
         }
         if self.frame().enters {
             self.frame().enters = false;
@@ -1757,7 +1765,7 @@ impl Thread {
                 Ok(Request::Own) if matches!(ins, Ins::GetAt(..) | Ins::PutAt(..)) => {
                     let parts = self.in_parts(jvm, ins)?.expect("else it asks for something");
                     self.frame().at += 1;
-                    self.goes_in_parts(ins, parts);
+                    self.goes_in_parts(jvm, ins, parts);
                     return Ok(());
                 }
                 Ok(r) if jvm.halves(ins, &r) => {
@@ -2085,7 +2093,7 @@ impl Thread {
                     let of = jvm.class_names["java/lang/Class"];
                     let all = jvm.classes[of as usize].fields.clone();
                     let field = all.iter().find(|f| &*f.name == "classLoader").ok_or(Stop("Class's fields".into()))?;
-                    let (at, bytes) = (jvm.mirror(c) + field.at as i64, (loader as u32).to_le_bytes().to_vec());
+                    let (at, bytes) = (jvm.mirror(c) + field.at as i64, jvm.byte_order().bytes(loader, 4));
                     self.first = Some(First::Fill { at, bytes, text: None });
                 }
                 jvm.domains.insert(c, domain);
@@ -2430,7 +2438,7 @@ impl Thread {
                 let text = match coder {
                     0 => bytes.iter().map(|b| *b as char).collect(),
                     _ => {
-                        let units: Vec<u16> = bytes.chunks(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                        let units: Vec<u16> = bytes.chunks(2).map(|b| jvm.byte_order().number(b) as u16).collect();
                         text_of(&units)
                     }
                 };

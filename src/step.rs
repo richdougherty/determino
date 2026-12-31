@@ -124,6 +124,8 @@ pub enum Step {
     DiskSpace(u32, i64),
     /// From now on each call of the machine's programs that waits for its drive takes so many nanoseconds.
     DiskLatency(u32, u64),
+    /// From now on its drive writes so many bytes in a second for such calls. 0: as many as there are.
+    DiskBandwidth(u32, u64),
     /// From now on the machine lets its programs have so many processors, as when a container's limit is changed.
     Processors(u32, u32),
     /// From now on each process of the machine may have so many files and sockets open; below 0: as many as at first.
@@ -246,6 +248,7 @@ impl std::fmt::Display for Step {
             Step::Slew(m, n) => write!(f, "slew {m}/{n}"),
             Step::DiskSpace(m, n) => write!(f, "disk-space {m}/{n}"),
             Step::DiskLatency(m, n) => write!(f, "disk-latency {m}/{n}"),
+            Step::DiskBandwidth(m, n) => write!(f, "disk-bandwidth {m}/{n}"),
             Step::Processors(m, n) => write!(f, "processors {m}/{n}"),
             Step::OpenFiles(m, n) => write!(f, "open-files {m}/{n}"),
             Step::NativeMemory(m, n) => write!(f, "native-memory {m}/{n}"),
@@ -264,6 +267,7 @@ impl std::str::FromStr for Step {
         match (word, time()) {
             ("tick", Some((m, n))) if n >= 0 => return Ok(Step::Tick(m, n as u64)),
             ("disk-latency", Some((m, n))) if n >= 0 => return Ok(Step::DiskLatency(m, n as u64)),
+            ("disk-bandwidth", Some((m, n))) if n >= 0 => return Ok(Step::DiskBandwidth(m, n as u64)),
             ("set", Some((m, n))) => return Ok(Step::Set(m, n)),
             ("slew", Some((m, n))) => return Ok(Step::Slew(m, n)),
             ("disk-space", Some((m, n))) => return Ok(Step::DiskSpace(m, n)),
@@ -383,7 +387,7 @@ mod tests {
             collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\
             order 0/0/plain|order 0/0/own|intrinsic 0/0/all/off|power 0|kill 0/1|signal 0/1/15|tick 0/100|set 0/-5|\
-            slew 0/-5|disk-space 0/-1|open-files 0/9|native-memory 0/5|disk-latency 0/5000000000|delay 0/0/1/5000000000|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";
+            slew 0/-5|disk-space 0/-1|open-files 0/9|native-memory 0/5|disk-latency 0/5000000000|disk-bandwidth 0/1000000|delay 0/0/1/5000000000|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";
         for text in texts.split('|') {
             let step: Step = text.parse().unwrap();
             assert_eq!(step.to_string(), text);

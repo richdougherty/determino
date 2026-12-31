@@ -50,6 +50,7 @@ use crate::jvm::loaders::{is_lambda, told};
 use crate::jvm::native::invoke::Unlinked;
 use crate::jvm::version::Version;
 use crate::memory::hotspot::FullBarriers;
+use crate::memory::width::ByteOrder;
 use crate::quirks::Quirk;
 use crate::random::mixed;
 use crate::shared::{Grown, Shared};
@@ -605,6 +606,12 @@ impl Jvm {
         };
         j.begin();
         j
+    }
+
+    /// Which byte of a number is first in memory.
+    #[inline]
+    pub fn byte_order(&self) -> ByteOrder {
+        ByteOrder::of(&self.architecture)
     }
 
     /// Before it begins: it runs on the same processor and system as another, with the same faults, and nothing else is

@@ -409,7 +409,11 @@ impl Jvm {
         let finalizes = above.is_some() && file.methods.iter().any(has);
         let more = layout_openj9::hidden(&file.name, self.version, self.is_semeru);
         // As the processors have it that the memory models are of.
-        let line = file.contended.then_some(if self.architecture == "ppc64le" { 128 } else { 64 });
+        let line = file.contended.then_some(match &*self.architecture {
+            "ppc64le" => 128,
+            "s390x" => 256,
+            _ => 64,
+        });
         layout_openj9::place(&file.name, above, &own, more, finalizes, line)
     }
 
@@ -740,11 +744,12 @@ impl Jvm {
             (Ok(s), Ok(a)) => (s, a),
             (Err(n), _) | (_, Err(n)) => return Ok(Err(n)),
         };
-        // Latin-1 if it can be: a byte for a character; else two, the low one first.
+        // Latin-1 if it can be: a byte for a character; else two, as the processor has them.
+        let order = self.byte_order();
         let narrow = self.strings_are_compact() && text.chars().all(|c| (c as u32) < 256);
         let bytes: Vec<u8> = match narrow {
             true => text.chars().map(|c| c as u32 as u8).collect(),
-            false => units_of(text).into_iter().flat_map(|u| u.to_le_bytes()).collect(),
+            false => units_of(text).into_iter().flat_map(|u| order.bytes(u as i64, 2)).collect(),
         };
         let fields = self.classes[string as usize].fields.clone();
         let s = self.make(string, self.classes[string as usize].size as u64, Kind::Instance);
@@ -753,7 +758,7 @@ impl Jvm {
         for f in fields.iter() {
             let at = f.at as usize;
             match f.name.as_str() {
-                "value" => all[at..at + 4].copy_from_slice(&(value as u32).to_le_bytes()),
+                "value" => all[at..at + 4].copy_from_slice(&order.bytes(value, 4)),
                 "coder" => all[at] = !narrow as u8,
                 _ => {}
             }

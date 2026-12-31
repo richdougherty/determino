@@ -25,7 +25,7 @@ impl World {
         let place = self.jvm(of.0, of.1).and_then(|j| j.typed(at)).ok_or("no such field or element")?;
         let v = self.fits(of, &place.name, place.each, &place.descriptor, value)?;
         let process = &mut self.machines[of.0 as usize].processes[of.1 as usize];
-        process.memory.debugger_stores(place.at, &v.to_le_bytes()[..place.each.size() as usize]);
+        process.memory.debugger_stores(place.at, &process.memory.byte_order().bytes(v, place.each.size() as usize));
         Ok(())
     }
 
@@ -183,7 +183,7 @@ impl World {
         let missing = |c| format!("{c} does not exist yet");
         if let Some((at, flag)) = jvm.tells_of_wide_texts(text).map_err(missing)? {
             jvm.knows_of_wide_texts = true;
-            process.memory.debugger_stores(at, &(flag as u32).to_le_bytes());
+            process.memory.debugger_stores(at, &jvm.byte_order().bytes(flag, 4));
         }
         let (at, bytes) = jvm.new_text(text).map_err(|s| s.0)?.map_err(missing)?;
         process.memory.fill(at as u64, &bytes);

@@ -440,6 +440,14 @@ export class World {
     return this.#native.timelineText(width);
   }
 
+  /**
+   * Where the steps of the whole history went, with one of every `every` steps looked at: see {@link Profile}. A step is not
+   * time: code that takes many here may run quickly on a real JVM, whose compiler optimizes much of it out.
+   */
+  profile(every = 1009) {
+    return new Profile(this.#native.profile(every));
+  }
+
   /** What was done since the history began, a line for each. */
   script() {
     return this.#native.script();
@@ -447,6 +455,36 @@ export class World {
 
   replay(lines) {
     this.#native.follow(typeof lines === "string" ? lines.split("\n").filter((l) => l.trim()) : lines);
+  }
+}
+
+/** Where the steps of a run went, made by `world.profile()`. */
+export class Profile {
+  /**
+   * `[{thread, kind, calls, steps}]`, the most steps first. `calls` has the methods that the thread was in, the outermost
+   * first; `kind` is "own", "load", "store", "swap", "fence", "lock", or "system".
+   */
+  samples;
+
+  constructor(samples) {
+    this.samples = samples;
+  }
+
+  /** How many steps there were, as far as the samples tell. */
+  get steps() {
+    return this.samples.reduce((n, s) => n + s.steps, 0);
+  }
+
+  /**
+   * The steps for each key as a `Map`, the most first: by "self" (the steps of each method itself), "total" (with those of all
+   * that it called), "thread", or "kind".
+   */
+  by(what = "self") {
+    const keys = { self: (s) => s.calls.slice(-1), total: (s) => new Set(s.calls), thread: (s) => [s.thread], kind: (s) => [s.kind] }[what];
+    if (!keys) throw new TypeError(`${JSON.stringify(what)} is not one of self, total, thread, kind`);
+    const totals = new Map();
+    for (const s of this.samples) for (const key of keys(s)) totals.set(key, (totals.get(key) ?? 0) + s.steps);
+    return new Map([...totals].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)));
   }
 }
 

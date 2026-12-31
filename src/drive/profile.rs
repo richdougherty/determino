@@ -92,9 +92,13 @@ impl Profile {
             }
             _ => vec![],
         };
-        // It may be given another name on the way: the last one counts. At its very end it has none.
+        // It may be given another name on the way: the last one counts, but for the one that the JVM gives `main` when
+        // that has ended. At its very end it has none.
         match world.thread_name(who) {
-            Some(name) => drop(self.threads.insert(who, name)),
+            Some(name) if name != "DestroyJavaVM" || !self.threads.contains_key(&who) => {
+                drop(self.threads.insert(who, name))
+            }
+            Some(_) => {}
             None => drop(self.threads.entry(who).or_insert_with(|| who.2.to_string())),
         }
         Some((who, kind(&r), methods))

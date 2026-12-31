@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 #: The most disk space for kept worlds. Beyond it, those not used for the longest are deleted.
 MAX_BYTES = 4_000_000_000
 
-# While `kept` runs a function: the files that it has given to worlds, each with a digest of its contents.
+# While `cached` runs a function: the files that it has given to worlds, each with a digest of its contents.
 _inputs: Optional[dict[str, str]] = None
 
 
@@ -38,8 +38,8 @@ def default_jdk() -> Optional[str]:
 
 
 def folder() -> Optional[Path]:
-    """The folder where kept files are stored: DETERMINO_KEPT, or the system folder for such files. None if DETERMINO_KEPT is "off"."""
-    if setting := os.environ.get("DETERMINO_KEPT"):
+    """The folder where kept files are stored: DETERMINO_CACHE, or the system folder for such files. None if DETERMINO_CACHE is "off"."""
+    if setting := os.environ.get("DETERMINO_CACHE") or os.environ.get("DETERMINO_KEPT"):
         return None if setting == "off" else Path(setting)
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "determino"
@@ -137,8 +137,8 @@ def _evict_oldest(where: Path) -> None:
             file.unlink(missing_ok=True)
 
 
-def kept(make: Callable[..., World], *of: object) -> World:
-    """Return the world produced by `make(*of)`. On the first call, `make(*of)` builds the world; after that, `kept` reads
+def cached(make: Callable[..., World], *of: object) -> World:
+    """Return the world produced by `make(*of)`. On the first call, `make(*of)` builds the world; after that, `cached` reads
     it from this computer's disk, including in other processes.
 
         def ready(library):
@@ -147,15 +147,15 @@ def kept(make: Callable[..., World], *of: object) -> World:
             world.run(until="says ready")
             return world
 
-        world = determino.kept(ready, "jetty")
+        world = determino.cached(ready, "jetty")
 
     The world is rebuilt when any of its inputs change: determino, the JDK, the files given to `World.java` and
     `Machine.java`, the function's own code, and `of`. **Anything else it uses must be in `of`**: other functions' code, an
     external variable, or the contents of a file it reads itself. They count by their `repr`.
 
     A world read back from disk is in the same state as when it was saved. Its threads and machines are in
-    `world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_KEPT,
-    where only you can read them because they hold everything the program had in memory. Setting DETERMINO_KEPT to "off"
+    `world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_CACHE,
+    where only you can read them because they hold everything the program had in memory. Setting DETERMINO_CACHE to "off"
     keeps nothing."""
     from ._world import World
     where = folder()
@@ -188,3 +188,7 @@ def kept(make: Callable[..., World], *of: object) -> World:
         _write_atomically(list_of_files, lambda new: Path(new).write_text(json.dumps(sorted(files)), encoding="utf-8"))
         _evict_oldest(where)
     return world
+
+
+#: Its name before 0.109.
+kept = cached

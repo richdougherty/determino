@@ -83,7 +83,7 @@ class Samples(unittest.TestCase):
             if page.name == "debugger.md":  # Its program is the tutorial's.
                 java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))
             java(blocks, pathlib.Path(at))
-            kept = mock.patch.dict(os.environ, {"DETERMINO_KEPT": os.path.join(at, "kept")})
+            kept = mock.patch.dict(os.environ, {"DETERMINO_CACHE": os.path.join(at, "kept")})
             kept.start()
             self.addCleanup(kept.stop)
             before = os.getcwd()

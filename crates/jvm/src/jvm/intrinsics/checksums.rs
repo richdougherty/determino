@@ -153,7 +153,8 @@ impl Sum {
             4 => Element::Int,
             _ => Element::Wide,
         });
-        slots.push(answer.word()?);
+        // The sum takes the bytes from the lowest on.
+        slots.push(jvm.byte_order().as_little(answer.word()?, size));
         let loaded = (slots[from + OPERANDS], slots.known(0));
         slots.leave(1);
         slots.makes(Ins::Sum(Sum::Next(kind, size)), &[from + next.piece], Some(loaded));

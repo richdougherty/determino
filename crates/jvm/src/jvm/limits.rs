@@ -139,6 +139,8 @@ impl Jvm {
             (System::Windows, _) => (K * K, 88 * K, 48 * K + 6112, intel, 4 * K),
             (System::Mac, "aarch64") => (2 * K * K, 208 * K, 128 * K + 7808, arm, 16 * K),
             (System::Mac, _) => (K * K, 144 * K, 96 * K + 6112, intel, 4 * K),
+            // Its frames were not measured: they are counted as ARM's.
+            (_, "s390x") => (K * K, 128 * K, 96 * K + 7808, arm, 4 * K),
             (_, "amd64") => (K * K, 136 * K, 96 * K + 6112, intel, 4 * K),
             _ => (2040 * K, 168 * K, 96 * K + 7808, arm, 4 * K),
         };

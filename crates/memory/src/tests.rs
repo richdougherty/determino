@@ -336,6 +336,33 @@ fn a_load_that_a_waiting_store_has_only_a_part_of_waits_for_it() {
     assert_eq!(m.latest_value(0, Y, 4), 0xffff_0005);
 }
 
+/// z/Architecture's Principles of Operation: a processor fetches nothing from a place until its own stores to it are done.
+#[test]
+fn on_s390x_a_load_waits_for_all_of_its_own_stores_to_that_place() {
+    let mut m = Memory::s390x();
+    m.begin(0, 1);
+    m.store(0, X, 4, 1, Plain);
+    m.store(1, Y, 4, 1, Plain);
+    // Each can still miss the other's store, unless it first looks at its own.
+    assert!(m.can_load_unsplit(0, Y, 4) && m.can_load_unsplit(1, X, 4));
+    assert_eq!((m.latest_value(0, Y, 4), m.latest_value(1, X, 4)), (0, 0));
+    assert!(!m.can_load_unsplit(0, X, 4) && !m.can_load_unsplit(0, X + 3, 1) && !m.can_load_unsplit(1, Y, 4));
+    m.drain(0);
+    assert!(m.can_load_unsplit(0, X, 4));
+    assert_eq!((m.latest_value(0, X, 4), m.latest_value(1, X, 4)), (1, 1));
+}
+
+#[test]
+fn s390x_has_the_highest_byte_first() {
+    let mut m = Memory::s390x();
+    m.store(0, X, 8, 0x0102_0304_0506_0708, Plain);
+    m.drain(0);
+    assert_eq!((m.at(X, 1), m.at(X + 6, 2), m.at(X, 4), m.at(X, 8)), (1, 0x708, 0x0102_0304, 0x0102_0304_0506_0708));
+    m.store(0, X + 7, 1, 9, Plain);
+    m.drain(0);
+    assert_eq!(m.at(X, 8), 0x0102_0304_0506_0709);
+}
+
 #[test]
 fn a_volatile_store_after_another_to_its_word_comes_after_what_that_one_came_after() {
     let mut m = two_threads();

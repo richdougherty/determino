@@ -246,6 +246,19 @@ public final class World implements AutoCloseable {
         } finally {
             words = ask("profiled");
         }
+        return profileOf(words);
+    }
+
+    /**
+     * The profile of everything that happened since the history began ({@link #recordHistory}), including single steps. The history
+     * is replayed, which takes as long as the run did, and the world stays as it is.
+     */
+    public Profile historyProfile() {
+        requireHistory();
+        return profileOf(ask("history profile", 1009));
+    }
+
+    private static Profile profileOf(List<String> words) {
         List<Profile.Steps> all = new ArrayList<>();
         for (int i = 0; i + 3 < words.size();) {
             int calls = i + 4, end = calls + Integer.parseInt(words.get(i + 3));
@@ -1201,6 +1214,46 @@ public final class World implements AutoCloseable {
 
     public static World load(Path file) {
         return new World(Native.answer(0, "load", file.toAbsolutePath().toString()));
+    }
+
+    /**
+     * The world that a function makes. The first call runs the function and keeps the world in a file; later calls, also in
+     * other processes, read that file:
+     *
+     * <pre>{@code
+     * static World started() {
+     *     return World.cached("shop", () -> {
+     *         World world = new World();
+     *         world.java("build/classes", "shop.Server").start();
+     *         world.run().until(Point.outputs("ready")).go().at();
+     *         return world;
+     *     });
+     * }
+     * }</pre>
+     *
+     * <p>The function runs again when any of its inputs change: determino, the JDK, the files given to {@link #java(String, String)}
+     * and {@link Machine#java}, the class that the function is written in, the name, and {@code of}. <strong>Anything else that it
+     * uses must be in {@code of}</strong>, such as a variable from outside, the contents of a file that it reads itself, or the
+     * version of another class that it calls. They count by their {@code toString}.
+     *
+     * <p>A world from a file is in the state in which it was saved; its machines are in {@link #machines}. A world with a
+     * {@link Server} or a {@link NativeLibrary} cannot be kept, since a file does not hold the test's code: add them to the world
+     * that this method returns.
+     *
+     * <p>The files are in the user's cache directory, or in the directory that the environment variable {@code DETERMINO_CACHE} names.
+     * If that is {@code off}, nothing is kept. Only you can read them, because they hold everything that the program had in memory.
+     *
+     * @param name tells apart the functions that are written in the same class
+     */
+    public static World cached(String name, java.util.function.Supplier<World> make, Object... of) {
+        return Cached.world(name, make, of);
+    }
+
+    void requireNoCode() {
+        if (!servers.isEmpty() || !libraries.isEmpty()) {
+            throw new IllegalStateException("cannot keep a world with a server or a native library of the test: a file does not hold"
+                    + " their code. Add them to the world that `kept` returns");
+        }
     }
 
     /** Whether the entire state of the two worlds is the same. */

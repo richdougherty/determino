@@ -1046,6 +1046,19 @@ impl World {
         Ok(determino::drive::timeline::chart(&self.0.timeline().map_err(stopped)?, width))
     }
 
+    /// Where the steps of the whole history went, one of every `every` looked at: `[{thread, kind, calls, steps}]`.
+    pub fn profile(&self, every: f64) -> Result<JsValue> {
+        let every = if every >= 1.0 { every as u64 } else { determino::drive::profile::EVERY };
+        Ok(list(self.0.profile(every).map_err(stopped)?.steps().into_iter().map(|s| {
+            object([
+                ("thread", s.thread.into()),
+                ("kind", s.kind.into()),
+                ("calls", list(s.calls)),
+                ("steps", (s.steps as f64).into()),
+            ])
+        })))
+    }
+
     /// What was done since the history began, a line for each.
     pub fn script(&self) -> JsValue {
         list(self.0.script().iter().map(Line::to_string))

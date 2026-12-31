@@ -44,7 +44,7 @@ class Served(unittest.TestCase):
                 self.assertTrue(summary.is_clean, summary)
                 self.assertLessEqual({(f.written, f.read) for f in summary.flows}, {(4, 4), (5, 5)}, summary)
 
-    def test_a_run_that_misses_its_point_says_what_the_server_owes(self):
+    def test_a_run_that_misses_its_point_says_which_reply_is_pending(self):
         world = determino.World()
         server = determino.Server(world, 6379)
         mine, theirs = connected(world, server)
@@ -54,7 +54,7 @@ class Served(unittest.TestCase):
         self.assertIn("the server on port 6379 has not replied to b'ping' on connection 0", missed())
         theirs.holding = True
         theirs.send(b"pong")
-        self.assertIn("the server on port 6379 keeps 1 reply back until `release` on connection 0", missed())
+        self.assertIn("the server on port 6379 holds 1 reply until `release` on connection 0", missed())
         theirs.release()
         self.assertNotIn("the server", missed())
 
@@ -388,8 +388,8 @@ class Replay(unittest.TestCase):
     def test_the_server_says_what_it_said_after_as_many_requests_whatever_they_say(self):
         world = determino.World()
         server = determino.Replayed(world, 7000, self.RECORDING, determino.lines)
-        self.assertEqual(server.turns, [(0, [b"hello\n"]), (1, [b"welcome\n"]), (1, [b"one\n", b"two\n", b"three\n"])])
-        self.assertEqual((server.turn_asking("login"), server.turn_asking(b"list")), (1, 2))
+        self.assertEqual(server.exchanges, [(0, [b"hello\n"]), (1, [b"welcome\n"]), (1, [b"one\n", b"two\n", b"three\n"])])
+        self.assertEqual((server.exchange_containing("login"), server.exchange_containing(b"list")), (1, 2))
         mine, theirs = connected(world, server)
         self.assertEqual(mine.read(), b"hello\n")
         mine.write(b"login pid")           # half a request: no answer yet
@@ -400,10 +400,18 @@ class Replay(unittest.TestCase):
         world.run(hold=["time"])
         self.assertEqual(mine.read(), b"welcome\none\ntwo\nthree\n")
 
+    def test_the_names_before_0_109(self):
+        server = determino.Replayed(determino.World(), 7000, self.RECORDING, determino.lines)
+        with self.assertRaisesRegex(AttributeError, "it is named 'exchange_containing' since 0.109"):
+            server.turn_asking("login")
+        server.keep_back_from = 2
+        self.assertEqual((server.hold_from, server.keep_back_from), (2, 2))
+        self.assertIs(determino.kept, determino.cached)
+
     def test_the_script_lets_the_answers_of_later_turns_go_one_by_one(self):
         world = determino.World()
         server = determino.Replayed(world, 7000, self.RECORDING, determino.lines)
-        server.keep_back_from = 2
+        server.hold_from = 2
         mine, theirs = connected(world, server)
         mine.write(b"login\nlist\n")
         world.run(hold=["time"])

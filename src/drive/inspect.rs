@@ -381,7 +381,7 @@ impl Inspects for Jvm {
         Some(match coder {
             0 => bytes.iter().map(|b| *b as char).collect(),
             _ => {
-                let pairs: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+                let pairs: Vec<u16> = bytes.chunks_exact(2).map(|b| memory.byte_order().number(b) as u16).collect();
                 String::from_utf16_lossy(&pairs)
             }
         })

@@ -32,7 +32,7 @@ On Semeru 17 the class `Thread` is OpenJ9's own, without virtual threads. The me
 | Exception messages | "divide by zero", "Array index out of range: 3", "A incompatible with B", and none for a monitor that is not held. An `ArrayIndexOutOfBoundsException` from [compiled code](compiler.md), or from a `System.arraycopy` that compiled code calls, has no message. | |
 | A failed initializer | Later errors have the first error as their cause. | Later errors have a new error that refers to it. |
 | Stack traces | All frames. | At most 1,024 frames. |
-| Class file and verifier errors | Their first line has OpenJ9's number and text, such as `JVMVRFY012 stack shape inconsistent`, with the class, method and position. | |
+| Class file and verifier errors | Their first line has OpenJ9's number and text, such as `JVMVRFY012 stack shape inconsistent`, with the class, method and position. A class with an unknown instruction, or one that names a missing local variable or jump target, fails already in `defineClass`. | |
 | An `UnsatisfiedLinkError` of a native method | Its stack trace begins at the caller. | It begins at the native method. |
 | References that only the object of a finalizer leads to | A weak or soft one is cleared in the same collection and is never queued. | They keep their object until the next collection. |
 | A stack overflow inside `ReentrantLock` and similar JDK classes | Thrown where it happens. | Some methods get extra stack to finish first. |
@@ -46,7 +46,7 @@ On Semeru 17 the class `Thread` is OpenJ9's own, without virtual threads. The me
 | Thread IDs | `main` is 2; the next is 24. | `main` is 1. |
 | Objects | 4 bytes, the class pointer, come before the fields. The word for the monitor is a field of 4 bytes that the JVM adds. A field has 4 or 8 bytes, also a `boolean` or `byte`: first those of 8, then references, then the others. An object has at least 16 bytes. | A header of 12 bytes, then fields of their own size. |
 | Objects without a word for a monitor | Arrays, `String`, `MethodType`, `MethodHandle` and `Hashtable$Entry`: their monitors are in a table. | None. |
-| `@Contended` | Only on a class. Its fields then have cache lines of their own (64 bytes; 128 on POWER). | Also on a field; 128 bytes on each side. |
+| `@Contended` | Only on a class. Its fields then have cache lines of their own (64 bytes; 128 on POWER, 256 on s390x). | Also on a field; 128 bytes on each side. |
 | Array elements | Begin after 8 bytes. With `-Xgcpolicy:balanced` they begin after 16, and `Unsafe.arrayBaseOffset` is 0. | Begin after 16 bytes. |
 | `java.vm.name` and others | Eclipse OpenJ9 VM | |
 
@@ -112,7 +112,7 @@ With the choices `loop` (a group of 2, 4 or 8 turns), `poll=1` and `vector=1`, a
 The whole loop has to fit, or none of it uses vectors:
 
 - The arrays are in local variables, the index goes up by one, and all elements have the same size. They are numbers, not references.
-- The loop only loads and stores elements and calculates with them: `+`, `-` and `*`, `&`, `|` and `^` for whole numbers, and `/` for `float` and `double`. The index itself is only an index.
+- The loop only loads and stores elements and calculates with them: `+`, `-` and `*`, `&`, `|` and `^` for whole numbers, and `/` for `float` and `double`. On `s390x` there is no `*` for `long`. The index itself is only an index.
 - No turn needs a result of an earlier one. `a[i] = a[i + 1]` is fine, `a[i] = a[i - 1]` is not.
 
 Before each group the code checks that the arrays are long enough and that arrays the loop stores to are not the same object. If a check fails, the turns run one by one.
@@ -185,11 +185,11 @@ OpenJ9 has code of its own for fewer of the JDK's methods than [HotSpot](compile
 | Method | Called from compiled code | Called from the interpreter |
 |---|---|---|
 | `ArraysSupport.vectorizedMismatch` (`Arrays.equals`, `mismatch`, `compare`) | OpenJ9's code | Java |
-| `ArraysSupport.vectorizedHashCode` | OpenJ9's code on x86 and POWER, Java on ARM | Java |
+| `ArraysSupport.vectorizedHashCode` | OpenJ9's code on x86, POWER and s390x, Java on ARM | Java |
 | `StringCoding.countPositives` | OpenJ9's code. On x86, a compile can inline the Java code instead. | Java |
 | `StringLatin1.indexOf`, `indexOfChar`, `compareTo` with lengths, `inflate` to a `char[]`; `StringUTF16.indexOfCharUnsafe`, `toBytes` from a `char[]` | OpenJ9's code | Java |
-| `StringUTF16.indexOf` with lengths, `indexOfUnsafe`; `StringLatin1.inflate` to a `byte[]` | OpenJ9's code on x86 and ARM, Java on POWER | Java |
-| `CRC32C` | OpenJ9's code on ARM and POWER, Java on x86 | Java |
+| `StringUTF16.indexOf` with lengths, `indexOfUnsafe`; `StringLatin1.inflate` to a `byte[]` | OpenJ9's code on x86, ARM and s390x, Java on POWER | Java |
+| `CRC32C` | OpenJ9's code on ARM, POWER and s390x, Java on x86 | Java |
 | `Arrays.equals`, SHA-3, Base64, and the other string methods of HotSpot's list | Java | Java |
 | MD5, SHA-1, SHA-2, AES, GHASH, ChaCha20, Poly1305 | One step for each load and store, as for HotSpot. IBM Semeru calls OpenSSL for these. | Same. |
 | `CRC32`, `Adler32`, `System.arraycopy`, zlib | As for HotSpot: a C library or the JVM does them. | Same. |
@@ -216,7 +216,7 @@ OpenJ9 can reserve a monitor for one thread. That thread then enters and leaves 
 
 | Memory | Which monitors are reserved |
 |---|---|
-| `x86` | Those of `java.lang.StringBuffer` and `java.util.Random` objects, but not of subclasses. The first thread that enters gets the reservation, with a locked instruction. |
+| `x86`, `s390x` | Those of `java.lang.StringBuffer` and `java.util.Random` objects, but not of subclasses. The first thread that enters gets the reservation, with a locked instruction. |
 | `power` | Those of any object except an array, once the same thread has entered three times and no other thread has in between. |
 
 On `power`, two counters for each class decide how its new objects start:

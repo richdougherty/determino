@@ -128,8 +128,12 @@ impl Walk {
     }
 }
 
-/// HotSpot runs it in C++, or calls Java from there: such a frame can't be put away.
+/// The JVM runs it in C++, or calls Java from there: such a frame can't be put away.
 fn is_native(m: &Method) -> bool {
+    // OpenJ9's interpreter does this one itself, as an instruction. Here it calls `wait0`.
+    if m.name.starts_with("java/lang/Object.waitImpl(") {
+        return false;
+    }
     const OWN: [&str; 4] = [INITIALIZATION, "the loading of ", "the linking of ", "the constant "];
     // Those of method handles are no calls: the JVM goes on in what they stand for.
     let native = m.flags & 0x100 != 0 && !m.name.starts_with("java/lang/invoke/MethodHandle.");

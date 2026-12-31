@@ -816,7 +816,8 @@ impl Jvm {
         Some(match method.split_once('(')?.0 {
             "getSuperclass" => vec![Local(1), Superclass, ReturnValue],
             "isArray" => vec![Local(1), ClassOf, IsArray, ReturnValue],
-            "is32Bit" | "isBigEndian" => vec![Const(0), ReturnValue],
+            "is32Bit" => vec![Const(0), ReturnValue],
+            "isBigEndian" => vec![Const(self.byte_order().is_big() as i64), ReturnValue],
             "javaLangClassJ9ClassOffset" => vec![Const(0), ReturnValue],
             "getNumBitsInReferenceField" | "getNumBitsInDescriptionWord" => vec![Const(32), ReturnValue],
             "getNumBytesInReferenceField" | "getNumBytesInDescriptionWord" => vec![Const(4), ReturnValue],
@@ -886,6 +887,9 @@ impl Jvm {
                     let name = format!("J9_CLASSLOADER_TYPE_{name}");
                     code.extend([Const(n), self.field_of(0xb3, class, &name, "I")]);
                 }
+                if self.byte_order().is_big() {
+                    code.extend([Const(1), self.field_of(0xb3, class, "IS_BIG_ENDIAN", "Z")]);
+                }
                 code.push(Return);
                 code
             }
@@ -943,7 +947,8 @@ impl Jvm {
             "addressSize0" => self.width.address(),
             "pageSize" => self.system.page(&self.architecture),
             "unalignedAccess0" => 1,
-            "isBigEndian0" | "isWritebackEnabled" => 0,
+            "isBigEndian0" => self.byte_order().is_big() as i64,
+            "isWritebackEnabled" => 0,
             "allocateDBBMemory" => {
                 let old = self.refer(call(VIRTUAL, class, "allocateMemory(J)J"));
                 return Some(vec![Local(0), LocalWide(1), old, ReturnWide]);

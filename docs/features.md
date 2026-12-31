@@ -7,7 +7,7 @@
 | | ✅ done | 🟡 in part | ⬜ not started | ❔ not tried | ➖ out of scope |
 |---|---|---|---|---|---|
 | [Java versions](#java-versions) | 2 | 1 | 3 |  |  |
-| [Processors and memory models](#processors-and-memory-models) | 6 | 1 | 3 |  |  |
+| [Processors and memory models](#processors-and-memory-models) | 7 | 1 | 2 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 126 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
@@ -70,11 +70,11 @@ See [memory](reference/emulated/memory.md).
 | ✅ | ARM64 | four variants, by the instructions that HotSpot generates |
 | ✅ | ARMv7 | 32-bit |
 | ✅ | POWER |  |
+| ✅ | s390x | big-endian |
 | ✅ | Views | weaker than x86, for quick checks |
 | 🟡 | Java access modes (JAM) | plain, opaque, acquire and release, volatile; no load buffering |
 | ⬜ | Java's own memory model | all orders permitted by Java on any processor |
 | ⬜ | RISC-V |  |
-| ⬜ | s390x |  |
 
 ## Operating systems
 

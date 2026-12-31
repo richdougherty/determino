@@ -70,6 +70,7 @@ environment and faults, on the current machine
   power-cycle            cut the power and restart the machine with the data that reached its disk
   disk-space PAGES       limit free disk space to this many 4096-byte pages; `disk-space all` removes the limit
   disk-latency SECONDS   set the time of each call that waits for the drive, such as `FileChannel.force`; 0 removes it
+  disk-bandwidth BYTES   limit how many bytes the drive writes per second; `disk-bandwidth all` removes the limit
   open-files COUNT       limit open files and sockets per process; `open-files default` restores 1024
   native-memory MODE     handle wrong uses of off-heap memory: `stop` ends the run, `report` records them (see `info native`);
                          with `reuse`, freed addresses are allocated again; with `uninitialized`, reading unwritten bytes is an error
@@ -1095,6 +1096,11 @@ class Debugger:
         self.machine.set_disk_latency(float(words[0]))
         self.says_on(self.number, "set_disk_latency", float(words[0]))
 
+    def do_disk_bandwidth(self, words: list[str]) -> None:
+        limit = None if words[0] == "all" else int(words[0])
+        self.machine.limit_disk_bandwidth(limit)
+        self.says_on(self.number, "limit_disk_bandwidth", limit)
+
     def do_delay(self, words: list[str]) -> None:
         self.thread.delay(float(words[0]))
         self.says_on(self.who, "delay", float(words[0]))
@@ -1386,6 +1392,7 @@ COMMANDS = {
     "power-cycle": Command(Debugger.do_power_cycle, Effect.WORLD, short=("power",)),
     "disk-space": Command(Debugger.do_disk_space, Effect.WORLD),
     "disk-latency": Command(Debugger.do_disk_latency, Effect.WORLD),
+    "disk-bandwidth": Command(Debugger.do_disk_bandwidth, Effect.WORLD),
     "open-files": Command(Debugger.do_open_files, Effect.WORLD),
     "native-memory": Command(Debugger.do_native_memory, Effect.WORLD),
     "disconnect": Command(Debugger.do_disconnect, Effect.WORLD, short=("cut",)),

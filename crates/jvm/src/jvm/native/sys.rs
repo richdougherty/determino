@@ -681,6 +681,7 @@ impl Sys {
 
     pub(crate) fn done(self, jvm: &mut Jvm, slots: &mut Slots, answer: Answer) -> Result<Left, Stop> {
         let o = slots.split_off(slots.len() - self.operands());
+        let order = jvm.byte_order();
         if self.of_number() && o[0] < 0 {
             slots.push(-CLOSED);
             return Ok(Left::Nothing);
@@ -729,8 +730,8 @@ impl Sys {
                 let (size, number) = event_layout(jvm.system, &jvm.architecture);
                 let mut all = vec![0; w.len() / 2 * size];
                 for (entry, w) in all.chunks_exact_mut(size).zip(w.chunks_exact(2)) {
-                    entry[..4].copy_from_slice(&(w[1] as u32).to_le_bytes());
-                    entry[number..number + 4].copy_from_slice(&(w[0] as u32).to_le_bytes());
+                    entry[..4].copy_from_slice(&order.bytes(w[1], 4));
+                    entry[number..number + 4].copy_from_slice(&order.bytes(w[0], 4));
                 }
                 if !all.is_empty() {
                     return Ok(Left::Store(o[1] as u64, all));
@@ -740,8 +741,8 @@ impl Sys {
                 slots.push(w.len() as i64 / 2);
                 let mut all = vec![0; w.len() / 2 * QUEUED];
                 for (entry, w) in all.chunks_exact_mut(QUEUED).zip(w.chunks_exact(2)) {
-                    entry[..8].copy_from_slice(&w[0].to_le_bytes());
-                    entry[8..10].copy_from_slice(&(if w[1] != 0 { WRITING } else { READING } as i16).to_le_bytes());
+                    entry[..8].copy_from_slice(&order.bytes(w[0], 8));
+                    entry[8..10].copy_from_slice(&order.bytes(if w[1] != 0 { WRITING } else { READING }, 2));
                 }
                 if !all.is_empty() {
                     return Ok(Left::Store(o[1] as u64, all));
@@ -749,20 +750,17 @@ impl Sys {
             }
             (Sys::Receive, Answer::From(a, six, b)) => {
                 // The family; on macOS with how long all this is before it, each in a byte.
-                let port = (a.port.swap_bytes() as i64) << 16;
-                let family = |family: i64, long: i64| if jvm.system.is_mac() { long | family << 8 } else { family };
-                let parts = match six {
-                    false => {
-                        let ip = a.ip.four().unwrap_or(0).swap_bytes() as i64;
-                        [0, 0, family(2, 16) | port | ip << 32]
-                    }
-                    true => {
-                        let bytes = a.ip.bytes();
-                        let [x, y] = [0, 8].map(|i| i64::from_le_bytes(bytes[i..i + 8].try_into().expect("eight")));
-                        [y, x, family(jvm.system.family_of_ipv6() as i64, 28) | port]
-                    }
-                };
-                slots.extend(parts);
+                let (family, long) = if six { (jvm.system.family_of_ipv6(), 28) } else { (2, 16) };
+                let mut all =
+                    if jvm.system.is_mac() { vec![long, family] } else { jvm.byte_order().bytes(family as i64, 2) };
+                all.extend(a.port.to_be_bytes());
+                match six {
+                    false => all.extend(a.ip.four().unwrap_or(0).to_be_bytes()),
+                    true => all.extend([&[0; 4][..], &a.ip.bytes()[..]].concat()),
+                }
+                all.resize(24, 0);
+                // In longs, the last first.
+                slots.extend(all.rchunks(8).map(|b| jvm.byte_order().number(b)));
                 slots.push(b.len() as i64);
                 if !b.is_empty() {
                     return Ok(Left::Store(o[1] as u64, b));
@@ -782,7 +780,7 @@ impl Sys {
                 let ints = jvm.class_names["[I"];
                 let at = jvm.make_array(ints, told.len() as u32);
                 slots.push(at);
-                let bytes = told.iter().flat_map(|w| (*w as i32).to_le_bytes()).collect();
+                let bytes = told.iter().flat_map(|w| order.bytes(*w, 4)).collect();
                 return Ok(Left::Fill(at + jvm.first(crate::jvm::Element::Int) as i64, bytes));
             }
             // As much as an int can say.

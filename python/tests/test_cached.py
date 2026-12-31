@@ -11,7 +11,7 @@ from unittest import mock
 from support import CLASSES
 
 import determino
-from determino import _kept
+from determino import _cached
 
 made = []
 
@@ -24,7 +24,7 @@ def ready(classes, main="PutOff", steps=1000):
     return w
 
 
-class Kept(unittest.TestCase):
+class Cached(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -32,7 +32,7 @@ class Kept(unittest.TestCase):
         self.classes.mkdir()
         for f in pathlib.Path(CLASSES).glob("PutOff*.class"):
             shutil.copy(f, self.classes)
-        kept = mock.patch.dict(os.environ, {"DETERMINO_KEPT": str(self.where)})
+        kept = mock.patch.dict(os.environ, {"DETERMINO_CACHE": str(self.where)})
         kept.start()
         self.addCleanup(kept.stop)
         made.clear()
@@ -40,13 +40,13 @@ class Kept(unittest.TestCase):
     def is_made(self, *of):
         """Whether it was made for this, and not read."""
         before = len(made)
-        world = determino.kept(ready, str(self.classes), *of)
+        world = determino.cached(ready, str(self.classes), *of)
         self.assertEqual(len(world.machines), 1)
         return len(made) > before
 
     def test_the_second_time_it_is_read_and_is_the_same_world(self):
-        first = determino.kept(ready, str(self.classes))
-        second = determino.kept(ready, str(self.classes))
+        first = determino.cached(ready, str(self.classes))
+        second = determino.cached(ready, str(self.classes))
         self.assertEqual(made, ["PutOff"])
         self.assertTrue(first.state_equals(second))
         self.assertTrue(second.state_equals(ready(str(self.classes))))
@@ -54,7 +54,7 @@ class Kept(unittest.TestCase):
         second.run()
         self.assertTrue(first.state_equals(second))
         # Each is one's own.
-        self.assertFalse(first.state_equals(determino.kept(ready, str(self.classes))))
+        self.assertFalse(first.state_equals(determino.cached(ready, str(self.classes))))
 
     def test_it_is_made_anew_when_what_it_came_from_has_changed(self):
         self.assertTrue(self.is_made())
@@ -67,14 +67,14 @@ class Kept(unittest.TestCase):
         self.assertTrue(self.is_made())
         file.write_text("one")
         self.assertFalse(self.is_made(), "that one is still there")
-        with mock.patch.object(_kept, "_known_digest", "another determino"):
+        with mock.patch.object(_cached, "_known_digest", "another determino"):
             self.assertTrue(self.is_made())
         self.assertFalse(self.is_made())
 
     def test_another_jdk_is_another_world(self):
         self.assertTrue(self.is_made())
         self.assertFalse(self.is_made())
-        with mock.patch.object(_kept, "default_jdk", lambda: str(self.classes)):
+        with mock.patch.object(_cached, "default_jdk", lambda: str(self.classes)):
             self.assertTrue(self.is_made())
 
     def test_a_function_that_says_something_else_is_another_one(self):
@@ -84,7 +84,7 @@ class Kept(unittest.TestCase):
             exec(text, names)
             return names["make"]
         for steps, count in [(10, 1), (10, 1), (11, 2), (10, 2)]:
-            determino.kept(of(steps), str(self.classes))
+            determino.cached(of(steps), str(self.classes))
             self.assertEqual(len(made), count, steps)
 
     def test_a_file_that_cannot_be_read_is_made_anew(self):
@@ -101,7 +101,7 @@ class Kept(unittest.TestCase):
                 f.write("more")
             return w
         for _ in range(2):
-            determino.kept(changes, str(self.classes))
+            determino.cached(changes, str(self.classes))
         self.assertEqual(len(made), 2)
         self.assertEqual(list(self.where.iterdir()), [])
 
@@ -109,13 +109,13 @@ class Kept(unittest.TestCase):
         self.is_made("PutOff", 10)
         one, = self.where.glob("*.world")
         os.utime(one, (time.time() - 100,) * 2)
-        with mock.patch.object(_kept, "MAX_BYTES", one.stat().st_size + 1000):
+        with mock.patch.object(_cached, "MAX_BYTES", one.stat().st_size + 1000):
             self.is_made("PutOff", 11)
         self.assertFalse(self.is_made("PutOff", 11))
         self.assertTrue(self.is_made("PutOff", 10))
 
     def test_off_keeps_nothing(self):
-        with mock.patch.dict(os.environ, {"DETERMINO_KEPT": "off"}):
+        with mock.patch.dict(os.environ, {"DETERMINO_CACHE": "off"}):
             self.assertTrue(self.is_made())
             self.assertTrue(self.is_made())
         self.assertFalse(self.where.exists())

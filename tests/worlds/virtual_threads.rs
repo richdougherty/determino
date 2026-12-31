@@ -3,6 +3,7 @@
 use crate::support::*;
 use determino::drive::{started, Point, Run, ThreadState, Value, Who};
 use determino::memory::Memory;
+use determino::os::Machine;
 use determino::world::{Step, World};
 
 /// Its frames go on on whichever carrier is next, in any order of the threads.
@@ -70,6 +71,15 @@ fn the_virtual_threads_of_a_process_are_told_with_their_states_and_calls_whereve
         w.run_cooperative(u64::MAX).unwrap();
         assert_eq!(w.virtual_threads((0, 0)), [], "the JVM has ended");
     }
+}
+
+/// Real JVMs, HotSpot 21 and 25 and OpenJ9 21 and 25, do the same.
+#[test]
+fn a_virtual_thread_stays_with_its_carrier_below_the_same_calls_as_on_a_real_jvm() {
+    let mut w = java("Pins", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Pins.expected"));
+    on_25("Pins", include_str!("../guests/Pins-25.expected"));
 }
 
 /// As in OpenJDK 21, and not in 25: the program hangs, though nothing holds the second up but the first's carrier.
@@ -149,12 +159,20 @@ fn all_but(w: &mut World, who: Who) {
 /// A virtual thread on its way out of its carrier or back, and main, which lets it go on. Before each step of the one that
 /// has to do with the virtual thread or a monitor, the other goes as far as it can.
 fn interrupted_everywhere(main: &str, main_is_interrupted: bool) {
-    ["hotspot", "openj9"].into_iter().for_each(|jvm| interrupted_everywhere_on(jvm, main, main_is_interrupted));
+    // With OpenJ9 also on a Semeru, whose class library waits by another native method.
+    let semeru = std::env::var("SEMERU25").unwrap_or("SEMERU25".into());
+    for (jvm, m) in [
+        ("hotspot", new_25(Memory::plain(), main)),
+        ("openj9", new_25(Memory::plain(), main)),
+        ("semeru", new_with(&semeru, Memory::plain(), main)),
+    ] {
+        let Some(mut m) = m else { continue };
+        m.set_jvm(if jvm == "hotspot" { jvm } else { "openj9" }).unwrap();
+        interrupted_everywhere_on(jvm, m, main_is_interrupted);
+    }
 }
 
-fn interrupted_everywhere_on(jvm: &str, main: &str, main_is_interrupted: bool) {
-    let Some(mut m) = new_25(Memory::plain(), main) else { return };
-    m.set_jvm(jvm).unwrap();
+fn interrupted_everywhere_on(jvm: &str, m: Machine, main_is_interrupted: bool) {
     let mut w = World::default();
     w.add(started(m).unwrap());
     until(&mut w, MAIN, "store Leaves.goes");

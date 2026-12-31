@@ -124,13 +124,48 @@ impl Machine {
 
     /// Whether the thread has just begun such a call, on a machine whose drive takes its time.
     pub(crate) fn begins_to_wait_for_the_drive(&mut self, p: u32, t: u32, r: &Request) -> bool {
-        let begins = self.disk_latency > 0
+        let begins = (self.disk_latency > 0 || self.disk_bandwidth > 0)
             && !self.processes[p as usize].delays.contains_key(&t)
             && self.waits_for_the_drive(p, r);
-        if begins {
-            self.delays(p, t, self.disk_latency);
+        let lasts =
+            if begins { self.disk_latency.saturating_add(self.gives_the_drive(self.to_write(p, t, r))) } else { 0 };
+        if lasts > 0 {
+            self.delays(p, t, lasts);
         }
-        begins
+        lasts > 0
+    }
+
+    /// The bytes that the drive has to write before such a call comes back: those of its own, or the pages of its file that
+    /// are only in memory. A disk without a file system's rules doesn't know which those are.
+    fn to_write(&self, p: u32, t: u32, r: &Request) -> u64 {
+        let process = &self.processes[p as usize];
+        let (file, from, count) = match r {
+            Request::Write { bytes, .. } => return process.bytes(t, bytes).len() as u64,
+            Request::Sync { fd, .. } => (process.number(*fd).and_then(|n| self.open[&n].place()), 0, u64::MAX),
+            Request::SyncMapped { at, count } => {
+                let of = process.memory.space.files();
+                let of = of.into_iter().find(|f| f.1.parts.iter().any(|p| f.0 + p.0 <= *at && *at < f.0 + p.0 + p.1));
+                let Some((start, file)) = of else { return 0 };
+                (file.of.as_ref(), at - start, *count)
+            }
+            _ => return 0,
+        };
+        let Some(Place::Node(n)) = file else { return 0 };
+        let page = self.disk.page();
+        let within = |i: &&(u32, _)| (i.0 as u64 + 1) * page > from && i.0 as u64 * page < from.saturating_add(count);
+        self.disk.dirty_pages().get(n).map_or(0, |all| all.iter().filter(within).count() as u64 * page)
+    }
+
+    /// The drive writes so many bytes more, after all that it was given before. In how many nanoseconds it is through.
+    fn gives_the_drive(&mut self, bytes: u64) -> u64 {
+        if self.disk_bandwidth == 0 || bytes == 0 {
+            return 0;
+        }
+        let now = self.clocks.read(&self.counter, Clock::Monotonic).max(0) as u64;
+        let takes = (bytes as u128 * 1_000_000_000).div_ceil(self.disk_bandwidth as u128);
+        let begins = self.disk_busy_until.max(now);
+        self.disk_busy_until = begins.saturating_add(u64::try_from(takes).unwrap_or(u64::MAX));
+        self.disk_busy_until - now
     }
 
     /// The errors that this call can well have on such a system, the likeliest first. A script may name others.

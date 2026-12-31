@@ -732,6 +732,7 @@ impl Jvm {
             };
             return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
         }
+        self.has_all_that_is_used(file, name.unwrap_or(&file.name))?;
         if let Some(name) = name.filter(|n| *n != file.name) {
             let (first, second) = match self.flavour {
                 Flavour::HotSpot => (name, &*file.name),

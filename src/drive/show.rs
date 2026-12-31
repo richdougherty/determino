@@ -188,6 +188,7 @@ impl World {
             Step::Set(..) => "nanoseconds added to wall clock".into(),
             Step::Processors(..) => "processors available from now on".into(),
             Step::DiskLatency(..) => "nanoseconds of latency for each call that waits for the disk".into(),
+            Step::DiskBandwidth(..) => "bytes that the disk writes per second; 0: no limit".into(),
             Step::NativeMemory(..) => "how errors in native memory are handled".into(),
             Step::OpenFiles(_, n) if n < 0 => "its processes have the default limit on open files".into(),
             Step::OpenFiles(..) => "max open file descriptors per process".into(),
@@ -383,6 +384,9 @@ impl World {
         let mut out = format!("system {:?}\n", machine.system);
         if machine.disk_latency != 0 {
             out += &format!("disk latency {} ms\n", machine.disk_latency as f64 / 1e6);
+        }
+        if machine.disk_bandwidth != 0 {
+            out += &format!("disk bandwidth {} bytes/s\n", machine.disk_bandwidth);
         }
         if machine.most_open != crate::os::MOST_OPEN {
             out += &format!("at most {} file descriptors per process\n", machine.most_open);

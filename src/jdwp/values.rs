@@ -284,7 +284,7 @@ impl Debugger {
         let size = Element::of(descriptor).size() as usize;
         let (m, p) = self.of;
         let process = &mut self.world.machines[m as usize].processes[p as usize];
-        process.memory.debugger_stores(at, &v.to_le_bytes()[..size]);
+        process.memory.debugger_stores(at, &process.memory.byte_order().bytes(v, size));
     }
 
     /// A value of this type that the debugger gives.

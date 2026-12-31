@@ -315,6 +315,10 @@ impl World {
                 Some(m) => m.disk_latency = n,
                 None => return Ok(false),
             },
+            Step::DiskBandwidth(m, n) => match self.machines.get_mut(m as usize) {
+                Some(m) => (m.disk_bandwidth, m.disk_busy_until) = (n, 0),
+                None => return Ok(false),
+            },
             Step::Early(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
                 if !machine.next_request(p, t)?.is_some_and(|r| machine.is_nearly_over(p, t, &r)) {

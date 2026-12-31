@@ -353,7 +353,8 @@ impl Writer<'_> {
             needs.get_mut(&n).expect("it acts here").extend(&all);
             others.get_mut(&n).expect("it acts here").extend(&all);
         }
-        let vectors = self.vectors(&left, &others);
+        let copies_only = &*jvm.architecture == "s390x" && !g.by_statements;
+        let vectors = self.vectors(&left, &others, copies_only);
         if !vectors.is_empty() {
             needs = others;
             if g.by_statements {
@@ -423,12 +424,12 @@ impl Writer<'_> {
     }
 
     /// Where the block before has made an object that other threads can come by, C2 has a barrier of stores behind the
-    /// allocation, which the stores of the object's making are part of. On x86 that is nothing. There is none if the
+    /// allocation, which the stores of the object's making are part of. On x86 and s390x that is nothing. There is none if the
     /// constructor ends in one of its own. Simple: any such constructor in the method counts, and an object that is only
     /// handed to a call counts as one that stays.
     fn barrier_of_new(&self, jvm: &Jvm, b: B) -> Option<(usize, u32)> {
         let g = self.g;
-        if g.by_statements || matches!(&*jvm.architecture, "amd64" | "i386") {
+        if g.by_statements || matches!(&*jvm.architecture, "amd64" | "i386" | "s390x") {
             return None;
         }
         // `Object`'s constructor asks whether the class has a finalizer: the stores come behind that.
@@ -457,7 +458,9 @@ impl Writer<'_> {
 
     /// Where several turns of a loop have become one, C2 makes vector instructions of their accesses to an array: of the same
     /// instruction in each turn, if their elements are neighbours and none needs another. The lowest element first.
-    fn vectors(&self, left: &[N], needs: &BTreeMap<N, BTreeSet<N>>) -> Vec<Vec<N>> {
+    /// `copies_only`: so it is on s390x (`s390.ad`), where a vector is one register of 8 bytes, and C2 has no instruction that
+    /// calculates with several numbers in it.
+    fn vectors(&self, left: &[N], needs: &BTreeMap<N, BTreeSet<N>>, copies_only: bool) -> Vec<Vec<N>> {
         let g = self.g;
         let mut all: BTreeMap<_, Vec<N>> = BTreeMap::new();
         let accesses = || left.iter().copied().filter(|n| of_array(g, *n).is_some());
@@ -491,10 +494,30 @@ impl Writer<'_> {
                 vectors.extend(places.chunks(elements).filter(is_whole).map(|c| c.iter().map(|p| p.1).collect()));
                 continue;
             }
+            if copies_only {
+                let elements = 8 / each.size() as usize;
+                let is_whole = |c: &&[(i32, N)]| c.len() == elements && c.windows(2).all(|p| p[0].0 + 1 == p[1].0);
+                let whole = places.chunks(elements).filter(|_| is_number && elements > 1).filter(is_whole);
+                vectors.extend(whole.map(|c| c.iter().map(|p| p.1).collect()));
+                continue;
+            }
             if fits && places.windows(2).all(|p| p[0].0 + 1 == p[1].0) {
                 v = places.into_iter().map(|p| p.1).collect();
                 vectors.push(v);
             }
+        }
+        if copies_only {
+            let stored = |v: &Vec<N>| -> Vec<N> {
+                let value = |n: &N| matches!(g.nodes[*n].op, Op::Store(..)).then(|| g.nodes[*n].of[g.places(*n)]);
+                v.iter().filter_map(value).collect()
+            };
+            let all: Vec<Vec<N>> = vectors.iter().map(stored).collect();
+            let is_one = |v: &[N]| !v.is_empty() && v.iter().all(|n| *n == v[0]);
+            let kept: Vec<bool> = (0..vectors.len())
+                .map(|i| is_one(&all[i]) || vectors.contains(&all[i]) || all.contains(&vectors[i]))
+                .collect();
+            let mut kept = kept.iter();
+            vectors.retain(|_| *kept.next().expect("one for each"));
         }
         // One goes after the other if there is a way at all. If not, the last isn't one.
         loop {

@@ -256,8 +256,9 @@ fn differs(jvm: &Jvm, slots: &mut Slots, from: usize) -> Option<i64> {
     if o[7] < 2 {
         return None;
     }
-    // The lowest byte is the first, on all processors here.
-    let (differ, size) = (o[0] ^ o[6], wide(jvm, o).size() as i64);
+    let size = wide(jvm, o).size() as i64;
+    // The lowest byte is then the first.
+    let differ = jvm.byte_order().as_little(o[0] ^ o[6], size as u8);
     if differ != 0 {
         return Some(left - (differ.trailing_zeros() / 8) as i64);
     }

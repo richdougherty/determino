@@ -933,7 +933,9 @@ impl<'m> Graph<'m> {
         let code = self.parts[part].code.clone();
         let mut pieces = pieces(jvm, &code, entry);
         let is_call = |i| part == 0 && self.again.contains(&i);
-        let (turns, packed) = turns(&mut pieces, &code, draw, &name, self.by_statements, is_call)?;
+        // OpenJ9 has no multiplication of longs in vectors there.
+        let multiplies_longs = &*jvm.architecture != "s390x";
+        let (turns, packed) = turns(&mut pieces, &code, draw, &name, (self.by_statements, multiplies_longs), is_call)?;
         for (at, of) in packed {
             self.vectors.extend(of.accesses.iter().map(|i| (part, *i)));
             self.packed.insert((part, at), of);
@@ -2129,7 +2131,7 @@ fn turns(
     code: &[Ins],
     draw: &mut Draw,
     name: &str,
-    by_statements: bool,
+    (by_statements, multiplies_longs): (bool, bool),
     is_call: impl Fn(u32) -> bool,
 ) -> Result<(Polls, BTreeMap<u32, Packed>), Stop> {
     let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
@@ -2170,7 +2172,7 @@ fn turns(
             let turns = [2, 4, 8][way - 5];
             // OpenJ9 has no vectors in a loop with a poll, nor for some of its accesses only.
             let is_one = by_statements && !poll;
-            let of = is_one.then(|| packed_of(pieces, code, first, &all, step, turns)).flatten();
+            let of = is_one.then(|| packed_of(multiplies_longs, pieces, code, first, &all, step, turns)).flatten();
             let is_packed = of.is_some() && draw.pick(About::Vector, 2, what) == 1;
             if let (Some(of), true) = (of, is_packed) {
                 packed.insert(pieces[first].to - 1, of);
@@ -2254,6 +2256,7 @@ const REST: u32 = u32::MAX;
 
 /// What vectors make of the loop, if its turns go straight from the test to the way back.
 fn packed_of(
+    multiplies_longs: bool,
     pieces: &[Piece],
     code: &[Ins],
     first: usize,
@@ -2267,6 +2270,7 @@ fn packed_of(
             Ins::Local(_) | Ins::Const(_) | Ins::Length | Ins::Do(..) | Ins::If(..) | Ins::IfTwo(..)
         )
     };
+    let is_product = |i: &u32| matches!(code[*i as usize], Ins::Do(Ty::Long, Do::Mul));
     if step.by != 1 || !(pieces[first].from..pieces[first].to).all(asks) {
         return None;
     }
@@ -2278,7 +2282,9 @@ fn packed_of(
         let [next] = pieces[p].next[..] else { return None };
         p = next.1;
     }
-    (count == all.len()).then(|| packed(code, &turn, step.local, turns)).flatten()
+    (count == all.len() && (multiplies_longs || !turn.iter().any(is_product)))
+        .then(|| packed(code, &turn, step.local, turns))
+        .flatten()
 }
 
 /// Which piece of the loop this is a copy of; itself if it is none.

@@ -23,8 +23,10 @@ Reflects
 Resumes
 StandsIn
 Timed
+TooFew
 Traces
 Unlinked
 UserAttributes
 Vars
+Verifies
 Wider

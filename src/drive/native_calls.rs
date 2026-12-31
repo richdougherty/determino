@@ -14,6 +14,7 @@ use crate::jvm::link::types;
 use crate::jvm::native::foreign::{about, function, Foreign, Scalar, STRUCT};
 use crate::jvm::native_memory::Site;
 use crate::jvm::{Element, Ins, Jvm, Thread};
+use crate::memory::width::ByteOrder;
 use crate::memory::Memory;
 use crate::os::{Body, Program};
 use crate::world::World;
@@ -284,20 +285,25 @@ impl World {
         Ok(())
     }
 
+    fn byte_order(&self, who: Who) -> ByteOrder {
+        self.machines[who.0 as usize].processes[who.1 as usize].memory.byte_order()
+    }
+
     /// A value of this type as C has it in memory.
     fn as_bytes(&mut self, who: Who, what: &str, of: &Type, size: u64, value: Given) -> Result<Vec<u8>, String> {
+        let order = self.byte_order(who);
         Ok(match (of, value) {
             (Type::One(Scalar::Void), Given::Value(Value::Reference(0))) => vec![],
             (Type::One(Scalar::Void), _) => return Err(format!("{what} is nothing: it is void")),
             (Type::Struct(_), Given::Bytes(b)) if b.len() as u64 == size => b,
             (Type::Struct(_), _) => return Err(format!("{what} is a struct: {size} bytes")),
             (Type::One(Scalar::Pointer), Given::Value(Value::Reference(0))) => vec![0; size as usize],
-            (Type::One(Scalar::Pointer), Given::Value(Value::Whole(at))) => at.to_le_bytes()[..size as usize].to_vec(),
+            (Type::One(Scalar::Pointer), Given::Value(Value::Whole(at))) => order.bytes(at, size as usize),
             (Type::One(Scalar::Pointer), _) => return Err(format!("{what} is an address")),
             (Type::One(s), value) => {
                 let d = s.descriptor();
                 let v = self.fits((who.0, who.1), what, Element::of(d), d, value)?;
-                v.to_le_bytes()[..size as usize].to_vec()
+                order.bytes(v, size as usize)
             }
         })
     }
@@ -331,8 +337,8 @@ impl World {
         }
         let block = self.native_allocates(who, bytes.len().max(16) as u64).map_err(|s| s.0)?;
         for (n, at) in places.iter().enumerate() {
-            let at = (block as u64 + at).to_le_bytes();
-            bytes[list + n * pointer as usize..][..pointer as usize].copy_from_slice(&at[..pointer as usize]);
+            let at = self.byte_order(who).bytes(block + *at as i64, pointer as usize);
+            bytes[list + n * pointer as usize..][..pointer as usize].copy_from_slice(&at);
         }
         if !bytes.is_empty() {
             self.native_stores(who, block as u64, bytes).map_err(|s| s.0)?;
@@ -448,7 +454,7 @@ impl World {
             // Behind GetLastError's and WSAGetLastError's.
             at += 8;
         }
-        self.native_stores(who, at, errno.to_le_bytes().to_vec())?;
+        self.native_stores(who, at, self.byte_order(who).bytes(errno as i64, 4))?;
         Ok(true)
     }
 

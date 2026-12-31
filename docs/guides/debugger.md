@@ -357,6 +357,7 @@ You also control external inputs to the current machine:
 | `power-cycle`, `kill`, `term` | Cut power and restart the machine; end the current thread's process immediately (`kill`), or ask it to terminate (`term`) |
 | `disk-space 2` | Restrict free disk space to two pages |
 | `disk-latency 0.05`, `delay 0.05` | Make every call that [waits for the drive](../reference/emulated/files.md#time-on-the-disk) take 50 milliseconds; or only the system call that the current thread stands before |
+| `disk-bandwidth 1000000` | Limit the drive to [a million bytes per second](../reference/emulated/files.md#time-on-the-disk) |
 | `open-files 64` | Limit each process to [64 open files and sockets](../reference/emulated/files.md#a-limit-on-open-files) |
 | `native-memory report reuse` | Choose how [wrong uses of off-heap memory](native-memory.md) are handled: `stop` or `report`, then `reuse` and `uninitialized` |
 | `disconnect 1`, `reconnect 1` | Drop all traffic to and from machine 1; restore connectivity |

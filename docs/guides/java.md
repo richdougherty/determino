@@ -1,6 +1,6 @@
 # Write tests in Java
 
-Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. `kept`, `attach`, `Replayed`, and `each_split` are in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
+Use the Java library to write tests for Java programs on the emulated machine. It has most features of the Python library. `attach` is in Python only. Your test runs on your own JVM (version 17 or later). The program under test runs from its class files on the emulated machine.
 
 ## Write a test
 
@@ -102,6 +102,23 @@ assertEquals(List.of(), hits.different(), hits.toString());
 
 `world.trace(point, show)` lists the same hits, with the thread, the line, and what `show` returns. `world.run().until(point).when(condition)` stops only where the condition returns true for the thread. [Delay each hit of a point](tests.md#delay-each-hit-of-a-point) explains which point to choose.
 
+## Start a slow program only once
+
+A server can take a minute to start. `World.cached` starts it once and keeps the world in a file for subsequent test runs:
+
+```java
+World world = World.cached("queue", () -> {
+    World made = new World();
+    made.java("target/classes", "Queue").start();
+    made.run().until(Point.outputs("ready")).go().at();
+    return made;
+});
+```
+
+The function runs again when determino, the JDK, the class files, the test's own class, or the name change. Pass anything else it uses, such as an external variable, as a further argument. The files are in your cache directory, or in `DETERMINO_CACHE`; [cached worlds in Python](tests.md#start-once-copy-often) follow the same rules.
+
+A file does not hold your test's code, so add a [played server](played-server.md) or a native library to the world that `World.cached` returns.
+
 ## Get the library
 
 Download `determino.jar` from the [releases page](https://github.com/richdougherty/determino/releases). It contains the native libraries of all systems. Add it to your test's class path.
@@ -134,6 +151,7 @@ The table below maps Python calls to their Java equivalents:
 | `thread.until("Main.run:9")` | `thread.until(Point.line("Main.run", 9))` |
 | `thread.until("store Main.done")` | `thread.until(Point.store("Main.done"))` |
 | `jvm.begin("worker")`, `jvm.begin_all("a", "b")` | `jvm.begin("worker")`, `jvm.beginAll("a", "b")` |
+| `determino.Replayed(world, 7000, "session.json", determino.lines)` | `world.server(7000).replay(Recording.read(Path.of("session.json"), Recording::lines))` |
 | `world.run(hold=[a], until=p)` | `world.run().hold(a).until(p).go()` |
 | `world.run(hold=["disk"])`, also `"network"`, `"time"` | `world.run().holdDisk().go()`, `holdNetwork()`, `holdTime()` |
 | `jvm.static_field("Main.count")` | `jvm.staticField("Main.count")` |
@@ -143,6 +161,7 @@ The table below maps Python calls to their Java equivalents:
 | `server = determino.Server(world, 7000)`, `server.on_data = lambda c, data: c.send(b"OK\n")` | `server = world.server(7000).onData((c, data) -> c.send("OK\n"))` |
 | `c.holding = True`, `c.release()`, `c.log` | `c.hold(true)`, `c.release()`, `c.log()` |
 | `server.each_dropped_reply(outcome, close=True)` | `server.eachDroppedReply(outcome, true, reply -> true)` |
+| `client.socket.each_split(data, outcome)`, with `truncate=True` | `client.eachSplit(data, outcome)`, `client.eachTruncation(data, outcome)` |
 | `c.unread`, then `c.unread = c.unread[4:]` | `c.unread()`, then `c.consume(4)` |
 | `client.on(copy)`, `client.each_exchange([b"a\n", b"b\n"], depth=2)` | `client.on(copy)`, `client.eachExchange(List.of("a\n", "b\n"), 2)`: an `Exchanges` |
 | `p = jvm.scripted_process("backup")`, `f = p.open("/tmp/x", "w")` | `p = jvm.scriptedProcess("backup")`, `f = p.act(Act.open("/tmp/x", "w"))` |
@@ -177,6 +196,7 @@ The table below maps Python calls to their Java equivalents:
 | `world.network_summary()` | `world.networkSummary()`: a `NetworkSummary` |
 | `with world.profile() as p: world.run()` | `Profile p = world.profile(() -> world.run().go())` |
 | `jvm.views("Box.ready")`, `jvm.pending_views()` | `jvm.views("Box.ready")`, `jvm.pendingViews()`: `Views` records |
+| `world.history_profile()` | `world.historyProfile()` |
 | `print(world.timeline())` | `System.out.println(world.timeline())`; `timeline().threads()` has the states of each thread |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()`, `world.races_report()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records, `world.racesReport()` |

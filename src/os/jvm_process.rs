@@ -295,7 +295,7 @@ impl Process {
             has_notices = j.has_notices();
         }
         for (at, value) in stores {
-            self.memory.fill(at, &(value as u32).to_le_bytes());
+            self.memory.fill(at, &self.memory.byte_order().bytes(value, 4));
         }
         // Who tells the program of collections waits there too.
         if has_notices || self.memory.at(LIST, 4) != 0 {
