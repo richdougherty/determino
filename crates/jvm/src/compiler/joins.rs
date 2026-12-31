@@ -7,9 +7,10 @@
 //! the same value. Of a loop with more than 8 blocks C1 keeps nothing.
 
 use crate::compiler::graph::{place_of, Place};
+use crate::compiler::quick::can_throw;
 use crate::guest::Stop;
 use crate::jvm::compiled::next;
-use crate::jvm::{Handler, Ins, Jvm, Thread};
+use crate::jvm::{holds, Handler, Ins, Jvm, Thread};
 use crate::memory::Order;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -76,6 +77,7 @@ struct Joins<'a> {
     /// Of these the value is known, since a store comes before them, or they are left out.
     settled: &'a dyn Fn(usize) -> Option<Settled>,
     values: BTreeMap<What, Value>,
+    constants: BTreeMap<Value, i64>,
     /// What each loads or stores, if that is known.
     places: Vec<Option<Place>>,
     /// What each store has stored.
@@ -91,13 +93,15 @@ pub(super) enum Settled {
     Goes,
 }
 
-/// By load, the earlier one whose value it takes.
+/// By load, the earlier one whose value it takes. Of `unfound`, C1's code goes on with something that isn't known yet, and
+/// that can change anything, where this one leaves; and then to those lines.
 pub(super) fn joins(
     jvm: &Jvm,
     lines: &[Line],
     locals: usize,
     entry: usize,
     handlers: &[Handler],
+    unfound: &BTreeMap<usize, Vec<usize>>,
     settled: &dyn Fn(usize) -> Option<Settled>,
 ) -> Result<BTreeMap<usize, usize>, Stop> {
     if lines.iter().any(|l| matches!(l.ins, Ins::Jsr(_) | Ins::Ret(_))) {
@@ -115,9 +119,16 @@ pub(super) fn joins(
             _ => None,
         });
     }
-    let mut j =
-        Joins { lines, settled, values: BTreeMap::new(), places, stored: BTreeMap::new(), joined: BTreeMap::new() };
-    let blocks = Blocks::of(jvm, lines, entry, handlers);
+    let mut j = Joins {
+        lines,
+        settled,
+        values: BTreeMap::new(),
+        constants: BTreeMap::new(),
+        places,
+        stored: BTreeMap::new(),
+        joined: BTreeMap::new(),
+    };
+    let blocks = Blocks::of(jvm, lines, entry, handlers, unfound);
     let mut begins: BTreeMap<usize, State> = BTreeMap::new();
     let first =
         State { locals: (0..locals).map(|l| j.value(What::Meets(entry, true, l))).collect(), ..State::default() };
@@ -137,15 +148,27 @@ pub(super) fn joins(
         let mut s = begins[&b].clone();
         let end = blocks.end(b, lines.len());
         let mut stands = Stands::default();
+        let mut is_taken = None;
         let mut set = BTreeSet::new();
         for (at, line) in lines.iter().enumerate().take(end).skip(b) {
             if let Ins::SetLocal(l) | Ins::SetLocalWide(l) | Ins::Inc(l, _) = line.ins {
                 set.extend([l as usize, l as usize + matches!(line.ins, Ins::SetLocalWide(_)) as usize]);
             }
+            is_taken = j.is_taken(&s, line.ins);
             j.after(jvm, at, &mut s, &mut stands);
+            if unfound.contains_key(&at) {
+                s.slots.clear();
+                s.loads.clear();
+                stands.all = true;
+            }
         }
-        // An exception leaves the block anywhere, with what was there when it began and nothing in it stands against.
-        for h in handlers.iter().filter(|h| h.from as usize <= b && b < h.to as usize) {
+        // An exception leaves the block anywhere, with what was there when it began and nothing in it stands against. No
+        // block begins with a `try`: a handler doesn't know what was loaded straight ahead of one.
+        let throws = |h: &&Handler| {
+            let covered = b.max(h.from as usize)..end.min(h.to as usize);
+            lines.get(covered).is_some_and(|of| of.iter().any(|l| can_throw(l.ins)))
+        };
+        for h in handlers.iter().filter(throws) {
             let mut out = begins[&b].clone();
             stands.against(&mut out);
             out.slots = vec![];
@@ -157,7 +180,8 @@ pub(super) fn joins(
                 is_last = false;
             }
         }
-        for to in blocks.after[&b].clone() {
+        let goes = |to: &usize| is_taken.is_none_or(|is| (*to == end) != is || blocks.after[&b] == [end, end]);
+        for to in blocks.after[&b].iter().copied().filter(goes) {
             if j.meets(&mut begins, &blocks, to, s.clone()) {
                 waiting.push_back(to);
                 is_last = false;
@@ -187,16 +211,23 @@ struct Blocks {
 }
 
 impl Blocks {
-    fn of(jvm: &Jvm, lines: &[Line], entry: usize, handlers: &[Handler]) -> Self {
+    fn of(
+        jvm: &Jvm,
+        lines: &[Line],
+        entry: usize,
+        handlers: &[Handler],
+        unfound: &BTreeMap<usize, Vec<usize>>,
+    ) -> Self {
         let goes = |at: usize| -> Vec<usize> {
             match lines[at].ins {
+                _ if unfound.contains_key(&at) => unfound[&at].clone(),
                 // If the check fails, code goes on that takes nothing from here.
                 Ins::Unless(..) => vec![at + 1],
                 ins => next(jvm, ins, at as u32).into_iter().map(|t| t as usize).filter(|t| *t < lines.len()).collect(),
             }
         };
         let mut first: BTreeSet<usize> = [0, entry].into();
-        first.extend(handlers.iter().flat_map(|h| [h.from as usize, h.to as usize, h.at as usize]));
+        first.extend(handlers.iter().map(|h| h.at as usize));
         for at in 0..lines.len() {
             let to = goes(at);
             if to != [at + 1] {
@@ -244,6 +275,19 @@ impl Joins<'_> {
     fn value(&mut self, of: What) -> Value {
         let next = self.values.len() as Value;
         *self.values.entry(of).or_insert(next)
+    }
+
+    /// Whether the branch goes elsewhere, if that is known: C1 has no branch by a constant.
+    fn is_taken(&self, s: &State, ins: Ins) -> Option<bool> {
+        let constant = |under: usize| {
+            let v = s.slots[s.slots.len().checked_sub(under + 1)?];
+            self.constants.get(&v).copied()
+        };
+        match ins {
+            Ins::If(how, _) => Some(holds(how, constant(0)?, 0)),
+            Ins::IfTwo(how, _) => Some(holds(how, constant(1)?, constant(0)?)),
+            _ => None,
+        }
     }
 
     /// One more way comes to the block. Whether less is known there now.
@@ -297,7 +341,11 @@ impl Joins<'_> {
             };
         }
         match ins {
-            Ins::Const(v) => s.slots.push(self.value(What::Const(v))),
+            Ins::Const(c) => {
+                let v = self.value(What::Const(c));
+                self.constants.insert(v, c);
+                s.slots.push(v);
+            }
             Ins::ConstWide(v) => {
                 s.slots.push(self.value(What::Const(v)));
                 s.slots.push(by!());
@@ -363,6 +411,7 @@ impl Joins<'_> {
                 s.slots.push(by!());
             }
             Ins::StoreFence(_) | Ins::Goto(_) | Ins::Return => {}
+            Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide | Ins::Throw => s.slots.clear(),
             Ins::If(..) | Ins::Switch(_) => drops!(1),
             Ins::IfTwo(..) => drops!(2),
             Ins::Unless(check, _) => drops!(check.takes()),

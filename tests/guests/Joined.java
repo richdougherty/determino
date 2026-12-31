@@ -114,6 +114,65 @@ public class Joined {
         public static void main(String[] args) throws Exception { new Handler().run(new Handler()); }
     }
 
+    /** The same, but with a branch between the load and the `try`. */
+    static final class HandlerLater extends Stores {
+        int b() {
+            int i = x, j = y;
+            if (j < 2) { kept = 4; }
+            try {
+                return NONE[j];
+            } catch (NullPointerException e) {
+                return 10 * j + x + 100 * i;
+            }
+        }
+        static int kept;
+        static int[] NONE;
+        public static void main(String[] args) throws Exception { new HandlerLater().run(new HandlerLater()); }
+    }
+
+    static int[] some = new int[2];
+    static int more;
+
+    /** Methods with a `try`: their handlers go on, return, or throw again. */
+    static void goesOn(int j) { try { some[j] = 1; } catch (ArrayIndexOutOfBoundsException e) { more = 1; } }
+    static int returns(int j) { try { return some[j]; } catch (ArrayIndexOutOfBoundsException e) { return -1; } }
+    static void throwsAgain(int j) { try { some[j] = 1; } finally { more = 2; } }
+
+    static final class ByTry extends Stores {
+        int b() {
+            int i = x, j = y;
+            throwsAgain(j);
+            int k = x;
+            if (returns(j) < 0) { more = 3; }
+            return 10 * j + (k & x) + 100 * i;
+        }
+        public static void main(String[] args) throws Exception { new ByTry().run(new ByTry()); }
+    }
+
+    static final class AfterTry extends Stores {
+        int b() { int i = x, j = y; goesOn(j); return 10 * j + x + 100 * i; }
+        public static void main(String[] args) throws Exception { new AfterTry().run(new AfterTry()); }
+    }
+
+    static final class AfterTryLater extends Stores {
+        int b() { int i = x, j = y; if (j < 2) { more = 4; } goesOn(j); return 10 * j + x + 100 * i; }
+        public static void main(String[] args) throws Exception { new AfterTryLater().run(new AfterTryLater()); }
+    }
+
+    /** What methods with a `try` give, also when something is thrown in them. */
+    static final class Catches {
+        static int twice(int j) { int n = returns(j); try { goesOn(j); throwsAgain(j); return n + 10; } catch (RuntimeException e) { return n - 10; } }
+        static String all(int j) {
+            StringBuilder s = new StringBuilder();
+            s.append(5 + returns(j)).append(' ').append(100 * twice(j) + returns(j));
+            try { throwsAgain(j); s.append(" none"); } catch (RuntimeException e) { s.append(' ').append(e.getMessage()).append(' ').append(e.getStackTrace()[1]); }
+            return s.append(' ').append(more).toString();
+        }
+        public static void main(String[] args) {
+            for (int n = 0; n < 2; n++) { for (int j = 0; j < 4; j++) { System.out.println(all(j)); } more = 0; some = new int[2]; }
+        }
+    }
+
     /** What stands between two loads: a volatile load, a store of the same field, a monitor, a call. */
     static final class Volatile extends Stores {
         int a() { x = 1; v = 1; return 0; }

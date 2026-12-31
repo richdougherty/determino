@@ -409,6 +409,45 @@ public final class EmulatedThread {
     }
 
     /**
+     * At the start of a method: a new thread makes this call, and this one returns from it at once, as if the call were done. So a
+     * message can arrive late while its sender goes on:
+     *
+     * <pre>{@code
+     * EmulatedThread late = world.runTo(Point.method("Mailbox.offer")).detachCall(true);
+     * world.run().hold(late).go();
+     * }</pre>
+     *
+     * <p>The new thread is a daemon thread of the JVM, named {@code detached call}. If the call throws an exception, that is the new
+     * thread's, and nobody catches it. A constructor cannot be detached.
+     *
+     * @param value what this thread's call returns, as for {@link #forceReturn(Object)}
+     * @return the new thread, which stands before the call
+     */
+    public EmulatedThread detachCall(Object value) {
+        // What can't be done is found out in a copy, before anything has changed.
+        try (World copy = world.copy()) {
+            new EmulatedThread(copy, number).repeatCall();
+        }
+        try (World copy = world.copy()) {
+            new EmulatedThread(copy, number).forceReturn(value);
+        }
+        List<String> it = world.ask("evaluate here", number, "new java.lang.Thread(\"detached call\")");
+        world.ask("evaluate here", number, "it.setDaemon(true)", it.get(0), it.get(1));
+        List<EmulatedThread> before = world.threads();
+        world.ask("evaluate here", number, "it.start()", it.get(0), it.get(1));
+        EmulatedThread other = world.threads().stream().filter(t -> !before.contains(t)).findFirst().orElseThrow();
+        other.until(Point.method("Thread.run"));
+        world.ask("give call", number, other.number);
+        forceReturn(value);
+        return other;
+    }
+
+    /** The same for a method without a result, or with 0, false or null as its result. */
+    public EmulatedThread detachCall() {
+        return detachCall(null);
+    }
+
+    /**
      * Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a
      * debugger does: at the start of a method, the method throws it and does nothing. At the start of a {@code synchronized} method,
      * the thread takes the lock first.

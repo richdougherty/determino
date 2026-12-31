@@ -638,14 +638,25 @@ impl Jvm {
                 vec![Local(0), self.get(MEMBER, "clazz", MIRROR), StaticBase, ReturnValue]
             }
             (NATIVES, "setCallSiteTargetNormal") => {
-                vec![Local(0), Local(1), self.put(SITE, "target", &format!("L{HANDLE};")), Return]
+                let put = self.put(SITE, "target", &format!("L{HANDLE};"));
+                self.sets_target(&[Local(0), Local(1), put])
             }
             (NATIVES, "setCallSiteTargetVolatile") => {
-                vec![Local(0), Local(1), self.put(SITE, "target", &format!("L{HANDLE};")), Fence, Return]
+                let put = self.put(SITE, "target", &format!("L{HANDLE};"));
+                self.sets_target(&[Local(0), Local(1), put, Fence])
             }
             (LOADER, method) => return self.loader_native(method),
             _ => return None,
         })
+    }
+
+    /// Compiled code that took the old target for a constant is thrown away, and it is waited for each thread that is in it.
+    fn sets_target(&mut self, stores: &[Ins]) -> Vec<Ins> {
+        let mut code = Code::new(stores);
+        code.add(&[Local(0), Outdates, If(self::If::Eq, label(1)), Fence, Const(0), SetLocal(2)]).mark(0);
+        code.add(&[Local(2), ThreadAfter, SetLocal(2), Local(2), If(self::If::Eq, label(1))]);
+        code.add(&[CurrentCarrier, Local(2), IfTwo(self::If::Eq, label(0))]);
+        code.add(&[Local(2), Local(0), Const(0), LookInside, Pop(1), Goto(label(0))]).mark(1).add(&[Return]).end()
     }
 
     /// Its bytes read, or the error of this JVM if they are no class file.

@@ -8,6 +8,8 @@ unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 inside="--add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.vm.annotation=ALL-UNNAMED --add-exports java.base/jdk.internal.vm=ALL-UNNAMED --add-modules jdk.incubator.vector"
 javac $inside --add-exports java.base/sun.net.dns=ALL-UNNAMED -g:lines -d classes ./*.java near/*.java far/*.java
 javac --enable-preview --release 21 -g:lines -d classes preview/*.java
+# Two have a call site of their own where the compiler puts one for a lambda.
+LC_ALL=C sed -i 's,java/lang/invoke/LambdaMetafactory,Calling$SitesByReplacedMetafactory,' 'classes/Calling$WaitsByDynamicSite.class' 'classes/Calling$WaitsForDynamicTarget.class'
 mkdir -p classes/META-INF/services
 echo 'Loads$Runs' > classes/META-INF/services/java.lang.Runnable
 echo 'A file beside the classes.' > classes/loads.txt

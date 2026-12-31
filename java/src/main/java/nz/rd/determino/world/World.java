@@ -9,6 +9,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -214,6 +215,63 @@ public final class World implements AutoCloseable {
                     LoggedAccess.value(words.get(i + 7)), Boolean.parseBoolean(words.get(i + 8))));
         }
         return all;
+    }
+
+    /**
+     * Returns when each thread ran since the history began, and what state it was in otherwise. Printed, it is a chart with one line
+     * for each thread. The world needs a history ({@link #recordHistory} before the first run), which is replayed; the world stays as
+     * it is. In a long history, the time at which another thread changed a state is rounded, by at most 1/5000 of its steps.
+     */
+    public Timeline timeline() {
+        return timeline(100);
+    }
+
+    /** The same, with a chart of this width in characters. */
+    public Timeline timeline(int width) {
+        requireHistory();
+        List<String> words = ask("timeline", Math.max(width, 1));
+        Map<String, Timeline.ThreadTimeline> threads = new LinkedHashMap<>();
+        for (int i = 1; i + 4 < words.size(); i += 5) {
+            Optional<String> name = Optional.of(words.get(i + 1)).filter(n -> !n.isEmpty());
+            threads.computeIfAbsent(words.get(i), who ->
+                    new Timeline.ThreadTimeline(new EmulatedThread(this, who), name, new ArrayList<>())).spans().add(
+                    new Timeline.Span(Long.parseLong(words.get(i + 2)), Long.parseLong(words.get(i + 3)), words.get(i + 4)));
+        }
+        return new Timeline(List.copyOf(threads.values()), words.get(0));
+    }
+
+    /**
+     * Returns the races and the updates that can be lost ({@link #races}, {@link #lostUpdates}) as text: one line for each field and
+     * pair of places, with how often, the most frequent last; objects of one class count as one field. Threads that ended with an
+     * exception are named at the end, as a program that stopped early has few races to show. For a first look at a large program.
+     */
+    public String racesReport() {
+        Function<Race.Access, String> place = a -> " at " + a.location().split(" from ")[0];
+        Map<String, Long> counted = new LinkedHashMap<>();
+        for (Race race : races()) {
+            Race.Access first = race.first(), second = race.second();
+            counted.merge(fieldOf(race.name()) + ": " + first.op().name().toLowerCase(Locale.ROOT) + place.apply(first) + " | "
+                    + second.op().name().toLowerCase(Locale.ROOT) + place.apply(second), race.times(), Long::sum);
+        }
+        Set<String> updates = new LinkedHashSet<>();
+        for (LostUpdate u : lostUpdates()) {
+            updates.add(fieldOf(u.name()) + ": load" + place.apply(u.load()) + ", store" + place.apply(u.store())
+                    + ", another's store" + place.apply(u.other()));
+        }
+        List<String> lines = new ArrayList<>();
+        counted.entrySet().stream().sorted(Map.Entry.comparingByValue())
+                .forEach(e -> lines.add(String.format("%6d  %s", e.getValue(), e.getKey())));
+        lines.add(counted.size() + (counted.size() == 1 ? " kind" : " kinds") + " of data race");
+        updates.forEach(u -> lines.add("        " + u));
+        lines.add(updates.size() + (updates.size() == 1 ? " update" : " updates") + " that can be lost");
+        machines().stream().flatMap(m -> m.console().lines()).filter(l -> l.startsWith("Exception in thread "))
+                .forEach(l -> lines.add("uncaught exception, so the report may be incomplete: " + l));
+        return String.join("\n", lines);
+    }
+
+    /** {@code Till@179784.balance} and {@code Till@179800.balance} are both {@code Till.balance}. */
+    private static String fieldOf(String name) {
+        return name.replaceFirst("@[^.]*(?=\\.)", "");
     }
 
     /**
@@ -431,6 +489,39 @@ public final class World implements AutoCloseable {
      */
     public String state(String path, int depth) {
         return ask("state", path, depth).get(0);
+    }
+
+    /**
+     * Returns the monitors ({@code synchronized}) that a thread owns, is blocked entering, or waits on. For locks of
+     * {@code java.util.concurrent}, see {@link #threadStates}.
+     */
+    public List<MonitorState> monitors() {
+        List<String> words = ask("monitors");
+        Function<String, List<EmulatedThread>> threads =
+                ids -> ids.isEmpty() ? List.of() : Stream.of(ids.split(",")).map(t -> new EmulatedThread(this, t)).toList();
+        List<MonitorState> all = new ArrayList<>();
+        for (int i = 0; i + 6 < words.size(); i += 7) {
+            all.add(new MonitorState(
+                    new EmulatedProcess(this, words.get(i)),
+                    words.get(i + 1),
+                    threads.apply(words.get(i + 2)).stream().findFirst(),
+                    Optional.of(words.get(i + 3)).filter(v -> !v.isEmpty()),
+                    Integer.parseInt(words.get(i + 4)),
+                    threads.apply(words.get(i + 5)),
+                    threads.apply(words.get(i + 6))));
+        }
+        return all;
+    }
+
+    /**
+     * Injects a datagram that no program sent, with any sender address (a spoofed datagram). It arrives by a network step, like any
+     * other. Injecting the data and addresses of an earlier datagram resends it, at any later time.
+     *
+     * @param sender an IPv4 address and a port, such as {@code "10.0.0.2:5000"}; it need not exist
+     * @param receiver the address and port of a machine or a group (multicast)
+     */
+    public void injectDatagram(byte[] data, String sender, String receiver) {
+        ask("datagram", sender, receiver, new String(data, java.nio.charset.StandardCharsets.ISO_8859_1));
     }
 
     /**
@@ -677,7 +768,7 @@ public final class World implements AutoCloseable {
             FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", copy, outcome);
             runs.add(new AlteredHit<>(number, name, location, came.outcome(), came.error()));
         });
-        return new AlteredHits<>(baseline, List.copyOf(runs), hits.cut(), hits.unreached());
+        return new AlteredHits<>("one hit altered", baseline, List.copyOf(runs), hits.cut(), hits.unreached());
     }
 
     /**
@@ -694,24 +785,83 @@ public final class World implements AutoCloseable {
 
     /** The same, only for the waits whose innermost method outside the JDK is in this package or class, and at most so many. */
     public <O> AlteredHits<O> eachSpuriousWakeup(Function<? super World, ? extends O> outcome, String packageName, int most) {
-        Predicate<Call> in = c -> c.className().equals(packageName) || c.className().startsWith(packageName + ".");
-        return spuriousWakeups(outcome, in, " in " + packageName, most);
+        return spuriousWakeups(outcome, isIn(packageName), " in " + packageName, most);
     }
 
     private <O> AlteredHits<O> spuriousWakeups(
             Function<? super World, ? extends O> outcome, Predicate<Call> in, String where, int most) {
+        String none = "no thread waited" + where + " in Object.wait or LockSupport.park";
+        Function<EmulatedThread, Optional<Call>> waits = t -> waitsFor(t).filter(in);
+        return eachCall("one spurious wake-up", Point.blocks(), waits, EmulatedThread::spuriousWakeup, outcome, most, none);
+    }
+
+    /**
+     * Runs a copy of this world once for each time the program reads the wall clock. In that run somebody sets the clock forward or
+     * back just before; then {@code outcome} finishes the run. A lease, a token's end, a cache's entry or an id made of the time
+     * must bear that.
+     *
+     * <p>The clock keeps the change, as after a correction by hand or by NTP. {@code System.nanoTime}, timeouts and
+     * {@code Thread.sleep} don't go by this clock. Reads by the JDK or the JVM for itself are left out.
+     *
+     * @param by a negative one sets the clock back
+     * @param outcome as for {@link #eachFailedSyscall(Function, String)}. Leave out what shows the time.
+     */
+    public <O> AlteredHits<O> eachClockShift(Duration by, Function<? super World, ? extends O> outcome) {
+        return clockShifts(by, outcome, c -> true, "", 100);
+    }
+
+    /** The same, only for the reads whose innermost method outside the JDK is in this package or class, and at most so many. */
+    public <O> AlteredHits<O> eachClockShift(
+            Duration by, Function<? super World, ? extends O> outcome, String packageName, int most) {
+        return clockShifts(by, outcome, isIn(packageName), " in " + packageName, most);
+    }
+
+    private <O> AlteredHits<O> clockShifts(
+            Duration by, Function<? super World, ? extends O> outcome, Predicate<Call> in, String where, int most) {
+        if (by.isZero()) {
+            throw new IllegalArgumentException("the clock has to be shifted by more or less than 0");
+        }
+        String change = "the wall clock shifted by " + by + " at one read each";
+        Function<EmulatedThread, Optional<Call>> reads = t -> readsTheClockFor(t).filter(in);
+        String none = "no thread read the wall clock" + where;
+        return eachCall(change, Point.text("clock(real)"), reads, t -> t.machine().shiftClock(by), outcome, most, none);
+    }
+
+    /** A run for each hit of a point where a thread has such a call, which is then where it is said to stand. */
+    private <O> AlteredHits<O> eachCall(String what, Point point, Function<EmulatedThread, Optional<Call>> of,
+            Consumer<EmulatedThread> change, Function<? super World, ? extends O> outcome, int most, String none) {
         O baseline = onACopy(outcome);
         List<AlteredHit<O>> runs = new ArrayList<>();
-        Predicate<EmulatedThread> waits = t -> waitsFor(t).filter(in).isPresent();
-        Hits hits = eachHit(Point.blocks(), waits, most, (copy, thread, number, location) -> {
+        Hits hits = eachHit(point, t -> of.apply(t).isPresent(), most, (copy, thread, number, location) -> {
             Optional<String> name = thread.name();
-            String at = waitsFor(thread).map(Call::toString).orElse(location);
-            thread.spuriousWakeup();
+            String at = of.apply(thread).map(Call::toString).orElse(location);
+            change.accept(thread);
             FaultRun<O> came = FaultSweeps.run(Optional.empty(), "", copy, outcome);
             runs.add(new AlteredHit<>(number, name, at, came.outcome(), came.error()));
         });
-        Optional<String> none = Optional.of("no thread waited" + where + " in Object.wait or LockSupport.park");
-        return new AlteredHits<>(baseline, List.copyOf(runs), hits.cut(), none.filter(n -> runs.isEmpty()));
+        Optional<String> unreached = runs.isEmpty() ? Optional.of(none) : Optional.empty();
+        return new AlteredHits<>(what, baseline, List.copyOf(runs), hits.cut(), unreached);
+    }
+
+    private static Predicate<Call> isIn(String packageName) {
+        return c -> c.className().equals(packageName) || c.className().startsWith(packageName + ".");
+    }
+
+    /**
+     * The innermost call outside the JDK of a thread that reads the wall clock for it. Not if a class of the JDK's is only being
+     * initialized: {@code java.time.Clock} reads the clock for itself then.
+     */
+    private static Optional<Call> readsTheClockFor(EmulatedThread thread) {
+        List<Call> calls = thread.calls();
+        // On macOS the JVM reads this clock for a wait with a timeout as well.
+        if (calls.isEmpty() || !Set.of("java.lang.System.currentTimeMillis", "jdk.internal.misc.VM.getNanoTimeAdjustment")
+                .contains(calls.get(0).className() + "." + calls.get(0).method())) {
+            return Optional.empty();
+        }
+        Predicate<Call> isOwn = c -> !c.className().isEmpty() && !isOfTheJdk(c.className());
+        Optional<Call> first = calls.stream()
+                .filter(c -> isOwn.test(c) || c.toString().startsWith("initialization of ")).findFirst();
+        return first.filter(isOwn);
     }
 
     /** The innermost call outside the JDK of a thread in a wait that can end for no reason. In JDK 17 the native method is wait. */
@@ -722,7 +872,7 @@ public final class World implements AutoCloseable {
         }
         String in = calls.get(0).className() + "." + calls.get(0).method();
         boolean canEnd = Set.of("java.lang.Object.wait0", "java.lang.Object.wait", "jdk.internal.misc.Unsafe.park").contains(in);
-        return calls.stream().filter(c -> canEnd && !isOfTheJdk(c.className())).findFirst();
+        return calls.stream().filter(c -> canEnd && !c.className().isEmpty() && !isOfTheJdk(c.className())).findFirst();
     }
 
     /**
@@ -816,6 +966,25 @@ public final class World implements AutoCloseable {
         }
         return FaultSweeps.each(this, outcome, "short " + count, only, n -> "cut " + n[0] + " of " + n[1]
                 + " reads and writes short, one per run, to " + count + (count == 1 ? " byte" : " bytes"));
+    }
+
+    /**
+     * Connects to a server that listens on this port of the world's only machine, with the test as the client. Time stands still
+     * meanwhile. Run the world until the server listens first.
+     *
+     * @throws KernelException if nobody takes the connection; it says which ports are open
+     */
+    public Client connectClient(int port) {
+        List<Machine> machines = machines();
+        if (machines.size() != 1) {
+            throw new IllegalArgumentException("the world has " + machines.size() + " machines; pass the one with the server");
+        }
+        return connectClient(port, machines.get(0));
+    }
+
+    /** The same for a server on this machine. */
+    public Client connectClient(int port, Machine machine) {
+        return Client.connect(this, machine, port);
     }
 
     /**

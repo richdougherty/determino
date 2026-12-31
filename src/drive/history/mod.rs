@@ -14,6 +14,8 @@ pub mod file;
 
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
+use crate::drive::run::Turns;
+use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
 use crate::drive::{Ended, Link, LoggedAccess, Point, Run, StepScope, Tells, Told};
 use crate::guest::Stop;
@@ -98,6 +100,27 @@ impl Did {
             Does::Unknown => self.again(world, n)?,
         }
         Ok(())
+    }
+}
+
+impl Did {
+    /// All of it, and tells of each turn that a thread has, and in between after `each` steps.
+    fn by_turns(&self, world: &mut World, each: u64, mut tells: impl FnMut(&World, Who, u64)) -> Result<(), Stop> {
+        match &self.does {
+            Does::Run(run) => {
+                world.is_told_until(Some(self.told));
+                let done =
+                    world.run_by_turns(&Run { most: self.steps, ..run.clone() }, Turns { tells: &mut tells, each });
+                world.is_told_until(None);
+                done.map(|_| ())
+            }
+            Does::Steps(all) => (1..).zip(all).try_for_each(|(n, s)| {
+                world.must_step(*s)?;
+                s.thread().into_iter().for_each(|who| tells(world, who, n));
+                Ok(())
+            }),
+            Does::Unknown => self.again(world, self.steps),
+        }
     }
 }
 
@@ -641,6 +664,25 @@ impl History {
             steps += did.steps;
         }
         Ok(())
+    }
+
+    /// When each thread ran and what it waited for, from where the history began to its end, in the order in which they
+    /// came to be. A state that another thread's steps change has its end at most a 5,000th of the history too late, or 20 steps. The history stays where it is.
+    pub fn timeline(&self) -> Result<Vec<Lane>, Stop> {
+        if self.now.is_live() {
+            return Err(Stop(LIVE.into()));
+        }
+        let (mut world, mut lanes, mut steps) = (self.world_at((0, 0))?, Lanes::default(), 0);
+        // Fine enough for a picture, and few enough for a run of any length.
+        let each = (self.done.iter().map(|d| d.steps).sum::<u64>() / 5_000).max(20);
+        for (i, did) in (1..).zip(&self.done) {
+            match (&did.does, self.kept.get(&i)) {
+                (Does::Unknown, Some(after)) => world = after.clone(),
+                _ => did.by_turns(&mut world, each, |world, who, n| lanes.turn(world, who, steps + n))?,
+            }
+            steps += did.steps;
+        }
+        Ok(lanes.all())
     }
 
     /// Back to before the last thing that was done: a run, a change, or some steps on end. False: there is none.

@@ -438,6 +438,9 @@ pub enum Ins {
     },
     /// The same, of a Thread, a session that is being closed, and an error or null: see [`Request::LookInside`](crate::guest::Request::LookInside).
     LookInside,
+    /// Of a call site whose target was set: compiled code that took the old one for a constant is thrown away. Whether
+    /// there was any.
+    Outdates,
     /// The Thread that began after this one, or the first after null. Null after the last.
     ThreadAfter,
     /// Of a walker: null, or a continuation and its frames' object; a scope; how many frames to leave out; and whether

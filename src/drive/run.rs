@@ -20,6 +20,13 @@ use std::collections::{BTreeMap, HashMap};
 /// Whoever is told where a run comes past: the world as it is there, which thread, which point, and after how many steps.
 pub type Tells<'t> = &'t mut dyn FnMut(&World, Who, usize, u64);
 
+/// Whoever is told of each turn that a thread has had: the world after it, which thread, and after how many steps.
+pub(super) struct Turns<'t> {
+    pub tells: &'t mut dyn FnMut(&World, Who, u64),
+    /// Of a longer turn it is told about each time that the thread has done so many steps.
+    pub each: u64,
+}
+
 /// How a run ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ended {
@@ -190,6 +197,14 @@ impl World {
         self.runs(run, None, Some(tells))
     }
 
+    /// The same run, told of a turn at a time.
+    pub(super) fn run_by_turns(&mut self, run: &Run, turns: Turns) -> Result<(Ended, u64), Stop> {
+        let mut runner = Runner::new(self, run, None, None);
+        runner.turns = Some(turns);
+        let ended = runner.goes(self)?;
+        Ok((ended, runner.n))
+    }
+
     fn runs(&mut self, run: &Run, profile: Option<&mut Profile>, tells: Option<Tells>) -> Result<(Ended, u64), Stop> {
         let mut runner = Runner::new(self, run, profile, tells);
         let ended = runner.goes(self)?;
@@ -322,6 +337,7 @@ struct Runner<'r, 't, 'p> {
     run: &'r Run,
     watch: Watch<'r, 't>,
     profile: Option<&'p mut Profile>,
+    turns: Option<Turns<'t>>,
     /// What many steps may be done in one go for: those that are the thread's own, and loads and stores.
     own: bool,
     memory: bool,
@@ -384,6 +400,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             run,
             watch: Watch::new(world, run, tells),
             profile,
+            turns: None,
             own,
             memory,
             is_in_none: Free::default(),
@@ -522,6 +539,9 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         let ended = self.turn_of(world, who, turn, served);
         if self.n > before {
             *self.took.entry(who).or_default() += self.n - before;
+            if let Some(turns) = &mut self.turns {
+                (turns.tells)(world, who, self.n);
+            }
             let woken = world.machines[who.0 as usize].scripted(who.1).is_some_and(|t| t.woken.is_some());
             if woken && matches!(ended, Ok(None)) {
                 return Ok(Some(Ended::Scripted(who)));
@@ -561,6 +581,9 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                     (self.n, done) = (self.n + went, done + went);
                     if let Some(p) = &mut self.profile {
                         p.passes(went, seen);
+                    }
+                    if let Some(turns) = &mut self.turns {
+                        (turns.tells)(world, who, self.n);
                     }
                     let defined = self.watch.defined(world, who);
                     if let Some(ended) = self.watch.ends(world, who, defined, self.n) {
@@ -633,7 +656,8 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         };
         let looks = self.profile.as_ref().map_or(u64::MAX, |p| p.most());
         let odd = self.chaos.as_ref().map_or(u64::MAX, |c| c.odd.saturating_sub(self.n));
-        let most = turn.min(run.most - self.n).min(looks).min(odd);
+        let each = self.turns.as_ref().map_or(u64::MAX, |t| t.each);
+        let most = turn.min(run.most - self.n).min(looks).min(odd).min(each);
         let (memory, defines) = (self.memory, self.watch.defines);
         world.stretch(who, Stretch { most, memory, room: ROOM, defines, through: &mut through, notes: None })
     }

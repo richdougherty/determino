@@ -283,8 +283,19 @@ impl Thread {
 
     /// Whether another thread that closes a session can look at it now. In compiled code that touches such memory it comes
     /// to a call or a poll first: between the check of the session and the access that follows it can't be stopped.
+    /// So does a thread in code that was thrown away as a call site's target was set: then it goes on in the interpreter.
     pub fn can_be_looked_at(&self, jvm: &Jvm) -> bool {
-        let Some(f) = self.frames.last().filter(|f| self.first.is_none() && jvm.is_scoped_code(f.method)) else {
+        // A call of a method that has to do with no memory is followed by no such place.
+        let is_followed = |f: &Frame| {
+            let code = &jvm.methods[f.method as usize].code;
+            code[f.at as usize..].iter().take(5).any(|i| matches!(i, Ins::Unless(Check::Kept, _)))
+        };
+        let below = self.frames.len().saturating_sub(1);
+        if self.frames[..below].iter().any(|f| jvm.is_outdated(f.method) && !is_followed(f)) {
+            return false;
+        }
+        let is_one = |f: &&Frame| self.first.is_none() && (jvm.is_scoped_code(f.method) || jvm.is_outdated(f.method));
+        let Some(f) = self.frames.last().filter(is_one) else {
             return true;
         };
         let code = &jvm.methods[f.method as usize].code;
@@ -295,6 +306,7 @@ impl Thread {
             }
             Ins::Return | Ins::ReturnValue | Ins::ReturnWide | Ins::Enter => true,
             // It was just called, or what it called has just returned.
+            _ if jvm.is_outdated(f.method) => jvm.taken_in_at(f.method, f.at).is_some() && is_followed(f),
             _ => f.at == 0 || jvm.taken_in_at(f.method, f.at).is_some(),
         }
     }

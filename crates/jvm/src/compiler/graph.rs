@@ -7,7 +7,7 @@
 use crate::compiler::anywhere::{HEAP, NATIVE};
 use crate::compiler::directly::Base;
 use crate::compiler::flow::{Tree, B};
-use crate::compiler::handles::{ahead, is_for_compilers};
+use crate::compiler::handles::{ahead, is_for_compilers, is_target};
 use crate::compiler::j9;
 use crate::compiler::leaf::is_leaf;
 use crate::compiler::rewrite::User;
@@ -320,6 +320,8 @@ pub(crate) struct Graph<'m> {
     /// Of each branch the way that it is never thought to go, and of each index whether what throws for a wrong one is
     /// compiled as well. That is chosen once for all copies of an instruction, as C2 goes by what it knows of the bytecode.
     nevers: BTreeMap<(usize, u32), usize>,
+    /// The call sites whose target it takes for a constant.
+    pub(super) sites: BTreeSet<i64>,
     throws: BTreeMap<(usize, u32), bool>,
     /// Each new object, and the object of each access, lock and end of a constructor, in the order in which they were read.
     pub objects: Vec<N>,
@@ -461,6 +463,7 @@ impl<'m> Graph<'m> {
                 vectors: BTreeSet::new(),
                 alone: BTreeSet::new(),
                 nevers: BTreeMap::new(),
+                sites: BTreeSet::new(),
                 throws: BTreeMap::new(),
                 objects: vec![],
                 stay: stay.clone(),
@@ -1094,7 +1097,12 @@ impl<'m> Graph<'m> {
                     let of = last!(matches!(ins, Ins::GetField(..)) as usize);
                     if let Some(object) = of.first().and_then(|o| self.number(*o)).filter(|o| *o != 0) {
                         let s = self.slice(jvm, at, ins, 0)?;
-                        if let Some(v) = self.constant_field(jvm, s, e, object) {
+                        let is_target = matches!(s.place, Place::Field(k, at) if is_target(jvm, k, at));
+                        let known = match is_target {
+                            true => self.target_of(jvm, object),
+                            false => self.constant_field(jvm, s, e, object),
+                        };
+                        if let Some(v) = known {
                             depth -= 1;
                             push_of!(e.wide() > 0, self.constant(v));
                             continue;
@@ -1171,12 +1179,7 @@ impl<'m> Graph<'m> {
                     depth -= 1;
                     self.lets_go(b, of[0], at);
                 }
-                Ins::New(c) if self.stay.contains_key(&self.objects.len()) => {
-                    let n = self.node(Op::Own(c), vec![], b, at);
-                    self.objects.push(n);
-                    push!(n);
-                }
-                Ins::New(_) => b = self.ends_in_call(b, ins, vec![], 1, false, at, &mut depth),
+                Ins::New(c) => b = self.makes(b, c, at, &mut depth),
                 Ins::NewArray(_) => {
                     let of = last!(1);
                     b = self.check(b, Check::NotNegative, of.clone(), at, depth);
@@ -1200,7 +1203,7 @@ impl<'m> Graph<'m> {
                     let mut of = last!(given);
                     // What a method handle calls, if the compiler knows the handle.
                     let (mut ins, mut m) = (ins, m);
-                    if let Some(to) = self.behind(jvm, ins, &of) {
+                    while let Some(to) = self.behind(jvm, ins, &of) {
                         (ins, m, of) = to;
                     }
                     if !matches!(ins, Ins::Call(_) | Ins::Linked(..)) {
@@ -1221,6 +1224,11 @@ impl<'m> Graph<'m> {
                     if let Some(n) = self.instead_of(jvm, m, &of) {
                         depth -= given;
                         push!(n);
+                        continue;
+                    }
+                    if let Some(c) = self.class_to_make(jvm, m, &of) {
+                        depth -= given;
+                        b = self.makes(b, c, at, &mut depth);
                         continue;
                     }
                     if &*jvm.methods[m as usize].name == CURRENT_THREAD {
@@ -1673,6 +1681,18 @@ impl<'m> Graph<'m> {
             return next;
         }
         self.check_at(next, Check::Kept, vec![], at, at.1 + 1, *depth, &live)
+    }
+
+    /// A new object of this class: on the heap, or one that stays in this code.
+    fn makes(&mut self, b: B, c: u32, at: (usize, u32), depth: &mut usize) -> B {
+        if !self.stay.contains_key(&self.objects.len()) {
+            return self.ends_in_call(b, Ins::New(c), vec![], 1, false, at, depth);
+        }
+        let n = self.node(Op::Own(c), vec![], b, at);
+        self.objects.push(n);
+        self.write(b, Var::Stack(at.0, *depth), n);
+        *depth += 1;
+        b
     }
 
     /// The method that a call comes to, if there is but one.

@@ -835,6 +835,11 @@ impl Memory {
         }
     }
 
+    /// Whether stores never overtake each other, so that a fence of stores does nothing.
+    pub fn keeps_stores_in_order(&self) -> bool {
+        matches!(self.backend, Backend::Plain | Backend::StoreBuffers(_))
+    }
+
     /// Earlier stores stay before later ones, and maybe loads. Simple: with views they always do.
     pub fn store_fence(&mut self, thread: u32, stays: Stays) {
         match &mut self.backend {

@@ -52,6 +52,7 @@ struct Own<'a> {
     loads: bool,
     stores: bool,
     room: usize,
+    through: &'a mut dyn FnMut(&Jvm, u32) -> bool,
 }
 
 impl AtOnce for Own<'_> {
@@ -67,6 +68,15 @@ impl AtOnce for Own<'_> {
     #[inline]
     fn stores(&mut self, at: u64, size: u8, value: i64) -> bool {
         self.stores && self.memory.stored_at_once(self.thread, at, size, value, self.room)
+    }
+
+    fn has_ordered_stores(&self) -> bool {
+        self.stores && self.memory.keeps_stores_in_order()
+    }
+
+    #[inline]
+    fn enters(&mut self, jvm: &Jvm, method: u32) -> bool {
+        (self.through)(jvm, method)
     }
 }
 
@@ -101,7 +111,8 @@ impl Machine {
             }
             let objects = jvm.objects.len();
             let (loads, stores) = (of.memory, of.memory && of.notes.is_none());
-            n += body.moves(jvm, of.most - n, Own { memory: &mut *memory, thread: t, loads, stores, room: of.room });
+            let own = Own { memory: &mut *memory, thread: t, loads, stores, room: of.room, through: &mut *of.through };
+            n += body.moves(jvm, of.most - n, own);
             let place = match body.frames.last() {
                 Some(f) if body.first.is_none() => Some((f.method, f.at)),
                 _ => None,
@@ -168,25 +179,75 @@ impl Machine {
 mod tests {
     use super::*;
     use crate::drive::{java_machine, started, Point, Run};
-    use crate::world::World;
+    use crate::world::{Step, World};
 
-    /// A loop that fills an array, in the thread's inner loop: a load or store that ends it costs several times as much as one that
+    /// A loop, in the thread's inner loop: a load, a store, a call or a return that ends it costs several times as much as one that
     /// doesn't. Memory with more than one way for a load has each asked for.
     #[test]
     fn a_threads_inner_loop_goes_on_past_plain_loads_and_stores() {
-        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
         for (memory, goes_on) in [("plain", true), ("x86", true), ("views", false), ("arm", false)] {
-            let mut w = World::default();
-            let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, "Loop").unwrap();
-            w.add(started(m).unwrap());
-            w.run(&Run { points: vec![(vec![], Point::Line("Loop".into(), 13))], ..Run::default() }).unwrap();
-            let process = &mut w.machines[0].processes[0];
-            let (Program::Jvm(jvm), Body::Jvm(body)) = (&process.program, &mut process.threads[0].body) else {
-                panic!()
-            };
-            let own = Own { memory: &mut process.memory, thread: 0, loads: true, stores: true, room: usize::MAX };
-            let steps = body.moves(jvm, 5000, own);
+            let steps = inner_steps(memory, "Loop", &LOOP, &mut |_, _| true);
             assert_eq!(steps == 5000, goes_on, "{memory}: {steps}");
         }
+    }
+
+    #[test]
+    fn a_threads_inner_loop_goes_on_past_calls_and_returns() {
+        // The first time, each call is still to be resolved.
+        assert_eq!(inner_steps("x86", "CallingLoop", &CALLING, &mut |_, _| true), 5000);
+        // It ends before a method that whoever drives doesn't let it through.
+        let mut through = |jvm: &Jvm, m: u32| !jvm.methods[m as usize].name.starts_with("CallingLoop.twice");
+        assert!((1..100).contains(&inner_steps("x86", "CallingLoop", &CALLING, &mut through)));
+    }
+
+    #[test]
+    fn a_threads_inner_loop_goes_on_past_the_elements_of_an_arraycopy() {
+        // Some steps after the call it has checked what it copies.
+        assert_eq!(most_inner_steps("CopyingLoop", 6), 5000);
+    }
+
+    #[test]
+    fn a_threads_inner_loop_goes_on_past_a_checksum_a_hash_code_and_what_is_inflated() {
+        for line in [16, 17, 18] {
+            assert_eq!(most_inner_steps("ScanningLoop", line), 5000, "{line}");
+        }
+    }
+
+    /// The most that go in one, from some steps after this line on.
+    fn most_inner_steps(class: &str, line: u16) -> u64 {
+        let from = |steps| inner_steps_after(steps, "x86", class, &[line], &mut |_, _| true);
+        [100, 450, 800].into_iter().map(from).max().unwrap()
+    }
+
+    // The second time that a thread comes to a line.
+    const LOOP: [u16; 3] = [13, 12, 13];
+    const CALLING: [u16; 3] = [23, 22, 23];
+
+    /// How many of 5000 steps go in one, from where a thread stands once it has come to one of these lines after the other.
+    fn inner_steps(memory: &str, class: &str, lines: &[u16], through: &mut dyn FnMut(&Jvm, u32) -> bool) -> u64 {
+        inner_steps_after(0, memory, class, lines, through)
+    }
+
+    fn inner_steps_after(
+        steps: usize,
+        memory: &str,
+        class: &str,
+        lines: &[u16],
+        through: &mut dyn FnMut(&Jvm, u32) -> bool,
+    ) -> u64 {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let mut w = World::default();
+        let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, class).unwrap();
+        w.add(started(m).unwrap());
+        for line in lines {
+            w.run(&Run { points: vec![(vec![], Point::Line(class.into(), *line))], ..Run::default() }).unwrap();
+        }
+        for _ in 0..steps {
+            w.step(Step::Thread(0, 0, 0)).unwrap();
+        }
+        let process = &mut w.machines[0].processes[0];
+        let (Program::Jvm(jvm), Body::Jvm(body)) = (&process.program, &mut process.threads[0].body) else { panic!() };
+        let own = Own { memory: &mut process.memory, thread: 0, loads: true, stores: true, room: usize::MAX, through };
+        body.moves(jvm, 5000, own)
     }
 }

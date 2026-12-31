@@ -167,8 +167,12 @@ public final class ScriptedProcess extends EmulatedProcess {
      * that act: the request has to arrive there. The returned act is for {@link #answer}.
      */
     public Act<OpenFile> connect(Machine to, int port) {
+        return connect(world.ask("address", to.number()).get(0), port);
+    }
+
+    Act<OpenFile> connect(String address, int port) {
         OpenFile socket = act(new Act<>(Act.OPEN, "socket"));
-        Act<OpenFile> connect = new Act<>(Act.OPEN, "connect", socket.number(), world.ask("address", to.number()).get(0), port);
+        Act<OpenFile> connect = new Act<>(Act.OPEN, "connect", socket.number(), address, port);
         leave(connect);
         return connect;
     }

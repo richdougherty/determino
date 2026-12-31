@@ -35,6 +35,7 @@ console.log(machine.console);                 // left: -60
 | `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
+| `world.timeline()` | when each thread ran, and the state it was in otherwise, over the history |
 | `world.leakedThreads()` | list the threads that nothing can wake, such as one that waits for a future the program lost |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
 | `world.potentialRaces()` | lists the pairs that a lock put in order only by chance |
@@ -46,6 +47,9 @@ console.log(machine.console);                 // left: -60
 | `machine.listFiles(directory)` | each file with its links, dirty pages, and what a power failure would leave of it |
 | `world.hits(points)` | lists each time from now to the end of the history that a thread stands at one of the points |
 | `world.server(port, { onData })` | a server that the script plays |
+| `world.connectClient(port)` | connects the script to a server under test, as its client |
+| `client.request(data)`, `.requestText(data)` | sends a request, runs the world, and returns what came back |
+| `client.eachExchange(messages, { depth })` | sends every sequence of some messages from one moment, and lists the replies |
 | `world.copy()`, `.save()`, `World.load(bytes)` | copies, saves, and loads the world state; a copy costs next to nothing |
 
 Points are written as in the debugger: `Till.pay`, `Till.pay:12`, `store Till.balance`, `begins Ann`, `throws IOException`.

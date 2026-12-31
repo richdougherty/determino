@@ -76,6 +76,24 @@ export class World {
     return server;
   }
 
+  /**
+   * Connects to a server in this world, with the script as the client: `world.connectClient(7000).requestText("PING\r\n")`. The server
+   * has to listen already: run its program first. The client is a process on the server's own machine, so that a server that listens
+   * only on 127.0.0.1 is reached too. `machine`: that of the server, if the world has several.
+   */
+  connectClient(port, { machine, name = "client" } = {}) {
+    const { machines } = this;
+    if (!machine && machines.length !== 1) throw new Error(`the world has ${machines.length} machines; pass machine, the one with the server`);
+    machine ??= machines[0];
+    const process = this.#native.addScripted(machine.number, name), at = [machine.number, process];
+    this.#native.leave(...at, "connect", [actOf(this, at, "socket"), "", port].map(String));
+    this.run({ hold: "time", maxSteps: MOST_OF_A_REQUEST });
+    const got = this.#native.answer(...at);
+    if (!got) throw new Error(`connect: port ${port} has not answered`);
+    if (got.kind === "error") throw new Error(`connect: ${got.words[0]}: ${whoListens(this, machine, port)}`);
+    return new Client(this, at, Number(got.words[0]));
+  }
+
   /** The threads that live, on all machines. */
   get threads() {
     return this.#native.threads().map((t) => this.thread(t.id));
@@ -389,6 +407,20 @@ export class World {
     return this.#native.hits(points, most).map((p) => ({ ...p, point: points[p.point] }));
   }
 
+  /**
+   * When each thread ran, and what state it was in otherwise, from where the history began to its end:
+   * `[{thread, name, spans: [{start, end, state}]}]`, with `start` and `end` in steps of the history. `state` is "RUNNING", or as
+   * `Thread.State` names it.
+   */
+  timeline() {
+    return this.#native.timeline();
+  }
+
+  /** The same as text: a chart with a line for each thread, `width` characters wide. */
+  timelineText(width = 100) {
+    return this.#native.timelineText(width);
+  }
+
   /** What was done since the history began, a line for each. */
   script() {
     return this.#native.script();
@@ -679,6 +711,232 @@ export class Connection {
 
 const latin = (bytes) => Array.from(bytes, (b) => String.fromCharCode(b)).join("");
 
+/** A call of a scripted process, `[machine, process]`, to the system. undefined: it would have to wait, and nothing has happened. */
+function actOf(world, of, call, ...words) {
+  const got = world.native.act(...of, call, words.map(String));
+  if (!got) return undefined;
+  const [first] = got.words;
+  if (got.kind === "error") throw new Error(`${call}: ${first}`);
+  if (got.kind === "bytes") return Uint8Array.from(first, (c) => c.charCodeAt(0));
+  return got.kind === "nothing" ? null : Number(first);
+}
+
+/** Why nobody took a connection: the ports that are open, and a program that has ended, with the last line it printed. */
+function whoListens(world, machine, port) {
+  const listening = world.sockets().filter((s) => s.machine === machine.number && s.state === "listening");
+  const ports = [...new Set(listening.map((s) => Number(s.local.split(":").at(-1))))].sort((a, b) => a - b);
+  if (ports.includes(port)) return `the server opened port ${port} only after this; run the world until it listens, and then connect`;
+  const last = machine.console.trim().split("\n").at(-1), { status } = machine;
+  const ended = status === null ? "" : `; the program has ended with status ${status}${last ? `; the console's last line: ${last}` : ""}`;
+  return `nothing listens on port ${port} of this machine; open: ${ports.join(", ") || "none"}${ended}`;
+}
+
+const MOST_OF_A_REQUEST = 1_000_000_000;
+/** What is more than the buffers hold is sent in pieces of so many bytes. */
+const PIECE = 16_384;
+const bytesOf = (data) => (typeof data === "string" ? new TextEncoder().encode(data) : data);
+const joined = (parts) => {
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  parts.reduce((n, p) => (all.set(p, n), n + p.length), 0);
+  return all;
+};
+/** The server didn't come to rest, or didn't read. */
+class NotReached extends Error {}
+
+/**
+ * A connection to a server in the world, with the script as the client: see `World.connectClient`. `ended` says how the server ended
+ * the connection, as far as the client has read: "closed", "reset", or null if it is still open.
+ */
+export class Client {
+  #of;
+  #file;
+
+  constructor(world, of, file, ended = null) {
+    Object.assign(this, { world, ended });
+    this.#of = of;
+    this.#file = file;
+  }
+
+  /**
+   * Sends the data, bytes or a text, runs the world until nothing more can happen, and returns all bytes that have arrived. Without data
+   * it only returns what the server sends by itself, such as a greeting. Time stands still meanwhile, so that no timeout of the server
+   * expires.
+   *
+   * seconds: then lets time advance by at most this much, for a server that replies after a delay, or to see a timeout.
+   * maxSteps: the limit for each run of the world. An error if the server is still busy then, or doesn't read the data.
+   */
+  request(data = "", { seconds = 0, maxSteps = MOST_OF_A_REQUEST } = {}) {
+    let rest = bytesOf(data);
+    const parts = [];
+    for (;;) {
+      const sent = this.#write(rest);
+      rest = rest.subarray(sent);
+      this.#run({ hold: "time", maxSteps });
+      const part = this.#read();
+      parts.push(part);
+      if (this.ended || (!rest.length && !part.length)) break;
+      if (!sent && !part.length) throw new NotReached(`the server does not read: ${rest.length} bytes could not be sent`);
+    }
+    if (seconds && !this.ended) {
+      this.#run({ seconds, maxSteps });
+      parts.push(this.#read());
+      if (parts.at(-1).length && !this.ended) parts.push(this.request("", { maxSteps }));
+    }
+    return joined(parts);
+  }
+
+  /** The same, with the reply as a text in UTF-8. */
+  requestText(data, options) {
+    return new TextDecoder().decode(this.request(data, options));
+  }
+
+  /** This connection in a copy of its world, to try several requests from the same moment. */
+  on(world) {
+    return new Client(world, this.#of, this.#file, this.ended);
+  }
+
+  /** Ends the connection. */
+  close() {
+    actOf(this.world, this.#of, "close", this.#file);
+    this.ended ??= "closed";
+  }
+
+  /**
+   * Sends each of the messages from this moment, each in its own copy of the world, and lists the replies. With a greater `depth`, each
+   * message is sent again after each of these, and so on: all sequences of up to `depth` messages. What does the server allow
+   * before a login, or after half of one? This client stays where it is.
+   *
+   *     const tree = client.eachExchange({ login: "PASS 1234\r\n", wrong: "PASS 0\r\n", read: "GET\r\n" }, { depth: 2 });
+   *     print(tree);
+   *
+   * messages: by name, what to send: a text, bytes, or a function that is given the `Client` there and returns them. Or an array of
+   * texts, which are then their own names. Or a function that is given the last exchange, null at first, and returns one of these.
+   * most: an error if there are more exchanges. 10 messages with a depth of 3 are 1110.
+   * seconds, maxSteps: as for `request`, for each message.
+   */
+  eachExchange(messages, { depth = 1, most = 1000, ...options } = {}) {
+    if (!(depth >= 1)) throw new Error("depth must be at least 1");
+    const named = (last) => {
+      const found = typeof messages === "function" ? messages(last) : messages;
+      return Array.isArray(found) ? Object.fromEntries(found.map((m) => [quoted(bytesOf(m)), m])) : found;
+    };
+    const all = [];
+    const follow = (here, last) => {
+      const path = last?.path ?? [];
+      for (const [name, message] of Object.entries(named(last))) {
+        if (all.length === most) throw new Error(`more than ${most} exchanges: pass fewer messages, less depth, or a greater most`);
+        const copy = here.on(here.world.copy());
+        try {
+          let reply = new Uint8Array(), unreached = null;
+          try {
+            reply = copy.#sends(message, options);
+          } catch (e) {
+            if (!(e instanceof NotReached)) throw e;
+            unreached = e.message;
+          }
+          all.push({ path: [...path, name], reply, ended: copy.ended, unreached });
+          if (path.length + 1 < depth && !copy.ended && !unreached) follow(copy, all.at(-1));
+        } finally {
+          copy.world.free();
+        }
+      }
+    };
+    follow(this, null);
+    return new Exchanges(all, (path) => {
+      const client = this.on(this.world.copy());
+      path.forEach((name, n) => client.#sends(named(n ? all.find((e) => e.path.length === n && e.path.every((name, i) => name === path[i])) : null)[name], options));
+      return client;
+    });
+  }
+
+  #sends(message, options) {
+    return this.request(typeof message === "function" ? message(this) : message, options);
+  }
+
+  #run(options) {
+    const ended = this.world.run(options);
+    if (ended.reason === "limit") throw new NotReached(`the server is still busy: ${ended}`);
+  }
+
+  /** How much of it the connection took: all of it in one piece, or, if that doesn't fit, as many pieces as do. */
+  #write(data) {
+    let sent = 0;
+    for (const size of [data.length, PIECE]) {
+      while (sent < data.length) {
+        const n = actOf(this.world, this.#of, "write", this.#file, latin(data.subarray(sent, sent + size)), "");
+        if (n === undefined) break;
+        sent += n;
+      }
+    }
+    return sent;
+  }
+
+  /** What has arrived, without waiting. */
+  #read() {
+    const parts = [];
+    while (!this.ended) {
+      let part;
+      try {
+        part = actOf(this.world, this.#of, "read", this.#file, 1 << 20, "");
+      } catch (e) {
+        if (!/ECONNRESET/.test(e.message)) throw e;
+        this.ended = "reset";
+        break;
+      }
+      if (part === undefined) break;
+      if (!part.length) this.ended = "closed";
+      parts.push(part);
+    }
+    return joined(parts);
+  }
+}
+
+const quoted = (bytes) => JSON.stringify(latin(bytes)).slice(1, -1);
+
+/**
+ * The results of `Client.eachExchange`, as a tree: `all` has a `{path, reply, ended, unreached}` for each message sent, and what followed
+ * it right after it. `path` has the names of the messages sent on this connection, this one last. As a text, each has its reply, indented
+ * under the one before it.
+ */
+export class Exchanges {
+  #goesTo;
+
+  constructor(all, goesTo) {
+    this.all = all;
+    this.#goesTo = goesTo;
+  }
+
+  [Symbol.iterator]() {
+    return this.all[Symbol.iterator]();
+  }
+
+  /** The exchange at the end of this path, such as `tree.get("login", "read")`; undefined if there is none. */
+  get(...path) {
+    return this.all.find((e) => e.path.length === path.length && e.path.every((name, i) => name === path[i]));
+  }
+
+  /**
+   * The exchanges in which one message got more replies than one: the server read a part of the message as messages of their own, such as
+   * the rest of a request's body. `reply` is a regular expression that occurs once in each reply, such as `/HTTP\/1.1 [2-5]/`, and
+   * `expected` has how many are right for messages that hold several, by name.
+   */
+  extraReplies(reply, expected = {}) {
+    const each = new RegExp(reply.source, [...new Set(`${reply.flags}gm`)].join(""));
+    return this.all.filter((e) => [...latin(e.reply).matchAll(each)].length > (expected[e.path.at(-1)] ?? 1));
+  }
+
+  /** The connection after these messages, in a copy of the world, to go on from there. They are sent again. */
+  clientAfter(...path) {
+    if (!this.get(...path)) throw new Error(`there is no exchange ${path.join(", ")}`);
+    return this.#goesTo(path);
+  }
+
+  toString() {
+    const shown = (e) => (e.unreached ? `not reached: ${e.unreached}` : `"${quoted(e.reply)}"${e.ended ? ` ${e.ended}` : ""}`);
+    return this.all.map((e) => `${"  ".repeat(e.path.length - 1)}${e.path.at(-1)}: ${shown(e)}`).join("\n");
+  }
+}
+
 /** A server that the script plays: see `World.server`. */
 export class Server {
   constructor(world, port, { machine, name = "server", onConnect, onData, onClose } = {}) {
@@ -699,12 +957,7 @@ export class Server {
 
   /** A call of its process to the system. undefined: it would have to wait, and nothing has happened. */
   act(call, ...words) {
-    const got = this.world.native.act(this.machine.number, this.process, call, words.map(String));
-    if (!got) return undefined;
-    const [first] = got.words;
-    if (got.kind === "error") throw new Error(`${call}: ${first}`);
-    if (got.kind === "bytes") return Uint8Array.from(first, (c) => c.charCodeAt(0));
-    return got.kind === "nothing" ? null : Number(first);
+    return actOf(this.world, [this.machine.number, this.process], call, ...words);
   }
 
   /** Accepts who waits for it and reads what has arrived. Runs call it. */
@@ -1110,8 +1363,9 @@ export class Thread {
 
   /** It alone, until it stands at one of the points. */
   until(points, { nextHit = false, maxSteps = 10_000_000 } = {}) {
-    const ended = this.world.run({ until: points, only: [this], nextHit, maxSteps, seconds: 0 });
-    if (ended.reason !== "reached") throw new Error(`${this.name} didn't come to ${list(points).join(" or ")}: ${ended}`);
+    // Its name at the start: a main thread that ends has another one.
+    const { name } = this, ended = this.world.run({ until: points, only: [this], nextHit, maxSteps, seconds: 0 });
+    if (ended.reason !== "reached") throw new Error(`${name} did not reach ${list(points).join(" or ")}: ${ended}`);
     return this;
   }
 

@@ -56,6 +56,9 @@ def without_jdk_lines(text):
     text = re.sub(r"^( *)\d+(?=  \S+  (?:load|store|swap|lock|try lock|unlock|start thread) )|(?<=, step )\d+", lambda m: (m[1] or "") + "STEP", text, flags=re.M)
     # What a program printed, shown with `repr`, on a JVM for Windows.
     text = text.replace("\\r\\n", "\\n")
+    if text.startswith("steps "):  # A timeline: how long the JDK's own code takes differs a little. What each thread did in turn stays.
+        states = lambda line: line[1] + re.sub(r"(.)\1+", r"\1", re.sub(r"[+.]", "", line[2]))
+        text = re.sub(r"\d+(?= to|,| for)", "STEPS", re.sub(r"^(\w+ +)([#+.BWT]+)$", states, text, flags=re.M))
     return re.sub(r"\b[4-9]\d{5}\b", "ADDRESS", re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+(?:\(\w+\.java)?):\d+", r"\1", text)).strip()
 
 

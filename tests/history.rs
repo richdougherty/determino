@@ -3,6 +3,7 @@
 use determino::drive::change::Given;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
+use determino::drive::timeline::Did;
 use determino::drive::{java_machine, started, Who};
 use determino::drive::{Ended, Point, Run, StepScope, Value};
 use determino::memory::Memory;
@@ -364,4 +365,28 @@ fn the_accesses_to_objects_that_nobody_can_reach_are_dropped_and_the_races_stay(
     assert!(!whole.races().is_empty());
     assert_eq!(whole.races(), swept.races());
     assert!(dropped > 100, "{dropped}");
+}
+
+#[test]
+fn a_timeline_has_each_threads_turns_and_what_it_waited_for() {
+    let mut h = buffers("x86");
+    h.run(&Run { most: 100, turn: 7, ..Run::default() }).unwrap();
+    h.step(Step::Thread(0, 0, 0)).unwrap();
+    h.run(&Run::default()).unwrap();
+    let end = h.steps();
+    h.back_by(5).unwrap();
+    let here = h.world().clone();
+    let lanes = h.timeline().unwrap();
+    assert!(*h.world() == here && h.steps() == end - 5);
+    assert_eq!((lanes[0].who, lanes[0].name.as_deref()), (MAIN, Some("main")));
+    let main: Vec<_> = lanes[0].spans.iter().map(|s| s.did.name()).collect();
+    assert!(main.contains(&"RUNNING") && main.contains(&"WAITING"), "it joins the others: {main:?}");
+    let mut ran = 0;
+    for lane in &lanes {
+        assert!(lane.spans.windows(2).all(|s| s[0].to == s[1].from && s[0].did != s[1].did), "{lane:?}");
+        assert!(lane.spans.iter().all(|s| s.from < s.to && s.to <= end));
+        ran += lane.spans.iter().filter(|s| s.did == Did::Ran).map(|s| s.to - s.from).sum::<u64>();
+    }
+    // One thread at a time, and little else than their steps.
+    assert!(ran <= end && ran > end * 9 / 10, "{ran} of {end}");
 }

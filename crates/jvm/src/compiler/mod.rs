@@ -932,6 +932,7 @@ impl Jvm {
             rethrows,
             gone: false,
             is_scoped,
+            sites: g.sites,
         };
         Ok(self.is_compiled(new, how))
     }
@@ -976,6 +977,20 @@ impl Jvm {
         all.for_each(|c| c.gone = true);
         self.versions.retain(|v, _| v.0 != method);
         there > self.versions.len()
+    }
+
+    /// Throws away the compiled code that takes this call site's target for a constant. False: there is none.
+    pub(crate) fn discard_for(&mut self, site: i64) -> bool {
+        let of: BTreeSet<u32> = self.compiled.iter().filter(|c| c.1.sites.contains(&site)).map(|c| *c.0).collect();
+        let was_kept = of.iter().any(|id| !self.compiled[id].gone);
+        of.iter().for_each(|id| self.compiled.get_mut(id).expect("seen").gone = true);
+        self.versions.retain(|_, id| !of.contains(id));
+        was_kept
+    }
+
+    /// Whether it is code that was thrown away because a site that it took for a constant was set.
+    pub(crate) fn is_outdated(&self, method: u32) -> bool {
+        self.compiled.get(&method).is_some_and(|c| c.gone && !c.sites.is_empty())
     }
 
     /// Their numbers are those below this.

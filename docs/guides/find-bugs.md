@@ -18,6 +18,7 @@ To [steer a program to a fault](tests.md), you must know the fault: which thread
 | What does this race do in its other orders? | [`world.try_race(race, outcome)`](tests.md#try-the-other-orders-of-a-race) |
 | Why is this pair of accesses not a race? | [`world.happens_before(access, access)`](tests.md#find-out-what-orders-two-accesses) |
 | Which threads read and write this field, and in what order? | [`world.access_log(field)`](tests.md#list-every-access-to-a-field) |
+| Does one thread keep the others waiting? | [`world.timeline()`](tests.md#see-when-each-thread-ran) |
 | Does each wait check its condition and its time limit again when the thread wakes too early? | [`world.each_spurious_wakeup(outcome)`](tests.md#wake-each-waiting-thread-for-no-reason) |
 | Does it matter if this file call fails, or the power goes? | [`world.each_failed_syscall`](failures.md#fail-each-file-call-in-turn), [power cuts](power-cuts.md) |
 | Does it matter if somebody sets the clock: a lease, a token, an id made of the time? | [`world.each_clock_shift`](failures.md#shift-the-clock-at-each-read-in-turn) |

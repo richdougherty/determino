@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
 fs.rmSync(out, { recursive: true });
@@ -171,6 +171,80 @@ test("a server that the script plays", () => {
   assert.ok(!server.connections[0].isOpen);
 });
 
+test("when each thread ran, and what state it was in otherwise", () => {
+  const { world } = start("Tills", { memory: "plain" });
+  world.history = true;
+  world.run();
+  const { steps } = world;
+  world.reverseSteps(3);
+  const lanes = world.timeline();
+  assert.equal(world.steps, steps - 3, "the world stays where it is");
+  assert.equal(lanes[0].name, "main");
+  assert.ok(lanes.length > 1);
+  for (const { spans } of lanes) assert.ok(spans.every((s, i) => s.start < s.end && s.end <= steps && (!i || spans[i - 1].end === s.start)));
+  assert.match(world.timelineText(40), /^steps 0 to .*\nmain +[#+.WT]{1,40}\n/);
+  assert.ok(lanes[0].spans.some((s) => s.state === "RUNNING") && lanes[0].spans.some((s) => s.state === "WAITING"));
+});
+
+test("the script as the client of a server", () => {
+  const talks = () => {
+    const { world } = start("Talks");
+    world.run();
+    return world.connectClient(7000);
+  };
+  let client = talks();
+  assert.equal(client.requestText(), "hello\n");
+  assert.equal(client.requestText("size é\n"), "6\n");
+  assert.equal(client.requestText("size 1\nsize"), "6\n");
+  assert.equal(client.requestText(new TextEncoder().encode(" 12\n")), "7\n");
+  const copies = [1, 2].map(() => client.on(client.world.copy()));
+  assert.deepEqual([copies[0].requestText("size\n"), copies[1].requestText("bye\n")], ["4\n", "bye\n"]);
+  assert.deepEqual(copies.map((c) => c.ended), [null, "closed"]);
+  assert.equal(client.world.connectClient(7000).requestText("size\n"), "hello\n4\n");
+  // Time stands still unless it may go by.
+  const time = () => client.world.machines[0].clock.monotonic, before = time();
+  assert.equal(client.requestText("wait\n"), "");
+  assert.equal(time(), before);
+  assert.equal(client.requestText("", { seconds: 1 }), "");
+  assert.equal(client.requestText("size\n", { seconds: 5 }), "now\n4\n");
+  // More than the buffers hold, both ways.
+  assert.equal(client.request("send 9000000\n").length, 9_000_000);
+  assert.equal(client.requestText(`size ${"x".repeat(4_500_000)}\n`), "4500005\n");
+  const [deaf, spins, resets] = [1, 2, 3].map(() => client.on(client.world.copy()));
+  assert.deepEqual([resets.requestText("reset\n"), resets.ended], ["", "reset"]);
+  assert.throws(() => deaf.request(`deaf\n${"x".repeat(8_000_000)}`), /^Error: the server does not read: \d+ bytes could not be sent$/);
+  assert.throws(() => spins.request("spin\n", { maxSteps: 1_000_000 }), /the server is still busy: .*Talks\.talk/);
+  assert.throws(() => client.world.connectClient(7001), /nothing listens on port 7001 of this machine; open: 7000$/);
+  assert.throws(() => start("Talks").world.connectClient(7000), /the server opened port 7000 only after this/);
+  const { world } = start("NoSuchProgram");
+  world.run();
+  assert.throws(() => world.connectClient(7000), /the program has ended with status 1; the console's last line: .*NoSuchProgram/);
+});
+
+test("every sequence of some messages to a server", () => {
+  const { world } = start("Talks");
+  world.run();
+  const client = world.connectClient(7000);
+  client.request();
+  const tree = client.eachExchange({ half: "si", rest: "ze\n", bye: () => "bye\n", spin: "spin\n" }, { depth: 2, maxSteps: 3_000_000 });
+  const text = (...path) => new TextDecoder().decode(tree.get(...path).reply);
+  assert.deepEqual([text("half", "rest"), text("rest", "half"), text("half", "half"), text("bye")], ["4\n", "", "", "bye\n"]);
+  assert.equal(tree.get("bye").ended, "closed");
+  assert.match(tree.get("spin").unreached, /still busy/);
+  assert.equal(tree.all.length, 4 + 2 * 4);
+  assert.deepEqual(String(tree).split("\n").slice(0, 3), ['half: ""', '  half: ""', '  rest: "4\\n"']);
+  assert.equal(tree.get("bye", "rest"), undefined);
+  assert.equal(tree.clientAfter("half").requestText("ze 1\n"), "6\n");
+  assert.equal(client.requestText("size\n"), "4\n", "the client itself stays where it was");
+  const parts = client.eachExchange({ one: "size\n", two: "size\nsize\n", smuggled: "unknown\nsize 1\nsize 2\n" }, { depth: 2 });
+  const extra = parts.extraReplies(/^\d+$/, { two: 2 });
+  assert.deepEqual([extra.length, [...new Set(extra.map((e) => e.path.at(-1)))]], [4, ["smuggled"]]);
+  const repeats = client.eachExchange((last) => [`size ${last ? new TextDecoder().decode(last.reply).trim().repeat(3) : ""}\n`], { depth: 3 });
+  assert.deepEqual(repeats.all.map((e) => new TextDecoder().decode(e.reply)), ["5\n", "8\n", "8\n"]);
+  assert.equal(repeats.clientAfter(...repeats.all[1].path).requestText("size\n"), "4\n");
+  assert.throws(() => client.eachExchange(["a\n", "b\n"], { depth: 3, most: 5 }), /more than 5 exchanges/);
+});
+
 test("mistakes are errors with a reason", () => {
   assert.throws(() => start("Till", { memory: "none" }), /memory none/);
   const missing = start("Missing");
@@ -179,7 +253,7 @@ test("mistakes are errors with a reason", () => {
   assert.equal(missing.machine.status, 1);
   const { world, machine } = start("Till");
   assert.throws(() => world.run("Till"), Error);
-  assert.throws(() => machine.main.until("Till.nothing"), /didn't come/);
+  assert.throws(() => machine.main.until("Till.nothing"), /did not reach/);
   assert.throws(() => world.run({ hold: "Eve" }), /no live thread/);
 });
 

@@ -616,6 +616,22 @@ class Talks(unittest.TestCase):
         self.assertIn("the last 2 of 5:", said)
         self.assertIn("no accesses to Counter.none", said)
 
+    def test_a_timeline_is_drawn(self):
+        w = determino.World()
+        w.java(str(GUESTS / "classes"), "Counter")
+        self.debugger = Debugger(w, None, self.said.append)
+        said = self.say("go", "timeline 30").splitlines()
+        [main] = [line for line in said if line.startswith("main ")]
+        self.assertRegex(main, r"^main +[#+.BWT]{1,30}$")
+        self.assertRegex(said[-1], "# running .* T timed waiting")
+        lanes = w.timeline().threads
+        self.assertEqual((lanes[0].thread.who, lanes[0].name), ((0, 0, 0), "main"))
+        self.assertTrue({"RUNNING", "WAITING"} <= {s.state for s in lanes[0].spans})
+        for lane in lanes:
+            self.assertTrue(all(a.end == b.start and a.state != b.state for a, b in zip(lane.spans, lane.spans[1:])), lane)
+        with self.assertRaisesRegex(ValueError, "no history recorded"):
+            determino.World().timeline()
+
     def test_all_commands_are_told_of(self):
         for name in [n[3:].replace("_", "-") for n in dir(Debugger) if n.startswith("do_")]:
             self.assertIn(name, HELP + " help", name)
