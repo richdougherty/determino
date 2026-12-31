@@ -115,23 +115,28 @@ impl Jvm {
         let mut code = Code::new(&[]);
         // The JDK's loop over a string's bytes has no check of its own, but one before it.
         if method.contains("StringUTF16.compress([B") {
-            code.add(&[Local(1), Local(4), Local(0), self.checks_a_part()]);
+            code.add(&self.checks_a_part(&[Local(1), Local(4), Local(0)]));
         } else if method.contains("StringLatin1.inflate([BI[B") {
-            code.add(&[Local(3), Local(4), Local(2), self.checks_a_part()]);
+            code.add(&self.checks_a_part(&[Local(3), Local(4), Local(2)]));
         }
         code.add(&[Local(0), Local(1), Local(2), Local(3), Local(4), Const(0), Const(NONE), Ins::Text(text)]);
         code.add(&[if method.ends_with('I') { ReturnValue } else { Return }]).end()
     }
 
-    fn checks_a_part(&mut self) -> Ins {
-        self.refer(call(STATICALLY, "java/lang/StringUTF16", "checkBoundsOffCount(II[B)V"))
+    /// Of the array, from there on and so many, unless whoever calls has done it.
+    fn checks_a_part(&mut self, part: &[Ins]) -> Vec<Ins> {
+        if self.version.checks_texts_first {
+            return vec![];
+        }
+        let check = self.refer(call(STATICALLY, "java/lang/StringUTF16", "checkBoundsOffCount(II[B)V"));
+        [part, &[check]].concat()
     }
 
     /// `StringUTF16.getChars(bytes, from, to, chars, at)`.
     pub(crate) fn text_as_chars(&mut self) -> Vec<Ins> {
         let count = [Local(2), Local(1), Do(Ty::Int, self::Do::Sub)];
-        let mut code = Code::new(&[Local(1), Local(2), IfTwo(self::If::Ge, label(0)), Local(1)]);
-        code.add(&count).add(&[Local(0), self.checks_a_part()]);
+        let mut code = Code::new(&[Local(1), Local(2), IfTwo(self::If::Ge, label(0))]);
+        code.add(&self.checks_a_part(&[&[Local(1)], &count[..], &[Local(0)]].concat()));
         code.add(&[Local(0), Local(1), Local(3), Local(4)]).add(&count);
         code.add(&[Const(0), Const(NONE), Ins::Text(Text { from: 2, to: 2, most: u16::MAX })])
             .mark(0)

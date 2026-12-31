@@ -1,0 +1,21 @@
+G1:
+MinHeapFreeRatio=0, DEFAULT, can be set
+MaxHeapFreeRatio=100, DEFAULT, can be set
+FullGCHeapDumpLimit=0, DEFAULT, can be set
+ZGCIntensity=0.0, DEFAULT, can be set
+VM option "UseCompressedClassPointers" does not exist
+UseCompactObjectHeaders=true, DEFAULT, fixed
+Serial:
+MinHeapFreeRatio=40, DEFAULT, can be set
+MaxHeapFreeRatio=70, DEFAULT, can be set
+FullGCHeapDumpLimit=0, DEFAULT, can be set
+ZGCIntensity=0.0, DEFAULT, can be set
+VM option "UseCompressedClassPointers" does not exist
+UseCompactObjectHeaders=true, DEFAULT, fixed
+Parallel:
+MinHeapFreeRatio=0, DEFAULT, can be set
+MaxHeapFreeRatio=100, DEFAULT, can be set
+FullGCHeapDumpLimit=0, DEFAULT, can be set
+ZGCIntensity=0.0, DEFAULT, can be set
+VM option "UseCompressedClassPointers" does not exist
+UseCompactObjectHeaders=true, DEFAULT, fixed

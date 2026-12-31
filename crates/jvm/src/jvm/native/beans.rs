@@ -23,9 +23,9 @@ pub(crate) enum Value {
 
 use Value::{Double, Long, Text, Yes};
 
-/// HotSpot's options that a program can change, with what they are at first. The last is in 25 only. Simple: but for the
+/// HotSpot's options that a program can change, with what they are at first. The last two came later than 21. Simple: but for the
 /// words of a `NullPointerException` they change nothing here.
-pub(crate) const SETTABLE: [(&str, Value); 13] = [
+pub(crate) const SETTABLE: [(&str, Value); 14] = [
     ("G1PeriodicGCInterval", Long(0)),
     ("G1PeriodicGCSystemLoadThreshold", Double(0.0)),
     ("HeapDumpAfterFullGC", Yes(false)),
@@ -39,6 +39,7 @@ pub(crate) const SETTABLE: [(&str, Value); 13] = [
     ("PrintConcurrentLocks", Yes(false)),
     ("ShowCodeDetailsInExceptionMessages", Yes(true)),
     ("FullGCHeapDumpLimit", Long(0)),
+    ("ZGCIntensity", Double(0.0)),
 ];
 
 /// Whether a `NullPointerException` says what was null, by its place there.
@@ -222,9 +223,25 @@ impl Jvm {
         if self.flavour.compiles_statements() {
             return vec![];
         }
-        let is_there = |o: &&(&str, Value)| self.version.0 >= 25 || o.0 != "FullGCHeapDumpLimit";
-        let settable = (0..).zip(SETTABLE.iter().filter(is_there));
-        let settable = settable.map(|(n, o)| (o.0, self.is_given(o.0).map_or(o.1, Yes), Err(n)));
+        let is_there = |name: &str| match name {
+            "FullGCHeapDumpLimit" => self.version.limits_heap_dumps,
+            "ZGCIntensity" => self.version.has_an_intensity_of_zgc,
+            _ => true,
+        };
+        // Whoever sizes the heap by the time that its collections take frees what it likes.
+        let by_time = match self.collector().option {
+            "UseParallelGC" => true,
+            "UseG1GC" => self.version.g1_sizes_its_heap_by_time,
+            _ => false,
+        };
+        let settable = (0..).zip(SETTABLE).filter(|(_, o)| is_there(o.0)).map(|(n, (name, usual))| {
+            let usual = match name {
+                "MinHeapFreeRatio" if by_time => Long(0),
+                "MaxHeapFreeRatio" if by_time => Long(100),
+                _ => usual,
+            };
+            (name, self.is_given(name).map_or(usual, Yes), Err(n))
+        });
         let given = |is_usual: bool| Ok(if is_usual { "DEFAULT" } else { "VM_CREATION" });
         let most = self.heap_limit() as i64;
         let mut options: Vec<_> = settable.collect();
@@ -239,9 +256,18 @@ impl Jvm {
         if self.width == Width::Bits64 {
             options.extend([
                 ("ObjectAlignmentInBytes", Long(8), given(true)),
-                ("UseCompressedClassPointers", Yes(true), given(true)),
                 ("UseCompressedOops", Yes(true), Ok("ERGONOMIC")),
             ]);
+            if self.version.may_have_long_class_pointers {
+                options.push(("UseCompressedClassPointers", Yes(true), given(true)));
+            }
+            if let Some(usual) = self.version.compact_headers {
+                options.push((
+                    "UseCompactObjectHeaders",
+                    Yes(self.compact_headers),
+                    given(self.compact_headers == usual),
+                ));
+            }
         }
         options
     }

@@ -9,5 +9,6 @@ for with in names plain; do
   javac $debug -d classes/$with Nulls.java
   java -Xint -cp classes/$with Nulls > $with.expected 2>&1 || true
   [ ! -x "$j25/bin/java" ] || "$j25/bin/java" -Xint -cp classes/$with Nulls > $with.expected25 2>&1 || true
+  [ -z "$JDK28" ] || "$JDK28/bin/java" -Xint -cp classes/$with Nulls > $with.expected28 2>&1 || true
   [ -z "$SEMERU21" ] || "$SEMERU21/bin/java" -Xdump:none -cp classes/$with Nulls > $with.expectedj9 2>&1 || true
 done

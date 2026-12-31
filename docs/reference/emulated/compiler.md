@@ -164,7 +164,7 @@ The JDK marks some of its Java methods `@IntrinsicCandidate`: HotSpot may run co
 | `_indexOfIU`, `_indexOfIUL`, `_indexOfU_char` | `java.lang.StringUTF16.indexOf`, `indexOfLatin1`, `indexOfChar` | where a string or a character is in a string with two bytes per character |
 | `_getCharStringU`, `_putCharStringU` | `java.lang.StringUTF16.getChar`, `putChar` | one character of two bytes, in one access |
 | `SpecialStringIndexOf` | `java.lang.StringLatin1.indexOf`, `indexOfChar` | where a string or a character is in another |
-| `_countPositives` | `java.lang.StringCoding.countPositives` | whether bytes are ASCII, for each string made of bytes |
+| `_countPositives` (JDK 17: `_hasNegatives`) | `java.lang.StringCoding.countPositives`, `hasNegatives` | whether bytes are ASCII, for each string made of bytes |
 | `_compressStringC`, `_compressStringB` | `java.lang.StringUTF16.compress` | two bytes for each character to one, if that is enough |
 | `_inflateStringC`, `_inflateStringB` | `java.lang.StringLatin1.inflate` | one byte to two |
 | `_getCharsStringU`, `_toBytesStringU` | `java.lang.StringUTF16.getChars`, `toBytes` | characters from and to a `char[]` |

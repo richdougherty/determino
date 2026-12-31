@@ -114,7 +114,7 @@ impl Jvm {
     ) -> Result<(u32, usize), Trouble> {
         let class = self.shown_class(c);
         let Some((k, i, is_static)) = self.resolve_field(c, name, descriptor) else {
-            let what = match self.version.is_earlier() && self.flavour == Flavour::HotSpot {
+            let what = match self.version.names_only_the_field && self.flavour == Flavour::HotSpot {
                 true => name.into(),
                 false => self.flavour.no_field(&class, &type_shown(descriptor), name),
             };
@@ -305,7 +305,7 @@ impl Jvm {
             let throws = "jdk/internal/misc/Unsafe.throwIllegalAccessError()V";
             return Err(Trouble::Do(self.method_names[throws]));
         }
-        if let Some(o) = overpass.filter(|_| !of_interface || self.version.calls_what_stands_for_no_default()) {
+        if let Some(o) = overpass.filter(|_| !of_interface || self.version.calls_what_stands_for_no_default) {
             return Ok(o);
         }
         let told = |j: &Jvm, m: u32| {
@@ -460,6 +460,12 @@ impl Jvm {
         if flags & FINAL != 0 {
             return throws(CHANGED, format!("class {name} cannot inherit from final class {a}"));
         }
+        let of = self.classes[above as usize].file.as_ref();
+        if file.is_of_values() && plain(&file.super_name) != "java/lang/Object" && !of.is_some_and(|f| f.is_of_values())
+        {
+            let name = plain(&file.name);
+            return throws(CHANGED, format!("Value type {name} has an identity type as supertype"));
+        }
         let interfaces: Vec<u32> = file.interfaces.iter().map(|i| self.class_names[i.as_str()]).collect();
         for k in [above].into_iter().chain(interfaces) {
             let of = &self.classes[k as usize];
@@ -475,7 +481,7 @@ impl Jvm {
             };
             return throws(
                 CHANGED,
-                match self.version.says_why_a_class_is_not_permitted() {
+                match self.version.says_why_a_class_is_not_permitted {
                     true => format!(
                         "Failed listed permitted subclass check: class {name} is not a permitted subclass of {other}"
                     ),

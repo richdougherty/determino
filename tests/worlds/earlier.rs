@@ -63,4 +63,5 @@ same! {
     streams_of_bytes_on_17: "Streams",
     zip_files_on_17: "Zips",
     digests_and_ciphers_on_17: "Digests",
+    lambdas_have_a_number_in_their_name_on_17: "Numbered",
 }

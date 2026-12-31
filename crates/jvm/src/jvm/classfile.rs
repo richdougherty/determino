@@ -142,6 +142,15 @@ const CONTENDED: &str = "Ljdk/internal/vm/annotation/Contended;";
 
 pub(crate) struct In<'a>(pub(crate) &'a [u8]);
 
+/// Where in a class file something is.
+#[derive(Clone, Copy)]
+pub(crate) enum Part {
+    Flags,
+    /// Which one, counted from 0.
+    Field(usize),
+    Method(usize),
+}
+
 impl<'a> In<'a> {
     pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], Stop> {
         if n > self.0.len() {
@@ -159,6 +168,52 @@ impl<'a> In<'a> {
     }
     fn u4(&mut self) -> Result<u32, Stop> {
         Ok(self.take(4)?.iter().fold(0, |n, b| n << 8 | *b as u32))
+    }
+
+    /// From the beginning of a class file: how many bytes there are from a part of it to the end.
+    pub(crate) fn goes_to(mut self, part: Part) -> Result<usize, Stop> {
+        self.take(8)?;
+        let count = self.u2()?;
+        let mut at = 1;
+        while at < count {
+            let tag = self.u1()?;
+            let size = match tag {
+                1 => self.u2()? as usize,
+                7 | 8 | 16 | 19 | 20 => 2,
+                15 => 3,
+                5 | 6 => 8,
+                _ => 4,
+            };
+            self.take(size)?;
+            at += 1 + matches!(tag, 5 | 6) as u16;
+        }
+        let (fields, methods) = match part {
+            Part::Flags => return Ok(self.0.len()),
+            Part::Field(n) => (n, None),
+            Part::Method(n) => (usize::MAX, Some(n)),
+        };
+        self.take(6)?;
+        let interfaces = self.u2()? as usize;
+        self.take(2 * interfaces)?;
+        self.skips_members(fields)?;
+        if let Some(n) = methods {
+            self.skips_members(n)?;
+        }
+        Ok(self.0.len())
+    }
+
+    /// Goes over the count of them, and as many of them as there are, but no more than these.
+    fn skips_members(&mut self, most: usize) -> Result<(), Stop> {
+        let count = self.u2()? as usize;
+        for _ in 0..count.min(most) {
+            self.take(6)?;
+            for _ in 0..self.u2()? {
+                self.take(2)?;
+                let size = self.u4()? as usize;
+                self.take(size)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -229,6 +284,7 @@ impl ClassFile {
             bootstraps: Vec::new(),
         };
         c.flags = r.u2()?;
+        c.flags = c.flags_known();
         c.this = r.u2()?;
         c.name = c.text(c.this)?.into();
         let above = r.u2()?;

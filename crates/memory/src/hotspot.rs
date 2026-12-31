@@ -12,8 +12,10 @@ use serde::{Deserialize, Serialize};
 /// What runs a method.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Runs {
-    /// The interpreter, or what the quick compiler C1 made: they keep volatile accesses in order by barriers.
+    /// The interpreter: it keeps volatile accesses in order by barriers.
     Interpreter,
+    /// What the quick compiler C1 made. It has the interpreter's barriers, but in JDK 28 on ARM and RISC-V.
+    Quick,
     /// What C2 made: it does that by the loads and stores themselves.
     #[default]
     Compiled,
@@ -60,6 +62,10 @@ pub struct Code {
     pub cpu: Cpu,
     /// The machine has it as a quirk.
     pub bare: bool,
+    /// The thread is in C1's code, and this JDK's C1 has instructions of its own here. `runs` is the interpreter then,
+    /// for all that isn't said otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quick: bool,
     /// The JVM is OpenJ9, whose instructions are in `memory/openj9.rs`. If not, HotSpot.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub openj9: bool,
@@ -95,6 +101,13 @@ pub enum Stays {
 const FULL: &[Barrier] = &[Barrier::Full];
 
 impl Code {
+    /// That of a thread that runs this.
+    pub(crate) fn when(self, runs: Runs) -> Code {
+        let quick = runs == Runs::Quick;
+        let has_its_own = self.jdk >= 28 && !self.is_narrow() && !self.openj9;
+        Code { runs: if quick { Runs::Interpreter } else { runs }, quick: quick && has_its_own, ..self }
+    }
+
     fn is_narrow(self) -> bool {
         self.cpu == Cpu::Narrow
     }
@@ -126,6 +139,7 @@ impl Code {
             // `fence r,rw` behind it, from C2 as from the others.
             _ if self.is_riscv() => Made { before: &[], how: Loads::Plain, after: Some(Barrier::Loads) },
             // LDAR.
+            _ if self.quick => Made { before: &[], how: Loads::Acquires, after: None },
             (Runs::Compiled, _) => Made { before: &[], how: Loads::Acquires, after: None },
             // With a barrier before it, which a JVM that has C2 needs: C2's volatile store before it is a mere STLR.
             (_, Order::Volatile) => Made { before: FULL, how: Loads::Plain, after: Some(Barrier::Loads) },
@@ -153,7 +167,8 @@ impl Code {
                 };
                 Made { before: self.release_barrier(), how: false, after }
             }
-            // STLR.
+            // STLR. C1 has the volatile one for each that isn't plain.
+            _ if self.quick => Made { before: &[], how: true, after: None },
             (Runs::Compiled, Order::Volatile) => Made { before: &[], how: true, after: None },
             (Runs::Compiled, Order::AcquireRelease) => Made { before: self.release_barrier(), how: false, after: None },
             _ => Made { before: FULL, how: false, after: Some(Barrier::Full) },
@@ -210,6 +225,10 @@ impl Code {
         if self.is_riscv() {
             return self.swap_on_riscv(order, weak);
         }
+        if self.quick {
+            // CASAL, or a pair of LDAXR and STLXR, and nothing behind it.
+            return Made { before: &[], how: self.atomic(true, true), after: None };
+        }
         if self.runs == Runs::Interpreter {
             // All are the strong volatile one. Without atomics it is a pair that neither acquires nor releases, between barriers.
             let (before, whole) = if self.has_pairs() { (FULL, false) } else { (&[][..], true) };
@@ -232,7 +251,11 @@ impl Code {
         let is_c2s = self.runs == Runs::Compiled;
         let how = Atomic { weak: weak && is_c2s, ..self.atomic(true, true) };
         let relaxed = Atomic { acquires: false, ..how };
+        // Since JDK 28 one that stores nothing is a load that acquires: see `leaves_a_failed_swap_bare`.
+        let whole = Made { before: &[], how, after: Some(Barrier::Full) };
         match order {
+            _ if self.quick => whole,
+            Swaps::Volatile | Swaps::Unused | Swaps::Acquire if is_c2s && self.jdk >= 28 => whole,
             _ if !is_c2s => Made { before: &[], how, after: Some(Barrier::Full) },
             Swaps::Volatile | Swaps::Unused => Made { before: self.release_barrier(), how, after: Some(Barrier::Full) },
             Swaps::Acquire => Made { before: &[], how, after: Some(Barrier::Loads) },
@@ -313,9 +336,12 @@ impl Code {
         }
     }
 
-    /// Whether a compare-and-swap that stored nothing has left before the barrier behind it: only OpenJ9's compiled
-    /// code does.
+    /// Whether a compare-and-swap that stored nothing has left before the barrier behind it: OpenJ9's compiled code
+    /// does, and HotSpot's of JDK 28 on RISC-V has none.
     pub fn leaves_a_failed_swap_bare(self) -> bool {
+        if self.is_riscv() && self.jdk >= 28 {
+            return self.quick || self.runs == Runs::Compiled;
+        }
         self.openj9().is_some_and(OpenJ9::leaves_a_failed_swap_bare)
     }
 

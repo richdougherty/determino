@@ -23,7 +23,7 @@ impl Jvm {
             ("jdk/internal/misc/VM", "getNanoTimeAdjustment(J)J") => {
                 vec![Local(0), Now(self::Now::Since), Const(0), ReturnWide]
             }
-            ("java/lang/System", "identityHashCode(Ljava/lang/Object;)I") => vec![Local(0), IdentityHash, ReturnValue],
+            ("java/lang/System", "identityHashCode(Ljava/lang/Object;)I") => self.hash_of_any(),
             // The machine has neither a TZ nor an /etc/localtime.
             ("java/util/TimeZone", "getSystemTimeZoneID(Ljava/lang/String;)Ljava/lang/String;") => {
                 match self.here.get("time_zone").cloned() {
@@ -135,7 +135,13 @@ impl Jvm {
                 let mut put = |name: &str, d: &str| self.field_of(0xb3, class, name, d);
                 let sizes = [Const(address), put("ADDRESS_SIZE0", "I"), Const(page), put("PAGE_SIZE", "I")];
                 let (across, end) = (put("UNALIGNED_ACCESS", "Z"), [Const(big), put("BIG_ENDIAN", "Z"), Return]);
-                [&sizes[..], &[Const(1), across], &end].concat()
+                let mut hashes = vec![];
+                if self.version.has_value_classes {
+                    // A hash has 31 bits in an object's header, and 0 there says that it has none yet.
+                    let mut put = |name: &str| self.field_of(0xb3, class, name, "I");
+                    hashes = vec![Const(0x7fff_ffff), put("HASH_CODE_MASK"), Const(0), put("HASH_CODE_NO_HASH")];
+                }
+                [&sizes[..], &hashes, &[Const(1), across], &end].concat()
             }
             ("jdk/internal/misc/PreviewFeatures", "isPreviewEnabled()Z") => {
                 vec![Const(self.previews as i64), ReturnValue]

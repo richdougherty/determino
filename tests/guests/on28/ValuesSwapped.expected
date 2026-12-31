@@ -1,0 +1,18 @@
+reference: true Point[x=3, y=4] false
+a number: true 2000 2000 3000
+handle: true b
+typed handle: true false Point[x=5, y=6]
+exchange: Point[x=5, y=6] Point[x=7, y=8] Point[x=9, y=9]
+weak: Point[x=0, y=0]
+elements: true true [Point[x=2, y=2], Point[x=3, y=3]]
+updater: true Point[x=1, y=0]
+array of references: true [500, 700]
+map: {a=1617} true true
+queue: true [1000]
+stamped: true 2000
+written and read: true true
+proxied: false
+method handle: Point[x=1, y=2]
+scoped: Point[x=6, y=7]
+thread local: Point[x=8, y=9]
+string: Point[x=1, y=2]5000Optional[3]

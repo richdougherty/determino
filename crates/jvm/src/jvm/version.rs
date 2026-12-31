@@ -3,10 +3,11 @@
 //! one version has is simply there and never asked for by the other. Only where the same name means another thing does the
 //! code ask for the version, and always here.
 //!
-//! [`DIFFERENCES`] is the list of what is known to differ, with what is done about it.
+//! [`EARLIER`], [`DIFFERENCES`] and [`NEXT`] list what is known to differ, with what is done about it.
 
 use crate::guest::MonitorRules;
 use crate::jvm::flavour::Flavour;
+use crate::jvm::native::{newer, older};
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 
@@ -23,106 +24,284 @@ impl std::fmt::Display for Version {
     }
 }
 
+/// What a version does in a way of its own. Each of `RELEASES` is written as the one before it with its changes, so
+/// that a new version is one more of these, and no other code asks for a number.
+pub struct Release {
+    from: u16,
+    /// A `Thread` holds itself what later versions have in its `FieldHolder`, and takes its priority from its maker.
+    pub(crate) threads_hold_their_state: bool,
+    /// `Thread.sleep` is native itself, and takes milliseconds.
+    pub(crate) sleeps_in_milliseconds: bool,
+    /// The mathematics of `StrictMath` are native.
+    pub(crate) computes_strictly_outside_java: bool,
+    /// What a native method, by its class and its name with its types, is called in the version that `native/` is written
+    /// for, if it is another name.
+    pub(crate) names: fn(&str, &str) -> Option<(String, String)>,
+    /// The same for a method that the JVM may have code of its own for: the class and the name in one.
+    pub(crate) intrinsics: fn(&str) -> Option<String>,
+    /// The JDK's code that links a call site or a constant is told its number too.
+    pub(crate) numbers_what_it_links: bool,
+    /// `StackTraceElement.initStackTraceElements` takes the exception, and not its trace with the length of that.
+    pub(crate) fills_traces_from_the_exception: bool,
+    /// A `DirectByteBuffer` that native code makes has an `int` for its length.
+    pub(crate) has_short_buffers: bool,
+    /// The words on what was null are in the older of OpenJ9's two forms.
+    pub(crate) tells_nulls_as_before: bool,
+    /// Of a field that isn't there the message has its name and no more.
+    pub(crate) names_only_the_field: bool,
+    /// An error of a connection has no more words than the system's.
+    pub(crate) tells_only_the_systems_error: bool,
+    /// Of a program that can't start: `error=2, No such file or directory`.
+    pub(crate) tells_a_failed_start_in_short: bool,
+    /// Reflection says how many arguments there were, and how many there should be.
+    pub(crate) counts_wrong_arguments: bool,
+    /// An agent's `Instrumentation` is told whether the agent came late, and the JVM warns of one that does.
+    pub(crate) tells_of_late_agents: bool,
+    pub(crate) no_ipv6: &'static str,
+    /// Of an access behind the end of a mapped file.
+    pub(crate) fault: &'static str,
+    /// G1 has a manager of its own for its concurrent work.
+    pub(crate) has_a_concurrent_manager: bool,
+    /// `main` may have other forms if previews are enabled.
+    pub(crate) previews_other_mains: bool,
+
+    /// `main` may have other forms.
+    pub(crate) has_other_mains: bool,
+    /// `Class` holds its modifiers and its protection domain in fields. Here its methods still ask the JVM.
+    pub(crate) fills_classes: bool,
+    /// Before `main`, if no thread has done it.
+    pub(crate) starts_continuations: bool,
+    /// The frames of a walk are objects also where only their classes are asked for.
+    pub(crate) frames_are_objects: bool,
+    /// A virtual thread is the owner of its monitors, whatever carries it. It keeps them when it yields, and leaves its
+    /// carrier when it waits for one or on one.
+    pub(crate) threads_own_monitors: bool,
+    /// Who lets a monitor go wakes one who waits for it. In 21 all that wait are threads of the machine: it makes no
+    /// difference there which is woken, and any may be quicker, so there is no account of them.
+    queues_for_monitors: bool,
+    /// `ReferenceQueue` has a subclass that is locked in another way than by a monitor, and so waits by a method of its own.
+    pub(crate) may_lock_queues_by_conditions: bool,
+    /// Where the class above ends with a reference, its own begin with those.
+    pub(crate) joins_references: bool,
+    /// A call by an interface comes to the method that HotSpot makes for a class that its interfaces leave without one.
+    /// 21 leaves that out of the class's table, and says itself that there is none.
+    pub(crate) calls_what_stands_for_no_default: bool,
+    /// Of a class that isn't on the list of the sealed one above it.
+    pub(crate) says_why_a_class_is_not_permitted: bool,
+    /// Where a class's initializer ran out of stack or memory, and what is to be kept of that can't be made for the same
+    /// reason: 25 has an error ready to be the cause, 21 gives none.
+    pub(crate) keeps_what_there_was_no_room_to_tell: bool,
+    /// There is a security manager: the JDK's own finding of files on a class path has an argument for it, and it asks the
+    /// JVM for the classes that call.
+    pub(crate) has_a_security_manager: bool,
+    /// A process that has ended is asked for its status before it is said to be alive.
+    pub(crate) asks_whether_a_process_runs: bool,
+    /// The number of the first thread after `main`. That one has 1 in 21, outside the count; in 25 it has 3, and the count
+    /// goes on after it.
+    pub(crate) next_thread_id: i64,
+    /// ZGC has generations without being asked for them.
+    pub(crate) zgc_always_has_generations: bool,
+    /// The memory pools and managers are in the order of 25, and its young collector has a count from the start.
+    pub(crate) lists_pools_anew: bool,
+    /// OpenJ9 adds a field to the JDK's sessions of memory.
+    pub(crate) links_memory_sessions: bool,
+
+    /// `--illegal-native-access` is an option.
+    pub(crate) has_illegal_native_access: bool,
+    /// OpenJ9's interpreter leaves a monitor that is kept for the thread by a compare-and-swap.
+    pub leaves_kept_monitors_by_a_swap: bool,
+
+    /// HotSpot looks at a thread's own list of what it holds before it touches a monitor's word.
+    pub lists_held_monitors: bool,
+    /// HotSpot copies large arrays with AVX-512 past the caches.
+    pub(crate) streams_large_copies: bool,
+    /// `FullGCHeapDumpLimit` is an option.
+    pub(crate) limits_heap_dumps: bool,
+    /// Whether a field can never be set is one of the flags that a `Field` is made with.
+    pub(crate) fields_have_flags: bool,
+    /// A `ConstantPool` has the class that it is of in a field that Java doesn't see.
+    pub(crate) hides_a_pools_class: bool,
+    /// The methods for a string's bytes that the JVM may have code of its own for are called with what was checked.
+    pub(crate) checks_texts_first: bool,
+    /// The JVM's search for a string in another is asked for one that is empty, or longer than what it is looked for in.
+    pub(crate) searches_for_empty_texts: bool,
+    /// A field can go into the gap between the padding before `@Contended` fields and the first of them.
+    pub(crate) fills_behind_padding: bool,
+    /// Unsafe tells of no first element and no scale for an array of arrays.
+    pub(crate) refuses_arrays_of_arrays: bool,
+    /// `UseCompactObjectHeaders` is an option, and then whether it is on.
+    pub(crate) compact_headers: Option<bool>,
+    /// G1 has no usual share of the heap that it keeps free, as the parallel collector has none.
+    pub(crate) g1_sizes_its_heap_by_time: bool,
+    /// Of a reference stored into an array that is null the message says too that it may be one that holds no null.
+    pub(crate) speaks_of_null_free_arrays: bool,
+    /// `ZGCIntensity` is an option.
+    pub(crate) has_an_intensity_of_zgc: bool,
+    /// `UseCompressedClassPointers` is an option. Without it such pointers are always short.
+    pub(crate) may_have_long_class_pointers: bool,
+    /// `--enable-preview` gives value classes, those of the JDK too: `==` compares what they hold.
+    pub(crate) has_value_classes: bool,
+    /// The class of a lambda has a number of its own in its name: `Main$$Lambda$3/0x...`.
+    pub(crate) numbers_lambdas: bool,
+    /// Semeru's class library of this version is known here.
+    pub knows_semerus: bool,
+}
+
+const JDK_17: Release = Release {
+    from: 17,
+    threads_hold_their_state: true,
+    sleeps_in_milliseconds: true,
+    computes_strictly_outside_java: true,
+    names: older::name_in_21,
+    intrinsics: |_| None,
+    numbers_what_it_links: true,
+    fills_traces_from_the_exception: true,
+    has_short_buffers: true,
+    tells_nulls_as_before: true,
+    names_only_the_field: true,
+    tells_only_the_systems_error: true,
+    tells_a_failed_start_in_short: true,
+    counts_wrong_arguments: false,
+    tells_of_late_agents: false,
+    no_ipv6: "Protocol family unavailable",
+    fault: "a fault occurred in a recent unsafe memory access operation in compiled Java code",
+    has_a_concurrent_manager: false,
+    previews_other_mains: false,
+    has_other_mains: false,
+    fills_classes: false,
+    starts_continuations: false,
+    frames_are_objects: false,
+    threads_own_monitors: false,
+    queues_for_monitors: false,
+    may_lock_queues_by_conditions: true,
+    joins_references: false,
+    calls_what_stands_for_no_default: false,
+    says_why_a_class_is_not_permitted: false,
+    keeps_what_there_was_no_room_to_tell: false,
+    has_a_security_manager: true,
+    asks_whether_a_process_runs: true,
+    next_thread_id: 3,
+    zgc_always_has_generations: false,
+    lists_pools_anew: false,
+    links_memory_sessions: false,
+    has_illegal_native_access: false,
+    leaves_kept_monitors_by_a_swap: false,
+    lists_held_monitors: false,
+    streams_large_copies: false,
+    limits_heap_dumps: false,
+    fields_have_flags: false,
+    hides_a_pools_class: false,
+    checks_texts_first: false,
+    searches_for_empty_texts: false,
+    fills_behind_padding: false,
+    refuses_arrays_of_arrays: false,
+    compact_headers: None,
+    g1_sizes_its_heap_by_time: false,
+    speaks_of_null_free_arrays: false,
+    has_an_intensity_of_zgc: false,
+    may_have_long_class_pointers: true,
+    has_value_classes: false,
+    numbers_lambdas: true,
+    knows_semerus: true,
+};
+
+const JDK_21: Release = Release {
+    from: 21,
+    numbers_lambdas: false,
+    threads_hold_their_state: false,
+    sleeps_in_milliseconds: false,
+    computes_strictly_outside_java: false,
+    names: |_, _| None,
+    numbers_what_it_links: false,
+    fills_traces_from_the_exception: false,
+    has_short_buffers: false,
+    tells_nulls_as_before: false,
+    names_only_the_field: false,
+    tells_only_the_systems_error: false,
+    tells_a_failed_start_in_short: false,
+    counts_wrong_arguments: true,
+    tells_of_late_agents: true,
+    no_ipv6: "IPv6 protocol family unavailable",
+    fault: "a fault occurred in an unsafe memory access operation",
+    has_a_concurrent_manager: true,
+    previews_other_mains: true,
+    ..JDK_17
+};
+
+/// From 22 to 25 most changes haven't been told apart: all of these count as 25's.
+const JDK_22: Release = Release {
+    from: 22,
+    has_other_mains: true,
+    fills_classes: true,
+    starts_continuations: true,
+    frames_are_objects: true,
+    threads_own_monitors: true,
+    queues_for_monitors: true,
+    may_lock_queues_by_conditions: false,
+    joins_references: true,
+    calls_what_stands_for_no_default: true,
+    says_why_a_class_is_not_permitted: true,
+    keeps_what_there_was_no_room_to_tell: true,
+    has_a_security_manager: false,
+    asks_whether_a_process_runs: false,
+    next_thread_id: 4,
+    zgc_always_has_generations: true,
+    lists_pools_anew: true,
+    links_memory_sessions: true,
+    knows_semerus: false,
+    ..JDK_21
+};
+
+const JDK_24: Release =
+    Release { from: 24, has_illegal_native_access: true, leaves_kept_monitors_by_a_swap: true, ..JDK_22 };
+
+const JDK_25: Release = Release {
+    from: 25,
+    lists_held_monitors: true,
+    streams_large_copies: true,
+    limits_heap_dumps: true,
+    compact_headers: Some(false),
+    knows_semerus: true,
+    ..JDK_24
+};
+
+/// Held against a build of 28, and for that one. What changed on the way isn't told apart.
+const JDK_26: Release = Release {
+    from: 26,
+    names: newer::name_in_25,
+    intrinsics: newer::intrinsic_in_25,
+    has_value_classes: true,
+    has_an_intensity_of_zgc: true,
+    may_have_long_class_pointers: false,
+    speaks_of_null_free_arrays: true,
+    fills_behind_padding: true,
+    refuses_arrays_of_arrays: true,
+    compact_headers: Some(true),
+    g1_sizes_its_heap_by_time: true,
+    searches_for_empty_texts: true,
+    checks_texts_first: true,
+    hides_a_pools_class: true,
+    fields_have_flags: true,
+    knows_semerus: false,
+    ..JDK_25
+};
+
+/// Each holds until the next.
+static RELEASES: [Release; 6] = [JDK_17, JDK_21, JDK_22, JDK_24, JDK_25, JDK_26];
+
 impl Version {
     /// Of 18 to 20, and of what came before 17, nothing is known here.
     pub fn can_run(self) -> bool {
-        self.is_earlier() || self >= FIRST
+        self == Version(17) || self >= FIRST
     }
+}
 
-    /// A `Thread` holds itself what 21's `FieldHolder` has, there are no virtual threads, and many native methods have
-    /// other names.
-    pub(crate) fn is_earlier(self) -> bool {
-        self == Version(17)
-    }
+/// A version answers as its release.
+impl std::ops::Deref for Version {
+    type Target = Release;
 
-    /// From 22 to 25 the changes haven't been told apart: all count as 25's.
-    pub(crate) fn is_later(self) -> bool {
-        self > FIRST
-    }
-
-    pub(crate) fn no_ipv6(self) -> &'static str {
-        if self.is_earlier() {
-            "Protocol family unavailable"
-        } else {
-            "IPv6 protocol family unavailable"
-        }
-    }
-
-    /// Of an access behind the end of a mapped file.
-    pub(crate) fn fault(self) -> &'static str {
-        if self.is_earlier() {
-            "a fault occurred in a recent unsafe memory access operation in compiled Java code"
-        } else {
-            "a fault occurred in an unsafe memory access operation"
-        }
-    }
-
-    /// `Class` holds its modifiers and its protection domain in fields. Here its methods still ask the JVM.
-    pub(crate) fn fills_classes(self) -> bool {
-        self.is_later()
-    }
-
-    /// Before `main`, if no thread has done it.
-    pub(crate) fn starts_continuations(self) -> bool {
-        self.is_later()
-    }
-
-    /// The frames of a walk are objects also where only their classes are asked for.
-    pub(crate) fn frames_are_objects(self) -> bool {
-        self.is_later()
-    }
-
-    /// A virtual thread is the owner of its monitors, whatever carries it. It keeps them when it yields, and leaves its
-    /// carrier when it waits for one or on one.
-    pub(crate) fn threads_own_monitors(self) -> bool {
-        self.is_later()
-    }
-
-    /// Who lets a monitor go wakes one who waits for it. In 21 all that wait are threads of the machine: it makes no
-    /// difference there which is woken, and any may be quicker, so there is no account of them.
-    fn queues_for_monitors(self) -> bool {
-        self.is_later()
-    }
-
-    /// `ReferenceQueue` has a subclass that is locked in another way than by a monitor, and so waits by a method of its own.
-    pub(crate) fn may_lock_queues_by_conditions(self) -> bool {
-        !self.is_later()
-    }
-
-    /// Where the class above ends with a reference, its own begin with those.
-    pub(crate) fn joins_references(self) -> bool {
-        self.is_later()
-    }
-
-    /// A call by an interface comes to the method that HotSpot makes for a class that its interfaces leave without one.
-    /// 21 leaves that out of the class's table, and says itself that there is none.
-    pub(crate) fn calls_what_stands_for_no_default(self) -> bool {
-        self.is_later()
-    }
-
-    /// Of a class that isn't on the list of the sealed one above it.
-    pub(crate) fn says_why_a_class_is_not_permitted(self) -> bool {
-        self.is_later()
-    }
-
-    /// Where a class's initializer ran out of stack or memory, and what is to be kept of that can't be made for the same
-    /// reason: 25 has an error ready to be the cause, 21 gives none.
-    pub(crate) fn keeps_what_there_was_no_room_to_tell(self) -> bool {
-        self.is_later()
-    }
-
-    /// The JDK's own finding of files on a class path has a second argument for the security manager, that 25 has no more.
-    pub(crate) fn may_check_resources(self) -> bool {
-        !self.is_later()
-    }
-
-    /// The first thread's is 1 in 21, and outside the count. In 25 it is 3, and the count goes on after it.
-    pub(crate) fn next_thread_id(self) -> i64 {
-        if self.is_later() {
-            4
-        } else {
-            3
-        }
+    fn deref(&self) -> &Release {
+        RELEASES.iter().rev().find(|r| r.from <= self.0).unwrap_or(&RELEASES[0])
     }
 }
 
@@ -137,8 +316,8 @@ impl crate::jvm::Jvm {
     pub fn rules(&self) -> MonitorRules {
         MonitorRules {
             wakes_too_late: self.flavour.can_wake_too_late(),
-            queues: self.version.queues_for_monitors() && self.flavour == Flavour::HotSpot,
-            virtual_apart: self.version.threads_own_monitors() && self.flavour == Flavour::OpenJ9,
+            queues: self.version.queues_for_monitors && self.flavour == Flavour::HotSpot,
+            virtual_apart: self.version.threads_own_monitors && self.flavour == Flavour::OpenJ9,
             strands: self.quirks.contains(&Quirk::PlatformThreadStranded),
             notifies_in_two_steps: self.quirks.contains(&Quirk::InterruptTakesNotify),
             looks_at_the_time_first: self.flavour == Flavour::OpenJ9 || self.quirks.contains(&Quirk::WindowsParkUntil),
@@ -152,24 +331,49 @@ impl crate::jvm::Jvm {
 pub enum Done {
     /// Each version has its own.
     Yes,
-    /// The later version runs with what 21 has, and a program may see that.
-    As21,
+    /// The later version runs with what the earlier has, and a program may see that.
+    AsBefore,
     /// The later version stops there by name, or goes wrong.
     No,
 }
 
 pub struct Difference {
     pub what: &'static str,
-    pub on_21: &'static str,
-    pub on_25: &'static str,
+    /// What the earlier version does, and the later.
+    pub before: &'static str,
+    pub after: &'static str,
     pub done: Done,
 }
 
-const fn row(done: Done, what: &'static str, on_21: &'static str, on_25: &'static str) -> Difference {
-    Difference { what, on_21, on_25, done }
+const fn row(done: Done, what: &'static str, before: &'static str, after: &'static str) -> Difference {
+    Difference { what, before, after, done }
 }
 
 use Done::*;
+
+/// From 17.0.21 to 21.0.13. What orders loads and stores is the same in both for the interpreter, C1 and C2 on x86-64,
+/// AArch64, 32-bit ARM, POWER and s390x, and so are monitors, the headers of objects and the barriers of the collectors.
+pub const EARLIER: &[Difference] = &[
+    row(Yes, "a Thread's group, priority and status", "fields of its own", "in its FieldHolder"),
+    row(Yes, "Thread.sleep", "native, in milliseconds", "in Java, in nanoseconds"),
+    row(Yes, "virtual threads", "not there", "new"),
+    row(Yes, "StrictMath", "native code", "Java code"),
+    row(Yes, "reflection after 15 calls", "a class made for the method", "method handles from the first call"),
+    row(Yes, "the class of a lambda", "Main$$Lambda$1/0x...", "Main$$Lambda/0x..."),
+    row(Yes, "a process that can't be started", "error=2, No such file or directory", "a longer message"),
+    row(Yes, "an agent attached later", "no warning", "a warning"),
+    row(Yes, "ZGC", "one generation", "one, or two with -XX:+ZGenerational"),
+    row(Yes, "whether bytes are ASCII", "the intrinsic hasNegatives", "the intrinsic countPositives"),
+    row(
+        Yes,
+        "bits reversed, compressed and expanded, unsigned division, 16-bit floats, ChaCha20, Poly1305, Math.round, \
+         isFinite and hash codes of arrays",
+        "Java code, or not there",
+        "intrinsics",
+    ),
+    row(No, "Thread.suspend, resume and stop", "native methods", "UnsupportedOperationException"),
+    row(No, "-XX:+UseBiasedLocking and -XX:+UseHeavyMonitors", "off, and can be switched on", "not there"),
+];
 
 /// From 21.0.13 to 25.0.5, in the order in which a program meets them.
 pub const DIFFERENCES: &[Difference] = &[
@@ -227,16 +431,56 @@ pub const DIFFERENCES: &[Difference] = &[
     row(Yes, "PhantomReference.clear0", "Reference's", "one of its own, that does the same"),
 ];
 
-/// The list as a table.
+/// From 25.0.5 to the early-access build 28-ea+29.
+pub const NEXT: &[Difference] = &[
+    row(
+        Yes,
+        "the header of an object",
+        "12 bytes, or 8 with -XX:+UseCompactObjectHeaders",
+        "8, or 12 with -XX:-UseCompactObjectHeaders",
+    ),
+    row(Yes, "the gap before the first @Contended field", "stays empty", "takes a field that fits"),
+    row(
+        Yes,
+        "Unsafe.arrayBaseOffset and arrayIndexScale of an array of arrays",
+        "16 and 4",
+        "IllegalArgumentException",
+    ),
+    row(
+        Yes,
+        "a NullPointerException for a store into an array of references",
+        "names what is null",
+        "speaks of null-free arrays too",
+    ),
+    row(Yes, "MinHeapFreeRatio and MaxHeapFreeRatio with G1", "40 and 70", "0 and 100"),
+    row(Yes, "options", "UseCompressedClassPointers", "ZGCIntensity"),
+    row(Yes, "Math.sinh", "Java code", "an intrinsic"),
+    row(Yes, "a String's indexOf for an empty text", "is answered in Java", "asks the intrinsic"),
+    row(Yes, "a volatile access in C1's code on 64-bit ARM", "a plain one with dmb around it", "ldar and stlr"),
+    row(Yes, "a compare-and-swap on RISC-V that stores nothing", "has a fence behind it", "is a load that acquires"),
+    row(Yes, "value classes (--enable-preview)", "not there", "new; in the interpreter alone"),
+    row(
+        AsBefore,
+        "Int128Math, SHA3Parallel.quadKeccak, polynomials of 25519 and P-384",
+        "not there",
+        "intrinsics; here they run as Java",
+    ),
+];
+
+/// The lists as a table.
 pub fn shown() -> String {
     let mut out = String::new();
-    for d in DIFFERENCES {
-        let done = match d.done {
-            Yes => "each has its own",
-            As21 => "25 runs as 21",
-            No => "not there for 25",
-        };
-        out += &format!("{}\n  21: {}\n  25: {}\n  here: {done}\n", d.what, d.on_21, d.on_25);
+    for ((earlier, later), list) in [((17, 21), EARLIER), ((21, 25), DIFFERENCES), ((25, 28), NEXT)] {
+        for d in list {
+            let done = match d.done {
+                Yes => "each has its own",
+                AsBefore => "the later runs as the earlier",
+                No if earlier == 17 => "not there for the earlier",
+                No => "not there for the later",
+            };
+            let (what, before, after) = (d.what, d.before, d.after);
+            out += &format!("{what}\n  {earlier}: {before}\n  {later}: {after}\n  here: {done}\n");
+        }
     }
     out
 }

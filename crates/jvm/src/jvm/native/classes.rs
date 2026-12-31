@@ -118,7 +118,7 @@ impl Jvm {
             }
             // It reads a field that the JVM would have filled.
             ("java/lang/Class", "getProtectionDomain()Ljava/security/ProtectionDomain;")
-                if self.version.fills_classes() && !self.is_semeru =>
+                if self.version.fills_classes && !self.is_semeru =>
             {
                 const DOMAIN: &str = "Ljava/security/ProtectionDomain;";
                 let mut code = self.native(&format!("java/lang/Class.getProtectionDomain0(){DOMAIN}"))?;
@@ -204,6 +204,19 @@ impl Jvm {
             ("jdk/internal/reflect/Reflection", "areNestMates(Ljava/lang/Class;Ljava/lang/Class;)Z") => {
                 vec![Local(0), Local(1), NestMates, ReturnValue]
             }
+            // No array holds the values themselves.
+            ("jdk/internal/value/ValueClass", "isFlatArray0([Ljava/lang/Object;)Z")
+            | ("jdk/internal/value/ValueClass", "isNullRestrictedArray0([Ljava/lang/Object;)Z") => {
+                vec![Const(0), ReturnValue]
+            }
+            ("jdk/internal/value/ValueClass", "newReferenceArray0(Ljava/lang/Class;I)[Ljava/lang/Object;") => {
+                vec![Local(0), Local(1), ArrayOfClass, ReturnValue]
+            }
+            ("java/lang/Class", "isValue()Z") if self.has_values() => Self::is_of_values(),
+            ("jdk/internal/value/ValueClass", "copyOfSpecialArray0([Ljava/lang/Object;II)[Ljava/lang/Object;") => {
+                self.copy_of_some()
+            }
+            ("jdk/internal/value/ValueClass", "isAtomicArray0([Ljava/lang/Object;)Z") => vec![Const(1), ReturnValue],
             // It has a body, that asks for an annotation.
             ("jdk/internal/reflect/Reflection", "isCallerSensitive(Ljava/lang/reflect/Method;)Z") => {
                 let of = "java/lang/reflect/Method";
@@ -255,7 +268,12 @@ impl Jvm {
                     "getLongAt0" | "getDoubleAt0" => vec![Const(0), ReturnWide],
                     _ => return None,
                 };
-                [&[Local(1), Local(2), ConstantAt][..], &back].concat()
+                // From 26 on it isn't given its own field any more.
+                let of = match m.contains("(Ljava/lang/Object;") {
+                    true => vec![Local(1), Local(2)],
+                    false => vec![Local(0), self.get(class, "constantPoolOop", "Ljava/lang/Object;"), Local(1)],
+                };
+                [&of[..], &[ConstantAt], &back].concat()
             }
             ("java/lang/reflect/Array", "newArray(Ljava/lang/Class;I)Ljava/lang/Object;") => {
                 let void = self.mirror_of("V");
@@ -265,7 +283,9 @@ impl Jvm {
             }
             ("jdk/internal/reflect/Reflection", "getCallerClass()Ljava/lang/Class;") => vec![CallerClass, ReturnValue],
             // 25's is Java code with a StackWalker, which leaves a lambda's class out.
-            ("java/lang/SecurityManager", "getClassContext()[Ljava/lang/Class;") if !self.version.is_later() => {
+            ("java/lang/SecurityManager", "getClassContext()[Ljava/lang/Class;")
+                if self.version.has_a_security_manager =>
+            {
                 vec![ClassContext, ReturnValue]
             }
             (
@@ -332,6 +352,7 @@ impl Jvm {
         all.retain(|f| of_file(f).is_some());
         all.sort_by_key(of_file);
         let mirror = Const(self.mirror(c));
+        let flagged = self.version.fields_have_flags;
         let mut code = vec![Const(all.len() as i64), self.refer(Ref::NewArray(format!("[L{FIELD};")))];
         for (at, f) in all.into_iter().enumerate() {
             let of = match f.descriptor.len() {
@@ -347,13 +368,19 @@ impl Jvm {
             let file = self.classes[c as usize].file.clone().expect("it has fields");
             // Those can't be set by reflection.
             let trusted = f.flags & 0x10 != 0 && (f.flags & 8 != 0 || file.record || file.hidden);
-            code.extend([Const(f.flags as i64), Const(trusted as i64), Const(f.at as i64)]);
+            code.extend([
+                Const(f.flags as i64),
+                Const(if flagged { (trusted as i64) << 4 } else { trusted as i64 }),
+                Const(f.at as i64),
+            ]);
             let of_file = file.fields.iter().find(|m| m.name == real && m.descriptor == descriptor);
             let of_file = of_file.expect("from there");
             code.push(self.signature(&file, of_file.signature));
             code.extend(self.annotated(&of_file.annotations[0]));
-            let init = "<init>(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;IZILjava/lang/String;[B)V";
-            code.extend([self.refer(call(SPECIAL, FIELD, init)), PutElement(Element::Reference)]);
+            let trust = if flagged { 'I' } else { 'Z' };
+            let init =
+                format!("<init>(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;I{trust}ILjava/lang/String;[B)V");
+            code.extend([self.refer(call(SPECIAL, FIELD, &init)), PutElement(Element::Reference)]);
         }
         code.push(ReturnValue);
         self.made(&name, 0, 0, code)

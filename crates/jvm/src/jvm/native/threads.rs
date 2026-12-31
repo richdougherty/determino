@@ -21,7 +21,7 @@ impl Jvm {
     pub(super) fn threads_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         Some(match (class, method) {
             // 17's: in milliseconds, and nobody has looked at them. HotSpot takes as many as a long has nanoseconds for.
-            (THREAD, "sleep(J)V") if self.version.is_earlier() => {
+            (THREAD, "sleep(J)V") if self.version.sleeps_in_milliseconds => {
                 const MOST: i64 = i64::MAX / 1_000_000;
                 let negative = Some("timeout value is negative".into());
                 let negative = Call(self.thrower("java/lang/IllegalArgumentException", negative));
@@ -73,7 +73,7 @@ impl Jvm {
             (THREAD, "findScopedValueBindings()Ljava/lang/Object;") => vec![Bindings, ReturnValue],
             (THREAD, "getNextThreadIdOffset()J") => {
                 // A word outside every object. The first three numbers are the JVM's own.
-                let first = self.flavour.thread_ids().map_or(self.version.next_thread_id(), |i| i.1);
+                let first = self.flavour.thread_ids().map_or(self.version.next_thread_id, |i| i.1);
                 let set = [RawWord, SetLocal(0), Const(0), Local(0), Const(first), PutAt(Element::Wide, Order::Plain)];
                 [&set[..], &[Local(0), Const(0), ReturnWide]].concat()
             }
@@ -162,7 +162,7 @@ impl Jvm {
         let mut code = Code::new(&self.owner(label(0)));
         // One after the other: until its turn comes, a thread can still be interrupted or be out of time.
         code.mark(0).add(&[Local(0), Notify(false), If(self::If::Eq, label(1))]);
-        if self.version.threads_own_monitors() {
+        if self.version.threads_own_monitors {
             code.add(&[NotifiedVirtual, If(self::If::Ne, label(2))]);
         }
         code.add(&[Dup(1, 0)]).add(self.counts_after_wait());

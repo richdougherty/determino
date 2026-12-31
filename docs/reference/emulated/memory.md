@@ -125,6 +125,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 - Leaving a monitor that a thread waits on (`wait()`) has a full barrier behind it, except in JDK 21's compiled code.
 - `compareAndSet` is a barrier on `arm`. In compiled code on `arm-8.0`, it is not: a store before it and a store after it can be seen in reverse order, and so can its own store and a later load.
 - Compiled code uses weaker instructions for the plain, acquire, and release forms of `weakCompareAndSet`; all three still release. The interpreter uses one form for all modes, with a barrier behind it, and on `arm-8.0` one before it too. A weak compare-and-swap fails for no reason only in compiled code on `arm-8.0`.
+- On JDK 28, C1's code has a load that acquires for a volatile load and a store that releases for a volatile store, as C2's code does. A volatile store followed by a plain load can then be reordered there too. On JDK 21 and 25, C1's code has barriers around a plain access.
 - An opaque access (`getOpaque`, `setOpaque`) is a plain load or store in compiled code. On `arm-interpreted` it is a volatile one: the JDK's Java code calls the volatile method, and the interpreter runs that code. On `arm-mixed` it is always plain, because the JDK's code can be compiled while the program's is not.
 
 ### How it was checked
@@ -135,7 +136,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 
 ## `riscv`
 
-A 64-bit RISC-V processor (RVWMO, the memory model of the unprivileged manual, not the stricter Ztso) running the instructions that HotSpot of JDK 21 or 25 uses. OpenJ9 on RISC-V is not modelled: `jvm="openj9"` with this memory is an error.
+A 64-bit RISC-V processor (RVWMO, the memory model of the unprivileged manual, not the stricter Ztso) running the instructions that HotSpot of JDK 21, 25 or 28 uses. OpenJ9 on RISC-V is not modelled: `jvm="openj9"` with this memory is an error.
 
 RVWMO orders the same pairs of accesses as 64-bit ARM. What [`arm`](#what-can-happen) can do, `riscv` can do too, with the same steps. HotSpot uses different instructions on RISC-V: it puts a fence beside a plain load or store, where on ARM it uses a load that acquires or a store that releases.
 
@@ -156,6 +157,7 @@ Programs can therefore behave differently from `arm`:
 - After the constructor of an object with a `final` field, a later load can run early on JDK 21 too. JDK 21's code for ARM has a full barrier there.
 - A store after a monitor stays behind what was stored inside it. The monitor is left with a store-conditional, and a branch on its result holds later stores back. On `arm`, the store can pass. Only JDK 21's compiled code, where threads wait on the monitor or have met at it, leaves the monitor with a plain store that a later store can pass.
 - Compare-and-swaps are pairs of a load-reserved and a store-conditional. The store always releases. A volatile compare-and-swap keeps everything before it ahead of everything after it. A weak compare-and-swap can fail for no reason in compiled code.
+- On JDK 28, a volatile compare-and-swap in compiled code that stores nothing is only a load that acquires.
 - A thread cannot load the value that its own compare-and-swap stored before all others can. On `arm-8.0`, it can.
 - There are no vectors, as on a processor without the extension V: loops have single accesses, and `SPECIES_PREFERRED` has 64 bits.
 

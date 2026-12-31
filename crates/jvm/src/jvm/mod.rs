@@ -12,6 +12,7 @@ pub mod collect;
 pub mod collectors;
 pub mod compiled;
 pub mod continuations;
+pub(crate) mod flags;
 pub mod flavour;
 pub mod heap;
 pub mod image;
@@ -82,6 +83,9 @@ pub struct Jvm {
     /// The JDK has OpenJ9's own class library, as IBM's Semeru has, and no other JVM can run it. See `native/semeru.rs`.
     #[serde(default)]
     pub is_semeru: bool,
+    /// How many lambdas have a class.
+    #[serde(default)]
+    pub lambdas: u32,
     /// That library's `String` has been told that not all have Latin letters only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub knows_of_wide_texts: bool,
@@ -156,6 +160,9 @@ pub struct Jvm {
     /// See `collectors.rs`: which one was asked for, whether that of ZGC with generations, and what the collections did.
     pub(crate) chosen_collector: Option<String>,
     pub(crate) zgc_has_generations: bool,
+    /// An object's class stands in the word that its monitor is in, and so its header has 8 bytes. HotSpot's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) compact_headers: bool,
     pub(crate) collected: collectors::Collected,
     /// How many OutOfMemoryErrors with a trace of their own are left; and after those the one for each message.
     pub(crate) errors: u8,
@@ -511,6 +518,7 @@ impl Jvm {
             version,
             flavour,
             is_semeru,
+            lambdas: 0,
             knows_of_wide_texts: false,
             finalizing: Default::default(),
             quirks: BTreeSet::new(),
@@ -545,6 +553,7 @@ impl Jvm {
             most_used: 0,
             chosen_collector: None,
             zgc_has_generations: false,
+            compact_headers: flavour == Flavour::HotSpot && version.compact_headers == Some(true),
             collected: Default::default(),
             errors: crate::jvm::limits::ERRORS,
             last_errors: BTreeMap::new(),

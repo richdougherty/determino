@@ -33,7 +33,7 @@ impl Jvm {
             (QUEUE, "remove0()Ljava/lang/ref/Reference;") if self.quirks.contains(&Quirk::Openj9RemoveNull) => {
                 let poll = self.refer(call(VIRTUAL, QUEUE, "poll0()Ljava/lang/ref/Reference;"));
                 let mut code = Code::new(&[Local(0), poll, Dup(1, 0), If(self::If::Ne, label(0)), Pop(1), Local(0)]);
-                if self.version.may_lock_queues_by_conditions() {
+                if self.version.may_lock_queues_by_conditions {
                     code.add(&[self.refer(call(VIRTUAL, QUEUE, "await()V"))]);
                 } else {
                     code.add(&[self.get(QUEUE, "lock", "Ljava/lang/ref/ReferenceQueue$Lock;")]);
@@ -82,7 +82,7 @@ impl Jvm {
         let next = self.get(REFERENCE, "next", TO_REFERENCE);
         let (set_head, set_next) = (self.put(QUEUE, "head", TO_REFERENCE), self.put(REFERENCE, "next", TO_REFERENCE));
         let (length, set_length) = (self.get(QUEUE, "queueLength", "J"), self.put(QUEUE, "queueLength", "J"));
-        let gone = if self.version.may_lock_queues_by_conditions() { "NULL" } else { "NULL_QUEUE" };
+        let gone = if self.version.may_lock_queues_by_conditions { "NULL" } else { "NULL_QUEUE" };
         let gone = self.field_of(0xb2, QUEUE, gone, OF_QUEUE);
         let set_queue = self.put(REFERENCE, "queue", OF_QUEUE);
         let is_final = self.refer(Ref::InstanceOf("java/lang/ref/FinalReference".into()));

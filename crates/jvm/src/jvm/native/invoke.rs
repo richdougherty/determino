@@ -152,7 +152,7 @@ impl Jvm {
         ask.push(self.refer(Ref::Text(name)));
         ask.extend(self.method_type(class, &descriptor));
         ask.extend(self.static_arguments(class, &file, index)?);
-        let number = if self.version.is_earlier() { "I" } else { "" };
+        let number = if self.version.numbers_what_it_links { "I" } else { "" };
         let link = format!("linkCallSite({OBJECT}{number}{OBJECT}{OBJECT}{OBJECT}{OBJECT}[{OBJECT})L{MEMBER};");
         if self.flavour == Flavour::OpenJ9 {
             let takes = slots(&types(&descriptor).0);
@@ -315,7 +315,7 @@ impl Jvm {
             return stop("a constant without its bootstrap");
         };
         let mut ask = vec![Const(self.mirror(class))];
-        if self.version.is_earlier() {
+        if self.version.numbers_what_it_links {
             // It is told the constant's number too, and does nothing with it.
             ask.push(Const(index as i64));
         }
@@ -401,7 +401,7 @@ impl Jvm {
                 code.extend(ask);
                 code.extend([self.refer(Ref::Text(name)), self.mirror_of(&self.types_seen(class, &descriptor))]);
                 code.extend(self.static_arguments(class, &file, index)?);
-                let number = if self.version.is_earlier() { "I" } else { "" };
+                let number = if self.version.numbers_what_it_links { "I" } else { "" };
                 let link = format!("linkDynamicConstant({OBJECT}{number}{OBJECT}{OBJECT}{OBJECT}{OBJECT}){OBJECT}");
                 code.push(self.refer(call(STATICALLY, NATIVES, &link)));
                 code.extend(self.unboxed(&descriptor));
@@ -557,7 +557,7 @@ impl Jvm {
         code.add(&[Local(6), If(self::If::Lt, label(9))]);
         code.add(&[self.refer(Ref::New(RESOLVED.into())), SetLocal(8)]);
         code.add(&[Local(8)]).add(&self.put_word(RESOLVED, "vmtarget", 6));
-        if self.version.frames_are_objects() {
+        if self.version.frames_are_objects {
             code.add(&[Local(8), Local(4), self.put(RESOLVED, "vmholder", MIRROR)]);
         }
         code.add(&[Local(0), Local(8), self.put(MEMBER, "method", HELD)]).mark(9);
@@ -686,7 +686,14 @@ impl Jvm {
                 let what = format!("Invalid constant pool index {i} in class file {}", name.unwrap_or(unnamed));
                 Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)))
             }
-            read => Ok(read?),
+            read => {
+                let file = read?;
+                // One that is too new, or has previews without leave, is told so first.
+                if file.version <= self.version.0 + 44 && (!file.is_preview || self.previews) {
+                    self.has_legal_flags(&file, bytes)?;
+                }
+                Ok(file)
+            }
         }
     }
 

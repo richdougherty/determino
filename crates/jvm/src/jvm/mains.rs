@@ -5,7 +5,6 @@
 
 use crate::jvm::link::{call, STATICALLY};
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::version::Version;
 use crate::jvm::{If, Ins, Jvm, Ref};
 use serde::{Deserialize, Serialize};
 use Ins::*;
@@ -39,11 +38,11 @@ impl Jvm {
         let is_shared = |m: &u32| flags(m) & PRIVATE == 0;
         let first = |which: &str| chain().find_map(|c| self.main_here(c, which));
         let usual = || chain().filter_map(|c| self.main_here(c, WITH)).find(|m| flags(m) & (PUBLIC | STATIC) == 9);
-        if self.version > Version(21) {
+        if self.version.has_other_mains {
             let public = chain().filter_map(|c| self.main_here(c, WITH)).find(|m| flags(m) & PUBLIC != 0);
             return public.or_else(|| first(WITH).filter(is_shared)).or_else(|| first(WITHOUT).filter(is_shared));
         }
-        if self.version < Version(21) || !self.previews {
+        if !self.version.previews_other_mains || !self.previews {
             return usual();
         }
         // A static one counts only in the class itself.
@@ -68,7 +67,7 @@ impl Jvm {
         const LAUNCHER: &str = "sun/launcher/LauncherHelper";
         let mirror = self.refer(Ref::Mirror(self.main.replace('.', "/")));
         let output = self.refer(call(STATICALLY, LAUNCHER, "initOutput(Z)V"));
-        let check = if self.version > Version(21) { "validateMainMethod" } else { "validateMainClass" };
+        let check = if self.version.has_other_mains { "validateMainMethod" } else { "validateMainClass" };
         let check = self.refer(call(STATICALLY, LAUNCHER, &format!("{check}(Ljava/lang/Class;)V")));
         let code = [Const(1), output, mirror, check, mirror, InitClass, Local(0), mirror, CallMain, Return];
         self.made("the launcher's search for main", 1, 1, code.to_vec())

@@ -54,10 +54,10 @@ pub(crate) fn hidden(class: &str, version: Version, is_semeru: bool) -> &'static
         "java/lang/invoke/MemberName" => &[Double, Double],
         "java/lang/invoke/MutableCallSite" => &[Double],
         "java/lang/invoke/MethodHandle" => &[Reference],
-        "java/lang/Thread" if version.is_earlier() => &[Single],
+        "java/lang/Thread" if version.threads_hold_their_state => &[Single],
         "java/lang/Thread" => &[Single, Double, Double],
         "java/lang/VirtualThread" => &[Double],
-        "jdk/internal/foreign/MemorySessionImpl" if version.0 >= 22 => &[Double],
+        "jdk/internal/foreign/MemorySessionImpl" if version.links_memory_sessions => &[Double],
         "java/util/concurrent/locks/AbstractOwnableSynchronizer" | "jdk/internal/vm/Continuation" => &[Single],
         "java/lang/ref/Reference" if is_semeru => &[Single],
         // Only in HotSpot's library, with which there is no real OpenJ9.

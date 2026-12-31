@@ -107,7 +107,7 @@ impl Jvm {
     /// What is before an object's fields.
     pub(crate) fn header(&self) -> u32 {
         match self.flavour {
-            Flavour::HotSpot => self.width.header(),
+            Flavour::HotSpot => self.own_width().header(),
             Flavour::OpenJ9 => layout_openj9::HEADER,
         }
     }
@@ -118,7 +118,16 @@ impl Jvm {
             // The class pointer, and how many they are; and with some policy where they are.
             return layout_openj9::HEADER as u64 + if self.keeps_where_elements_are() { 12 } else { 4 };
         }
-        self.width.before(each.size()) as u64
+        self.own_width().before(each.size()) as u64
+    }
+
+    /// Compact headers are as long as those of 32 bits.
+    fn own_width(&self) -> Width {
+        if self.compact_headers {
+            Width::Bits32
+        } else {
+            self.width
+        }
     }
 
     /// The offset by which Unsafe knows the first element.

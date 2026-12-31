@@ -79,6 +79,15 @@ if [ -x "$j25/bin/java" ]; then
   done
   "$j25/bin/java" -Djava.net.preferIPv4Stack=true -cp classes Sockets > on25/Sockets.expected 2>&1
 fi
+# The next JDK, with the preview features that it has.
+if [ -n "$JDK28" ]; then
+  "$JDK28/bin/javac" --enable-preview --release 28 -g:lines -d on28/classes preview28/*.java
+  for g in Values ValuesSwapped ValueFiles; do
+    "$JDK28/bin/java" --enable-preview -cp on28/classes $g > on28/$g.expected 2>&1
+  done
+  "$JDK28/bin/java" -cp classes ClassFlags > on28/ClassFlags.expected 2>&1
+fi
+[ -z "$SEMERU21" ] || "$SEMERU21/bin/java" -Xdump:none -cp classes ClassFlags > openj9/semeru/ClassFlags.expected 2>&1
 # A program and classes that have changed since it was compiled.
 sh changed/build.sh
 # What was null, with the names of the locals and without.

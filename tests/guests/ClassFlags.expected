@@ -1,0 +1,288 @@
+48 21 ffffffff m ffffffff: defined 1
+48 1 ffffffff m ffffffff: defined 1
+48 431 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x431
+48 411 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x411
+48 201 ffffffff m ffffffff: defined 601
+48 601 ffffffff m ffffffff: defined 601
+48 621 ffffffff m ffffffff: defined 601
+48 4601 ffffffff m ffffffff: defined 4601
+48 2021 ffffffff m ffffffff: defined 2001
+48 2601 ffffffff m ffffffff: defined 2601
+48 8000 ffffffff m ffffffff: defined 0
+48 4021 ffffffff m ffffffff: defined 4001
+48 29 ffffffff m ffffffff: defined 1
+48 21 1 m ffffffff: defined 1
+48 21 3 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x3
+48 21 5 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x5
+48 21 6 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x6
+48 21 7 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x7
+48 21 50 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x50
+48 21 10 m ffffffff: defined 1
+48 21 40 m ffffffff: defined 1
+48 21 18 m ffffffff: defined 1
+48 21 819 m ffffffff: defined 1
+48 21 4019 m ffffffff: defined 1
+48 601 19 m ffffffff: defined 601
+48 601 9 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x9
+48 601 18 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x18
+48 601 1019 m ffffffff: defined 601
+48 601 4019 m ffffffff: defined 601
+48 601 59 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x59
+48 601 99 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x99
+48 601 819 m ffffffff: defined 601
+48 421 ffffffff m 1: defined 401
+48 421 ffffffff m 3: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x3
+48 421 ffffffff m 6: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x6
+48 421 ffffffff m 401: defined 401
+48 421 ffffffff m 411: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x411
+48 421 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+48 421 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+48 421 ffffffff m 421: defined 401
+48 421 ffffffff m 501: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x501
+48 421 ffffffff m c01: defined 401
+48 421 ffffffff m 21: defined 401
+48 421 ffffffff m 31: defined 401
+48 421 ffffffff m 101: defined 401
+48 421 ffffffff m 41: defined 401
+48 421 ffffffff <init> 1: defined 401
+48 421 ffffffff <init> 9: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x9
+48 421 ffffffff <init> 11: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x11
+48 421 ffffffff <init> 21: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x21
+48 421 ffffffff <init> 101: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x101
+48 421 ffffffff <init> 401: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+48 421 ffffffff <init> 41: defined 401
+48 421 ffffffff <init> 81: defined 401
+48 421 ffffffff <clinit> 8: defined 401
+48 421 ffffffff <clinit> 0: defined 401
+48 421 ffffffff <clinit> 9: defined 401
+48 421 ffffffff <clinit> 18: defined 401
+48 601 ffffffff m 401: defined 601
+48 601 ffffffff m 400: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x400
+48 601 ffffffff m 1: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x1
+48 601 ffffffff m 2: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x2
+48 601 ffffffff m 9: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x9
+48 601 ffffffff m 4: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x4
+48 601 ffffffff m 11: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x11
+48 601 ffffffff m 21: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x21
+48 601 ffffffff m 101: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x101
+48 601 ffffffff m c01: defined 601
+48 601 ffffffff m 801: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x801
+48 601 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+48 601 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+48 601 ffffffff m 403: defined 601
+50 21 ffffffff m ffffffff: defined 1
+50 1 ffffffff m ffffffff: defined 1
+50 431 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x431
+50 411 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x411
+50 201 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x201
+50 601 ffffffff m ffffffff: defined 601
+50 621 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x621
+50 4601 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x4601
+50 2021 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x2021
+50 2601 ffffffff m ffffffff: defined 2601
+50 8000 ffffffff m ffffffff: defined 0
+50 4021 ffffffff m ffffffff: defined 4001
+50 29 ffffffff m ffffffff: defined 1
+50 21 1 m ffffffff: defined 1
+50 21 3 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x3
+50 21 5 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x5
+50 21 6 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x6
+50 21 7 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x7
+50 21 50 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x50
+50 21 10 m ffffffff: defined 1
+50 21 40 m ffffffff: defined 1
+50 21 18 m ffffffff: defined 1
+50 21 819 m ffffffff: defined 1
+50 21 4019 m ffffffff: defined 1
+50 601 19 m ffffffff: defined 601
+50 601 9 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x9
+50 601 18 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x18
+50 601 1019 m ffffffff: defined 601
+50 601 4019 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x4019
+50 601 59 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x59
+50 601 99 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x99
+50 601 819 m ffffffff: defined 601
+50 421 ffffffff m 1: defined 401
+50 421 ffffffff m 3: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x3
+50 421 ffffffff m 6: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x6
+50 421 ffffffff m 401: defined 401
+50 421 ffffffff m 411: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x411
+50 421 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+50 421 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+50 421 ffffffff m 421: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x421
+50 421 ffffffff m 501: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x501
+50 421 ffffffff m c01: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0xC01
+50 421 ffffffff m 21: defined 401
+50 421 ffffffff m 31: defined 401
+50 421 ffffffff m 101: defined 401
+50 421 ffffffff m 41: defined 401
+50 421 ffffffff <init> 1: defined 401
+50 421 ffffffff <init> 9: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x9
+50 421 ffffffff <init> 11: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x11
+50 421 ffffffff <init> 21: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x21
+50 421 ffffffff <init> 101: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x101
+50 421 ffffffff <init> 401: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+50 421 ffffffff <init> 41: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x41
+50 421 ffffffff <init> 81: defined 401
+50 421 ffffffff <clinit> 8: defined 401
+50 421 ffffffff <clinit> 0: defined 401
+50 421 ffffffff <clinit> 9: defined 401
+50 421 ffffffff <clinit> 18: defined 401
+50 601 ffffffff m 401: defined 601
+50 601 ffffffff m 400: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x400
+50 601 ffffffff m 1: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x1
+50 601 ffffffff m 2: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x2
+50 601 ffffffff m 9: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x9
+50 601 ffffffff m 4: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x4
+50 601 ffffffff m 11: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x11
+50 601 ffffffff m 21: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x21
+50 601 ffffffff m 101: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x101
+50 601 ffffffff m c01: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0xC01
+50 601 ffffffff m 801: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x801
+50 601 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+50 601 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+50 601 ffffffff m 403: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x403
+52 21 ffffffff m ffffffff: defined 1
+52 1 ffffffff m ffffffff: defined 1
+52 431 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x431
+52 411 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x411
+52 201 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x201
+52 601 ffffffff m ffffffff: defined 601
+52 621 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x621
+52 4601 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x4601
+52 2021 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x2021
+52 2601 ffffffff m ffffffff: defined 2601
+52 8000 ffffffff m ffffffff: defined 0
+52 4021 ffffffff m ffffffff: defined 4001
+52 29 ffffffff m ffffffff: defined 1
+52 21 1 m ffffffff: defined 1
+52 21 3 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x3
+52 21 5 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x5
+52 21 6 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x6
+52 21 7 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x7
+52 21 50 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x50
+52 21 10 m ffffffff: defined 1
+52 21 40 m ffffffff: defined 1
+52 21 18 m ffffffff: defined 1
+52 21 819 m ffffffff: defined 1
+52 21 4019 m ffffffff: defined 1
+52 601 19 m ffffffff: defined 601
+52 601 9 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x9
+52 601 18 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x18
+52 601 1019 m ffffffff: defined 601
+52 601 4019 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x4019
+52 601 59 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x59
+52 601 99 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x99
+52 601 819 m ffffffff: defined 601
+52 421 ffffffff m 1: defined 401
+52 421 ffffffff m 3: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x3
+52 421 ffffffff m 6: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x6
+52 421 ffffffff m 401: defined 401
+52 421 ffffffff m 411: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x411
+52 421 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+52 421 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+52 421 ffffffff m 421: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x421
+52 421 ffffffff m 501: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x501
+52 421 ffffffff m c01: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0xC01
+52 421 ffffffff m 21: defined 401
+52 421 ffffffff m 31: defined 401
+52 421 ffffffff m 101: defined 401
+52 421 ffffffff m 41: defined 401
+52 421 ffffffff <init> 1: defined 401
+52 421 ffffffff <init> 9: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x9
+52 421 ffffffff <init> 11: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x11
+52 421 ffffffff <init> 21: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x21
+52 421 ffffffff <init> 101: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x101
+52 421 ffffffff <init> 401: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+52 421 ffffffff <init> 41: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x41
+52 421 ffffffff <init> 81: defined 401
+52 421 ffffffff <clinit> 8: defined 401
+52 421 ffffffff <clinit> 0: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+52 421 ffffffff <clinit> 9: defined 401
+52 421 ffffffff <clinit> 18: defined 401
+52 601 ffffffff m 401: defined 601
+52 601 ffffffff m 400: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x400
+52 601 ffffffff m 1: defined 601
+52 601 ffffffff m 2: defined 601
+52 601 ffffffff m 9: defined 601
+52 601 ffffffff m 4: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x4
+52 601 ffffffff m 11: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x11
+52 601 ffffffff m 21: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x21
+52 601 ffffffff m 101: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x101
+52 601 ffffffff m c01: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0xC01
+52 601 ffffffff m 801: defined 601
+52 601 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+52 601 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+52 601 ffffffff m 403: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x403
+61 21 ffffffff m ffffffff: defined 1
+61 1 ffffffff m ffffffff: defined 1
+61 431 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x431
+61 411 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x411
+61 201 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x201
+61 601 ffffffff m ffffffff: defined 601
+61 621 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x621
+61 4601 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x4601
+61 2021 ffffffff m ffffffff: java.lang.ClassFormatError: Illegal class modifiers in class V: 0x2021
+61 2601 ffffffff m ffffffff: defined 2601
+61 8000 ffffffff m ffffffff: java.lang.NoClassDefFoundError: V is not a class because access_flag ACC_MODULE is set
+61 4021 ffffffff m ffffffff: defined 4001
+61 29 ffffffff m ffffffff: defined 1
+61 21 1 m ffffffff: defined 1
+61 21 3 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x3
+61 21 5 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x5
+61 21 6 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x6
+61 21 7 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x7
+61 21 50 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x50
+61 21 10 m ffffffff: defined 1
+61 21 40 m ffffffff: defined 1
+61 21 18 m ffffffff: defined 1
+61 21 819 m ffffffff: defined 1
+61 21 4019 m ffffffff: defined 1
+61 601 19 m ffffffff: defined 601
+61 601 9 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x9
+61 601 18 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x18
+61 601 1019 m ffffffff: defined 601
+61 601 4019 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x4019
+61 601 59 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x59
+61 601 99 m ffffffff: java.lang.ClassFormatError: Illegal field modifiers in class V: 0x99
+61 601 819 m ffffffff: defined 601
+61 421 ffffffff m 1: defined 401
+61 421 ffffffff m 3: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x3
+61 421 ffffffff m 6: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x6
+61 421 ffffffff m 401: defined 401
+61 421 ffffffff m 411: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x411
+61 421 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+61 421 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+61 421 ffffffff m 421: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x421
+61 421 ffffffff m 501: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x501
+61 421 ffffffff m c01: defined 401
+61 421 ffffffff m 21: defined 401
+61 421 ffffffff m 31: defined 401
+61 421 ffffffff m 101: defined 401
+61 421 ffffffff m 41: defined 401
+61 421 ffffffff <init> 1: defined 401
+61 421 ffffffff <init> 9: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x9
+61 421 ffffffff <init> 11: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x11
+61 421 ffffffff <init> 21: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x21
+61 421 ffffffff <init> 101: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x101
+61 421 ffffffff <init> 401: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x401
+61 421 ffffffff <init> 41: java.lang.ClassFormatError: Method <init> in class V has illegal modifiers: 0x41
+61 421 ffffffff <init> 81: defined 401
+61 421 ffffffff <clinit> 8: defined 401
+61 421 ffffffff <clinit> 0: java.lang.ClassFormatError: Method <clinit> is not static in class file V
+61 421 ffffffff <clinit> 9: defined 401
+61 421 ffffffff <clinit> 18: defined 401
+61 601 ffffffff m 401: defined 601
+61 601 ffffffff m 400: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x400
+61 601 ffffffff m 1: defined 601
+61 601 ffffffff m 2: defined 601
+61 601 ffffffff m 9: defined 601
+61 601 ffffffff m 4: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x4
+61 601 ffffffff m 11: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x11
+61 601 ffffffff m 21: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x21
+61 601 ffffffff m 101: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x101
+61 601 ffffffff m c01: defined 601
+61 601 ffffffff m 801: defined 601
+61 601 ffffffff m 402: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x402
+61 601 ffffffff m 409: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x409
+61 601 ffffffff m 403: java.lang.ClassFormatError: Method m in class V has illegal modifiers: 0x403

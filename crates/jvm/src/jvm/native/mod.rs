@@ -9,9 +9,10 @@ pub mod foreign;
 pub(crate) mod invoke;
 mod management;
 pub(crate) mod net;
+pub(crate) mod newer;
 mod notices;
 pub(crate) mod objects;
-mod older;
+pub(crate) mod older;
 mod openj9;
 pub(crate) mod processes;
 pub(crate) mod reflect;
@@ -20,6 +21,7 @@ mod semeru_beans;
 pub mod sys;
 mod system;
 mod threads;
+pub(crate) mod values;
 pub(crate) mod windows;
 pub(crate) mod zip;
 
@@ -134,7 +136,7 @@ impl Jvm {
 
     /// From a Thread to who has its status, and the group and whether it is a daemon. In 17 it is the Thread itself.
     pub(crate) fn holder(&mut self) -> Ins {
-        if self.version.is_earlier() {
+        if self.version.threads_hold_their_state {
             return Pop(0);
         }
         self.get(THREAD, "holder", "Ljava/lang/Thread$FieldHolder;")
@@ -142,7 +144,7 @@ impl Jvm {
 
     /// The class of that one.
     pub fn holder_class(&self) -> &'static str {
-        if self.version.is_earlier() {
+        if self.version.threads_hold_their_state {
             THREAD
         } else {
             HOLDER
@@ -169,12 +171,12 @@ impl Jvm {
 
     /// In OpenJ9's library for 17 the whole class `Thread` is its own.
     pub(crate) fn has_openj9s_thread(&self) -> bool {
-        self.is_semeru && self.version.is_earlier()
+        self.is_semeru && self.version.threads_hold_their_state
     }
 
     /// The constructor of 17 takes the priority of the current thread, and of these there is none before.
     pub(super) fn takes_priority(&mut self, thread: u16) -> Vec<Ins> {
-        if self.version.is_earlier() {
+        if self.version.threads_hold_their_state {
             vec![Local(thread), Const(5), self.put(THREAD, "priority", "I")]
         } else {
             vec![]
@@ -190,7 +192,7 @@ impl Jvm {
     pub(crate) fn begin(&mut self) {
         // Another has the monitor: it says so of itself while it waits.
         let mut code = Code::new(&[]);
-        if self.version.threads_own_monitors() {
+        if self.version.threads_own_monitors {
             self.unless_it_leaves(&mut code, label(0));
             self.tries_and_leaves(&mut code, 0, 1);
             code.add(&[Entered, Return]).mark(0).add(&self.status(BLOCKED)).add(&Self::counts(false));
@@ -316,7 +318,7 @@ impl Jvm {
         code.extend([Const(0), Const(0), self.refer(call(STATICALLY, "java/lang/System", "initPhase2(ZZ)I"))]);
         code.extend([self::If(self::If::Eq, code.len() as u32 + 3), Const(1), Sys(crate::jvm::native::sys::Sys::End)]);
         code.push(self.refer(call(STATICALLY, "java/lang/System", "initPhase3()V")));
-        if self.version.starts_continuations() {
+        if self.version.starts_continuations {
             code.extend([self.refer(Ref::Mirror("jdk/internal/vm/Continuation".into())), InitClass]);
         }
         code
@@ -367,10 +369,8 @@ impl Jvm {
         if self.is_semeru && semeru::is_java_there(class, method) {
             return None;
         }
-        if self.version.is_earlier() {
-            if let Some((class, method)) = older::name_in_21(class, method) {
-                return self.native_of(&class, &method);
-            }
+        if let Some((class, method)) = (self.version.names)(class, method) {
+            return self.native_of(&class, &method);
         }
         self.native_of(class, method)
     }

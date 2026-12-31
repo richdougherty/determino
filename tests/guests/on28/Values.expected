@@ -1,0 +1,64 @@
+points: true false
+not the same: false
+lines: true
+by what a reference is: true false
+equals: true
+zeros: false
+two that are not numbers: false
+another class: false true
+null: false true
+numbers: true true false
+doubles: true false true
+times: true true
+optionals: true true
+texts: false
+hashes: true true false
+ordered: 3..5 3..5 true
+synchronized: java.lang.IdentityException: Cannot synchronize on an instance of value class Values$Point
+synchronized: java.lang.IdentityException: Cannot synchronize on an instance of value class java.lang.Integer
+synchronized: java.lang.IdentityException: Cannot synchronize on an instance of value class java.util.Optional
+synchronized: java.lang.IdentityException: Cannot synchronize on an instance of value class java.time.LocalDate
+synchronized: java.lang.IdentityException: Cannot synchronize on an instance of value class Values$Empty
+synchronized on null: java.lang.NullPointerException: Cannot enter synchronized block because "null" is null
+wait: java.lang.IllegalMonitorStateException: current thread is not owner
+notify: java.lang.IllegalMonitorStateException: current thread is not owner
+holds: false
+weak: java.lang.IdentityException: Values$Point is not an identity class
+weak of a number: java.lang.IdentityException: java.lang.Integer is not an identity class
+weak map: java.lang.IdentityException: Values$Point is not an identity class
+cleaner: java.lang.IdentityException: obj
+required: java.lang.IdentityException: Values$Point is not an identity class
+Values$Point: true 18 [static final] [STATIC, FINAL]
+Values$Shape: true 408 [abstract static] [STATIC, ABSTRACT]
+Values$Square: true 18 [static final] [STATIC, FINAL]
+java.lang.Integer: true 11 [public final] [PUBLIC, FINAL]
+java.lang.Number: true 401 [public abstract] [PUBLIC, ABSTRACT]
+java.lang.Record: true 401 [public abstract] [PUBLIC, ABSTRACT]
+java.lang.Object: false 21 [public synchronized] [PUBLIC, IDENTITY]
+java.lang.String: false 31 [public final synchronized] [PUBLIC, FINAL, IDENTITY]
+Values: false 21 [public synchronized] [PUBLIC, IDENTITY]
+Values$Plain: false 28 [static synchronized] [STATIC, IDENTITY]
+Values$Does: false 608 [abstract static interface] [STATIC, INTERFACE, ABSTRACT]
+[LValues$Point;: false 430 [abstract final synchronized] [FINAL, IDENTITY, ABSTRACT]
+[I: false 431 [public abstract final synchronized] [PUBLIC, FINAL, IDENTITY, ABSTRACT]
+int: false 411 [public abstract final] [PUBLIC, FINAL, ABSTRACT]
+java.util.Optional: true 11 [public final] [PUBLIC, FINAL]
+java.lang.Runnable: false 601 [public abstract interface] [PUBLIC, INTERFACE, ABSTRACT]
+java.lang.Thread$State: false 4039 [public static final synchronized] [PUBLIC, STATIC, FINAL, IDENTITY, ENUM]
+a lambda: false true true false
+fields: [final int Values$Square.side [FINAL, STRICT_INIT]]
+a field of one that isn't: [final int Values$Plain.x [FINAL]]
+set by reflection: java.lang.IllegalAccessException: Can not set final int field Values$Square.side to java.lang.Integer
+read by reflection: 2
+read by a handle: 4
+made by reflection: 16
+elements: [Point[x=0, y=0], Point[x=1, y=1], null, Point[x=3, y=3]] true
+copies: [Point[x=0, y=0], Point[x=1, y=1], null, Point[x=3, y=3], null] [Point[x=0, y=0], Point[x=1, y=1], null, Point[x=3, y=3]] 3
+a wrong element: java.lang.ArrayStoreException: java.lang.String
+lists: <0><1><2><3><4><5>
+map by identity: bc2
+map: 10 100
+pattern: 5
+switch: large
+in a loop: 10000
+in another thread: true

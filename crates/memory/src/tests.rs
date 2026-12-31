@@ -1002,3 +1002,35 @@ fn an_atomic_instruction_on_what_another_process_stores_to_is_one_step() {
         }
     }
 }
+
+/// Since JDK 28 C1 on 64-bit ARM keeps volatile accesses in order by the loads and stores themselves, as C2 does. Before
+/// that it has the interpreter's barriers, and with other processors it still has.
+#[test]
+fn c1_of_jdk_28_on_arm_has_loads_that_acquire_and_stores_that_release() {
+    let code = |jdk, cpu, runs| Code { jdk, cpu, ..Code::default() }.when(runs);
+    let on_arm = |jdk, runs| code(jdk, Cpu::Atomics, runs);
+    let (quick, compiled) = (on_arm(28, Runs::Quick), on_arm(28, Runs::Compiled));
+    for order in [Plain, AcquireRelease, Volatile] {
+        assert_eq!(quick.load(order), compiled.load(order));
+        assert_eq!(on_arm(25, Runs::Quick).load(order), on_arm(25, Runs::Interpreter).load(order));
+        assert_eq!(on_arm(25, Runs::Quick).store(order), on_arm(25, Runs::Interpreter).store(order));
+        let narrow = |runs| code(28, Cpu::Narrow, runs);
+        assert_eq!(narrow(Runs::Quick).store(order), narrow(Runs::Interpreter).store(order));
+    }
+    // It has no weaker one for `setRelease`.
+    assert_eq!(quick.store(AcquireRelease), compiled.store(Volatile));
+    assert_eq!(quick.swap(Swaps::Release, false), compiled.swap(Swaps::Volatile, false));
+    // The interpreter's volatile load has its barrier before it, and needs it.
+    assert_eq!(on_arm(28, Runs::Interpreter).load(Volatile).before, [Barrier::Full]);
+}
+
+/// Since JDK 28 a compare-and-swap on RISC-V that finds another value is a load that acquires and nothing more.
+#[test]
+fn on_riscv_a_swap_of_jdk_28_that_stored_nothing_has_no_fence_behind_it() {
+    let code = |jdk, runs| Code { jdk, cpu: Cpu::RiscV, ..Code::default() }.when(runs);
+    for runs in [Runs::Quick, Runs::Compiled] {
+        assert!(code(28, runs).leaves_a_failed_swap_bare() && !code(25, runs).leaves_a_failed_swap_bare());
+        assert_eq!(code(28, runs).swap(Swaps::Volatile, false).before, []);
+    }
+    assert!(!code(28, Runs::Interpreter).leaves_a_failed_swap_bare());
+}

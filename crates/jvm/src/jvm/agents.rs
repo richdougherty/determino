@@ -228,9 +228,9 @@ impl Jvm {
         code.add(&[ConstWide(i as i64 + 1)]).add(&value(self, "Can-Redefine-Classes")).add(&[truth]);
         code.add(&value(self, "Can-Set-Native-Method-Prefix")).add(&[truth]);
         // From 21 on: whether it says that it was attached.
-        let init = match self.version.is_earlier() {
-            true => "<init>(JZZ)V",
-            false => {
+        let init = match self.version.tells_of_late_agents {
+            false => "<init>(JZZ)V",
+            true => {
                 code.add(&[Const(0)]);
                 "<init>(JZZZ)V"
             }
@@ -386,7 +386,7 @@ impl Jvm {
     /// From 21 on a JVM says this of an agent that comes late, unless it was told that one may.
     fn warns(&mut self, what: &str) -> Vec<Ins> {
         const MAY: &str = "-XX:+EnableDynamicAgentLoading";
-        if self.version.is_earlier() || self.given.iter().any(|o| o == MAY) {
+        if !self.version.tells_of_late_agents || self.given.iter().any(|o| o == MAY) {
             return vec![];
         }
         self.texts.push(format!(

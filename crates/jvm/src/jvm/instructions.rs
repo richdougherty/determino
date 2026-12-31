@@ -81,6 +81,8 @@ pub enum About {
     IsRecord,
     /// The flag SUPER of a class that is in no other.
     Super,
+    /// Where the fields of a class of values are.
+    FieldMap,
     /// Its class file's version. Simple: without the minor one.
     Version,
     Flags,

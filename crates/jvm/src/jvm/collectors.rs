@@ -11,7 +11,6 @@
 use crate::jvm::collect::Collects;
 use crate::jvm::flavour::Flavour;
 use crate::jvm::native::SPARE;
-use crate::jvm::version::Version;
 use crate::jvm::{Jvm, Thread, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -431,7 +430,7 @@ impl Jvm {
             Flavour::HotSpot => (&HOTSPOTS, "UseG1GC"),
         };
         let mut name = self.chosen_collector.as_deref().unwrap_or(usual);
-        if name == "UseZGC" && (self.zgc_has_generations || self.version > Version(21)) {
+        if name == "UseZGC" && (self.zgc_has_generations || self.version.zgc_always_has_generations) {
             name = "ZGenerational";
         }
         all.iter().find(|c| c.option == name).expect("it was looked for when it was chosen")
@@ -444,7 +443,7 @@ impl Jvm {
             return self.collector().pools.iter().chain(&OPENJ9S_OTHERS).copied().collect();
         }
         let mut all: Vec<_> = HOTSPOTS_OTHERS.iter().chain(self.collector().pools).copied().collect();
-        if self.version > Version(21) {
+        if self.version.lists_pools_anew {
             all.swap(0, 1);
         }
         all
@@ -452,9 +451,9 @@ impl Jvm {
 
     pub(crate) fn managers(&self) -> Vec<Manager> {
         let others: &[Manager] = if self.flavour == Flavour::OpenJ9 { &OPENJ9S_KEEPERS } else { &HOTSPOTS_KEEPERS };
-        let is_there = |m: &&Manager| m.name != CONCURRENT || self.version >= Version(21);
+        let is_there = |m: &&Manager| m.name != CONCURRENT || self.version.has_a_concurrent_manager;
         let mut all: Vec<_> = others.iter().chain(self.collector().managers.iter().filter(is_there)).copied().collect();
-        if self.version > Version(21) {
+        if self.version.lists_pools_anew {
             all.iter_mut().filter(|m| m.name == SCAVENGE).for_each(|m| m.counts = Some(0));
         }
         all

@@ -151,7 +151,7 @@ impl Jvm {
                         [&[Now(self::Now::Millis), Const(0)][..], &since, &[ReturnWide]].concat()
                     }
                     // A compiler's work takes no time of its own here.
-                    "getTotalCompileTime()J" => vec![ConstWide(0), ReturnWide],
+                    "getTotalCompileTime()J" | "getTotalGcCpuTime()J" => vec![ConstWide(0), ReturnWide],
                     "getTotalClassCount()J" => vec![ClassesLoaded(false), ReturnWide],
                     "getUnloadedClassCount()J" => vec![ClassesLoaded(true), ReturnWide],
                     // Those of the program and of the JDK's; HotSpot has some more of its own.

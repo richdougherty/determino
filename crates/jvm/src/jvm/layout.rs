@@ -33,12 +33,13 @@ pub(crate) fn hidden(class: &str, version: Version, width: Width) -> Vec<(u32, b
 
 fn hidden_of_64_bits(class: &str, version: Version) -> &'static [(u32, bool)] {
     match class {
-        "java/lang/Class" if version.fills_classes() => &[(8, false), (8, false), (4, false), (4, false), (4, true)],
-        "java/lang/invoke/ResolvedMethodName" if version.fills_classes() => &[(8, false)],
+        "java/lang/Class" if version.fills_classes => &[(8, false), (8, false), (4, false), (4, false), (4, true)],
+        "jdk/internal/reflect/ConstantPool" if version.hides_a_pools_class => &[(4, true)],
+        "java/lang/invoke/ResolvedMethodName" if version.fills_classes => &[(8, false)],
         "java/lang/Class" => &[(8, false), (8, false), (4, false), (4, false), (4, true), (4, true), (4, true)],
         "java/lang/Thread" => &[(8, false), (4, false), (2, false), (1, false)],
         "java/lang/invoke/CallSite" => &[(8, false), (8, false)],
-        "java/lang/VirtualThread" if version.fills_classes() => &[(8, false)],
+        "java/lang/VirtualThread" if version.fills_classes => &[(8, false)],
         "java/lang/ClassLoader"
         | "java/lang/Module"
         | "java/lang/invoke/MemberName"
@@ -54,14 +55,18 @@ struct Blocks {
     /// The gaps, from the front: where, and how long.
     gaps: Vec<(u32, u32)>,
     end: u32,
-    /// Where padding ended last: a gap right behind it stays empty.
-    padded: u32,
+    /// Where padding ended last, if a gap right behind it stays empty.
+    padded: Option<u32>,
+    /// See `Release::fills_behind_padding`.
+    fills: bool,
 }
 
 impl Blocks {
+    /// What comes behind it uses no gap before it.
     fn pad(&mut self) {
+        self.gaps.clear();
         self.end += PADDING;
-        self.padded = self.end;
+        self.padded = (!self.fills).then_some(self.end);
     }
 
     fn add(&mut self, size: u32) -> u32 {
@@ -76,7 +81,7 @@ impl Blocks {
             return at;
         }
         let at = self.end + over(self.end);
-        if at > self.end && self.end != self.padded {
+        if at > self.end && self.padded != Some(self.end) {
             self.gaps.push((self.end, at - self.end));
         }
         self.end = at + size;
@@ -85,7 +90,7 @@ impl Blocks {
 }
 
 /// `above`: where the fields of the classes above are and how long each is. `apart`: the class itself is `@Contended`,
-/// or the one above has something that is. `joins`: references come first.
+/// or the one above has something that is. `joins`: references come first. `fills`: see `Release`.
 pub(crate) fn place(
     above: &[(u32, u32)],
     from: u32,
@@ -93,8 +98,9 @@ pub(crate) fn place(
     apart: bool,
     above_apart: bool,
     joins: bool,
+    fills: bool,
 ) -> Placed {
-    let mut blocks = Blocks { gaps: Vec::new(), end: from, padded: 0 };
+    let mut blocks = Blocks { gaps: Vec::new(), end: from, padded: None, fills };
     let mut above = above.to_vec();
     above.sort_unstable();
     for (at, size) in above {
@@ -138,4 +144,26 @@ pub(crate) fn place(
         blocks.end += PADDING;
     }
     Placed { at, size: blocks.end.next_multiple_of(8) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A long behind a header of 12 bytes, and an int and a long in a group of their own.
+    fn places(fills: bool) -> Vec<u32> {
+        let of = |size, group: Option<&str>| Wanted { size, reference: false, contended: group.map(Into::into) };
+        let wanted = [of(8, None), of(4, None), of(1, None), of(8, Some("g")), of(4, Some("g"))];
+        place(&[], 12, &wanted, false, false, false, fills).at
+    }
+
+    #[test]
+    fn fields_kept_apart_use_no_gap_before_their_padding_and_one_behind_it_only_since_28() {
+        assert_eq!(places(false), [16, 12, 24, 160, 168]);
+        assert_eq!(places(true), [16, 12, 24, 160, 156]);
+        // The gap that a short field leaves in front of a reference isn't for a short field that is kept apart.
+        let of = |size, reference, group: Option<&str>| Wanted { size, reference, contended: group.map(Into::into) };
+        let wanted = [of(1, false, None), of(4, true, None), of(1, false, Some("g"))];
+        assert_eq!(place(&[], 12, &wanted, false, false, false, false).at, [12, 16, 148]);
+    }
 }
