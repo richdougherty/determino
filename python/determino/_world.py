@@ -16,7 +16,7 @@ from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTrans
                       each_short_io)
 from ._machine import Machine, environment_lines, strings
 from ._network import InFlight, NetworkSummary, Sockets, SocketState, summary
-from ._altered import AlteredCall, AlteredCalls, each_altered_call
+from ._altered import AlteredHit, AlteredHits, each_altered_hit
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit, Sweep, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
 from ._happens_before import HappensBeforeChain, happens_before
 from ._client import Client, connect_client
@@ -818,7 +818,7 @@ class World(Renamed):
         delivered. Observe the world from the start. Connections with the same addresses and ports count as one."""
         return summary(self)
 
-    def detect_races(self, on: bool = True, *, package: Union[str, Iterable[str]] = (), through_locks: bool = False,
+    def detect_races(self, on: bool = True, *, package: Union[str, Iterable[str]] = (), include_potential: bool = False,
                      exclusive_calls: Union[str, Iterable[Union[str, tuple[str, ...]]]] = ()) -> None:
         """Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
         world. The world takes the same steps as another, several times more slowly.
@@ -827,13 +827,13 @@ class World(Renamed):
             objects are noted, so races between two other places are not found. All locks and volatile accesses still order
             the threads. Without it, a note of some 300 bytes is kept for each field and array element that the program has
             touched and can still reach: use it for large programs.
-        through_locks: also look for pairs that only the order in which a lock was taken put in order (`races_through_locks`).
+        include_potential: also look for pairs that only the order in which a lock was taken put in order (`potential_races`).
         exclusive_calls: methods that only one thread at a time may call on an object, such as `"org.example.Ring.poll"` of a queue for one
             consumer, or classes, for all their methods. Two calls on one object that nothing orders are a race too, even if every
             field is volatile. A subclass's and an implementation's methods count as well. Methods in a tuple exclude one another:
             `("org.example.Ring.poll", "org.example.Ring.clear")`."""
         groups = [exclusive_calls] if isinstance(exclusive_calls, str) else list(exclusive_calls)
-        self._native.detect_races(on, [package] if isinstance(package, str) else list(package), on and through_locks,
+        self._native.detect_races(on, [package] if isinstance(package, str) else list(package), on and include_potential,
                                   [[g] if isinstance(g, str) else list(g) for g in groups] if on else [])
 
     def access_log(self, *places: Union[Point, str]) -> list[LoggedAccess]:
@@ -882,9 +882,9 @@ class World(Renamed):
         races = [Race(name, Access(*first), Access(*second), times) for name, (first, second), times in self._native.races(False)]
         return races if package is None else [r for r in races if in_package(package, r.name, r.first.location, r.second.location)]
 
-    def races_through_locks(self, package: Optional[str] = None) -> list[Race]:
+    def potential_races(self, package: Optional[str] = None) -> list[Race]:
         """Returns the pairs of accesses that would be data races if a lock had been taken in another order. Needs
-        `detect_races(through_locks=True)`.
+        `detect_races(include_potential=True)`.
 
             first                            second
             count = 1                        synchronized (log) { ... }
@@ -1032,8 +1032,8 @@ class World(Renamed):
 
     def each_delayed_hit(self, point: Union[Point, str], outcome: Callable[[World], object], *,
                          when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
-                         seconds: Optional[float] = None, shard: tuple[int, int] = (1, 1),
-                         on_run: Optional[Callable[[DelayedHit], object]] = None, most: int = 100,
+                         seconds: Optional[float] = None, detach: bool = False, return_value: object = None,
+                         shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[DelayedHit], object]] = None, most: int = 100,
                          max_steps: int = 100_000_000) -> DelayedHits:
         """Runs a copy of this world once for each time a thread reaches a point, and in that run holds the thread there until
         the others are idle; then it lets go, and `outcome` finishes the run. It lists the runs whose outcome differs. The
@@ -1048,18 +1048,43 @@ class World(Renamed):
         show: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
         seconds: how much time may go by for the others while the thread is held, as `run` takes it. Without it, as much as
             they wait for, so their time-outs fire: give `seconds=0` to see only what the others do at once.
+        detach: only the call is late, not the thread that makes it, which goes on as if the call were done (`Thread.detach_call`). The
+            point is then a method.
+        return_value: with `detach`, what the call returns to that thread. Without it: null, 0 or false.
         shard: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
         on_run: called with each entry as soon as its run has ended, such as `print`.
         most: the number of times tried at most; `DelayedHits.cut` says whether there were more.
 
         The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
         world plainly too. This is no search: as many runs as times at the point, each with one thread held once."""
-        return each_delayed_hit(self, Sweep(as_point(point), when, show, shard, on_run, most, max_steps), outcome, seconds)
+        return each_delayed_hit(self, Sweep(as_point(point), when, show, shard, on_run, most, max_steps), outcome, seconds, detach, return_value)
+
+    def each_altered_hit(self, point: Union[Point, str], change: Callable[[Thread], object], outcome: Callable[[World], object], *,
+                         when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
+                         shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
+                         most: int = 100, max_steps: int = 100_000_000) -> AlteredHits:
+        """Runs a copy of this world once for each time a thread reaches a point. In that run, `change` does something to the thread there;
+        then `outcome` finishes the run. It lists the runs whose outcome differs. `each_skipped_call`, `each_repeated_call`,
+        `each_thrown_exception` and `each_clock_shift` are such sweeps for one change each; this one takes any other:
+
+            def negative(thread):
+                thread.calls[0].change("amount", -1)
+            print(world.each_altered_hit("Till.pay", negative, lambda world: (world.run(), world.machines[0].console)[1]))
+
+        change: called with the thread at the point, in the copy. What it returns does not matter; an exception ends the sweep.
+        outcome: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
+            called once on a copy without a change first.
+        when: only the times for which this returns true of the thread at the point (see `run`).
+        show: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
+        shard: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
+        on_run: called with each entry as soon as its run has ended, such as `print`.
+        most: the number of times tried at most; `AlteredHits.cut` says whether there were more."""
+        return each_altered_hit(self, Sweep(as_point(point), when, show, shard, on_run, most, max_steps), outcome, "hit altered", change)
 
     def each_skipped_call(self, method: Union[Point, str], outcome: Callable[[World], object], *, return_value: object = None,
                           when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
-                          shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredCall], object]] = None,
-                          most: int = 100, max_steps: int = 100_000_000) -> AlteredCalls:
+                          shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
+                          most: int = 100, max_steps: int = 100_000_000) -> AlteredHits:
         """Runs a copy of this world once for each call of a method, and in that run the call does nothing and returns at once; then
         `outcome` finishes the run. It lists the runs whose outcome differs: what does the program do if one message is lost, or if
         one store, notification or cleanup is left out?
@@ -1073,14 +1098,14 @@ class World(Renamed):
         show: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
         shard: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
         on_run: called with each entry as soon as its run has ended, such as `print`.
-        most: the number of times tried at most; `AlteredCalls.cut` says whether there were more."""
-        return each_altered_call(self, Sweep(as_point(method), when, show, shard, on_run, most, max_steps), outcome, "skipped",
+        most: the number of times tried at most; `AlteredHits.cut` says whether there were more."""
+        return each_altered_hit(self, Sweep(as_point(method), when, show, shard, on_run, most, max_steps), outcome, "call skipped",
                                  lambda thread: thread.force_return(return_value))
 
     def each_repeated_call(self, method: Union[Point, str], outcome: Callable[[World], object], *,
                           when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
-                          shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredCall], object]] = None,
-                          most: int = 100, max_steps: int = 100_000_000) -> AlteredCalls:
+                          shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
+                          most: int = 100, max_steps: int = 100_000_000) -> AlteredHits:
         """Runs a copy of this world once for each call of a method, and in that run the call is made twice, one after the other, with
         the same arguments; then `outcome` finishes the run. It lists the runs whose outcome differs: is a message that arrives
         twice handled once?
@@ -1093,8 +1118,8 @@ class World(Renamed):
         show: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
         shard: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
         on_run: called with each entry as soon as its run has ended, such as `print`.
-        most: the number of times tried at most; `AlteredCalls.cut` says whether there were more."""
-        return each_altered_call(self, Sweep(as_point(method), when, show, shard, on_run, most, max_steps), outcome, "repeated",
+        most: the number of times tried at most; `AlteredHits.cut` says whether there were more."""
+        return each_altered_hit(self, Sweep(as_point(method), when, show, shard, on_run, most, max_steps), outcome, "call repeated",
                                  lambda thread: thread.repeat_call())
 
     def each_thrown_exception(self, point: Union[Point, str], outcome: Callable[[World], object], exception: str, message: Optional[str] = None, *,

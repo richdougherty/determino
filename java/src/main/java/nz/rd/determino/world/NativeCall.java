@@ -228,7 +228,7 @@ public final class NativeCall {
         return new JavaCall();
     }
 
-    private static List<String> given(Object value) {
+    static List<String> given(Object value) {
         if (value == null) {
             return List.of("reference", "0");
         } else if (value instanceof Boolean) {

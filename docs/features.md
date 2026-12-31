@@ -251,7 +251,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Power-cut crash states | a script iterates through them |
 | ✅ | Data races of a run | by happens-before, over the accesses that the run made. [How](guides/tests.md#list-the-data-races-of-a-run) |
 | ✅ | Calls that only one thread at a time may make | `world.detect_races(exclusive_calls=...)`. [How](guides/tests.md#list-calls-that-only-one-thread-at-a-time-may-make) |
-| ✅ | Races that the order of a lock hides | `world.races_through_locks()`. [How](guides/tests.md#list-races-that-a-lock-hides-by-chance) |
+| ✅ | Races that the order of a lock hides | `world.potential_races()`. [How](guides/tests.md#list-races-that-a-lock-hides-by-chance) |
 | ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |
 | ✅ | What orders two accesses, so that they are no race | `world.happens_before(access, access)`. [How](guides/tests.md#find-out-what-orders-two-accesses) |

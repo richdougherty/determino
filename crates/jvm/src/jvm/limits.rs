@@ -376,6 +376,11 @@ impl Stack {
     }
 }
 
+/// The type that a method returns, as its descriptor has it. Empty: it has none, and is the JVM's own.
+fn returns_of(m: &Method) -> std::sync::Arc<str> {
+    m.name.rsplit_once(')').map_or("", |(_, returns)| returns).into()
+}
+
 impl Thread {
     /// What the frames take below one that begins at this slot, on a real JVM's stack.
     pub(crate) fn below(&self, jvm: &Jvm, base: usize) -> u32 {
@@ -517,8 +522,8 @@ impl Thread {
         if !self.is_at_an_instruction(jvm)? || self.has_locked_in_a_block() {
             return Ok(None);
         }
-        let name = &jvm.methods[self.frames.last().expect("a frame").method as usize].name;
-        Ok(name.rsplit_once(')').map(|(_, returns)| returns.to_string()))
+        let returns = returns_of(&jvm.methods[self.frames.last().expect("a frame").method as usize]);
+        Ok(Some(returns).filter(|r| !r.is_empty()).map(|r| r.to_string()))
     }
 
     /// It goes on in a copy of the method that has nothing but a return with this value, where [`Thread::could_return`]. A
@@ -551,41 +556,77 @@ impl Thread {
         Ok(true)
     }
 
-    /// At the beginning of a method: the call is made twice, one after the other, with the same arguments, and returns what the
-    /// second does. If the first throws something, that is all. False: it is somewhere else, or in a constructor.
-    pub fn calls_twice(&mut self, jvm: &mut Jvm) -> Result<bool, Stop> {
+    /// The method at whose beginning it is, and the arguments. None: it is somewhere else, or in a constructor.
+    pub fn whole_call(&self, jvm: &Jvm) -> Result<Option<(u32, Vec<i64>)>, Stop> {
         if !self.is_at_an_instruction(jvm)? {
-            return Ok(false);
+            return Ok(None);
         }
-        let f = *self.frames.last().expect("a frame");
+        let f = self.frames.last().expect("a frame");
         let m = &jvm.methods[f.method as usize];
         let has_begun = f.at != 0 || self.found.is_some() || f.monitor != 0 && !f.enters;
-        let Some((name, returns)) = m.name.rsplit_once(')') else { return Ok(false) };
-        if has_begun || m.member.is_none() || name.contains(".<") {
+        if has_begun || m.member.is_none() || m.name.contains(".<") {
+            return Ok(None);
+        }
+        let base = f.base as usize;
+        Ok(Some((f.method, self.slots[base..base + m.arguments as usize].to_vec())))
+    }
+
+    /// Where [`Thread::whole_call`]: the call is made twice, one after the other, with the same arguments, and returns what the
+    /// second does. If the first throws something, that is all. False: it isn't there.
+    pub fn calls_twice(&mut self, jvm: &mut Jvm) -> Result<bool, Stop> {
+        let Some((method, arguments)) = self.whole_call(jvm)? else { return Ok(false) };
+        let (drops, returns) = match &*returns_of(&jvm.methods[method as usize]) {
+            "V" => (None, Ins::Return),
+            "J" | "D" => (Some(Ins::Pop(2)), Ins::ReturnWide),
+            _ => (Some(Ins::Pop(1)), Ins::ReturnValue),
+        };
+        let calls = || (0..arguments.len() as u16).map(Ins::Local).chain([Ins::Call(method)]);
+        let code = calls().chain(drops).chain(calls()).chain([returns]).collect();
+        self.calls_instead(jvm, method, "twice", &arguments, code)
+    }
+
+    /// At the beginning of a method that returns nothing, such as `Thread.run`: it makes this call in its place, and nobody has
+    /// what that returns. False: it isn't there.
+    pub fn takes_call(&mut self, jvm: &mut Jvm, method: u32, arguments: &[i64]) -> Result<bool, Stop> {
+        let Some((own, _)) = self.whole_call(jvm)? else { return Ok(false) };
+        if &*returns_of(&jvm.methods[own as usize]) != "V" {
             return Ok(false);
         }
-        let (n, class) = (m.arguments, m.class);
-        let (drops, returns) = match returns {
-            "V" => (0, Ins::Return),
-            "J" | "D" => (2, Ins::ReturnWide),
-            _ => (1, Ins::ReturnValue),
+        let drops = match &*returns_of(&jvm.methods[method as usize]) {
+            "V" => None,
+            "J" | "D" => Some(Ins::Pop(2)),
+            _ => Some(Ins::Pop(1)),
         };
-        let name = format!("{} twice", m.name);
-        let twice = match jvm.method_names.get(name.as_str()) {
+        let calls = (0..arguments.len() as u16).map(Ins::Local).chain([Ins::Call(method)]);
+        let code = calls.chain(drops).chain([Ins::Return]).collect();
+        self.calls_instead(jvm, method, "by another thread", arguments, code)
+    }
+
+    /// In place of the call that it is in, one of a method of the JVM's own with this code, which calls `method`.
+    fn calls_instead(
+        &mut self,
+        jvm: &mut Jvm,
+        method: u32,
+        how: &str,
+        arguments: &[i64],
+        code: Vec<Ins>,
+    ) -> Result<bool, Stop> {
+        let m = &jvm.methods[method as usize];
+        let (name, class) = (format!("{} {how}", m.name), m.class);
+        let own = match jvm.method_names.get(name.as_str()) {
             Some(m) => *m,
             None => {
-                let calls = || (0..n as u16).map(Ins::Local).chain([Ins::Call(f.method)]);
-                let drops = (drops > 0).then_some(Ins::Pop(drops));
-                let code = calls().chain(drops).chain(calls()).chain([returns]).collect();
+                let n = arguments.len() as u32;
                 let made = jvm.made(&name, n, n, code);
                 jvm.methods[made as usize].class = class;
                 made
             }
         };
         let before = self.clone();
-        self.frames.pop();
-        self.slots.truncate(f.base as usize + n as usize);
-        match self.call(jvm, twice) {
+        let f = self.frames.pop().expect("a frame");
+        self.slots.truncate(f.base as usize);
+        self.slots.extend(arguments.iter().copied());
+        match self.call(jvm, own) {
             Ok(()) => Ok(true),
             Err(trouble) => {
                 *self = before;

@@ -158,8 +158,14 @@ The table below maps Python calls to their Java equivalents:
 | `world.observe()`, `world.traffic()`, `world.traffic(7000)` | `world.observe(true)`, `world.traffic()`, `world.traffic(7000)`: a list of `Traffic` records |
 | `world.each_failed_syscall(outcome, "EIO")`, `world.each_short_io(outcome)` | `world.eachFailedSyscall(outcome, "EIO")`, `world.eachShortIo(outcome)`: a `FaultSweep` |
 | `jvm.each_power_cut("/data", outcome)` | `jvm.eachPowerCut("/data", outcome)`: a `FaultSweep` |
+| `world.each_altered_hit("Till.pay", change, outcome)` | `world.eachAlteredHit(Point.method("Till.pay"), change, outcome)`: an `AlteredHits` |
+| `world.each_skipped_call("Mailbox.offer", outcome, return_value=True)` | `world.eachAlteredHit(Point.method("Mailbox.offer"), t -> t.forceReturn(true), outcome)` |
+| `world.each_repeated_call("Orders.receive", outcome)` | `world.eachAlteredHit(Point.method("Orders.receive"), t -> t.repeatCall(), outcome)` |
+| `world.each_thrown_exception("Pool.execute", outcome, "java.lang.IllegalStateException", "full")` | `world.eachAlteredHit(Point.method("Pool.execute"), t -> t.throwException("java.lang.IllegalStateException", "full"), outcome)` |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
 | `world.detect_races()`, `world.races()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records |
+| `world.detect_races(package="org.example", include_potential=True, exclusive_calls="Ring.poll")`, `world.potential_races()` | `world.detectRaces(new RaceOptions().packages("org.example").includePotential().exclusiveCalls("Ring.poll"))`, `world.potentialRaces()` |
+| `world.happens_before(first, second)` | `world.happensBefore(first, second)`: an `Optional<HappensBefore>` |
 | `world.lost_updates()` | `world.lostUpdates()`: a list of `LostUpdate` records |
 | `world.leaked_threads()` | `world.leakedThreads()`: a list of threads |
 | `world.history = True`, `world.reverse_continue("store Main.done")` | `world.recordHistory(true)`, `world.reverseContinue(Point.store("Main.done"))`: an `Optional` with the thread |

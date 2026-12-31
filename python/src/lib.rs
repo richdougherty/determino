@@ -1006,6 +1006,11 @@ impl PyWorld {
         self.0.repeat_call(who).map_err(PyValueError::new_err)
     }
 
+    /// The second thread makes the call that the first is at the beginning of, in place of `Thread.run`.
+    fn give_call(&mut self, who: Who, other: Who) -> PyResult<()> {
+        self.0.give_call(who, other).map_err(PyValueError::new_err)
+    }
+
     /// From now on the script plays the native methods of a library of this name.
     fn plays_library(&mut self, of: (u32, u32), name: &str) -> PyResult<()> {
         self.0.plays_library(of, name).map_err(PyValueError::new_err)

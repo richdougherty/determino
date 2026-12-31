@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /**
  * Two accesses to one value from two threads that nothing orders, at least one of them a store: an entry of
- * {@link World#races}.
+ * {@link World#races}. With {@link RaceOptions#exclusiveCalls}, also two calls.
  *
  * @param name the value, such as {@code shop.Till.balance} or {@code java.util.ArrayList@449896.size}
  * @param first the access that came first in this run
@@ -12,8 +12,8 @@ import java.util.Locale;
  * @param times how often accesses at these two places raced
  */
 public record Race(String name, Access first, Access second, long times) {
-    /** What an access does: {@code SWAP} is a compare-and-swap. */
-    public enum Op { LOAD, STORE, SWAP }
+    /** What an access does: {@code SWAP} is a compare-and-swap, {@code CALL} a call of a method of {@link RaceOptions#exclusiveCalls}. */
+    public enum Op { LOAD, STORE, SWAP, CALL }
 
     /**
      * One of the two accesses.

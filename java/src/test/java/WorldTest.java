@@ -10,6 +10,8 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import nz.rd.determino.world.Accesses;
+import nz.rd.determino.world.AlteredHit;
+import nz.rd.determino.world.AlteredHits;
 import nz.rd.determino.world.Call;
 import nz.rd.determino.world.Conflict;
 import nz.rd.determino.world.DelayedHit;
@@ -23,6 +25,7 @@ import nz.rd.determino.world.Fault;
 import nz.rd.determino.world.FaultRun;
 import nz.rd.determino.world.FaultSweep;
 import nz.rd.determino.world.FileState;
+import nz.rd.determino.world.HappensBefore;
 import nz.rd.determino.world.Hit;
 import nz.rd.determino.world.InFlight;
 import nz.rd.determino.world.JavaCall;
@@ -40,6 +43,7 @@ import nz.rd.determino.world.NotReachedException;
 import nz.rd.determino.world.Origin;
 import nz.rd.determino.world.Point;
 import nz.rd.determino.world.Race;
+import nz.rd.determino.world.RaceOptions;
 import nz.rd.determino.world.Rest;
 import nz.rd.determino.world.ScriptedProcess;
 import nz.rd.determino.world.SocketState;
@@ -890,6 +894,40 @@ public class WorldTest {
         }
     }
 
+    static void theRacesOfAHistoryAreThoseThatWereAskedFor() {
+        try (World w = new World()) {
+            w.java(GUESTS, "OneConsumer").start();
+            w.recordHistory(true);
+            w.detectRaces(new RaceOptions().packages("OneConsumer").includePotential().exclusiveCalls("Ring.nothing").exclusiveCalls("Ring.poll"));
+            w.run().go();
+            List<Race> calls = w.races().stream().filter(r -> r.first().op() == Race.Op.CALL).toList();
+            same(1, calls.size());
+            same(true, calls.get(0).name().endsWith(".poll()"));
+            same(List.of(), w.potentialRaces().stream().filter(r -> r.first().op() == Race.Op.CALL).toList());
+        }
+    }
+
+    static void whatOrdersTwoAccessesIsListed() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Races").start();
+            w.recordHistory(true);
+            w.run().go();
+            HappensBefore order = firstAndLast(w, "Races.beforeReady").orElseThrow();
+            same(List.of("main", "other"), order.steps().stream().map(HappensBefore.Step::threadName).toList());
+            same(true, order.steps().stream().allMatch(s -> s.event().contains("Races.ready")));
+            same(4L, order.toString().lines().count());
+            same(Optional.empty(), firstAndLast(w, "Races.plain"));
+        }
+    }
+
+    private static Optional<HappensBefore> firstAndLast(World w, String field) {
+        List<Race.Access> log = w.accessLog(field).stream().map(LoggedAccess::access).toList();
+        Race.Access store = log.stream()
+                .filter(a -> a.op() == Race.Op.STORE && List.of("main", "other").contains(a.threadName())).findFirst().orElseThrow();
+        List<Race.Access> others = log.stream().filter(a -> !a.thread().equals(store.thread())).toList();
+        return w.happensBefore(others.get(others.size() - 1), store);
+    }
+
     static void theAccessesToAFieldAreListedWithTheirValues() {
         try (World w = new World()) {
             w.java(GUESTS, "Counter").start();
@@ -965,6 +1003,29 @@ public class WorldTest {
             same(false, ended.at().evaluate("customer").equals("ann's customer"));
             same(Ended.Reason.IDLE, w.run().until(record).when(t -> false).go().reason());
             same("sold 1, stock 0", said(w.machines().get(0)).strip());
+        }
+    }
+
+    static void eachCallIsLeftOutOrMadeTwiceOrThrowsInARunOfItsOwn() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Letters").start();
+            Function<World, String> sum = world -> {
+                world.run().go();
+                return said(world.machines().get(0)).split(",")[0];
+            };
+            AlteredHits<String> lost = w.eachAlteredHit(Point.method("Letters.send"), t -> t.forceReturn(true), sum, t -> true, 3);
+            same("sum 111", lost.baseline());
+            same(List.of("sum 110", "sum 101", "sum 11"), lost.runs().stream().map(AlteredHit::outcome).toList());
+            same(true, lost.cut());
+            same(true, lost.toString().startsWith("3 runs with one hit altered, 3 differ from the baseline sum 111"));
+            same(true, lost.runs().get(0).toString().startsWith("hit 1, main at Letters.send:"));
+
+            AlteredHits<String> twice = w.eachAlteredHit(Point.method("Letters.read"), EmulatedThread::repeatCall, sum);
+            same(List.of("sum 112", "sum 121", "sum 211"), twice.runs().stream().map(AlteredHit::outcome).toList());
+
+            AlteredHits<String> thrown = w.eachAlteredHit(
+                    Point.method("Letters.read"), t -> t.throwException("java.lang.IllegalStateException", "torn"), sum);
+            same(true, thrown.runs().get(1).outcome().contains("IllegalStateException: torn"));
         }
     }
 

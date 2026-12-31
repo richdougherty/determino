@@ -405,11 +405,6 @@ fn call(c: determino::drive::Call) -> Vec<String> {
     ]
 }
 
-/// With a history, the world with these notes of all of it: it is done again for them.
-fn again(w: &mut History, notes: impl FnOnce(&mut World)) -> Result<Option<World>, Failure> {
-    Ok(if w.is_kept() { Some(w.replay_with(notes)?) } else { None })
-}
-
 fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure> {
     match (what, words) {
         ("new", _) => return Ok(keep(World::default().into())),
@@ -571,9 +566,29 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             w.detect_races_in(&packages.iter().map(|p| p.to_string()).collect::<Vec<_>>());
             vec![]
         }
+        // Before each `exclusive` are the names of a group.
+        ("detect races with", words) => {
+            let (mut packages, mut groups, mut names) = (vec![], vec![], vec![]);
+            for word in words {
+                match word.split_once(' ') {
+                    Some(("package", p)) => packages.push(p.to_string()),
+                    Some(("call", c)) => names.push(c.to_string()),
+                    _ if *word == "exclusive" => groups.push(std::mem::take(&mut names)),
+                    _ => (),
+                }
+            }
+            w.detect_races_in(&packages);
+            if words.contains(&"through locks") {
+                w.detect_races_through_locks();
+            }
+            if !groups.is_empty() {
+                w.detect_races_of_calls(groups);
+            }
+            vec![]
+        }
         // Of each race: the value, how often, and twice the thread, its name, what it did, where, and the step.
-        ("races", _) => {
-            let again = again(w, |w| w.detect_races(true))?;
+        ("races" | "races through locks", _) => {
+            let again = if w.is_kept() { Some(w.with_races(what != "races")?) } else { None };
             let w = again.as_ref().unwrap_or(w.world());
             let access = |of: (u32, u32), a: &determino::drive::Access| {
                 let name = w.name_then(a.origin).unwrap_or_default();
@@ -584,7 +599,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
                 let accesses = [access(r.of, &r.first), access(r.of, &r.second)];
                 [r.name.clone(), r.times.to_string()].into_iter().chain(accesses.into_iter().flatten())
             };
-            w.races().iter().flat_map(words).collect()
+            match what {
+                "races" => w.races().iter().flat_map(words).collect(),
+                _ => w.races_through_locks().into_iter().flat_map(words).collect(),
+            }
         }
         // Of each access: the value, the thread, its name, what it did, where, the step's number, what it loaded and what it
         // stored, each after a `=` or empty for nothing, and whether the load was stale.
@@ -609,7 +627,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         // Of each update that can be lost: the value, and the load, the store and the other's store as in "races".
         ("lost updates", _) => {
-            let again = again(w, |w| w.detect_races(true))?;
+            let again = if w.is_kept() { Some(w.with_races(false)?) } else { None };
             let w = again.as_ref().unwrap_or(w.world());
             let access = |of: (u32, u32), a: &determino::drive::Access| {
                 let name = w.name_then(a.origin).unwrap_or_default();
@@ -642,6 +660,21 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("ends jvm", [t]) => truth(w.ends_jvm(who(t)?)),
         // Where a static field is, or a field or an element of an object.
+        // Nothing at all: nothing orders the two. Else a word, and five of each step.
+        ("happens before", [a, at, b, then]) => {
+            let links = w.happens_before((who(a)?, number(at)?), (who(b)?, number(then)?))?.map_err(Failure::Wrong)?;
+            let words = |l: determino::drive::Link| [thread_id(l.who), l.name, l.what, l.location, l.step.to_string()];
+            links.map_or(vec![], |all| ["ordered".into()].into_iter().chain(all.into_iter().flat_map(words)).collect())
+        }
+        ("force return", [t, value @ ..]) => {
+            let value = if value.is_empty() { None } else { Some(given(value)?) };
+            w.force_return(who(t)?, value).map_err(Failure::Wrong)?;
+            vec![]
+        }
+        ("repeat call", [t]) => {
+            w.repeat_call(who(t)?).map_err(Failure::Wrong)?;
+            vec![]
+        }
         ("evaluate", [t, call, text]) => {
             let found = w.evaluate(who(t)?, number(call)?, text, &[]).map_err(Failure::Wrong)?;
             value_words(found.value).to_vec()

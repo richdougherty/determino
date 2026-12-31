@@ -814,31 +814,8 @@ impl<'m> Graph<'m> {
     }
 
     fn slice(&mut self, jvm: &Jvm, at: (usize, u32), ins: Ins, own: u32) -> Result<Slice, Stop> {
-        let m = &jvm.methods[self.parts[at.0].method as usize];
-        let c = &jvm.classes[m.class as usize];
-        let (Some(file), Some(member)) = (&c.file, m.member) else { return stop("a field without a class file") };
-        let code = file.methods[member as usize].code.as_ref().expect("it has instructions");
-        let b = m.bytecode[at.1 as usize] as usize;
-        let s = if let Ins::GetElement(_) | Ins::PutElement(_) = ins {
-            // The bytecodes that store are in the order of those that load.
-            let op = code.bytes[b];
-            Slice { place: Place::Array(if op >= 0x4f { op - 0x4f + 0x2e } else { op }), fixed: false, own }
-        } else {
-            let (class, name, descriptor) = file.member((code.bytes[b + 1] as u16) << 8 | code.bytes[b + 2] as u16)?;
-            let named = crate::jvm::loaders::seen_by(jvm.loader_of(m.class), class);
-            let c = jvm.class_names.get(named.as_str()).copied();
-            let Some((k, i, is_static)) = c.and_then(|c| jvm.resolve_field(c, name, descriptor)) else {
-                return stop(format!("the field {class}.{name} isn't found by the compiler"));
-            };
-            let k_ = &jvm.classes[k as usize];
-            let f = if is_static { &k_.statics[i] } else { &k_.fields[i] };
-            let place = match ins {
-                Ins::GetStatic(a, ..) | Ins::PutStatic(a, ..) => Place::Static(a),
-                _ => Place::Field(k, f.at),
-            };
-            Slice { place, fixed: f.flags & FINAL != 0, own }
-        };
-        Ok(s)
+        let (place, fixed) = place_of(jvm, self.parts[at.0].method, at.1, ins)?;
+        Ok(Slice { place, fixed, own })
     }
 
     /// What the interpreter would have there: this part's frame, with so many operands, and those of its callers.
@@ -1870,6 +1847,33 @@ fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
                 || exchange_named(jvm, m).is_some()
         }
     }
+}
+
+/// The field, or the kind of array, that a method's instruction loads or stores, and whether the field is final.
+pub(super) fn place_of(jvm: &Jvm, method: u32, at: u32, ins: Ins) -> Result<(Place, bool), Stop> {
+    let m = &jvm.methods[method as usize];
+    let c = &jvm.classes[m.class as usize];
+    let (Some(file), Some(member)) = (&c.file, m.member) else { return stop("a field without a class file") };
+    let code = file.methods[member as usize].code.as_ref().expect("it has instructions");
+    let b = m.bytecode[at as usize] as usize;
+    if let Ins::GetElement(_) | Ins::PutElement(_) = ins {
+        // The bytecodes that store are in the order of those that load.
+        let op = code.bytes[b];
+        return Ok((Place::Array(if op >= 0x4f { op - 0x4f + 0x2e } else { op }), false));
+    }
+    let (class, name, descriptor) = file.member((code.bytes[b + 1] as u16) << 8 | code.bytes[b + 2] as u16)?;
+    let named = crate::jvm::loaders::seen_by(jvm.loader_of(m.class), class);
+    let c = jvm.class_names.get(named.as_str()).copied();
+    let Some((k, i, is_static)) = c.and_then(|c| jvm.resolve_field(c, name, descriptor)) else {
+        return stop(format!("the field {class}.{name} isn't found by the compiler"));
+    };
+    let k_ = &jvm.classes[k as usize];
+    let f = if is_static { &k_.statics[i] } else { &k_.fields[i] };
+    let place = match ins {
+        Ins::GetStatic(a, ..) | Ins::PutStatic(a, ..) => Place::Static(a),
+        _ => Place::Field(k, f.at),
+    };
+    Ok((place, f.flags & FINAL != 0))
 }
 
 /// How many slots a method gives back.

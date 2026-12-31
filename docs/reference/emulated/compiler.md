@@ -121,10 +121,12 @@ A real JVM runs C1's code first until C2's code takes its place. `machine.compil
 - However, along straight-line code, a load of an object's plain field gets what the method itself has stored there before. Only a call, a monitor, or a store to the same field of what may be another object ends this tracking. A volatile access does not, which is a known fault: [JDK-8391181](https://bugs.openjdk.org/browse/JDK-8391181), on JDK 21 and 25.
 - Thus `a = 1; w = 1; t = v; r = a`, with `w` and `v` volatile, can give `r = 1` even though `t` shows that another thread's `a = 2` came before. Java forbids that, and real JVMs have been seen to do it.
 - An object allocated by the method is treated as unshared until it is stored in another object or an array; a static field does not count. The first store of zero to one of its fields is omitted. Thus after `x = new X(); shared = x; t = v; x.a = 0` with `shared` static, another thread's `x.a = 2` can remain even though `t` shows that it came before. This is the same fault, and real JVMs have been seen to do it.
+- Two loads of the same field, static field or array element become one: the second gets the value of the first. Other loads, branches, new objects, casts, and stores to other fields between them do not prevent this, and the first can come before a `try` and the second in its handler. A volatile access, a monitor, a call, or a store to the same field prevents it, and so does a store to any array of the same kind. Thus `a = x; b = y; c = x` can give the new `y` and then the old `x`, which Java allows.
+- A loop keeps a value that was loaded ahead of it, so `a = x; while (x == a) {}` may run forever. Without the load ahead of the loop, each iteration loads again. In a loop of more than 8 basic blocks, each iteration always loads again.
 - Small methods are inlined without ending tracking: up to 35 bytes, up to 9 deep, straight-line without branches or loops, and without anything that can throw. A virtual method is inlined with a check if only one target method is possible.
 - Its barriers are the same as the interpreter's.
 
-Our model cannot reproduce two things here: C1 also inlines methods with branches and methods that can throw, and it merges two equal loads with nothing between them into one. The second gives nothing new to observe.
+Our model cannot reproduce two things here: C1 also inlines methods with branches and methods that can throw, and where it is the only compiler (`-XX:TieredStopAtLevel=1`), it moves plain loads out of loops.
 
 How it was checked: test programs with all executed methods compiled, including JDK methods, print the same output.
 

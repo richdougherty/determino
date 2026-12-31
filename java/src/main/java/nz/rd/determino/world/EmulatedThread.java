@@ -374,6 +374,54 @@ public final class EmulatedThread {
     }
 
     /**
+     * Makes the thread return from the method that it is in, without the rest of it, as "Force Return" in a debugger does. At the
+     * start of a method, the call does nothing: {@code world.runTo(Point.method("Mailbox.offer")).forceReturn(true)}.
+     *
+     * <p>The lock of a {@code synchronized} method is released, or not taken at the start of one. {@code finally} blocks do not run,
+     * and the thread cannot return from within a {@code synchronized} block.
+     *
+     * @param value what the method returns: a number, a boolean, a string, an {@link EmulatedObject}, or null. A method with a primitive
+     *     type returns 0 or false for null
+     */
+    public void forceReturn(Object value) {
+        if (value == null) {
+            world.ask("force return", number);
+        } else {
+            List<String> given = NativeCall.given(value);
+            world.ask("force return", number, given.get(0), given.get(1));
+        }
+    }
+
+    /** The same for a method without a result, or with 0, false or null as its result. */
+    public void forceReturn() {
+        forceReturn(null);
+    }
+
+    /**
+     * At the start of a method: the thread makes this call twice, one after the other, with the same arguments, and goes on with what
+     * the second returns. If the first throws an exception, there is no second. A constructor cannot be repeated.
+     */
+    public void repeatCall() {
+        world.ask("repeat call", number);
+    }
+
+    /**
+     * Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a
+     * debugger does: at the start of a method, the method throws it and does nothing. At the start of a {@code synchronized} method,
+     * the thread takes the lock first.
+     *
+     * @param exception the full name of a class that the method where the thread stands can load; it is made by the constructor that
+     *     takes a message, or by the one without parameters
+     * @param message its message, or null
+     */
+    public void throwException(String exception, String message) {
+        if (canGo() && (nextStep().startsWith("lock ") || nextStep().startsWith("try lock "))) {
+            step();
+        }
+        world.step("throw " + number + "/" + exception + (message == null ? "" : ": " + message));
+    }
+
+    /**
      * Makes the system call that the thread is about to make (such as a read or name lookup) take this long. The call takes
      * effect when that time elapses; until then, the thread stays blocked in it. Zero ends the delay.
      */

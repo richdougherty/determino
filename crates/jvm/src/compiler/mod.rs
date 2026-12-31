@@ -13,6 +13,7 @@ pub(crate) mod flow;
 pub mod graph;
 mod handles;
 mod j9;
+mod joins;
 mod quick;
 mod regions;
 pub(crate) mod rewrite;

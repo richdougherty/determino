@@ -445,6 +445,18 @@ impl History {
         self.goes_on(world, (0, 0), to)
     }
 
+    /// The world with the races of all of its history, for which it is done again. Looked for is what this world was told to look for,
+    /// such as [`World::detect_races_in`], or else every race; and [`World::races_through_locks`], too, if that is asked for here.
+    pub fn with_races(&mut self, through_locks: bool) -> Result<World, Stop> {
+        let races = self.now.outside.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
+        self.replay_with(|w| {
+            w.outside.races = Some(std::sync::Arc::new(races));
+            if through_locks {
+                w.detect_races_through_locks();
+            }
+        })
+    }
+
     /// The accesses to these places since the history began, the first first: the history is done again, and the world stays as
     /// it is. Not among them is what [`History::replay_with`] can't note.
     pub fn access_log(&mut self, places: &[Point]) -> Result<Vec<LoggedAccess>, Stop> {

@@ -32,12 +32,12 @@ class Races(unittest.TestCase):
         for package in ((), "ThroughLocks"):
             w = determino.World()
             w.java(CLASSES, "ThroughLocks")
-            w.detect_races(package=package, through_locks=True)
+            w.detect_races(package=package, include_potential=True)
             # The first thread does all it has to do before the second begins.
             w.run(hold=["second*"])
             self.assertEqual(w.run().reason, "idle")
             self.assertEqual([r for r in w.races() if r.name.startswith("ThroughLocks.")], [])
-            found[package] = {race.name.removeprefix("ThroughLocks.") for race in w.races_through_locks("ThroughLocks")}
+            found[package] = {race.name.removeprefix("ThroughLocks.") for race in w.potential_races("ThroughLocks")}
         # Neither a flag, a queue, a latch, `wait` and `notify`, nor a thread's start and end is left to chance.
         self.assertEqual(found[()], {"byChance", "byChanceOfReentrant", "halfGuarded"})
         self.assertEqual(found["ThroughLocks"], found[()])

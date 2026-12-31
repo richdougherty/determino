@@ -196,7 +196,7 @@ In a large program, name the package under test: `world.detect_races(package="or
 
 A race is not always a fault, and a program without data races can still have the wrong order. For example, a check and an update in two `synchronized` blocks do not race. To see what a race can lead to, hold one thread at `race.first` and run the other. Intentional races within the JDK's own concurrent classes are left out.
 
-One run shows a race whichever access came first in it, unless something in that run ordered the two accesses. Locks and tables that the JVM uses on its own to load a class or link a lambda, that is, with a frame of loading or linking between the program's method and the lock, order nothing here, because which thread uses them first is chance. Class initialization orders threads, as the Java language specification says. So does a lock that both threads take for another purpose, for example to print; [`races_through_locks`](#list-races-that-a-lock-hides-by-chance) lists what such a lock hides. If a race that you expect is still missing, let both threads arrive before either goes on:
+One run shows a race whichever access came first in it, unless something in that run ordered the two accesses. Locks and tables that the JVM uses on its own to load a class or link a lambda, that is, with a frame of loading or linking between the program's method and the lock, order nothing here, because which thread uses them first is chance. Class initialization orders threads, as the Java language specification says. So does a lock that both threads take for another purpose, for example to print; [`potential_races`](#list-races-that-a-lock-hides-by-chance) lists what such a lock hides. If a race that you expect is still missing, let both threads arrive before either goes on:
 
 ```python
 world = determino.World()
@@ -280,18 +280,18 @@ class Till {
 }
 ```
 
-If `first` takes the lock before `second`, the write happens before the read, and `races` does not list the pair. The next run can take the lock in the other order. Pass `through_locks=True` to look for these pairs, and list them with `world.races_through_locks()`:
+If `first` takes the lock before `second`, the write happens before the read, and `races` does not list the pair. The next run can take the lock in the other order. Pass `include_potential=True` to look for these *potential races*, and list them with `world.potential_races()`:
 
 ```python
 import determino
 
 world = determino.World()
 world.java("classes", "Till")
-world.detect_races(package="Till", through_locks=True)
+world.detect_races(package="Till", include_potential=True)
 world.run(hold=["second*"])
 world.run()
 print(len(world.races()))
-for race in world.races_through_locks():
+for race in world.potential_races():
     print(race.name, race.first.op, race.second.op)
 ```
 
@@ -553,6 +553,8 @@ print(start.each_delayed_hit("Shop.record", said))
 
 Choose a point where a step of the program may arrive late: putting a message in a queue, writing to a journal, or storing a result. For messages between threads, choose the point where the sender puts the message in the queue. Holding the thread that handles messages delays all of them and preserves their order.
 
+A held thread also delays everything that it does afterwards. In a program that passes messages, the thread that sends one often runs the sender's next steps too, so no other message can overtake this one. Pass `detach=True` to delay the call alone: a new thread makes it later, and the sender goes on as if the call were done. The point is then a method, and `return_value` is what the call returns to the sender. There is an example [below](#skip-or-repeat-each-call-of-a-method). `thread.detach_call(return_value)` does this once, and returns the new thread.
+
 While the thread is held, time advances as far as the other threads need, so their timeouts expire. Pass `seconds=0` to see only what the other threads can do immediately. Use `when` to select hits, and `most` to limit their number (100 by default).
 
 Check `other_steps` of each entry in `runs` too: it is the number of steps that the other threads took while the thread was held. A run with many more steps than the rest had threads that stayed busy, for example two that resend each other the same message without a pause. Its outcome can still equal the baseline. `outliers` lists these runs, and `print` shows them after the ones that differ.
@@ -681,7 +683,36 @@ print(start.each_skipped_call("Warehouse.announce", said, return_value=True))
 
 The clerk does not notice a delivery that arrives twice, and waits forever if the last message is lost. `return_value` is what the skipped call returns. Here the sender is told that all went well, as it would be if the message were lost later. Without `return_value`, the call returns `null`, 0 or `false`.
 
+A message can also be late. `main` announces one delivery after the other, so holding `main` changes nothing: the later messages wait as well. With `detach=True`, only the call is late, and the later messages overtake it:
+
+```python
+print(start.each_delayed_hit("Warehouse.announce", said))
+print(start.each_delayed_hit("Warehouse.announce", said, detach=True, return_value=True))
+```
+
+```text
+3 runs with one hit delayed, 0 differ from the baseline 'stock 25'
+3 runs with one hit delayed, 2 differ from the baseline 'stock 25'
+  hit 1, main held at Warehouse.announce:8: 'stock 20'
+  hit 2, main held at Warehouse.announce:8: 'stock 5'
+```
+
 Not every difference is a bug: compare each one with what the program promises. A method that must be idempotent, such as the handler of a queue that delivers at least once, should show no difference when it is repeated.
+
+For any other change, `world.each_altered_hit(point, change, outcome)` calls your function `change` with the thread at each hit in turn. Here, one delivery at a time has a wrong number of boxes:
+
+```python
+def wrong(thread):
+    thread.calls[0].change("boxes", -5)
+
+print(start.each_altered_hit("Warehouse.book", wrong, said))
+```
+
+```text
+2 runs with one hit altered, 2 differ from the baseline 'stock 25'
+  hit 1, clerk at Warehouse.book:12: 'stock 15'
+  hit 2, clerk at Warehouse.book:12: 'stock 0'
+```
 
 `thread.force_return(value)` and `thread.repeat_call()` do the same once, to a thread that you have stopped at the start of a method. `force_return` also works further on in a method, where it skips the rest.
 

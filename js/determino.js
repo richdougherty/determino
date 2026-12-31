@@ -212,18 +212,35 @@ export class World {
   /**
    * Looks for data races from now on. A world with a history doesn't need it. With packages or classes, such as `["org.example.cache"]`,
    * only accesses by their methods and accesses to their objects are noted, which takes much less memory.
+   *
+   * includePotential: also find the pairs that only the order of a lock kept apart: `potentialRaces` of `conflicts`.
+   * exclusiveCalls: methods that only one thread at a time may call on an object, such as `["org.example.Ring.poll"]`, or a class for all
+   * its methods. Two such calls that nothing orders are listed as a race of two calls. Methods in an array of their own exclude each other.
    */
-  detectRaces(on = true, packages = []) {
-    this.#native.detectRaces(on, packages);
+  detectRaces(on = true, packages = [], { includePotential = false, exclusiveCalls = [] } = {}) {
+    this.#native.detectRaces(on, packages, includePotential);
+    for (const methods of exclusiveCalls) this.#native.addExclusiveCalls([methods].flat());
   }
 
   /**
-   * The data races and the updates that can be lost: `{races: [{name, times, first, second}], lostUpdates: [{name, load, store,
-   * other}]}`, with each access as `{thread, name, op, location, step}`. With a history they are those of the whole run up to
-   * now, which is done again for it, several times more slowly; without, those since `detectRaces`.
+   * The data races and the updates that can be lost: `{races: [{name, times, first, second}], potentialRaces, lostUpdates:
+   * [{name, load, store, other}]}`, with each access as `{thread, name, op, location, step}`. With a history they are those of the whole run up to
+   * now, which is done again for it, several times more slowly; without, those since `detectRaces`. `potentialRaces`
+   * is empty unless this call or `detectRaces` asked for it.
    */
-  conflicts() {
-    return this.#native.conflicts();
+  conflicts({ includePotential = false } = {}) {
+    return this.#native.conflicts(includePotential);
+  }
+
+  /**
+   * What orders two accesses of this world, given as `accessLog`, `races` and `lostUpdates` have them, in either order: the locks,
+   * volatile accesses, compare-and-swaps and thread starts by which the second thread came after the first access, as `[{thread, name,
+   * event, location, step}]`. Empty if one thread did both. Null if nothing orders them: then they can be a data race. Needs
+   * `history = true`; the run is done again for it.
+   */
+  happensBefore(first, second) {
+    if (second.step < first.step) [first, second] = [second, first];
+    return this.#native.happensBefore(first.thread, first.step, second.thread, second.step);
   }
 
   /**
@@ -275,6 +292,15 @@ export class World {
 
   races() {
     return this.conflicts().races;
+  }
+
+  /**
+   * The pairs of accesses that would be data races if the threads had taken a lock in another order: it guards neither access, or only
+   * one, but in this run one thread took it after the other. A thread can still wait for the other in a way that this doesn't
+   * see, so check each pair. Without a history, those since `detectRaces(true, [], { includePotential: true })`.
+   */
+  potentialRaces() {
+    return this.conflicts({ includePotential: true }).potentialRaces;
   }
 
   lostUpdates() {
@@ -776,6 +802,18 @@ export class Thread {
   /** Its next step, or so many. */
   step(times = 1) {
     for (let n = 0; n < times; n++) this.world.step(this.id);
+    return this;
+  }
+
+  /**
+   * Throws an exception where it stands, in place of the instruction it stands before. At the start of a method, the method throws it
+   * and does nothing; of a `synchronized` one, after it has taken the lock. `exception` is the full name of a class that the method can
+   * load, made by its constructor that takes a message, or by the one without parameters.
+   */
+  throwException(exception, message) {
+    if (this.canGo && /^(try )?lock /.test(this.nextStep)) this.step();
+    const { isGone, nextStep } = this, step = `throw ${this.id}/${exception}${message === undefined ? "" : `: ${message}`}`;
+    if (!this.world.native.step(step)) throw new Error(`cannot throw ${exception} here: ${isGone ? "the thread is gone" : nextStep}`);
     return this;
   }
 

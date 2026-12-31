@@ -63,8 +63,8 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [Hit](#hit) ·
 [DelayedHits](#delayedhits) ·
 [DelayedHit](#delayedhit) ·
-[AlteredCalls](#alteredcalls) ·
-[AlteredCall](#alteredcall) ·
+[AlteredHits](#alteredhits) ·
+[AlteredHit](#alteredhit) ·
 [ThrownExceptions](#thrownexceptions) ·
 [ThrownException](#thrownexception) ·
 [ClockShifts](#clockshifts) ·
@@ -422,7 +422,7 @@ Returns what became of all data that was sent while the world was observed (`obs
 bytes written, read, buffered, in flight, and dropped, and the datagrams that failed, were resent, or were not
 delivered. Observe the world from the start. Connections with the same addresses and ports count as one.
 
-**`detect_races(on=True, *, package=(), through_locks=False, exclusive_calls=())`**
+**`detect_races(on=True, *, package=(), include_potential=False, exclusive_calls=())`**
 
 Looks for data races from now on; `races` returns them. Like the notes of `observe`, what it keeps lies beside the
 world. The world takes the same steps as another, several times more slowly.
@@ -431,7 +431,7 @@ world. The world takes the same steps as another, several times more slowly.
     objects are noted, so races between two other places are not found. All locks and volatile accesses still order
     the threads. Without it, a note of some 300 bytes is kept for each field and array element that the program has
     touched and can still reach: use it for large programs.
-- `through_locks`: also look for pairs that only the order in which a lock was taken put in order (`races_through_locks`).
+- `include_potential`: also look for pairs that only the order in which a lock was taken put in order (`potential_races`).
 - `exclusive_calls`: methods that only one thread at a time may call on an object, such as `"org.example.Ring.poll"` of a queue for one
     consumer, or classes, for all their methods. Two calls on one object that nothing orders are a race too, even if every
     field is volatile. A subclass's and an implementation's methods count as well. Methods in a tuple exclude one another:
@@ -482,10 +482,10 @@ are benign by design, such as the hash that `String` caches. A read that is chec
 - `package`: only races whose value, or one of whose two places with its caller, lies in this package or below it, such as
     `"org.example.queue"`, or in this class: what a large program's libraries race about among themselves is left out.
 
-**`races_through_locks(package=None)`**
+**`potential_races(package=None)`**
 
 Returns the pairs of accesses that would be data races if a lock had been taken in another order. Needs
-`detect_races(through_locks=True)`.
+`detect_races(include_potential=True)`.
 
     first                            second
     count = 1                        synchronized (log) { ... }
@@ -622,7 +622,7 @@ program's own events, such as each sale a clerk records or each message an actor
     `each_delayed_hit`.
 - `most`: the number of hits listed at most. Other options are `run`'s (`hold`, `seconds`, `max_steps`).
 
-**`each_delayed_hit(point, outcome, *, when=None, show=None, seconds=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_delayed_hit(point, outcome, *, when=None, show=None, seconds=None, detach=False, return_value=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
 
 Runs a copy of this world once for each time a thread reaches a point, and in that run holds the thread there until
 the others are idle; then it lets go, and `outcome` finishes the run. It lists the runs whose outcome differs. The
@@ -637,12 +637,34 @@ the store of a result:
 - `show`: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
 - `seconds`: how much time may go by for the others while the thread is held, as `run` takes it. Without it, as much as
     they wait for, so their time-outs fire: give `seconds=0` to see only what the others do at once.
+- `detach`: only the call is late, not the thread that makes it, which goes on as if the call were done (`Thread.detach_call`). The
+    point is then a method.
+- `return_value`: with `detach`, what the call returns to that thread. Without it: null, 0 or false.
 - `shard`: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
 - `on_run`: called with each entry as soon as its run has ended, such as `print`.
 - `most`: the number of times tried at most; `DelayedHits.cut` says whether there were more.
 
 The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
 world plainly too. This is no search: as many runs as times at the point, each with one thread held once.
+
+**`each_altered_hit(point, change, outcome, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+
+Runs a copy of this world once for each time a thread reaches a point. In that run, `change` does something to the thread there;
+then `outcome` finishes the run. It lists the runs whose outcome differs. `each_skipped_call`, `each_repeated_call`,
+`each_thrown_exception` and `each_clock_shift` are such sweeps for one change each; this one takes any other:
+
+    def negative(thread):
+        thread.calls[0].change("amount", -1)
+    print(world.each_altered_hit("Till.pay", negative, lambda world: (world.run(), world.machines[0].console)[1]))
+
+- `change`: called with the thread at the point, in the copy. What it returns does not matter; an exception ends the sweep.
+- `outcome`: runs the copy it is given and returns what matters, compared with `==`. An exception is an outcome too. It is
+    called once on a copy without a change first.
+- `when`: only the times for which this returns true of the thread at the point (see `run`).
+- `show`: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
+- `shard`: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
+- `on_run`: called with each entry as soon as its run has ended, such as `print`.
+- `most`: the number of times tried at most; `AlteredHits.cut` says whether there were more.
 
 **`each_skipped_call(method, outcome, *, return_value=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
 
@@ -659,7 +681,7 @@ one store, notification or cleanup is left out?
 - `show`: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
 - `shard`: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
 - `on_run`: called with each entry as soon as its run has ended, such as `print`.
-- `most`: the number of times tried at most; `AlteredCalls.cut` says whether there were more.
+- `most`: the number of times tried at most; `AlteredHits.cut` says whether there were more.
 
 **`each_repeated_call(method, outcome, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
 
@@ -675,7 +697,7 @@ twice handled once?
 - `show`: called with the thread at the point; what it returns is the entry's `shown`, as for `trace`.
 - `shard`: (1, 4) to (4, 4) each try a quarter of the hits, so that four processes can divide the runs between them.
 - `on_run`: called with each entry as soon as its run has ended, such as `print`.
-- `most`: the number of times tried at most; `AlteredCalls.cut` says whether there were more.
+- `most`: the number of times tried at most; `AlteredHits.cut` says whether there were more.
 
 **`each_thrown_exception(point, outcome, exception, message=None, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
 
@@ -1949,6 +1971,20 @@ the second returns. If the first throws an exception, there is no second.
 
 A constructor cannot be repeated. `world.each_repeated_call` tries it at each call of a method.
 
+**`detach_call(return_value=None)`**
+
+At the start of a method: a new thread makes this call, and this one returns from it at once, as if the call were done. Returns
+the new thread, which stands before the call. So a message can arrive late while its sender goes on:
+
+    late = world.run_to("Mailbox.offer").detach_call(return_value=True)
+    world.run(hold=[late])
+
+- `return_value`: what this thread's call returns, as `force_return` takes it.
+
+The new thread is a daemon thread of the JVM, named `detached call`. If the call throws an exception, that is the new thread's,
+and nobody catches it. A constructor cannot be detached. `world.each_delayed_hit(..., detach=True)` tries it at each call of
+a method.
+
 **`throw_exception(exception, message=None)`**
 
 Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a
@@ -2352,16 +2388,16 @@ shown: what `show` returned for the thread at the point.
 blocked_threads: the names of the threads that could not go on at the end of the delay, because they waited for a lock of the held thread, or for
 a lock of a thread that did.
 
-## AlteredCalls
+## AlteredHits
 
-The results of `World.each_skipped_call` and `World.each_repeated_call`: `baseline`, the outcome without a change; `runs`, one for
-each call; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones.
+The results of `World.each_altered_hit`, `World.each_skipped_call` and `World.each_repeated_call`: `baseline`, the outcome without a change; `runs`, one for
+each hit; `different`, those whose outcome is not the baseline's. Printed, it lists the different ones.
 
 **`different`**
 
-## AlteredCall
+## AlteredHit
 
-A run in which one call was skipped or made twice, and its outcome: an entry of `AlteredCalls.runs`.
+A run in which something was done to a thread at a point, such as one call skipped, and its outcome: an entry of `AlteredHits.runs`.
 
 number: which time the point was reached in the run without a change, from 1, as `World.trace` counts.
 thread: the name of the thread, if it has one.

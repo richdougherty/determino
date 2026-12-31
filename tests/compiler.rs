@@ -321,7 +321,7 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
     for t in [A, B] {
         assert!(w.run_until(t, "$").unwrap());
         // Its lambda's own calls name the class as well.
-        while ![" Moves$", " Handled$", " Directly$", " BufferAccess$", " Calling$"]
+        while ![" Moves$", " Handled$", " Directly$", " BufferAccess$", " Calling$", " Joined$"]
             .iter()
             .any(|c| w.describe(step(t)).contains(c))
         {
@@ -1142,6 +1142,49 @@ fn what_c1_makes_gives_one_thread_what_the_interpreter_does() {
         }
         w.run_cooperative(u64::MAX).unwrap();
         same(&w, &expected);
+    }
+}
+
+/// Two loads of one place are one in C1's code, whatever other loads, branches, new objects and casts are between them, and
+/// into a handler too. A volatile load, a store of the same field, a monitor or a call keeps them two.
+#[test]
+fn c1_makes_one_of_two_loads_unless_something_stands_between() {
+    let given = |name: &str| {
+        let name = format!("Joined${name}");
+        let mut w = two_threads(&name, "plain");
+        let by_interpreter = outcomes(w.clone());
+        assert!(!by_interpreter.contains("0,10"), "{name}: {by_interpreter:?}");
+        compile_quickly(&mut w, &format!("{name}.b()I"), 0);
+        (by_interpreter, outcomes(w))
+    };
+    for name in ["Plain", "Between", "Statics", "Elements", "Handler"] {
+        let (by_interpreter, by_c1) = given(name);
+        assert!(by_interpreter.contains("0,1") && by_interpreter.contains("0,11"), "{name}: {by_interpreter:?}");
+        assert_eq!(by_c1.iter().collect::<Vec<_>>(), ["0,0", "0,10", "0,101", "0,111"], "{name}");
+    }
+    for name in ["Volatile", "Same", "Locks", "Calls"] {
+        let (by_interpreter, by_c1) = given(name);
+        assert_eq!(by_c1, by_interpreter, "{name}");
+    }
+}
+
+/// A loop of up to 8 blocks keeps what was loaded ahead of it, but C1 beside C2 moves no load out of a loop. HotSpot 21 and 25
+/// were seen to do so.
+#[test]
+fn a_loop_in_c1s_code_never_sees_another_value_than_the_one_loaded_ahead_of_it() {
+    for (name, is_stuck) in [("Waits", true), ("WaitsAlone", false), ("WaitsIn8", true), ("WaitsIn9", false)] {
+        let name = format!("Joined${name}");
+        let mut w = two_threads(&name, "plain");
+        compile_quickly(&mut w, &format!("{name}.b()I"), 0);
+        while !w.describe(step(B)).contains(&format!("{name}.b")) {
+            w.must_step(step(B)).unwrap();
+        }
+        for _ in 0..100 {
+            w.must_step(step(B)).unwrap();
+        }
+        while w.step(step(A)).unwrap() {}
+        let ends = (0..3000).any(|_| !w.step(step(B)).unwrap());
+        assert_eq!(ends, !is_stuck, "{name}");
     }
 }
 

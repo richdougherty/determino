@@ -28,6 +28,7 @@ console.log(machine.console);                 // left: -60
 | `thread.until(point)`, `.step()`, `.nextLine()`, `.calls` | operates on a single thread |
 | `machine.views("Till.balance")` | what memory has, and what each thread may load |
 | `world.monitors()`, `machine.heapUsage`, `machine.clock` | who owns, enters and waits on each monitor; heap usage by class; cycles and clocks |
+| `thread.throwException(name, message)` | throws an exception where the thread stands |
 | `thread.evaluate(expression, {call, variables})` | `{type, value}` of a Java expression, such as `list.get(0).name`, in one of the thread's active calls. The methods it calls run in a copy of the world |
 | `machine.pendingViews()` | the same of every field and element that threads may see differently at this moment |
 | `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |
@@ -35,6 +36,8 @@ console.log(machine.console);                 // left: -60
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
 | `world.leakedThreads()` | list the threads that nothing can wake, such as one that waits for a future the program lost |
 | `world.races()`, `.lostUpdates()` | list the data races of the run, and the updates that another thread's write can undo |
+| `world.potentialRaces()` | lists the pairs that a lock put in order only by chance |
+| `world.happensBefore(first, second)` | what orders two accesses, such as `unlock` and `lock` of a monitor; null if nothing does |
 | `world.accessLog(places)` | lists each load and store of a field such as `Till.balance`: thread, line, value, and whether a load was stale |
 | `world.traffic()` | lists what threads read from connections and wrote to them |
 | `world.sockets()`, `world.inFlight()` | each socket with its buffers, accept queue, and blocked threads; what was sent and has not arrived |

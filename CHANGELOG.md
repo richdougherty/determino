@@ -1,5 +1,16 @@
 # Changes
 
+## 0.103.0, 31 December 2026
+
+- `each_delayed_hit(..., detach=True)` delays [only the call](docs/guides/tests.md#delay-each-hit-of-a-point) and lets the thread that makes it go on, so that one message is late and the sender's next ones overtake it. `thread.detach_call()` does it once.
+- Java and JavaScript have the options of Python's `detect_races`: [`world.detectRaces(new RaceOptions().includePotential().exclusiveCalls("Ring.poll"))`](docs/guides/java.md) and `world.potentialRaces()` in Java, and `detectRaces(true, [], {includePotential: true, exclusiveCalls: ["Ring.poll"]})` in JavaScript. With a history, `races()` in both keeps the options that were given. Before, it looked for every race.
+- `detect_races` needs much less memory. A small program with a signed jar on its class path needed 5.4 GB after 10 million steps, and now takes 2.3 GB for all of its 131 million steps.
+- `world.each_altered_hit(point, change, outcome)` runs a program once for each time a thread reaches a point, [with any change that a function makes to the thread there](docs/guides/tests.md#skip-or-repeat-each-call-of-a-method). **Changed:** the results of `each_skipped_call` and `each_repeated_call` are `AlteredHits` of `AlteredHit` as well, no longer `AlteredCalls`.
+- In Java, [`world.eachAlteredHit(point, change, outcome)`](docs/guides/java.md) is the same: `t -> t.forceReturn(true)` leaves a call out, `t -> t.repeatCall()` makes it twice, and `t -> t.throwException(name, message)` lets it fail. `world.happensBefore(first, second)` shows what orders two accesses.
+- `machine.compile_quickly` gives [two loads of one place the same value](docs/reference/emulated/compiler.md#the-quick-compiler-c1), as C1 does, unless a volatile access, a monitor, a call, or a store of the same field is between them. `a = x; b = y; c = x` can then give the new `y` and the old `x`, and `a = x; while (x == a) {}` never ends. Real HotSpot 21 and 25 were seen to do both.
+- In JavaScript, `world.happensBefore(first, second)`, `world.potentialRaces()` and `thread.throwException(name, message)`, as in Python.
+- **Changed:** races that a lock hides by chance are *potential races*: `world.potential_races()` and `detect_races(include_potential=True)` in place of `races_through_locks()` and `through_locks=True`.
+
 ## 0.102.0, 31 December 2026
 
 - `world.each_clock_shift(seconds, outcome)` runs a program once for each time it reads the wall clock, [with the clock shifted just before](docs/guides/failures.md#shift-the-clock-at-each-read-in-turn), and lists the runs whose outcome differs: a lease that ends early, a duration below zero.

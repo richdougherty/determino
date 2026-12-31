@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(path.join(here, "../../tests/guests/Forgotten.java"));
+sources.push(...["Forgotten", "Kitchen", "Races", "ThroughLocks"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
 fs.rmSync(out, { recursive: true });
@@ -308,6 +308,65 @@ test("the data races of a run that was not watched", () => {
   other.run();
   assert.deepEqual(world.conflicts(), other.conflicts());
   assert.equal(machine.status, 0);
+});
+
+test("the data races of a run with a history, as they were asked for", () => {
+  const { world } = start("Till");
+  world.history = true;
+  world.detectRaces(true, ["Till"], { includePotential: true, exclusiveCalls: ["Till.nothing", ["Till.pay", "Till.run"]] });
+  world.run();
+  const { races, potentialRaces } = world.conflicts();
+  assert.ok(races.every((race) => race.name.startsWith("Till")));
+  assert.ok(Array.isArray(potentialRaces));
+  assert.ok(races.some((race) => race.first.op === "call"), JSON.stringify(races));
+});
+
+test("what orders two accesses, or nothing", () => {
+  const { world } = start("Races");
+  world.history = true;
+  world.run();
+  const steps = world.steps;
+  const order = (field) => {
+    const log = world.accessLog([field]), store = log.find((a) => a.kind === "store" && /^(main|other)$/.test(a.name));
+    const last = log.filter((a) => a.thread !== store.thread).at(-1), links = world.happensBefore(store, last);
+    assert.deepEqual(world.happensBefore(last, store), links);
+    return links?.map((l) => `${l.name} ${l.event.split(" ")[0]}`) ?? null;
+  };
+  assert.deepEqual(order("Races.beforeReady"), ["main store", "other load"]);
+  assert.deepEqual(order("Races.beforeStart"), ["main start"]);
+  assert.equal(order("Races.plain"), null);
+  assert.throws(() => world.happensBefore({ thread: "0/0/1", step: 1 }, { thread: "0/0/1", step: steps + 1 }), /did not make the two accesses/);
+  assert.equal(world.steps, steps);
+});
+
+test("pairs that only the order of a lock put in order", () => {
+  const { world } = start("ThroughLocks");
+  world.history = true;
+  const noted = start("ThroughLocks").world;
+  noted.detectRaces(true, [], { includePotential: true });
+  for (const w of [world, noted]) {
+    w.run({ hold: ["second*"] });
+    assert.equal(w.run().reason, "idle");
+    const own = (all) => [...new Set(all.map((r) => r.name).filter((n) => n.startsWith("ThroughLocks.")))].sort();
+    assert.deepEqual(own(w.races()), []);
+    assert.deepEqual(own(w.potentialRaces()), ["ThroughLocks.byChance", "ThroughLocks.byChanceOfReentrant", "ThroughLocks.halfGuarded"]);
+  }
+  assert.deepEqual(world.conflicts().potentialRaces, []);
+});
+
+test("an exception thrown where a thread stands", () => {
+  const thrown = (point, name, message) => {
+    const { world, machine } = start("Kitchen");
+    machine.main.until(point).throwException(name, message);
+    world.run();
+    return machine.console.trim().split("\n");
+  };
+  const refused = "java.util.concurrent.RejectedExecutionException";
+  assert.deepEqual(thrown("Kitchen.cook", refused, "no thread left: 0/0"), [`${refused}: no thread left: 0/0`, "0 served, 1 refused, 2 waiting"]);
+  assert.deepEqual(thrown("Kitchen.washUp", "java.lang.IllegalStateException"), ["java.lang.IllegalStateException", "3 served, 0 refused, 0 waiting"]);
+  const { world } = start("Forgotten");
+  world.run();
+  assert.throws(() => world.threads.find((t) => t.name === "main").throwException("java.lang.Error"), /cannot throw java\.lang\.Error here/);
 });
 
 test("monitors, heap and clock as data", () => {
