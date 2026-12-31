@@ -73,7 +73,7 @@ public record Profile(List<Steps> samples) {
             names.addAll(s.calls());
             stacks.merge(names.stream().map(n -> n.replace(";", ",")).collect(Collectors.joining(";")), s.steps(), Long::sum);
         }
-        Files.write(file, stacks.entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).toList());
+        Files.writeString(file, stacks.entrySet().stream().map(e -> e.getKey() + " " + e.getValue() + "\n").collect(Collectors.joining()));
     }
 
     @Override

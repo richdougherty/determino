@@ -417,14 +417,14 @@ public class WorldTest {
             // The copy has a server of its own, with the reply that is kept back.
             try (World late = w.copy()) {
                 late.run().go();
-                same("no reply\n", late.machines().get(jvm.number()).console());
+                same("no reply\n", said(late.machines().get(jvm.number())));
                 same(List.of(), server.on(late).connections().get(0).log().stream().filter(m -> !m.received()).toList());
                 same(false, server.on(late).connections().get(0).isOpen());
             }
             same(true, server.connections().get(0).isOpen());
             server.connections().get(0).release();
             w.run().go();
-            same("got yes\n", jvm.console());
+            same("got yes\n", said(jvm));
             same("0 <- \"buy\\n\"\n0 -> \"yes\"", server.transcript());
             same(List.of("connection 0", "connection 0"), closed);
             Server.Connection c = server.connections().get(0);

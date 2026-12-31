@@ -54,7 +54,7 @@ class Profile:
         for s in self.samples:
             line = ";".join(name.replace(";", ",") for name in (s.thread, *s.calls))
             totals[line] = totals.get(line, 0) + s.steps
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.writelines(f"{line} {steps}\n" for line, steps in sorted(totals.items()))
 
     def __str__(self) -> str:
