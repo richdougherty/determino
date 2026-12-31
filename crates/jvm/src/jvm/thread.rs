@@ -176,6 +176,14 @@ pub(crate) type Listed = (String, Vec<i64>);
 /// The JDK's before the program's.
 const PLACES: [&str; 2] = ["/jdk/", "/app/"];
 
+/// Plain loads and stores that a thread does between its own instructions, where there is but one way to do them.
+pub trait AtOnce {
+    /// The bytes as a number without a sign. None: it has to be asked for as a [`Request`].
+    fn loads(&self, at: u64, size: u8) -> Option<i64>;
+    /// Whether it is done. If not, it has to be asked for.
+    fn stores(&mut self, at: u64, size: u8, value: i64) -> bool;
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Frame {
     pub method: u32,
@@ -425,8 +433,11 @@ impl Thread {
         !self.begins
             && self.first.is_none()
             && self.slots.all_there()
-            && self.frames.last().is_some_and(|f| !f.enters)
-            && self.instruction(jvm).is_plain()
+            && self.frames.last().is_some_and(|f| {
+                let ins = self.instruction(jvm);
+                !f.enters
+                    && (ins.is_plain() || ins.returns() && !f.fences && f.monitor == 0 && !jvm.returns_behind_stores)
+            })
     }
 
     #[inline]
@@ -1079,9 +1090,59 @@ impl Thread {
         true
     }
 
-    /// Does so many of those one after the other, each as [`Thread::done`] does it by itself. How many it was: they end
-    /// before any other instruction. None of them leaves the method.
-    pub fn moves(&mut self, jvm: &Jvm, most: u64) -> u64 {
+    /// A plain load or store, or one that only looks at an object or its class. False: it is another instruction, or it throws,
+    /// or memory has more than one way to do it; and nothing has happened.
+    #[inline]
+    fn only_loads_or_stores(&mut self, jvm: &Jvm, ins: Ins, memory: &mut impl AtOnce) -> bool {
+        let (takes, at, e) = match ins {
+            Ins::GetStatic(a, Order::Plain, e) => (0, a, e),
+            Ins::GetField(i, Order::Plain, e) => match jvm.object(self.top(0)) {
+                Ok(o) => (1, o.at + i as u64, e),
+                Err(_) => return false,
+            },
+            Ins::GetElement(e) if e != Element::Any => match jvm.element(self.top(1), self.top(0), e) {
+                Ok(at) => (2, at, e),
+                Err(_) => return false,
+            },
+            Ins::Length => {
+                let Ok(n) = jvm.length(self.top(0)) else { return false };
+                self.drop(1);
+                self.slots.push(n);
+                return true;
+            }
+            Ins::Cast(k) => {
+                let o = self.top(0);
+                return o == 0 || jvm.object(o).is_ok_and(|o| jvm.is_a(o.class, k));
+            }
+            Ins::PutStatic(_, Order::Plain, e) => return self.only_stores(jvm, ins, 1 + e.wide(), memory),
+            Ins::PutField(_, Order::Plain, e) => return self.only_stores(jvm, ins, 2 + e.wide(), memory),
+            Ins::PutElement(e) if e != Element::Any => return self.only_stores(jvm, ins, 3 + e.wide(), memory),
+            _ => return false,
+        };
+        if e.size() == 8 && jvm.width == Width::Bits32 {
+            return false;
+        }
+        let Some(v) = memory.loads(at, e.size()) else { return false };
+        self.drop(takes);
+        self.push_of(e == Element::Wide, e.cut(v));
+        true
+    }
+
+    fn only_stores(&mut self, jvm: &Jvm, ins: Ins, takes: usize, memory: &mut impl AtOnce) -> bool {
+        let done = match self.machine(jvm, ins) {
+            Ok(r) if jvm.halves(ins, &r) => false,
+            Ok(Request::Store { at, size, value, .. }) => memory.stores(at, size, value),
+            _ => false,
+        };
+        if done {
+            self.drop(takes);
+        }
+        done
+    }
+
+    /// Does so many of those one after the other, and what else [`AtOnce`] lets it do, each as [`Thread::done`] does it by itself.
+    /// How many it was: they end before any other instruction. None of them leaves the method.
+    pub fn moves(&mut self, jvm: &Jvm, most: u64, mut memory: impl AtOnce) -> u64 {
         if self.begins || self.first.is_some() || self.found.is_some() || !self.slots.all_there() {
             return 0;
         }
@@ -1091,7 +1152,8 @@ impl Thread {
         while n < most {
             let mut next = at + 1;
             self.slots.begin(Known::default());
-            if !self.only_moves(jvm, code[at as usize], base, &mut next) {
+            let ins = code[at as usize];
+            if !self.only_moves(jvm, ins, base, &mut next) && !self.only_loads_or_stores(jvm, ins, &mut memory) {
                 break;
             }
             at = next;
@@ -1451,7 +1513,7 @@ impl Thread {
             return Err(fault(jvm, !matches!(ins, Ins::GetAt(..))));
         }
         // An instruction of the machine's that asked for nothing: its trouble is what has to be thrown.
-        if matches!(answer, Answer::Own) && !ins.is_plain() {
+        if matches!(answer, Answer::Own) && !ins.is_plain() && !ins.returns() {
             match self.machine(jvm, ins) {
                 Err(e) => {
                     self.frame().at += 1;
@@ -1472,7 +1534,7 @@ impl Thread {
             }
         }
         let f = self.frame();
-        if matches!(ins, Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide) {
+        if ins.returns() {
             // One thing at a time, and then it comes here again.
             if std::mem::take(&mut f.fences) {
                 return Ok(());
@@ -2490,7 +2552,10 @@ impl Thread {
                 self.slots.push(jvm.identity(o));
             }
             Ins::WhatWasNull => {
-                let is_silent = jvm.settings.get(&SAYS_WHAT_WAS_NULL) == Some(&0);
+                let is_silent = match jvm.settings.get(&SAYS_WHAT_WAS_NULL) {
+                    Some(says) => *says == 0,
+                    None => jvm.is_given("ShowCodeDetailsInExceptionMessages") == Some(false),
+                };
                 let says = match if is_silent { None } else { jvm.what_was_null(self.top(0)) } {
                     Some(says) => self.text(jvm, &says)?,
                     None => Some(0),

@@ -21,7 +21,6 @@ pub(crate) mod rewrite;
 
 use crate::compiler::flow::{Tree, B};
 use crate::compiler::graph::{Draw, End, Exit, Graph, Op, Place, Slice, N};
-use crate::compiler::leaf::is_leaf;
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 pub use crate::jvm::compiled::{About, Choice, Compiled};
@@ -35,11 +34,27 @@ use std::collections::{BTreeMap, BTreeSet};
 
 impl Graph<'_> {
     pub(crate) fn number(&self, n: N) -> Option<i64> {
-        if let Op::Const(v) = self.nodes[n].op {
-            Some(v)
-        } else {
-            None
+        match self.nodes[n].op {
+            Op::Const(v) => Some(v),
+            Op::Phi(None) if !self.by_statements => self.joined_number(n, 8),
+            _ => None,
         }
+    }
+
+    /// C2 sees that a constant that comes on each of the ways that meet is one still.
+    fn joined_number(&self, n: N, deep: usize) -> Option<i64> {
+        let mut found = None;
+        for of in self.nodes[n].of.iter().filter(|of| **of != n) {
+            let v = match self.nodes[*of].op {
+                Op::Const(v) => v,
+                Op::Phi(None) if deep > 0 => self.joined_number(*of, deep - 1)?,
+                _ => return None,
+            };
+            if found.replace(v).is_some_and(|f| f != v) {
+                return None;
+            }
+        }
+        found
     }
 }
 
@@ -109,7 +124,7 @@ impl Placed {
                         let makes = |i| matches!(i, Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..));
                         s.is_held()
                             && matches!(g.blocks[b].end, End::Call(i, ..)
-                                if !makes(i) && !is_leaf(jvm, i) || g.changes_native(s, i))
+                                if !makes(i) && !g.is_passed(jvm, g.blocks[b].at.0, i) || g.changes_native(s, i))
                     }
                 })
                 .collect()

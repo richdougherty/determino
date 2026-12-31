@@ -204,6 +204,15 @@ impl Jvm {
         code.add(&[Local(1), ReturnValue]).end()
     }
 
+    /// What was said last of an option when the JVM was started: `-XX:+NAME` or `-XX:-NAME`.
+    pub(crate) fn is_given(&self, name: &str) -> Option<bool> {
+        let is_on = |text: &String| {
+            let text = text.strip_prefix("-XX:")?;
+            ["+", "-"].iter().find(|s| text.strip_prefix(**s) == Some(name)).map(|s| *s == "+")
+        };
+        self.given.iter().rev().find_map(is_on)
+    }
+
     /// The options that this JVM says something of, with where the value is from, or else the place among those that can
     /// be changed. Simple: any other of HotSpot's is as one that no JVM has.
     fn vm_options(&self) -> Vec<(&'static str, Value, Result<&'static str, u32>)> {
@@ -212,7 +221,8 @@ impl Jvm {
             return vec![];
         }
         let is_there = |o: &&(&str, Value)| self.version.0 >= 25 || o.0 != "FullGCHeapDumpLimit";
-        let settable = (0..).zip(SETTABLE.iter().filter(is_there)).map(|(n, o)| (o.0, o.1, Err(n)));
+        let settable = (0..).zip(SETTABLE.iter().filter(is_there));
+        let settable = settable.map(|(n, o)| (o.0, self.is_given(o.0).map_or(o.1, Yes), Err(n)));
         let given = |is_usual: bool| Ok(if is_usual { "DEFAULT" } else { "VM_CREATION" });
         let most = self.heap_limit() as i64;
         let mut options: Vec<_> = settable.collect();
@@ -250,9 +260,9 @@ impl Jvm {
         // Locals 3: at which it is; 4: how many were found.
         let mut code = Code::new(&[Const(0), SetLocal(3), Const(0), SetLocal(4)]);
         code.mark(0).add(&[Local(3), Local(2), IfTwo(self::If::Ge, label(1))]);
-        for (n, (name, value, from)) in (0..).zip(self.vm_options()) {
+        for (n, (option, value, from)) in (0..).zip(self.vm_options()) {
             let [all, found, next, usual, on] = [2, 3, 4, 5, 6].map(|i| label(5 * n + i));
-            let name = self.refer(Ref::Text(name.into()));
+            let name = self.refer(Ref::Text(option.into()));
             code.add(&[Local(0), If(self::If::Eq, all), name, Local(0), Local(3), GetElement(Element::Reference)]);
             code.add(&[equals, If(self::If::Eq, next), Goto(found)]);
             code.mark(5 * n + 2).add(&[Local(3), Const(n as i64), IfTwo(self::If::Ne, next)]);
@@ -275,7 +285,8 @@ impl Jvm {
                 }
                 code.add(boxes.as_slice()).add(&[Const(1), Const(1), set, Goto(on)]).mark(5 * n + 5);
             }
-            let first_from = origin(self, from.unwrap_or("DEFAULT"));
+            let is_given = self.is_given(option).is_some();
+            let first_from = origin(self, from.unwrap_or(if is_given { "VM_CREATION" } else { "DEFAULT" }));
             // Whether it can be changed; and it is there for everyone.
             code.add(&first).add(boxes.as_slice()).add(&[Const(from.is_err() as i64), Const(1), first_from]);
             if from.is_err() {

@@ -99,6 +99,12 @@ impl Space {
         (n < self.files.len()).then(|| (n, at - self.starts[n]))
     }
 
+    /// Whether no mapped file is there.
+    #[inline]
+    pub fn is_own(&self, at: u64) -> bool {
+        self.place(at).is_none()
+    }
+
     /// Bytes from there on, of that file or of the process's own: at least one, unless nothing was ever stored there.
     /// How many more come with it is as they happen to be kept.
     #[inline]

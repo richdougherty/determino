@@ -705,9 +705,14 @@ pub enum Ins {
 }
 
 impl Ins {
+    /// The end of a method.
+    #[inline]
+    pub(crate) fn returns(self) -> bool {
+        matches!(self, Ins::Return | Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide)
+    }
+
     /// One of those that never ask anything of the machine, whatever their operands are: for them [`Thread::machine`] gives
     /// [`Request::Own`]. Not all of them, but the most frequent.
-    #[inline]
     pub(crate) fn is_plain(self) -> bool {
         matches!(
             self,

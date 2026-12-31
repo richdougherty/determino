@@ -209,7 +209,6 @@ impl Jvm {
                 let (c, slot) = (self.get(of, "clazz", "Ljava/lang/Class;"), self.get(of, "slot", "I"));
                 vec![Local(0), c, Local(0), slot, IsSensitive, ReturnValue]
             }
-            ("jdk/internal/reflect/ReflectionFactory", "useFieldHandleAccessor()Z") => vec![Const(0), ReturnValue],
             (
                 "jdk/internal/reflect/DirectMethodHandleAccessor$NativeAccessor"
                 | "jdk/internal/reflect/NativeMethodAccessorImpl",

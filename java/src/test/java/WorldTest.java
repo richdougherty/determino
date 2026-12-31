@@ -1118,6 +1118,24 @@ public class WorldTest {
         }
     }
 
+    static void eachWaitEndsForNoReasonInARunOfItsOwn() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Letters").start();
+            Function<World, String> sum = world -> {
+                world.run().go();
+                return said(world.machines().get(0)).split(",")[0];
+            };
+            // The program waits in loops, so it bears each.
+            AlteredHits<String> woken = w.eachSpuriousWakeup(sum, "Letters", 100);
+            same(List.of(), woken.different());
+            same(false, woken.runs().isEmpty());
+            same(true, woken.runs().stream().allMatch(r -> r.location().startsWith("Letters.")));
+            same(true, w.eachSpuriousWakeup(sum).runs().size() >= woken.runs().size());
+            same(Optional.of("no thread waited in Nobody in Object.wait or LockSupport.park"),
+                    w.eachSpuriousWakeup(sum, "Nobody", 100).unreached());
+        }
+    }
+
     static void threadsThatNothingCanWakeAreListed() {
         try (World w = new World()) {
             w.java(GUESTS, "Forgotten").start();

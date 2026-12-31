@@ -154,6 +154,13 @@ const VERIFIES: [&str; 3] =
 
 const PREVIEW: &str = "--enable-preview";
 
+/// Who asks for these finds them among the options that were given.
+const PLAIN: [&str; 3] = [
+    "-XX:+EnableDynamicAgentLoading",
+    "-XX:+ShowCodeDetailsInExceptionMessages",
+    "-XX:-ShowCodeDetailsInExceptionMessages",
+];
+
 /// Whether the assertions of the program's classes are on, all of them.
 const ASSERTS: [&str; 4] = ["-ea", "-enableassertions", "-da", "-disableassertions"];
 
@@ -165,7 +172,7 @@ pub fn is_option(text: &str) -> bool {
         || Intrinsic::of_option(text).is_some()
         || text.starts_with("-javaagent:")
         || text == PREVIEW
-        || text == "-XX:+EnableDynamicAgentLoading"
+        || PLAIN.contains(&text)
         || is_of_memory(text)
         || crate::jvm::vectors::is_of_vectors(text)
         || [MODULE_PATH, MAIN_MODULE].iter().any(|o| text.starts_with(o))
@@ -200,7 +207,7 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
-        if text == "-XX:+EnableDynamicAgentLoading" {
+        if PLAIN.contains(&text) {
             self.given.push(text.into());
             return Ok(());
         }
