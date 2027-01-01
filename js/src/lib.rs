@@ -242,7 +242,18 @@ impl World {
         }))
     }
 
-    /// Goes on in a plain order. Points are `[{at, threads}]`, the threads that each is for: none are all.
+    /// What a run does that is given no policy, as text.
+    pub fn policy(&self) -> String {
+        self.0.policy().to_string()
+    }
+
+    #[wasm_bindgen(js_name = setPolicy)]
+    pub fn set_policy(&mut self, words: &str) -> Result<()> {
+        self.0.set_policy(words.parse().map_err(|e: String| JsError::new(&e))?);
+        Ok(())
+    }
+
+    /// Goes on by a policy. Points are `[{at, threads}]`, the threads that each is for: none are all.
     pub fn run(&mut self, options: JsValue) -> Result<JsValue> {
         let of = &options;
         let threads = |of: &JsValue, name| texts(of, name)?.iter().map(|w| who(w)).collect::<Result<Vec<Who>>>();
@@ -257,12 +268,11 @@ impl World {
             hold_named: texts(of, "holdNamed")?,
             only: threads(of, "only")?,
             points,
-            turn: number(of, "turn")?.map_or(plain.turn, |n| (n as u64).max(1)),
+            policy: self.0.chosen_policy(text(of, "policy")?.as_deref()).map_err(|e| JsError::new(&e))?,
             most: number(of, "maxSteps")?.map_or(100_000_000, |n| n as u64),
             time: number(of, "seconds")?.map_or(u64::MAX, |s| (s * 1e9) as u64),
             arrives: !truth(of, "holdNetwork")?.unwrap_or(false),
             disk: !truth(of, "holdDisk")?.unwrap_or(false),
-            chaos: number(of, "chaos")?.map(|n| n as u64),
             past: threads(of, "past")?,
             ends_blocked: true,
             ..plain

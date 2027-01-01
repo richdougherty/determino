@@ -2,7 +2,7 @@
   "name": "determino",
   "displayName": "determino",
   "description": "Deterministic Java debugger: step backwards in time, and control threads, memory, disk, and network",
-  "version": "0.118.0",
+  "version": "0.119.0",
   "publisher": "determino",
   "license": "Apache-2.0",
   "repository": "https://github.com/richdougherty/determino",

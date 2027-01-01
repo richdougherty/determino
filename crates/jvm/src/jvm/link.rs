@@ -4,6 +4,7 @@
 
 use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{units_of, ClassFile, Const};
+use crate::jvm::flags::STRICT;
 use crate::jvm::layout::{self, Wanted, Width, OUTSIDE};
 use crate::jvm::layout_openj9::{self, Fits};
 use crate::jvm::loaders::{lambda_in, package, seen_by, shown};
@@ -1222,8 +1223,11 @@ impl Jvm {
             return stop(format!("the {what} method {}", m.name));
         };
         // A constructor of a class with final fields ends with a fence, so that who gets the object sees them (JLS 17.5).
-        let finals = file.fields.iter().any(|f| f.flags & (FINAL | STATIC) == FINAL);
-        let freeze = finals && m.name.contains(".<init>(");
+        // Strict fields are all set before the constructor above is called, and the fence is there: see `values.rs`.
+        let strict = if self.has_values() && file.has_strict_fields() { STRICT } else { 0 };
+        let finals = |of: u16| file.fields.iter().any(|f| f.flags & (FINAL | STATIC | strict) == FINAL | of);
+        let is_constructor = m.name.contains(".<init>(");
+        let freeze = [finals(0), strict != 0 && finals(strict)].map(|f| f && is_constructor);
         let (ins, bytecode) =
             self.instructions(m.class, &file, &code.bytes, types(&m.name[m.name.find('(').unwrap_or(0)..]).1, freeze)?;
         let place = |b: u16| bytecode.iter().position(|x| *x >= b).unwrap_or(bytecode.len()) as u32;
@@ -1245,7 +1249,7 @@ impl Jvm {
         c: &ClassFile,
         b: &[u8],
         back: &str,
-        freeze: bool,
+        [freeze, freeze_strict]: [bool; 2],
     ) -> Result<(Vec<Ins>, Vec<u16>), Stop> {
         let (mut code, mut from) = (Vec::new(), Vec::new());
         let first_switch = self.switches.len();
@@ -1255,6 +1259,8 @@ impl Jvm {
         let byte = |i: usize| b.get(i).copied().unwrap_or(0);
         let two = |i: usize| (byte(i) as u16) << 8 | byte(i + 1) as u16;
         let four = |i: usize| ((two(i) as u32) << 16 | two(i + 2) as u32) as i32;
+        // How many objects of the class above are being made for the constructor's own use.
+        let mut others = 0;
         while at < b.len() {
             let op = byte(at);
             let to = || (at as i32 + two(at + 1) as i16 as i32) as u32;
@@ -1268,6 +1274,19 @@ impl Jvm {
                     _ => vec![Ins::Call(self.same_values())],
                 });
                 from.resize(code.len(), at as u16);
+            }
+            if freeze_strict && op == 0xbb && c.text(two(at + 1))? == c.super_name {
+                others += 1;
+            } else if freeze_strict && op == SPECIAL {
+                let (of, name, _) = c.member(two(at + 1))?;
+                match others {
+                    _ if name != "<init>" || of != c.super_name => {}
+                    0 => {
+                        code.push(Ins::StoreFence(crate::memory::hotspot::Stays::Final));
+                        from.push(at as u16);
+                    }
+                    _ => others -= 1,
+                }
             }
             let (ins, size) = match op {
                 0x00 => (Ins::Pop(0), 1),

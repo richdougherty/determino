@@ -1,14 +1,15 @@
-//! Runs that are legal but odd: [`Run::chaos`].
+//! Runs by another policy than the usual one, and those that are legal but odd: [`Policy::chaos`].
 
 use crate::support::*;
-use determino::drive::{Ended, Point, Run};
+use determino::drive::history::History;
+use determino::drive::{Ended, Point, Policy, Run};
 use determino::memory::hotspot::Runs;
 use determino::memory::Memory;
 use determino::world::World;
 use std::collections::BTreeSet;
 
 fn by_chance(seed: u64) -> Run {
-    Run { chaos: Some(seed), most: 100_000_000, ..Run::default() }
+    Run { policy: Policy::chaos(seed), most: 100_000_000, ..Run::default() }
 }
 
 fn said(main: &str, memory: Memory, seed: u64) -> (String, u64) {
@@ -104,4 +105,89 @@ fn an_odd_run_that_is_cut_short_is_the_beginning_of_the_whole() {
     let mut w = world();
     assert_eq!(w.run(&Run { most: n, ..by_chance(3) }).unwrap(), (Ended::Long, n));
     assert_eq!(w.console(0), said);
+}
+
+fn policy(words: &str) -> Run {
+    Run { policy: words.parse().unwrap(), most: 100_000_000, ..Run::default() }
+}
+
+/// Each part by itself, and what the usual ways of one part do beside the odd ones of others.
+#[test]
+fn a_sound_program_ends_as_ever_with_any_policy() {
+    let world = start(from_the_start(CLASSES, "Sound", Memory::arm(Runs::Compiled)));
+    let mut usual = world.clone();
+    usual.run(&policy("")).unwrap();
+    let mut steps = BTreeSet::new();
+    for words in [
+        "quantum=none",
+        "quantum=50 network=delayed",
+        "threads=random seed=1",
+        "threads=random quantum=100 network=delayed priority=main:-1 seed=2",
+        "threads=random-quantum seed=3",
+        "memory=random seed=4",
+        "network=random seed=5",
+        "disk=random seed=6",
+        "transfers=partial seed=7",
+        "wakeups=spurious seed=8",
+        "time=random seed=9",
+        "chaos=10 threads=round-robin quantum=200",
+        "chaos=11 memory=default network=default",
+        "chaos=12 priority=pool-*:1",
+    ] {
+        let mut w = world.clone();
+        let (ended, n) = w.run(&policy(words)).unwrap();
+        assert_eq!((ended, w.console(0)), (Ended::Rests, usual.console(0)), "{words}");
+        // The same again, cut short: what a history goes back over.
+        let (mut whole, mut parts) = (world.clone(), world.clone());
+        whole.run_past(&Run { most: n / 2, ..policy(words) }, &mut |_, _, _, _| ()).unwrap();
+        let nobody = vec![(vec![], Point::parse(&["text", "nobody says this"]).unwrap())];
+        parts.run(&Run { most: n / 2, points: nobody, ..policy(words) }).unwrap();
+        assert!(whole == parts, "{words}");
+        steps.insert(n);
+    }
+    assert!(steps.len() > 10, "{steps:?}");
+}
+
+#[test]
+fn a_policy_says_which_thread_goes_and_for_how_long() {
+    let world = start(from_the_start(CLASSES, "Turns", Memory::plain()));
+    let says = |words: &str| {
+        let mut w = world.clone();
+        assert_eq!(w.run(&policy(words)).unwrap().0, Ended::Rests);
+        w.console(0)
+    };
+    assert_eq!(says("quantum=none"), "aaabbbccc");
+    assert_eq!(says("priority=main:9 priority=c:2 priority=b:1 quantum=50"), "cccbbbaaa");
+    // Of equals each has its turn.
+    let two = says("priority=main:9 priority=a:-1 quantum=50");
+    assert!(two.ends_with("aaa") && two[..6].contains("bc") && two[..6].contains("cb"), "{two}");
+    let some: BTreeSet<String> = (0..5).map(|seed| says(&format!("threads=random quantum=50 seed={seed}"))).collect();
+    assert!(some.len() > 1, "{some:?}");
+}
+
+/// Who asks for it again and again without waiting gets it in the end.
+#[test]
+fn what_was_sent_arrives_at_once_or_late() {
+    for (words, said) in [("", "7 at once\n"), ("network=delayed", "7 later\n")] {
+        let mut w = from_the_start(CLASSES, "Turns", Memory::plain());
+        w.machines[0].set_arguments(&["asks".into()]);
+        let mut w = start(w);
+        w.run(&Run { most: 5_000_000, ..policy(words) }).unwrap();
+        assert_eq!(w.console(0), said);
+    }
+}
+
+/// A world keeps its policy in a copy, in a file, and when a history goes back to before it was set.
+#[test]
+fn the_policy_of_a_world_goes_with_it() {
+    let mut h = History::new(start(from_the_start(CLASSES, "Turns", Memory::plain())));
+    h.set_policy("chaos=3 threads=round-robin".parse().unwrap());
+    let run = Run { most: 5_000, policy: h.policy().clone(), ..Run::default() };
+    h.run(&run).unwrap();
+    h.set_policy("quantum=7".parse().unwrap());
+    assert!(h.undo().unwrap() && h.steps() == 0);
+    assert_eq!(h.policy().to_string(), "quantum=7");
+    let mut file = vec![];
+    h.clone().write(&mut file).unwrap();
+    assert_eq!(History::read(&file[..], "a file").unwrap().policy().to_string(), "quantum=7");
 }

@@ -13,7 +13,7 @@ use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
 use determino::drive::{
-    Analysis, Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value, Wanted,
+    Analysis, Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Policy, Run, Told, Value, Wanted,
 };
 use determino::guest::scripted;
 use determino::guest::Stop;
@@ -1310,6 +1310,15 @@ impl PyWorld {
         self.0.is_at(who, &points).map_err(stopped)
     }
 
+    fn policy(&self) -> String {
+        self.0.policy().to_string()
+    }
+
+    fn set_policy(&mut self, words: &str) -> PyResult<()> {
+        self.0.set_policy(words.parse().map_err(PyValueError::new_err)?);
+        Ok(())
+    }
+
     /// Why it ended ("reached", "idle", "blocked" or "limit"), which thread and which point, and how many steps it was; then the steps
     /// by the thread in whose turn they were done, and the seconds that the clock of the machine went on that went furthest;
     /// and of a run that came to no point why, as far as it shows ([`World::diagnostics`]). `fails`: the calls that change
@@ -1322,12 +1331,11 @@ impl PyWorld {
         hold_named: Vec<String>,
         only: Vec<Who>,
         points: Vec<(Vec<Who>, Vec<String>)>,
-        turn: u64,
+        policy: Option<String>,
         most: Option<u64>,
         time: Option<f64>,
         arrives: bool,
         disk: bool,
-        chaos: Option<u64>,
         past: Vec<Who>,
         profile: Option<Bound<PyProfile>>,
         fails: Option<(u64, String)>,
@@ -1340,12 +1348,11 @@ impl PyWorld {
             hold_named,
             only,
             points,
-            turn,
+            policy: self.0.chosen_policy(policy.as_deref()).map_err(PyValueError::new_err)?,
             most: most.unwrap_or(u64::MAX),
             time,
             arrives,
             disk,
-            chaos,
             past,
             ends_blocked: true,
             calls: fails.is_some(),
@@ -1644,6 +1651,15 @@ fn point_words(text: &str) -> PyResult<Vec<String>> {
     Point::words_of(text).map_err(wrong)
 }
 
+/// A run's policy from its words, `(name, value)`, and its priorities, as text.
+#[pyfunction]
+fn policy(words: Vec<(String, String)>, priorities: Vec<(String, i32)>) -> PyResult<String> {
+    let mut policy = Policy::default();
+    words.iter().try_for_each(|(name, value)| policy.set(name, value)).map_err(PyValueError::new_err)?;
+    policy.priorities.extend(priorities);
+    Ok(policy.to_string())
+}
+
 /// Of a class file: its name, the source file's, and the source's lines that have code.
 #[pyfunction]
 fn lines_of(bytes: &[u8]) -> PyResult<(String, Option<String>, BTreeSet<u16>)> {
@@ -1706,6 +1722,7 @@ fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyAnalysis>()?;
     m.add_class::<PyProfile>()?;
     m.add_class::<PyListener>()?;
+    m.add_function(wrap_pyfunction!(policy, m)?)?;
     m.add_function(wrap_pyfunction!(lines_of, m)?)?;
     m.add_function(wrap_pyfunction!(point_words, m)?)?;
     m.add_function(wrap_pyfunction!(members_of, m)?)?;

@@ -123,6 +123,17 @@ pub fn new_25(memory: Memory, main: &str) -> Option<determino::os::Machine> {
     new_with(&home, memory, main)
 }
 
+/// With the programs of `Shapes` that are compiled for it.
+pub fn machine_17_on(memory: Memory, main: &str) -> Option<determino::os::Machine> {
+    let home = std::env::var("JDK17").unwrap_or("/usr/lib/jvm/java-17-openjdk-amd64".into());
+    let Ok(jdk) = Image::of(Path::new(&home)) else {
+        eprintln!("not run: no JDK 17 at {home}");
+        return None;
+    };
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/earlier/shapes");
+    Some(started(java_machine_on(jdk, "m17", memory, &classes, None, main).unwrap()).unwrap())
+}
+
 /// On a machine with the JDK at that place, if there is one.
 pub fn new_with(home: &str, memory: Memory, main: &str) -> Option<determino::os::Machine> {
     let Ok(jdk) = Image::of(Path::new(home)) else {

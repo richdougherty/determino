@@ -1,11 +1,12 @@
 //! For whoever drives a world by a program of their own, in another language too: what a debugger would answer, as data and
 //! not as text, and a run that stops at places. Nothing here is part of a world, and nothing is chosen
-//! in secret: [`Run`] says in which order it goes.
+//! in secret: a [`Run`]'s [`Policy`] says in which order it goes.
 
 use super::*;
 use crate::drive::chaos::Chaos;
 use crate::drive::file_calls::{Calls, FileSyscall, SyscallFault};
 use crate::drive::point::{Places, Touch};
+use crate::drive::policy::{Network, Threads};
 use crate::drive::profile::Profile;
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
@@ -63,12 +64,11 @@ pub struct Told {
 /// stores a hundred thousand and goes on alone would take minutes.
 const ROOM: usize = 64;
 
-/// A run in a plain order. The first thread that can go does so for `turn` steps at most, then the next that can, and round
-/// again. Where there are several, the stores and loads that wait are done after each round, so that a thread that spins sees in
+/// A run, by its [`Policy`]. As usual the first thread that can go does so for a quantum of steps at most, then the next that
+/// can, and round again. Where there are several, the stores and loads that wait are done after each round, so that a thread that spins sees in
 /// the end what it waits for. If no thread can go, the machines' own steps come: stores that wait, the disk, packets. If there is none of these
 /// either, time goes by, on all machines alike, as much as the first wait that ends needs. A packet is never lost.
 /// A datagram comes sooner if a thread asks for it without waiting: after the turn in which it found nothing.
-/// With `chaos` the order is another.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Run {
     /// These threads stand still, and so does what they stored or put off and isn't in memory yet.
@@ -80,19 +80,15 @@ pub struct Run {
     pub only: Vec<Who>,
     /// Each with the threads that it is for: none are all.
     pub points: Vec<(Vec<Who>, Point)>,
-    pub turn: u64,
+    /// What comes next where nothing here says it.
+    pub policy: Policy,
     pub most: u64,
     /// So many nanoseconds may go by when nothing else can happen. A wait that is over later isn't begun: the run rests.
     pub time: u64,
-    /// What one socket sends to another arrives at once, and a datagram once nothing else can happen, or after the turn
-    /// of a thread that asked for it, or a selector that watches for it, without waiting. If not, only the
-    /// steps that whoever drives does himself let them.
+    /// What was sent arrives, when the policy says. If not, only the steps that whoever drives does himself let it.
     pub arrives: bool,
-    /// The disks do what waits once nothing else can happen. If not, what programs don't sync stays unsafe.
+    /// The disks do what waits, when the policy says. If not, what programs don't sync stays unsafe.
     pub disk: bool,
-    /// The seed of a run that is legal but odd: threads have turns by chance, of any length, stores and packets come late and
-    /// in another order, reads and writes do a part, waits end for no reason or late. `turn` says nothing then.
-    pub chaos: Option<u64>,
     /// These have been told of already, where they stand now: they count again once they have gone on.
     pub past: Vec<Who>,
     /// The run ends where only time could go on and no point can be reached however much of it goes by: each is for certain
@@ -111,12 +107,11 @@ impl Default for Run {
             hold_named: vec![],
             only: vec![],
             points: vec![],
-            turn: 10_000,
+            policy: Policy::default(),
             most: u64::MAX,
             time: u64::MAX,
             arrives: true,
             disk: true,
-            chaos: None,
             past: vec![],
             ends_blocked: false,
             calls: false,
@@ -126,6 +121,21 @@ impl Default for Run {
 }
 
 impl World {
+    /// Who chooses in a run of this world where whoever drives it doesn't: a script, a debugger. A [`Run`] has its own, so a driver
+    /// takes this one for those that were given none. It goes with a copy and into a file, and is no part of what the world is.
+    pub fn policy(&self) -> &Policy {
+        &self.outside.policy
+    }
+
+    /// The one that these words say, or without any the world's own.
+    pub fn chosen_policy(&self, words: Option<&str>) -> Result<Policy, String> {
+        words.map_or_else(|| Ok(self.policy().clone()), str::parse)
+    }
+
+    pub fn set_policy(&mut self, policy: Policy) {
+        self.outside.policy = policy;
+    }
+
     /// The thread alone until it has jumped back in the method that it is in, to where a loop begins: that method's number
     /// and the instruction's, for a compile. None: it can't go on, or left the method.
     pub fn run_until_loop(&mut self, who: Who) -> Result<Option<(u32, u32)>, Stop> {
@@ -357,6 +367,10 @@ pub(super) struct Runner<'t, 'p> {
     took: BTreeMap<Who, u64>,
     chaos: Option<Chaos>,
     calls: Option<Calls>,
+    /// Each thread's priority, for its name when it was first asked, if the policy has any.
+    priorities: HashMap<Who, i32>,
+    /// Who had the last turn, for a round that begins anew after each.
+    last_to_go: Option<Who>,
     /// The threads that stand still for their name, and how many of each process's have been asked for it.
     held: Vec<Who>,
     asked: BTreeMap<(u32, u32), u32>,
@@ -365,9 +379,9 @@ pub(super) struct Runner<'t, 'p> {
 }
 
 /// Whether a thread's name is as one of these patterns says.
-pub(super) fn is_one_of(name: &str, patterns: &[String]) -> bool {
+pub(super) fn is_one_of<'p>(name: &str, patterns: impl IntoIterator<Item = &'p String>) -> bool {
     let name: Vec<char> = name.chars().collect();
-    patterns.iter().any(|p| is_named(&name, &p.chars().collect::<Vec<_>>()))
+    patterns.into_iter().any(|p| is_named(&name, &p.chars().collect::<Vec<_>>()))
 }
 
 /// Whether a name is as a shell's pattern says.
@@ -417,7 +431,9 @@ impl<'t, 'p> Runner<'t, 'p> {
             last: world.machines.iter().map(|m| m.counter.after(run.time)).collect(),
             n: 0,
             took: BTreeMap::new(),
-            chaos: run.chaos.map(|seed| Chaos::new(seed, world)),
+            chaos: Chaos::new(&run.policy, world),
+            priorities: HashMap::new(),
+            last_to_go: None,
             calls: Calls::of(&run),
             run,
             is_on_its_way: false,
@@ -480,59 +496,93 @@ impl<'t, 'p> Runner<'t, 'p> {
             if world.hears(self.run.arrives)? {
                 return Ok(Some(Ended::Interrupted));
             }
-            if self.chaos.is_some() {
-                if let Some(ended) = self.round_by_chance(world)? {
-                    return Ok(Some(ended));
-                }
-                continue;
-            }
-            let (before, mut threads, mut served) = (self.n, 0, None);
-            // Those that begin on the way have their turn in the next round.
-            for who in self.who_takes_part(world) {
-                if world.is_gone(who) {
-                    continue;
-                }
-                threads += 1;
-                if let Some(ended) = self.turn(world, who, self.run.turn, &mut served)? {
-                    return Ok(Some(ended));
-                }
-            }
-            if self.n > before {
-                self.brings_what_waits(world, threads > 1)?;
-            } else if let Some(ended) = self.rests(world)? {
+            if let Some(ended) = self.round(world)? {
                 return Ok(Some(ended));
             }
         }
     }
 
-    /// One turn of a thread by chance, and what comes between it and the next.
-    fn round_by_chance(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
+    /// Each thread has a turn, or, where the policy asks anew after each who is next, one of them; then comes what happens of
+    /// itself.
+    fn round(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
         let (run, before) = (self.run.clone(), self.n);
         let mut threads = self.who_takes_part(world);
-        threads.retain(|who| !world.is_gone(*who));
-        let Some(chaos) = &mut self.chaos else { return Ok(None) };
-        let (order, turn) = (chaos.order(threads, before), chaos.turn());
-        for who in &order {
-            if let Some(ended) = self.turn(world, *who, turn, &mut None)? {
-                return Ok(Some(ended));
+        let (mut several, mut served) = (0, None);
+        if run.policy.threads == Threads::RoundRobin && run.policy.priorities.is_empty() {
+            // Those that begin on the way have their turn in the next round.
+            for who in &threads {
+                if world.is_gone(*who) {
+                    continue;
+                }
+                several += 1;
+                let before_it = self.n;
+                if let Some(ended) = self.turn(world, *who, run.policy.quantum, &mut served)? {
+                    return Ok(Some(ended));
+                }
+                if self.n > before_it && self.chaos.is_some() {
+                    self.leaves_to_chance(world, &threads)?;
+                }
             }
-            if self.n > before {
-                break;
+        } else {
+            threads.retain(|who| !world.is_gone(*who));
+            several = threads.len();
+            let threads = self.order(world, threads);
+            let quantum = self.chaos.as_mut().map_or(run.policy.quantum, Chaos::turn);
+            for who in &threads {
+                if let Some(ended) = self.turn(world, *who, quantum, &mut served)? {
+                    return Ok(Some(ended));
+                }
+                if self.n > before {
+                    self.last_to_go = Some(*who);
+                    self.leaves_to_chance(world, &threads)?;
+                    break;
+                }
             }
         }
         if self.n == before {
             return self.rests(world);
         }
-        let held = &self.held;
+        if !run.policy.memory.is_random() {
+            self.brings_what_waits(world, several > 1)?;
+        }
+        Ok(None)
+    }
+
+    /// In which order the threads are asked whether they can go, where only one of them does.
+    fn order(&mut self, world: &World, mut threads: Vec<Who>) -> Vec<Who> {
+        if self.run.policy.threads == Threads::RoundRobin {
+            let next = threads.iter().position(|who| Some(*who) > self.last_to_go).unwrap_or(0);
+            threads.rotate_left(next);
+        }
+        if let Some(chaos) = &mut self.chaos {
+            threads = chaos.order(threads, self.n);
+        }
+        let all = &self.run.policy.priorities;
+        if !all.is_empty() {
+            for who in &threads {
+                let priority = || {
+                    let name = world.own_name(*who).unwrap_or_default();
+                    all.iter().find(|p| is_one_of(&name, [&p.0])).map_or(0, |p| p.1)
+                };
+                self.priorities.entry(*who).or_insert_with(priority);
+            }
+            threads.sort_by_key(|who| std::cmp::Reverse(self.priorities[who]));
+        }
+        threads
+    }
+
+    /// Between two turns, what the policy leaves to chance.
+    fn leaves_to_chance(&mut self, world: &mut World, threads: &[Who]) -> Result<(), Stop> {
+        let (run, held) = (self.run.clone(), &self.held);
         let takes_part = |who: &Who| {
             !run.hold.contains(who) && !held.contains(who) && (run.only.is_empty() || run.only.contains(who))
         };
-        let Some(chaos) = &mut self.chaos else { return Ok(None) };
+        let Some(chaos) = &mut self.chaos else { return Ok(()) };
         while self.n < run.most {
             let Some(s) = chaos.between(world, &run, takes_part)? else { break };
             self.n += world.step(s)? as u64;
         }
-        for s in [chaos.wakes(world, &order)?, order.first().and_then(|who| chaos.collects(world, *who))] {
+        for s in [chaos.wakes(world, threads)?, threads.first().and_then(|who| chaos.collects(world, *who))] {
             if let Some(s) = s.filter(|_| self.n < run.most) {
                 self.n += world.step(s)? as u64;
             }
@@ -540,7 +590,7 @@ impl<'t, 'p> Runner<'t, 'p> {
         if let Some(time) = chaos.pause() {
             self.passes(world, time)?;
         }
-        Ok(None)
+        Ok(())
     }
 
     /// So many nanoseconds go by on each machine whose time isn't the real one, if the run may let them.
@@ -577,10 +627,19 @@ impl<'t, 'p> Runner<'t, 'p> {
             }
         }
         // Who asks again and again, and never waits, would keep them away for good.
+        let is_late = self.run.policy.network == Network::Delayed;
         for (m, open) in std::mem::take(&mut self.in_vain) {
-            if let Some(n) = world.datagram_for(m, open).filter(|_| matches!(ended, Ok(None)) && self.n < self.run.most)
-            {
-                self.n += world.step(Step::Deliver(n))? as u64;
+            if !matches!(ended, Ok(None)) || self.n >= self.run.most {
+                break;
+            }
+            let arrives = |s: &Step| matches!(s, Step::Arrive(..) | Step::Reset(..) | Step::Deliver(_));
+            let next = match world.datagram_for(m, open) {
+                Some(n) => Some(Step::Deliver(n)),
+                None if is_late => world.can()?.into_iter().find(arrives),
+                None => None,
+            };
+            if let Some(s) = next {
+                self.n += world.step(s)? as u64;
             }
         }
         ended
@@ -595,7 +654,7 @@ impl<'t, 'p> Runner<'t, 'p> {
         served: &mut Option<(u32, u64)>,
     ) -> Result<Option<Ended>, Stop> {
         let run = self.run.clone();
-        let at_once = run.arrives && self.chaos.is_none();
+        let at_once = run.arrives && run.policy.network == Network::Immediate;
         let mut done = 0;
         while done < turn {
             let at = self.watch.stands(world, who)?;
@@ -671,8 +730,10 @@ impl<'t, 'p> Runner<'t, 'p> {
             if let Some(ended) = self.watch.ends(world, who, past, self.n) {
                 return Ok(Some(ended));
             }
-            if at_once {
+            if run.arrives && run.policy.network != Network::Random {
                 self.in_vain.extend(world.machines[who.0 as usize].served.1.take().map(|open| (who.0, open)));
+            }
+            if at_once {
                 self.n += world.deliver_after(Step::Thread(who.0, who.1, who.2), served)?;
             }
             if world.process(who).memory.waiting(who.2).len() > ROOM {

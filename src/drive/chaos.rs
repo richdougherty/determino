@@ -1,9 +1,10 @@
-//! A run in an order and with a timing that are legal but odd ([`Run::chaos`]). A correct program ends as ever under it.
+//! What a run's [`Policy`] leaves to chance: an order and a timing that are legal but odd ([`Policy::chaos`]). A correct program ends as ever under it.
 //!
 //! All comes from one seed, so the same run on the same world goes the same way. Nothing fails, no value is one that the
 //! program may not see, and each thing that is held back comes in the end: a run doesn't look for faults, it only leaves the
 //! usual path.
 
+use super::policy::{Network, Threads};
 use super::*;
 use crate::jvm::collect::Collects;
 
@@ -53,6 +54,8 @@ const PUT_OFF: usize = 4;
 
 /// What a run by chance is up to.
 pub(super) struct Chaos {
+    /// Which parts are by chance. Where one isn't, no number is taken for it.
+    policy: Policy,
     dice: Dice,
     /// This one has no turn, unless no other can go, until the run has so many steps.
     slow: Option<Who>,
@@ -63,21 +66,32 @@ pub(super) struct Chaos {
 
 impl Chaos {
     /// The seed, and how far the world is: a run that goes on from where another stopped doesn't begin with the same turns.
-    pub fn new(seed: u64, world: &World) -> Chaos {
+    pub fn new(policy: &Policy, world: &World) -> Option<Chaos> {
+        if !policy.has_chance() {
+            return None;
+        }
         let threads = world.machines.iter().flat_map(|m| &m.processes).flat_map(|p| &p.threads);
         let gone = threads.fold(0u64, |sum, t| sum.wrapping_add(t.cycles));
-        Chaos { dice: Dice(seed ^ Dice(gone).next()), slow: None, until: 0, odd: 0 }
+        let odd = if policy.memory.is_random() { 0 } else { u64::MAX };
+        let dice = Dice(policy.seed ^ Dice(gone).next());
+        Some(Chaos { policy: policy.clone(), dice, slow: None, until: 0, odd })
     }
 
     /// For how many steps the next thread goes: mostly few, so that all lie close together; now and then very many.
     pub fn turn(&mut self) -> u64 {
+        if self.policy.threads != Threads::RandomQuantum {
+            return self.policy.quantum;
+        }
         let bits = if self.dice.one_in(32) { 17 } else { 12 };
         self.dice.any_size(bits)
     }
 
     /// Those that take part, in the order in which they are asked whether they can go.
     pub fn order(&mut self, mut threads: Vec<Who>, n: u64) -> Vec<Who> {
-        if n >= self.until {
+        if self.policy.threads == Threads::RoundRobin {
+            return threads;
+        }
+        if n >= self.until && self.policy.threads == Threads::RandomQuantum {
             self.slow = if self.dice.one_in(2) { self.dice.one_of(&threads) } else { None };
             self.until = n + self.dice.any_size(18);
         }
@@ -91,6 +105,10 @@ impl Chaos {
     /// `begins`: the thread's turn begins here.
     pub fn instead(&mut self, world: &World, who: Who, n: u64, begins: bool) -> Result<Option<Step>, Stop> {
         let (m, p, t) = who;
+        let (transfers, wakeups) = (self.policy.transfers.is_random(), self.policy.wakeups.is_random());
+        if !transfers && !wakeups && !self.policy.memory.is_random() {
+            return Ok(None);
+        }
         let Some(r) = world.next_request(who)? else { return Ok(None) };
         let machine = &world.machines[m as usize];
         // A read or write does only a part.
@@ -99,13 +117,13 @@ impl Chaos {
             Request::Write { bytes, .. } => machine.processes[p as usize].bytes(t, bytes).len(),
             _ => 0,
         };
-        if most > 0 {
+        if most > 0 && transfers {
             let short = Step::Short(m, p, t, self.dice.part_of(most));
             return Ok(self.dice.one_in(4).then_some(short));
         }
         // One that has just come to its park is through it at once. Not those that are asked again whether they can go: of
         // many, one always would, and time never go by.
-        if matches!(r, Request::Park(_)) && !begins && self.dice.one_in(8) {
+        if wakeups && matches!(r, Request::Park(_)) && !begins && self.dice.one_in(8) {
             return Ok(Some(Step::Wake(m, p, t)));
         }
         if n < self.odd || !r.is_of_memory() {
@@ -127,28 +145,34 @@ impl Chaos {
         run: &Run,
         takes_part: impl Fn(&Who) -> bool,
     ) -> Result<Option<Step>, Stop> {
+        if !self.policy.has_chance_between() {
+            return Ok(None);
+        }
+        let (memory, network) = (self.policy.memory.is_random(), run.arrives && self.policy.network == Network::Random);
         // Half of the time nothing more. So a store waits for a few turns, and a packet on its way is overtaken.
         if self.dice.one_in(2) {
             return Ok(None);
         }
         // Now and then all threads have seen all there is, as after any longer while on a real computer.
-        if run.hold.is_empty() && run.hold_named.is_empty() && run.only.is_empty() && self.dice.one_in(16) {
+        if memory && run.hold.is_empty() && run.hold_named.is_empty() && run.only.is_empty() && self.dice.one_in(16) {
             return Ok(Some(Step::Settle(self.dice.below(world.machines.len() as u64) as u32)));
         }
         let mut all = vec![];
         for s in world.can()? {
             match s {
-                Step::Drain(m, p, t) | Step::Late(m, p, t, ..) | Step::Reach(m, p, _, t) if takes_part(&(m, p, t)) => {
+                Step::Drain(m, p, t) | Step::Late(m, p, t, ..) | Step::Reach(m, p, _, t)
+                    if memory && takes_part(&(m, p, t)) =>
+                {
                     all.push(s)
                 }
-                Step::Deliver(_) | Step::Lose(_) | Step::Reset(..) if run.arrives => all.push(s),
+                Step::Deliver(_) | Step::Lose(_) | Step::Reset(..) if network => all.push(s),
                 // In pieces: one letter, some, or all that there is.
-                Step::Arrive(m, s, 0) if run.arrives => {
+                Step::Arrive(m, s, 0) if network => {
                     let sent = world.machines[m as usize].sockets.sockets[&s].way.bytes.len();
                     let n = if self.dice.one_in(4) { 0 } else { self.dice.part_of(sent) };
                     all.push(Step::Arrive(m, s, n));
                 }
-                Step::Disk(..) if run.disk && self.dice.one_in(4) => all.push(s),
+                Step::Disk(..) if run.disk && self.policy.disk.is_random() && self.dice.one_in(4) => all.push(s),
                 _ => {}
             }
         }
@@ -157,7 +181,7 @@ impl Chaos {
 
     /// A thread's park or wait ends for no reason, as Java allows for both.
     pub fn wakes(&mut self, world: &World, threads: &[Who]) -> Result<Option<Step>, Stop> {
-        if !self.dice.one_in(8) {
+        if !self.policy.wakeups.is_random() || !self.dice.one_in(8) {
             return Ok(None);
         }
         let mut all = vec![];
@@ -173,17 +197,18 @@ impl Chaos {
     /// A collection now and then, where a script may ask for one.
     pub fn collects(&mut self, world: &World, (m, p, _): Who) -> Option<Step> {
         let jvm = world.process_of((m, p))?.jvm()?;
-        (jvm.collects == Collects::Always && self.dice.one_in(1024)).then(|| Step::Collect(m, p, self.dice.one_in(4)))
+        (self.policy.gc.is_random() && jvm.collects == Collects::Always && self.dice.one_in(1024))
+            .then(|| Step::Collect(m, p, self.dice.one_in(4)))
     }
 
     /// So many nanoseconds during which no thread got to run: the computer was busy with something else.
     pub fn pause(&mut self) -> Option<u64> {
-        self.dice.one_in(64).then(|| self.dice.any_size(24))
+        (self.policy.time.is_random() && self.dice.one_in(64)).then(|| self.dice.any_size(24))
     }
 
     /// By how much a wait lasts longer than it was to.
     pub fn oversleeps(&mut self) -> u64 {
-        if self.dice.one_in(2) {
+        if self.policy.time.is_random() && self.dice.one_in(2) {
             self.dice.any_size(23)
         } else {
             0

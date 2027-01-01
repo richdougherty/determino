@@ -55,6 +55,8 @@ run
                          `suspend time`: the clock does not advance
   chaos SEED, chaos off  make `continue` use a random but legal schedule: random thread switches, delayed stores and network data,
                          short reads and writes, early and late timeouts
+  policy [WORD=VALUE...] show or set what `continue` does wherever you don't decide: `policy quantum=100 network=delayed`,
+                         `policy chaos=7 threads=round-robin`; `policy default` resets it
   steps                  list all possible next steps: threads, pending stores, disk, packets, time
   execute STEP           execute one of these steps
   drain [N...]           flush the pending stores of these threads to memory
@@ -195,7 +197,6 @@ class Debugger:
         self.points: list[determino.Point] = []
         self.held: set[tuple[int, int, int]] = set()
         self.held_parts: set[str] = set()
-        self.chaos: Optional[int] = None
         self.undo: list[tuple] = []
         self.kept: dict[str, tuple] = {}
         #: The classes of exceptions that `continue` stops before; an empty name is any class.
@@ -267,14 +268,14 @@ class Debugger:
         self.out(self.named(text))
 
     def state(self) -> tuple:
-        return self.world.copy(), self.number, self.who, (set(self.held), set(self.held_parts), self.chaos), dict(self.printed), len(self.recorded)
+        return self.world.copy(), self.number, self.who, (set(self.held), set(self.held_parts)), dict(self.printed), len(self.recorded)
 
     def back_to(self, state: tuple) -> None:
         world, self.number, self.who, held, printed, n = state
         # It may be gone back to again.
         self.world, self.printed, self.call = world.copy(), dict(printed), 0
         self.world.observe(self.is_observed)
-        self.held, self.held_parts, self.chaos = set(held[0]), set(held[1]), held[2]
+        self.held, self.held_parts = set(held[0]), set(held[1])
         del self.recorded[n:]
 
     # Commands
@@ -914,7 +915,12 @@ class Debugger:
     def do_chaos(self, words: list[str]) -> None:
         if len(words) != 1 or words[0] != "off" and not words[0].isdigit():
             raise ValueError("specify chaos seed (integer) or `off`")
-        self.chaos = None if words[0] == "off" else int(words[0])
+        self.world.policy = "" if words[0] == "off" else f"chaos={words[0]}"
+
+    def do_policy(self, words: list[str]) -> None:
+        if words:
+            self.world.policy = "" if words == ["default"] else " ".join(words)
+        self.say(f"policy: {str(self.world.policy) or 'default'}")
 
     def do_profile(self, words: list[str]) -> None:
         with self.world.profile() as p:
@@ -933,11 +939,10 @@ class Debugger:
                 waits.append(t)
             if can_go:
                 how.append(_export.Steps(t.who, 1))
-        ended = self.world._run_to(points_by_thread([*points, *throws]), self.all_held, max_steps=MAX_STEPS,
-                                   chaos=self.chaos, past=waits)
+        ended = self.world._run_to(points_by_thread([*points, *throws]), self.all_held, max_steps=MAX_STEPS, past=waits)
         if not waits and ended.reason != "limit" and not throws:
             found = ended.thread.who if ended.thread else None
-            self.how = [*how, _export.Go(tuple(map(as_point, points)), tuple(self.held_now), self.chaos, found)]
+            self.how = [*how, _export.Go(tuple(map(as_point, points)), tuple(self.held_now), str(self.world.policy), found)]
         if ended.thread:
             self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
             self.say(f"after {ended.steps} steps")
@@ -1460,6 +1465,7 @@ COMMANDS = {
     "suspend": Command(Debugger.do_suspend, Effect.SESSION, short=("hold",)),
     "resume": Command(Debugger.do_resume, Effect.SESSION, short=("free",)),
     "chaos": Command(Debugger.do_chaos, Effect.SESSION),
+    "policy": Command(Debugger.do_policy, Effect.SESSION),
     "steps": Command(Debugger.do_steps, short=("can",)),
     "execute": Command(Debugger.do_execute, Effect.WORLD, short=("do",)),
     "drain": Command(Debugger.do_drain, Effect.WORLD),

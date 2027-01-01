@@ -23,8 +23,8 @@ use crate::drive::run::Turns;
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
 use crate::drive::{
-    Ended, LeakedFile, Link, LockInversion, LoggedAccess, MissedNotification, Point, Run, StaleLoad, StepScope, Tells,
-    Told, UnsyncedOutput,
+    Ended, LeakedFile, Link, LockInversion, LoggedAccess, MissedNotification, Point, Policy, Run, StaleLoad, StepScope,
+    Tells, Told, UnsyncedOutput,
 };
 use crate::guest::Stop;
 use crate::jvm::Jvm;
@@ -215,6 +215,11 @@ impl DerefMut for History {
 }
 
 impl History {
+    /// [`World::set_policy`], here and wherever the history goes: nothing of the world changes, so nothing is written down.
+    pub fn set_policy(&mut self, policy: Policy) {
+        self.now.set_policy(policy);
+    }
+
     /// The world is observed from now on, or no longer ([`World::observe`]): here and wherever the history can go
     /// back to, so that what is done again from there is noted too. Nothing of the world itself changes.
     pub fn observe(&mut self, on: bool) {
@@ -653,7 +658,12 @@ impl History {
         }
         self.has_changed();
         let to = if self.done.get(i).is_some_and(|d| n > 0 && n >= d.steps) { (i + 1, 0) } else { (i, n) };
-        self.now = self.world_at(to)?;
+        // It is the session's, wherever that goes.
+        let policy = std::mem::take(&mut self.now.outside.policy);
+        let world = self.world_at(to);
+        self.now.outside.policy = policy.clone();
+        self.now = world?;
+        self.now.outside.policy = policy;
         self.at = to;
         Ok(())
     }

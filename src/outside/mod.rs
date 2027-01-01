@@ -22,6 +22,7 @@ mod recording;
 #[cfg(test)]
 mod tests;
 
+use crate::drive::Policy;
 use crate::drive::Who;
 use crate::guest::{stop, Answer, Request, Stop};
 use crate::world::World;
@@ -38,6 +39,8 @@ pub struct Outside {
     /// How many steps the world has done.
     pub(crate) steps: u64,
     real: Option<Box<Mutex<Real>>>,
+    /// What a run does here where nothing else is said ([`World::policy`]).
+    pub(crate) policy: Policy,
     /// What is noted of each step while the world is observed. See [`crate::drive::Ledgers`].
     pub(crate) ledgers: Option<Box<crate::drive::Ledgers>>,
     /// See [`crate::drive::Races`]: while they are looked for.
@@ -76,6 +79,7 @@ impl Clone for Outside {
         Outside {
             steps: self.steps,
             real: real.map(|r| Box::new(Mutex::new(r))),
+            policy: self.policy.clone(),
             ledgers: self.ledgers.clone(),
             races: self.races.clone(),
             accesses: self.accesses.clone(),
@@ -88,20 +92,21 @@ impl Clone for Outside {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Written<R>(u64, Option<R>);
+struct Written<R>(u64, Option<R>, String);
 
 impl Serialize for Outside {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let real = self.real.as_ref().map(|r| has(r));
-        Written(self.steps, real.as_deref()).serialize(s)
+        Written(self.steps, real.as_deref(), self.policy.to_string()).serialize(s)
     }
 }
 
 impl<'d> Deserialize<'d> for Outside {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Outside, D::Error> {
-        let Written(steps, real) = Written::deserialize(d)?;
+        let Written(steps, real, policy) = Written::<Real>::deserialize(d)?;
         Ok(Outside {
             steps,
+            policy: policy.parse().map_err(serde::de::Error::custom)?,
             real: real.map(|r| Box::new(Mutex::new(r))),
             ledgers: None,
             races: None,

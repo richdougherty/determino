@@ -121,6 +121,10 @@ class Java(unittest.TestCase):
         self.assertEqual(tells("--dry-run", main="Wider"), "")
         self.assertRegex(tells("--show-version", main="Wider"), r"^openjdk [0-9]")
 
+    def test_a_run_by_a_policy(self):
+        self.assertEqual(self.runs("--policy", "quantum=50 priority=main:9 priority=c:1 priority=a:-1", "-cp", CLASSES, "Turns")[1], "cccbbbaaa")
+        self.assertIn("no policy is called speed", self.runs("--policy", "speed=3", "-cp", CLASSES, "Turns")[2])
+
     def test_a_run_under_chaos(self):
         status, out, wrong = self.runs("--chaos", "3", "-cp", CLASSES, "Sound")
         self.assertEqual((status, out, wrong), (0, self.runs("-cp", CLASSES, "Sound")[1], ""))

@@ -35,6 +35,7 @@ for g in Sockets Web Begun; do java -Djava.net.preferIPv4Stack=true -cp classes 
 java -Xint -XX:+UseSerialGC -cp classes Cleared > Cleared.expected
 java -cp classes LoaderLeaks > LoaderLeaks.expected
 java -Xmx64m -XX:MaxDirectMemorySize=2m -cp classes Heaps > Heaps.expected
+java -Xmx4g -XX:+UseG1GC -cp classes SoftLimit > SoftLimit.expected
 # Which operand's bits a result keeps is the interpreter's way on x86-64: compiled code can have them the other way round.
 java -Xint -cp classes Nans > Nans.expected
 java -Xint -Dstdout.encoding=UTF-8 -cp classes Odd > Odd.expected
@@ -86,9 +87,11 @@ fi
 # The next JDK, with the preview features that it has.
 if [ -n "$JDK28" ]; then
   "$JDK28/bin/javac" --enable-preview --release 28 -g:lines -d on28/classes preview28/*.java
-  for g in Values ValuesSwapped ValueFiles; do
+  for g in Values ValuesSwapped ValueFiles ValuesCompiled; do
     "$JDK28/bin/java" --enable-preview -cp on28/classes $g > on28/$g.expected 2>&1
   done
+  "$JDK28/bin/java" -Xmx4g -XX:+UseG1GC -cp classes SoftLimit > on28/SoftLimit.expected
+  "$JDK28/bin/java" --add-modules jdk.incubator.vector -cp classes Vectors 2>/dev/null > on28/Vectors.expected
   "$JDK28/bin/java" -cp classes ClassFlags > on28/ClassFlags.expected 2>&1
   "$JDK28/bin/java" -cp classes ThreadDumps > on28/ThreadDumps.expected
 fi

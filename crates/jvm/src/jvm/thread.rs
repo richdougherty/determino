@@ -924,12 +924,13 @@ impl Thread {
             // A division by 0 throws: that is a branch, on what it is divided by. What is divided can come later.
             Ins::Do(t @ (Ty::Int | Ty::Long), Do::Div | Do::Rem) => last(slot(t)),
             Ins::Do(..) | Ins::Compare(..) | Ins::Neg(_) | Ins::Convert(..) | Ins::Narrow(_) | Ins::Inc(..) => last(0),
+            Ins::IsSame => last(0),
             Ins::If(..) | Ins::Switch(_) | Ins::ReturnCut(_) => last(1),
             Ins::Unless(check, _) => last(check.takes()),
             Ins::Trap(_) => last(0),
             Ins::NewArray(_) | Ins::Length | Ins::Cast(_) | Ins::InstanceOf(_) | Ins::Throw => last(1),
             Ins::GetField(..) => last(1),
-            Ins::IfTwo(..) | Ins::GetElement(_) | Ins::GetAt(..) => last(2),
+            Ins::IfTwo(..) | Ins::AreOfValues | Ins::GetElement(_) | Ins::GetAt(..) => last(2),
             // The object, and not the value.
             Ins::PutField(_, _, e) => 1 + e.wide()..2 + e.wide(),
             // The type of a reference is looked at, and a boolean is cut: a byte isn't, once its array is seen to be of bytes.
@@ -1108,6 +1109,10 @@ impl Thread {
             Ins::Narrow(n) => {
                 let v = self.pop();
                 self.slots.push(narrowed(n, v));
+            }
+            Ins::IsSame => {
+                let (b, a) = (self.pop(), self.pop());
+                self.slots.push((a == b) as i64);
             }
             Ins::Compare(ty, otherwise) => {
                 let (b, a) = (self.pop_of(ty), self.pop_of(ty));
@@ -1416,7 +1421,7 @@ impl Thread {
             Ins::Narrow(_) => (1, false),
             Ins::Exact(f) => (2 * f.takes(), true),
             Ins::Calculate(c, asks) => (c.shape().0, c.shape().1 && !asks),
-            Ins::High => (2, false),
+            Ins::High | Ins::IsSame => (2, false),
             Ins::Join => (2, true),
             _ => return None,
         })
@@ -1831,6 +1836,7 @@ impl Thread {
             | Ins::Neg(_)
             | Ins::Convert(..)
             | Ins::Narrow(_)
+            | Ins::IsSame
             | Ins::Compare(..)
             | Ins::If(..)
             | Ins::IfTwo(..)
@@ -1938,6 +1944,10 @@ impl Thread {
             Ins::InstanceOf(k) => {
                 let o = self.pop();
                 self.slots.push((o != 0 && jvm.is_a(jvm.object(o)?.class, k)) as i64);
+            }
+            Ins::AreOfValues => {
+                let (b, a) = (self.pop(), self.pop());
+                self.slots.push(jvm.are_of_values(a, b)? as i64);
             }
             Ins::Call(m) => self.call(jvm, m)?,
             Ins::CallDirect(m) => {

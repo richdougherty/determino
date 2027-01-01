@@ -6,7 +6,7 @@ use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::timeline::Did;
 use determino::drive::{java_machine, started, Who};
-use determino::drive::{Ended, Point, Run, StepScope, Value};
+use determino::drive::{Ended, Point, Policy, Run, StepScope, Value};
 use determino::memory::Memory;
 use determino::world::{Step, World};
 use std::path::Path;
@@ -35,7 +35,7 @@ fn who_wrote_a_field_is_found_by_going_back() {
     let begin = h.world().clone();
     // In several runs, with turns of all lengths.
     for (most, turn) in [(100, 7), (1000, 3), (u64::MAX, 50)] {
-        h.run(&Run { most, turn, ..Run::default() }).unwrap();
+        h.run(&Run { most, policy: Policy::with_quantum(turn), ..Run::default() }).unwrap();
     }
     let end = h.world().clone();
     let steps = h.steps();
@@ -122,7 +122,7 @@ fn going_back_finds_where_runs_stopped() {
 fn one_pass_finds_what_going_on_from_each_to_the_next_finds() {
     let mut h = buffers("x86");
     for (most, turn) in [(100, 7), (1000, 3), (u64::MAX, 50)] {
-        h.run(&Run { most, turn, ..Run::default() }).unwrap();
+        h.run(&Run { most, policy: Policy::with_quantum(turn), ..Run::default() }).unwrap();
     }
     h.back_by(u64::MAX).unwrap();
     let points: Vec<_> = ["x", "y", "ra", "rb"].iter().flat_map(|f| stores(f)).collect();
@@ -163,7 +163,7 @@ fn what_was_not_noted_is_noted_by_doing_it_again() {
     };
     notes(&mut watched);
     for (most, turn) in [(1000, 3), (u64::MAX, 50)] {
-        let run = Run { most, turn, ..Run::default() };
+        let run = Run { most, policy: Policy::with_quantum(turn), ..Run::default() };
         h.run(&run).unwrap();
         watched.run(&run).unwrap();
     }
@@ -203,7 +203,7 @@ fn observed_afterwards_from_one_place_to_the_next_is_as_observed_all_along() {
                 assert!(h.step(Step::Thread(0, 0, 1)).unwrap() || h.step(Step::Thread(0, 0, 0)).unwrap());
             }
             if n % 3 == 0 {
-                h.run(&Run { most: 400, turn: 3 + n as u64, ..Run::default() }).unwrap();
+                h.run(&Run { most: 400, policy: Policy::with_quantum(3 + n as u64), ..Run::default() }).unwrap();
             }
             if n == 6 {
                 h.change((0, 0), x, Given::Value(Value::Whole(5))).unwrap();
@@ -296,7 +296,7 @@ fn what_was_done_by_hand_is_undone_and_done_again() {
 #[test]
 fn a_history_is_the_same_after_a_file() {
     let mut h = buffers("x86");
-    h.run(&Run { most: 20_000, turn: 7, ..Run::default() }).unwrap();
+    h.run(&Run { most: 20_000, policy: Policy::with_quantum(7), ..Run::default() }).unwrap();
     let at = h.address_of_static((0, 0), "Buffers.y").unwrap();
     h.back_to(&stores("x")).unwrap();
     assert!(h.step(Step::Thread(0, 0, 1)).unwrap() && h.step(Step::Drain(0, 0, 1)).unwrap());
@@ -312,7 +312,7 @@ fn a_history_is_the_same_after_a_file() {
     assert!(*again.world() == *h.world() && again.steps() == h.steps());
     assert!(again.redo().unwrap() && *again.world() == end);
     let lines: Vec<String> = again.script().iter().map(Line::to_string).collect();
-    assert!(lines[0].starts_with("run ") && lines[0].ends_with(" turn 7"), "{lines:?}");
+    assert!(lines[0].starts_with("run ") && lines[0].ends_with(" quantum=7"), "{lines:?}");
     assert_eq!(&lines[1..4], ["0/0/1", "drain 0/0/1", "changed"]);
     assert!(lines[4].ends_with(" hold 0/0/1"), "{lines:?}");
     // As far as the change it can be done without the file, too.
@@ -328,7 +328,7 @@ fn a_history_is_the_same_after_a_file() {
 fn a_run_as_a_line_is_the_same_run() {
     for line in [
         "run 12",
-        "run 12 turn 3 time 0 hold 0/0/1 0/1/2 only 1/0/0 no-arrivals no-disk",
+        "run 12 quantum=3 time 0 hold 0/0/1 0/1/2 only 1/0/0 no-arrivals no-disk",
         "run 12 only 1/0/0 hold-named pool-* hold-named 100%25;%20;sure",
         "drain 0/0/1",
         "changed",
@@ -339,7 +339,7 @@ fn a_run_as_a_line_is_the_same_run() {
         "run",
         "run x",
         "run 3 hold",
-        "run 3 turn 0",
+        "run 3 quantum=0",
         "run 3 hold 0/0",
         "run 3 hold-named",
         "run 3 hold-named %",
@@ -371,7 +371,7 @@ fn the_accesses_to_objects_that_nobody_can_reach_are_dropped_and_the_races_stay(
 #[test]
 fn a_timeline_has_each_threads_turns_and_what_it_waited_for() {
     let mut h = buffers("x86");
-    h.run(&Run { most: 100, turn: 7, ..Run::default() }).unwrap();
+    h.run(&Run { most: 100, policy: Policy::with_quantum(7), ..Run::default() }).unwrap();
     h.step(Step::Thread(0, 0, 0)).unwrap();
     h.run(&Run::default()).unwrap();
     let end = h.steps();
@@ -394,7 +394,7 @@ fn a_timeline_has_each_threads_turns_and_what_it_waited_for() {
 
 #[test]
 fn a_profile_of_a_history_is_that_of_its_run() {
-    let run = Run { turn: 7, ..Run::default() };
+    let run = Run { policy: Policy::with_quantum(7), ..Run::default() };
     let (mut h, mut same) = (buffers("x86"), Profile::new(3));
     let mut world = h.world().clone();
     world.run_with(&run, Some(&mut same)).unwrap();
@@ -433,7 +433,7 @@ fn polled_for_done_again(w: World, first: u64) {
     h.run(&Run { most: first, ..Run::default() }).unwrap();
     let on_the_way = |h: &History| h.world().network.travelling.len();
     // In runs longer than a turn, and too short for all three to come in one, until all were sent and the first have come.
-    let run = Run { most: 600, turn: 500, ..Run::default() };
+    let run = Run { most: 600, policy: Policy::with_quantum(500), ..Run::default() };
     let mut most = 0;
     while most < 3 || on_the_way(&h) == most {
         most = most.max(on_the_way(&h));

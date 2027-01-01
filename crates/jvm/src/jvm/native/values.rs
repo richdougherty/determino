@@ -8,13 +8,21 @@
 use crate::jvm::classfile::ClassFile;
 use crate::jvm::link::{call, SPECIAL, STATIC, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
+use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Trouble, Ty};
 use Ins::*;
 
 /// The flag of a class whose objects have identity. Class files from before call it `ACC_SUPER`, and it says nothing there.
 pub(crate) const IDENTITY: u16 = 0x20;
 const INTERFACE: u16 = 0x200;
+const SAME: &str = "whether two values are the same";
+const MONITOR: &str = "whether an object has a monitor";
 const METHODS: &str = "java/lang/runtime/ValueObjectMethods";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum AboutValues {
+    Same,
+    Monitor,
+}
 
 impl ClassFile {
     /// Of an abstract class too, which value classes may extend. Only a class file with previews can be of one.
@@ -46,11 +54,33 @@ impl Jvm {
         let compare = self.refer(call(STATICALLY, METHODS, compare));
         let (other, no) = (label(0), label(1));
         let mut code = Code::new(&[Local(0), Local(1), IfTwo(If::Ne, other), Const(1), ReturnValue]);
-        code.mark(0).add(&[Local(0), Ins::If(If::Eq, no), Local(1), Ins::If(If::Eq, no)]);
-        code.add(&[Local(0), ClassOf, Dup(1, 0), SetLocal(2), Local(1), ClassOf, IfTwo(If::Ne, no)]);
-        code.add(&[Local(2)]).add(&Self::identity_of()).add(&[Ins::If(If::Ne, no)]);
+        code.mark(0).add(&[Local(0), Local(1), AreOfValues, Ins::If(If::Eq, no)]);
         code.add(&[Local(0), Local(1), compare, ReturnValue]).mark(1).add(&[Const(0), ReturnValue]);
-        self.made("whether two values are the same", 2, 3, code.end())
+        self.made(SAME, 2, 2, code.end())
+    }
+
+    /// Whether an object of the class is one without identity.
+    pub(crate) fn is_of_values(&self, class: u32) -> bool {
+        self.has_values() && self.classes[class as usize].file.as_ref().is_some_and(|f| f.is_of_values())
+    }
+
+    pub(crate) fn are_of_values(&self, a: i64, b: i64) -> Result<bool, Trouble> {
+        if a == 0 || b == 0 {
+            return Ok(false);
+        }
+        let (a, b) = (self.object(a)?.class, self.object(b)?.class);
+        Ok(a == b && self.is_of_values(a))
+    }
+
+    /// Whether the method is one of these two, which compilers have code of their own for.
+    pub(crate) fn about_values(&self, method: u32) -> Option<AboutValues> {
+        let m = &self.methods[method as usize];
+        match &*m.name {
+            _ if m.member.is_some() => None,
+            SAME => Some(AboutValues::Same),
+            MONITOR => Some(AboutValues::Monitor),
+            _ => None,
+        }
     }
 
     /// The method that throws if the object that it is given can have no monitor.
@@ -64,7 +94,7 @@ impl Jvm {
         let mut code = Code::new(&[Local(0), Ins::If(If::Eq, label(0)), Local(0), ClassOf]);
         code.add(&Self::identity_of()).add(&[Ins::If(If::Ne, label(0))]);
         code.add(&[new, Dup(1, 0), text, Local(0), ClassOf, name, concat, init, Throw]).mark(0).add(&[Return]);
-        self.made("whether an object has a monitor", 1, 1, code.end())
+        self.made(MONITOR, 1, 1, code.end())
     }
 
     /// What `System.identityHashCode` and `Object.hashCode` do with the object in local 0.
@@ -80,7 +110,7 @@ impl Jvm {
     }
 
     /// `int` and its like are no value classes, though their flags don't have identity either.
-    pub(super) fn is_of_values() -> Vec<Ins> {
+    pub(super) fn says_is_value() -> Vec<Ins> {
         let mut code = Code::new(&[Local(0), IsPrimitive, Ins::If(If::Ne, label(0)), Local(0)]);
         code.add(&Self::identity_of()).add(&[Ins::If(If::Ne, label(0)), Const(1), ReturnValue]);
         code.mark(0).add(&[Const(0), ReturnValue]).end()

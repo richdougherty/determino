@@ -39,6 +39,7 @@ from ._served import Connection, DatagramPeer, Server
 from ._replayed import Replayed, lines, mysql_packets
 from ._client import Client
 from ._exchanges import Exchange, Exchanges
+from ._policy import Policy
 from ._schedule import NotExportable, Schedule
 from ._scripted import File, ScriptedProcess
 from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
@@ -140,6 +141,7 @@ __all__ = [
     "NotReached",
     "Object",
     "Point",
+    "Policy",
     "PowerCut",
     "PowerCuts",
     "Process",

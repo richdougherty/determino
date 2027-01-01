@@ -383,6 +383,18 @@ impl Graph<'_> {
         self.declared(jvm, n).is_some_and(|k| jvm.is_a(k, c))
     }
 
+    /// Whether it can be an object of a value class, by the same. Any interface can be one's, and `Object` is above them.
+    pub(super) fn can_be_of_values(&self, jvm: &Jvm, n: N) -> bool {
+        match self.number(n) {
+            Some(0) => false,
+            Some(v) => jvm.object(v).is_ok_and(|o| jvm.is_of_values(o.class)),
+            None => self.declared_or_made(jvm, n).is_none_or(|k| {
+                k == jvm.class_names["java/lang/Object"] && !matches!(self.nodes[n].op, Op::Own(_))
+                    || jvm.is_of_values(k)
+            }),
+        }
+    }
+
     /// The class or the array that a descriptor in this class says.
     pub(super) fn class_named(&self, jvm: &Jvm, class: u32, descriptor: &str) -> Option<u32> {
         let name = descriptor.strip_prefix('L').map_or(descriptor, |d| d.trim_end_matches(';'));

@@ -16,6 +16,7 @@ use crate::guest::{stop, Stop};
 use crate::jvm::compiled::{live, next};
 pub use crate::jvm::compiled::{About, Choice};
 use crate::jvm::link::{ABSTRACT, FINAL, NATIVE as IS_NATIVE, STATIC, SYNCHRONIZED};
+use crate::jvm::native::values::AboutValues;
 use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Narrow, Swapping, Thread, Ty};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Memory, Order, Swaps};
@@ -1083,6 +1084,11 @@ impl<'m> Graph<'m> {
                     depth -= 1;
                     push!(self.node(Op::Pure(ins), of, b, at));
                 }
+                Ins::AreOfValues => {
+                    let of = last!(2);
+                    depth -= 2;
+                    push!(self.node(Op::Pure(ins), of, b, at));
+                }
                 Ins::Cast(k) => {
                     let of = last!(1);
                     let known = self.number(of[0]);
@@ -1226,6 +1232,25 @@ impl<'m> Graph<'m> {
                     if !matches!(ins, Ins::Call(_) | Ins::Linked(..)) {
                         self.not_null(&mut b, &of, at, depth);
                     }
+                    let about = jvm.about_values(m);
+                    match about {
+                        Some(AboutValues::Monitor) => {
+                            if self.can_be_of_values(jvm, of[0]) {
+                                b = self.check(b, Check::HasIdentity, of, at, depth);
+                            }
+                            depth -= given;
+                            continue;
+                        }
+                        // As long as one of them has identity it is a comparison of two references, and else a call may follow.
+                        Some(AboutValues::Same)
+                            if of[0] == of[1] || !of.iter().all(|n| self.can_be_of_values(jvm, *n)) =>
+                        {
+                            depth -= given;
+                            push!(self.node(Op::Pure(Ins::IsSame), of, b, at));
+                            continue;
+                        }
+                        _ => {}
+                    }
                     if let Some(fence) = fence(&jvm.methods[m as usize].name) {
                         depth -= given;
                         self.wide(b, Some(fence), vec![], at);
@@ -1288,8 +1313,13 @@ impl<'m> Graph<'m> {
                     // Only what is behind a handle: a form with the object that its call has been linked to.
                     let mut with = of.clone();
                     let form = self.form_for(jvm, ins, &mut with);
-                    let is_sure = form.is_some() || self.is_sure(jvm, part, m) || self.is_reflection(jvm, m, &of);
+                    let is_sure = about.is_some()
+                        || form.is_some()
+                        || self.is_sure(jvm, part, m)
+                        || self.is_reflection(jvm, m, &of);
                     let to = match (ins, form.or(self.only_method(jvm, ins))) {
+                        // Simple: C2 can take that in too, where it knows the class. It loads only what never changes.
+                        _ if jvm.about_values(self.parts[part].method).is_some() => None,
                         (_, Some(m)) if is_sure && self.count_of(part, m) == 0 => self.fits_in(jvm, m, part)?,
                         (Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _), None) => {
                             let all = each_one(jvm, s, m);
@@ -1401,7 +1431,12 @@ impl<'m> Graph<'m> {
                 Ins::If(..) | Ins::IfTwo(..) => {
                     let n = if let Ins::If(..) = ins { 1 } else { 2 };
                     let (Ins::If(_, to) | Ins::IfTwo(_, to)) = ins else { unreachable!() };
-                    let of = last!(n);
+                    let (mut ins, mut of) = (ins, last!(n));
+                    if let (Ins::If(how @ (If::Eq | If::Ne), to), Op::Pure(Ins::IsSame)) = (ins, &self.nodes[of[0]].op)
+                    {
+                        ins = Ins::IfTwo(if how == If::Eq { If::Ne } else { If::Eq }, to);
+                        of = self.nodes[of[0]].of.clone();
+                    }
                     if piece.group == Some(Group::Within) {
                         let to = piece.next[0].0;
                         return Ok(vec![(b, to, depth - n)]);
@@ -2000,7 +2035,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let locks = of.flags & SYNCHRONIZED != 0;
     // How often a method is taken in within itself: C2 has `MaxRecursiveInlineLevel`, which is 1.
     let most_again = if jvm.flavour.compiles_statements { 2 } else { 1 };
-    if of.member.is_none()
+    if of.member.is_none() && jvm.about_values(m).is_none()
         || of.flags & (IS_NATIVE | ABSTRACT) != 0
         || callers.iter().filter(|c| **c == m).count() > most_again
         || callers.len() > deepest(jvm)
@@ -2085,7 +2120,8 @@ fn is_known(ins: Ins) -> bool {
     );
     let goes = matches!(ins, If(..) | IfTwo(..) | Goto(_) | Switch(_) | Throw | Find(_) | UnlessFinalized)
         || matches!(ins, Return | ReturnValue | ReturnWide | ReturnCut(_));
-    let looks = matches!(ins, InstanceOf(_) | Cast(_) | Length | Enter | Leave | StoreFence(Stays::Final));
+    let looks =
+        matches!(ins, InstanceOf(_) | AreOfValues | Cast(_) | Length | Enter | Leave | StoreFence(Stays::Final));
     moves || goes || looks || crate::compiler::rewrite::element(ins).is_some() || Thread::calculates(ins).is_some()
 }
 

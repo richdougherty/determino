@@ -136,7 +136,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 
 ## `riscv`
 
-A 64-bit RISC-V processor (RVWMO, the memory model of the unprivileged manual, not the stricter Ztso) running the instructions that HotSpot of JDK 21, 25 or 28 uses. OpenJ9 on RISC-V is not modelled: `jvm="openj9"` with this memory is an error.
+A 64-bit RISC-V processor (RVWMO, the memory model of the unprivileged manual, not the stricter Ztso) running the instructions that HotSpot of JDK 17, 21, 25 or 28 uses. For JDK 17 they are those of OpenJDK's RISC-V port of that version; its compiled code, compare-and-swaps, and monitors have the same fences as JDK 21's. OpenJ9 on RISC-V is not modelled: `jvm="openj9"` with this memory is an error.
 
 RVWMO orders the same pairs of accesses as 64-bit ARM. What [`arm`](#what-can-happen) can do, `riscv` can do too, with the same steps. HotSpot uses different instructions on RISC-V: it puts a fence beside a plain load or store, where on ARM it uses a load that acquires or a store that releases.
 
@@ -166,7 +166,7 @@ Simplifications: `getAndAdd` and `getAndSet` are pairs here, whereas HotSpot use
 ### How it was checked
 
 - Processor alone: 47 named small programs and 12,600 random ones, covering every kind of fence, dependencies, branches, load-reserved and store-conditional pairs, and atomic instructions, have the exact outcomes that RVWMO allows. Another program lists those outcomes and was compared with herd7. 647 of the programs are in the test suite.
-- Through the JVM: 25 two-thread Java programs in all orders of their loads and stores, in compiled code and in the interpreter, have the outcomes that follow from HotSpot's sources and RVWMO, worked out by hand.
+- Through the JVM: 25 two-thread Java programs in all orders of their loads and stores, in compiled code and in the interpreter, have the outcomes that follow from HotSpot's sources and RVWMO, worked out by hand. Seven of them were also run on JDK 17.
 - Nothing was compared with a real RISC-V machine.
 
 ## `power`
@@ -301,6 +301,7 @@ Our `arm` model cannot reproduce some things a processor or HotSpot may do:
 HotSpot does some things that the machine here does more simply, on any memory:
 
 - On 32-bit ARM, the interpreter of JDK 21 has its barrier of stores behind each store to a `final` field. Here the barrier stands at the constructor's end, so a store to another field behind the last `final` one is kept before later stores too.
+- HotSpot's interpreter has barriers for its own data, and some of them order the program's accesses too. With JDK 17 and 21 on AArch64 and RISC-V, an access to an instance field that has run before begins with a barrier for loads. On RISC-V up to JDK 25, and on 32-bit ARM, there are also barriers at accesses to static fields, calls, and `new`. Here they are left out, so interpreted code can show two plain loads out of order in a place where the real interpreter keeps them in order.
 - With the quirk [`large-copy-streams`](quirks.md), the copy's own stores reach memory in the order in which they were made. A processor may send them out of order until the fence at the copy's end.
 - A monitor is inflated here while a thread waits on it, and may be after threads met at it. HotSpot also inflates a monitor for its identity hash code, and deflates one that has been quiet for a while; neither is modelled.
 

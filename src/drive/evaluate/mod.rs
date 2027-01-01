@@ -13,7 +13,7 @@ mod parse;
 use crate::drive::change::Given;
 use crate::drive::inspect::{read, Inspects};
 use crate::drive::point::parted;
-use crate::drive::{Invocation, Invoked, NotInvoked, On, Run, Value, Who};
+use crate::drive::{Invocation, Invoked, NotInvoked, On, Policy, Value, Who};
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::{Element, Jvm};
 use crate::memory::Order;
@@ -958,7 +958,7 @@ impl Evaluator<'_> {
         let called =
             if called == "<init>" { format!("new {}", shown(class)) } else { format!("{}.{called}", shown(class)) };
         let is_virtual = !matches!(on, On::New(_));
-        let call = Invocation { method, on, arguments, is_virtual, alone: true, turn: Run::default().turn };
+        let call = Invocation { method, on, arguments, is_virtual, alone: true, policy: Policy::default() };
         match self.world.invoke(self.who, &call) {
             Ok((Invoked::Returned(v), _)) => Ok(match (on, &descriptor[descriptor.find(')').unwrap_or(0) + 1..]) {
                 (On::New(_), _) => V::Object(v),

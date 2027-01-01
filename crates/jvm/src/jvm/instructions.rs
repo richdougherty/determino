@@ -336,6 +336,10 @@ pub enum Ins {
     Length,
     Cast(u32),
     InstanceOf(u32),
+    /// Of two references, whether both are the same.
+    IsSame,
+    /// Of two references, whether there are objects of one value class at both: then what they hold says if they are the same.
+    AreOfValues,
     Call(u32),
     /// The selector, and the slots of the arguments with the object.
     CallVirtual(u32, u32),
@@ -789,6 +793,8 @@ impl Ins {
                 | Ins::Length
                 | Ins::Cast(_)
                 | Ins::InstanceOf(_)
+                | Ins::IsSame
+                | Ins::AreOfValues
                 | Ins::Call(_)
                 | Ins::CallVirtual(..)
                 | Ins::CallInterface(..)
@@ -818,6 +824,8 @@ pub enum Check {
     Has(u32, u32),
     /// An object without a finalizer.
     NotFinalized,
+    /// Null, or an object that can have a monitor: none of a value class.
+    HasIdentity,
     /// This code wasn't thrown away.
     Kept,
 }

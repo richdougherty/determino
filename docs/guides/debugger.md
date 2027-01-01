@@ -372,6 +372,8 @@ You also control external inputs to the current machine:
 | `bandwidth 1 125000` | Limit the link to machine 1 to 125,000 bytes per second each way |
 | `partition 0,1 2`, `heal` | Cut every link between groups of machines; mend every cut link |
 | `flip-bit /tmp/state 0 7` | Flip bit 7 of byte 0 of a file [on the drive](../reference/emulated/files.md#a-bit-that-flips-on-the-drive) |
+| `policy quantum=100 network=delayed`, `policy`, `policy default` | Set, show, or reset the [run policy](run-policy.md): what `continue` and `next` do wherever you don't decide |
+| `chaos 7`, `chaos off` | Make everything random but legal, [by a seed](chaos.md) |
 | `gc`, `fail` | Run the garbage collector now (when `gc=True`); cause what the current thread is about to do to fail |
 | `faults`, `faults 3`, `faults kill 0/0` | List the [faults that can be done now](#inject-faults); do one by its number or its step |
 

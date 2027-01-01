@@ -1,5 +1,13 @@
 # Changes
 
+## 0.119.0, 1 January 2027
+
+- **Run policies:** `world.run(policy=determino.Policy(quantum=100, network="delayed"))` sets [what a run does wherever the script doesn't decide](docs/guides/run-policy.md): thread order (round-robin or random), quantum, thread priorities, when network data arrives, or randomness in single parts. `world.policy` sets it for all runs of a world. Also in Java and JavaScript, as `policy` in the debugger, and as `determino-java --policy`.
+- `run(turn=N)` is now `run(policy=determino.Policy(quantum=N))`, and `determino-java --turn N` is `--policy quantum=N`. `chaos=SEED` stays as a short form.
+- **JDK 28:** programs with value classes (`--enable-preview`) can be [compiled by C1 and C2](docs/reference/emulated/jvm.md#jdk-28-early-access).
+- `HotSpotDiagnosticMXBean` has the options `SoftMaxHeapSize`, which a program can set up to the maximum size of the heap, and `G1HeapRegionSize`.
+- **JDK 17 on RISC-V:** the `riscv` memory models were [compared with the sources](docs/reference/emulated/memory.md#riscv) of OpenJDK's RISC-V port of 17.
+
 ## 0.118.0, 1 January 2027
 
 - **Unpaired calls:** `world.unpaired_calls(acquire, release)` (`unpairedCalls` in Java and JavaScript, `unpaired-calls` in the debugger) [lists the calls of one method without the other](docs/guides/tests.md#find-calls-that-are-not-paired), such as a connection that is not given back to its pool, or given back twice.

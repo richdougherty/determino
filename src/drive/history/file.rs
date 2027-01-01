@@ -5,6 +5,7 @@
 //! be there.
 
 use crate::drive::history::{Bookmark, History};
+use crate::drive::policy::{of_one_word, one_word, Policy};
 use crate::drive::Run;
 use crate::drive::Who;
 use crate::guest::Stop;
@@ -34,13 +35,11 @@ impl fmt::Display for Line {
         };
         let plain = Run::default();
         write!(f, "run {}", run.most)?;
-        for (word, n, usual) in [("turn", run.turn, plain.turn), ("time", run.time, plain.time)] {
-            if n != usual {
-                write!(f, " {word} {n}")?;
-            }
+        if run.policy != plain.policy {
+            write!(f, " {}", run.policy)?;
         }
-        if let Some(seed) = run.chaos {
-            write!(f, " chaos {seed}")?;
+        if run.time != plain.time {
+            write!(f, " time {}", run.time)?;
         }
         if let Some((n, fault)) = run.fails {
             write!(f, " fails {n} {fault}")?;
@@ -63,23 +62,6 @@ impl fmt::Display for Line {
     }
 }
 
-/// A pattern of names without what ends a word: `%20;` for a space.
-fn one_word(name: &str) -> String {
-    let word = |c: char| if c.is_whitespace() || c == '%' { format!("%{:x};", c as u32) } else { c.to_string() };
-    name.chars().map(word).collect()
-}
-
-fn of_one_word(word: &str) -> Option<String> {
-    let mut parts = word.split('%');
-    let mut name = parts.next()?.to_string();
-    for part in parts {
-        let (code, rest) = part.split_once(';')?;
-        name.push(char::from_u32(u32::from_str_radix(code, 16).ok()?)?);
-        name.push_str(rest);
-    }
-    Some(name)
-}
-
 impl FromStr for Line {
     type Err = String;
 
@@ -95,9 +77,7 @@ impl FromStr for Line {
         let mut run = Run { most: number(words.next())?, ..Run::default() };
         while let Some(word) = words.next() {
             match word {
-                "turn" => run.turn = number(words.next())?,
                 "time" => run.time = number(words.next())?,
-                "chaos" => run.chaos = Some(number(words.next())?),
                 "fails" => {
                     let n = number(words.next())?;
                     (run.calls, run.fails) = (true, Some((n, words.next().ok_or_else(wrong)?.parse()?)));
@@ -115,15 +95,13 @@ impl FromStr for Line {
                         return Err(wrong());
                     }
                 }
-                _ => return Err(wrong()),
+                _ => {
+                    let (name, value) = Policy::word(word).ok_or_else(wrong)?;
+                    run.policy.set(name, value)?;
+                }
             }
         }
-        // It would never end.
-        if run.turn == 0 {
-            Err(wrong())
-        } else {
-            Ok(Line::Run(run))
-        }
+        Ok(Line::Run(run))
     }
 }
 
@@ -147,6 +125,8 @@ struct Session<W> {
     /// What came from the real world, if it was in touch with that.
     log: Option<Log>,
     #[serde(default)]
+    /// The session's own, as text.
+    policy: String,
     bookmarks: Vec<Bookmark>,
 }
 
@@ -171,7 +151,8 @@ impl History {
         let (done, at, worlds) = self.parts();
         let done = done.iter().map(|(d, told)| (d.iter().map(Line::to_string).collect(), *told)).collect();
         let (log, bookmarks) = (self.world().log(), self.bookmarks.clone());
-        let session = Session { determino: VERSION.into(), done, at, worlds, log, bookmarks };
+        let policy = self.policy().to_string();
+        let session = Session { determino: VERSION.into(), done, at, worlds, log, policy, bookmarks };
         serde_json::to_writer(to, &session).map_err(|e| e.to_string())
     }
 
@@ -205,6 +186,7 @@ impl History {
         let done = session.done.iter().map(lines).collect::<Result<_, _>>().map_err(wrong)?;
         let mut h = History::again(done, session.at, session.worlds).map_err(|e| wrong(e.0))?;
         h.bookmarks = session.bookmarks;
+        h.set_policy(session.policy.parse().map_err(wrong)?);
         Ok(h)
     }
 

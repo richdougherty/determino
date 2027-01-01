@@ -410,6 +410,10 @@ impl Joins<'_> {
                 drops!(1);
                 s.slots.push(by!());
             }
+            Ins::AreOfValues => {
+                drops!(2);
+                s.slots.push(by!());
+            }
             Ins::StoreFence(_) | Ins::Goto(_) | Ins::Return => {}
             Ins::ReturnValue | Ins::ReturnCut(_) | Ins::ReturnWide | Ins::Throw => s.slots.clear(),
             Ins::If(..) | Ins::Switch(_) => drops!(1),
@@ -480,7 +484,8 @@ pub(super) fn changes_nothing(jvm: &Jvm, ins: Ins) -> bool {
         Ins::NewArray(_) | Ins::CurrentThread | Ins::Lambda(..) => true,
         Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) => {
             let name = &jvm.methods[m as usize].name;
-            CHANGE_NOTHING.iter().any(|n| name.starts_with(n))
+            // What two values hold never changes, and there C1 has no call that could load anything else.
+            jvm.about_values(m).is_some() || CHANGE_NOTHING.iter().any(|n| name.starts_with(n))
         }
         _ => false,
     }

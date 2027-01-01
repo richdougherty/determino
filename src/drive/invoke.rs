@@ -1,7 +1,7 @@
 //! A call of a method on a thread that stands still, for whoever looks at a world: a debugger's expression, say. The thread does it
 //! where it stands, between two of its instructions, and then stands there again. What the method did to the world stays.
 
-use crate::drive::{Ended, Point, Run, Who};
+use crate::drive::{Ended, Point, Policy, Run, Who};
 use crate::jvm::collect::DEBUGGERS_CALL;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::Handler;
@@ -29,8 +29,8 @@ pub(crate) struct Invocation {
     pub is_virtual: bool,
     /// The thread goes on alone. Otherwise the others do too, if it can't end without them.
     pub alone: bool,
-    /// See [`Run::turn`].
-    pub turn: u64,
+    /// Who goes on meanwhile, and how.
+    pub policy: Policy,
 }
 
 /// How it ended.
@@ -140,7 +140,7 @@ impl World {
     fn waits_for(&mut self, who: Who, made: u32, call: &Invocation) -> Result<(bool, bool), NotInvoked> {
         let point = |at| (vec![who], Point::Code((who.0, who.1), made, at));
         let points = vec![point(RETURNED), point(THREW)];
-        let by_itself = Run { points, only: vec![who], most: ALONE, turn: call.turn, ..Run::default() };
+        let by_itself = Run { points, only: vec![who], most: ALONE, policy: call.policy.clone(), ..Run::default() };
         let ended = self.run(&by_itself);
         if let Ok((Ended::At(_, point), _)) = ended {
             return Ok((point == 1, false));

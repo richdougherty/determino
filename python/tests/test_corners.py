@@ -15,7 +15,7 @@ import determino
 
 def corner(*arguments, turn=10_000, **options):
     w, jvm = world("Corners", arguments=list(arguments), **options)
-    ended = w.run(max_steps=20_000_000, turn=turn)
+    ended = w.run(max_steps=20_000_000, policy=determino.Policy(quantum=turn))
     assert ended.reason == "idle", ended
     return said(jvm)
 
