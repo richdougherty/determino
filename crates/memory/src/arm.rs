@@ -1648,6 +1648,7 @@ mod tests {
             while let Some(s) = to_do.pop() {
                 to_do.extend(before.get(s).into_iter().flatten().filter(|b| ends.insert(b)));
             }
+            #[allow(clippy::iter_over_hash_type)] // only whether each has an end
             for s in states(&code, 1).keys() {
                 assert!(ends.contains(s), "stands still: {code:#?}\n{:#?}", s.arm.cores);
                 let offered: HashSet<State> = next(&code, s).into_iter().collect();

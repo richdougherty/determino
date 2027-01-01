@@ -1,5 +1,12 @@
 # Changes
 
+## 0.123.0, 1 January 2027
+
+- **Performance:** volatile reads, `VarHandle` and `Unsafe` accesses, text conversions, message digests, and object and array allocations run on the interpreter's fast path with `plain` memory. Step counts are unchanged.
+- **Floating point:** every operation gives bit-identical results on all hosts and in WebAssembly. [Two differences from real JVMs](docs/reference/limits.md#floating-point) are documented. With OpenJ9 and on JDK 17, `StrictMath.atan2` and `IEEEremainder` with two `NaN` arguments preserve the bits of the second, as real JVMs do. A run fails at its start if a library in the process, such as one compiled with `-ffast-math`, changed the processor's floating-point environment.
+- **Saved worlds and sessions** open on machines where the same JDK build is in another directory: set `JAVA_HOME` to it.
+- **Fixed:** saving a world failed with `key must be a string` after compiling a method, setting a memory pool threshold, or assigning latency or bandwidth to a link.
+
 ## 0.122.0, 1 January 2027
 
 - **Speed:** `String.charAt` and `String.length` take a [step for each load](docs/reference/emulated/compiler.md#hotspots-intrinsics) of their Java code and none for the rest, as `String.equals` does: about 10 steps instead of 45. On `plain` memory the steps of a long `System.arraycopy` are done at once, and a short one takes less than half the time. Step numbers in existing scripts change.

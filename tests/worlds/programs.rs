@@ -1,7 +1,7 @@
 //! Programs of all kinds, against what a real JVM printed.
 
 use crate::support::*;
-use determino::drive::started;
+use determino::drive::{started, Run};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::world::{Step, World};
@@ -172,6 +172,24 @@ fn a_result_that_isnt_a_number_has_the_bits_that_a_real_jvm_gives_it_on_x86() {
     let mut w = java("Nans", Memory::plain());
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Nans.expected"));
+}
+
+/// As a library built with `-ffast-math` leaves the thread that loads it: numbers next to zero are zero, and a run would differ.
+#[cfg(target_arch = "x86_64")]
+#[test]
+#[allow(deprecated)]
+fn a_run_says_so_if_the_processors_floating_point_settings_were_changed() {
+    use std::arch::x86_64::{_mm_getcsr, _mm_setcsr};
+    let plain = unsafe { _mm_getcsr() };
+    // Flush to zero; denormals are zero; round upwards, and downwards.
+    for changed in [1 << 15, 1 << 6, 2 << 13, 1 << 13] {
+        let mut w = java("Arithmetic", Memory::plain());
+        unsafe { _mm_setcsr(plain | changed) };
+        let ended = w.run(&Run::default());
+        unsafe { _mm_setcsr(plain) };
+        assert!(ended.unwrap_err().0.contains("floating-point environment"), "{changed:#x}");
+        w.run(&Run { most: 100, ..Run::default() }).unwrap();
+    }
 }
 
 #[test]

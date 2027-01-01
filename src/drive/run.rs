@@ -191,6 +191,13 @@ impl World {
         profile: Option<&mut Profile>,
         told: &mut Told,
     ) -> Result<(Ended, u64), Stop> {
+        if !determino_base::strict_math::is_usual() {
+            return Err(Stop(
+                "the process's floating-point environment was modified (rounding mode or flush-to-zero), so execution would diverge \
+                 from other hosts. A native library compiled with -ffast-math typically causes this when it is loaded"
+                    .into(),
+            ));
+        }
         let before: Vec<u64> = self.machines.iter().map(|m| m.counter.cycles).collect();
         let mut runner = Runner::new(self, run, profile, None);
         let ended = runner.goes(self);

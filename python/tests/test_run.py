@@ -103,6 +103,24 @@ class Run(unittest.TestCase):
         self.assertEqual(says(by_priority, policy=determino.Policy(quantum=None)), "aaabbbccc")
         self.assertEqual(says(by_priority, chaos=3), says(determino.Policy(), chaos=3))
 
+    def test_a_world_is_saved_with_compiled_code_slow_links_and_thresholds(self):
+        """Each of these is kept by two numbers, and JSON's keys are text: such a world could not be saved."""
+        w = determino.World()
+        a = w.java(CLASSES, "Loop")
+        b = w.java(CLASSES, "Pools")
+        w.set_latency(a, b, 0.25)
+        w.set_bandwidth(b, a, 1000)
+        w.run("Loop.mixed")
+        a.compile("Loop.mixed")
+        a.compile_quickly("Loop.main")
+        # It sets the thresholds of a pool.
+        w.run(only=a.threads, max_steps=50_000)
+        w.run(only=b.threads)
+        with tempfile.TemporaryDirectory() as at:
+            w.save(f"{at}/saved")
+            again = determino.World.load(f"{at}/saved")
+        self.assertTrue(again.state_equals(w))
+
     def test_a_policy_goes_with_its_world(self):
         w, _ = world("Turns")
         w.history = True

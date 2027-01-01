@@ -20,3 +20,6 @@ doctest = false
 determino = { path = ".." }
 # MIT or Apache-2.0. One build for every Python from 3.9 on.
 pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+
+[lints]
+workspace = true

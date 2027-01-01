@@ -256,6 +256,7 @@ pub(crate) struct Collected {
     #[serde(default)]
     pub freed: u64,
     /// By the number of a pool, and whether it is compared after a collection.
+    #[serde(with = "crate::memory::pairs")]
     pub limits: BTreeMap<(u32, bool), Limit>,
     last: Option<Notice>,
     /// What the JVM's thread for that has yet to tell the program.

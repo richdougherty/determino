@@ -20,7 +20,7 @@ These pages describe what determino 0.7's emulated machine does, what it simplif
 
 - A **world** is plain data: machines on a network, each with memory, a disk, a console, clocks, and an operating system with processes. A JVM is one kind of process. No JVM on this computer runs.
 - `world.possible_steps()` lists what can happen next, and `world.step(...)` performs a step. The world never chooses on its own.
-- `world.copy()` creates an independent world. `world.state_equals(other)` compares two worlds. `world.save(path)` writes a world to disk, and `World.load(path)` reads it back with the same version of determino and the same JDK there. The JDK image is written as its path and a check.
+- `world.copy()` creates an independent world. `world.state_equals(other)` compares two worlds. `world.save(path)` writes a world to disk, and `World.load(path)` reads it back with the same version of determino and the same build of the JDK, at the path it had or as `JAVA_HOME`. The file refers to the JDK by its path and a checksum. The operating system and processor can differ.
 - `machine.look(component)` shows part of the state as text: `clock`, `threads`, `memory`, `locks`, `jvm`, `gone`, `disk`, `console`, or `net`. `threads` shows each frame with its method, source line, next instruction, locals, and operands.
 - A snapshot holds the world, not what drives it. Replaying the same steps produces the same run. `world.run()` stays on one thread while it can proceed, so on a copy made mid-run it may take a different thread order than continuing the original run would have taken.
 - Thread numbers, packet numbers, and addresses follow the order in which events happened. Two orders that reach the same state do not necessarily produce equal worlds.

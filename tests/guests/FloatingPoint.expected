@@ -1,0 +1,36 @@
+add 19f0e820de32506c
+subtract 191686023dc9d5ac
+multiply a517b1a35bc2fed9
+divide 358e79f1948c939e
+remainder b0dc8218e9111a54
+fma 7b597ba12021ca42
+fma, what is left e15e2300a80cfc4d
+float add bd04510940000000
+float multiply f96feaa7c0000000
+float divide b8d1483b80000000
+float remainder dd6c0fa5c0000000
+float fma ab88d64240000000
+float fma, what is left 6fcd15f900000000
+to int and long d16b80e90ab49bbe
+from long 50509abce50640fb
+sqrt f75ac1b659ff47d1
+rint cdd86a83bcfe3848
+floor 767ef73b1cf623e4
+sin 5617995cba9c1f3d
+cos de241e6f1b595078
+tan f0178a73c7d3601
+asin abed9ed8180edfd6
+acos cd59cddf888da9dc
+atan 9691eb42fb325c90
+sinh b5a3e6c2c11efcd5
+cosh d277835392e298a4
+tanh 6f35ea02c903a1f5
+log b1419b0c35814ebf
+log10 6087291802447efb
+log1p 7256297b9bd006e1
+exp 60767756ad42964a
+expm1 bf2ce5b566730e6d
+cbrt 7ab12baf44dc4ad5
+pow fc494780e986ab28
+atan2 9f45cd3c169f3919
+hypot f9231bd5277d4c50

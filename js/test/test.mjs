@@ -13,9 +13,9 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns", "Plugins", "OffHeap"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns", "Plugins", "OffHeap", "Nans", "FloatingPoint"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
-execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
+execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, ...["Virtuals", "Calculates"].map((name) => path.join(here, `../../tests/guests/${name}.java`))]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
 fs.rmSync(out, { recursive: true });
 
@@ -873,4 +873,13 @@ test("a loop that a thread is in, compiled", () => {
   // The compiler loads what isn't volatile once, before the loop.
   assert.equal(world.run({ maxSteps: 1_000_000 }).reason, "limit");
   assert.deepEqual([machine.staticField("Compiles.stop"), machine.console], [true, ""]);
+});
+
+// Nothing of a calculation is left to the computer that runs the machine: the files are what real JVMs on x86-64 printed.
+test("floating point gives the same bits in WebAssembly as elsewhere", () => {
+  for (const name of ["Nans", "Calculates", "FloatingPoint"]) {
+    const { world, machine } = start(name);
+    world.run();
+    assert.equal(machine.console, fs.readFileSync(path.join(here, `../../tests/guests/${name}.expected`), "utf8"), name);
+  }
 });
