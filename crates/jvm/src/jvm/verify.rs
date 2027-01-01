@@ -9,7 +9,7 @@
 //!
 //! Simple: the methods come in the file's order, in HotSpot by where in memory their names are. Of the message of a
 //! `VerifyError` there is the first line and the place, not the frame and the code. Class
-//! files before version 50 have no such types: see [`flow`]. One of version 50 that is found
+//! files before version 50 have no such types: see `verify/flow.rs`. One of version 50 that is found
 //! wrong is looked at again in that older way, by which it may be right.
 
 mod flow;
