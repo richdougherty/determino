@@ -15,6 +15,11 @@ fn two_threads() -> Memory {
     m
 }
 
+/// What memory has for a reference to there.
+fn reference_to(at: u64) -> i64 {
+    (at >> REFERENCE_SHIFT) as i64
+}
+
 #[test]
 fn what_was_stored_before_a_second_thread_began_leaves_nothing_older() {
     let mut m = Memory::views();
@@ -430,7 +435,7 @@ fn an_object_is_seen_whole_through_its_reference_if_a_store_fence_came_before() 
             m.store_fence(0, Stays::Stores);
         }
         m.store(0, X, 4, 9, Plain);
-        let object = m.load(1, X, 4, Plain, 0, true, 0);
+        let object = reference_of(m.load(1, X, 4, Plain, 0, true, 0));
         assert_eq!(m.older(1, 40, 4, Plain, object), if fence { 0 } else { 1 });
         // Another way to the field than through the reference isn't ordered.
         assert_eq!(m.older(1, 40, 4, Plain, 0), 1);
@@ -482,13 +487,14 @@ fn what_a_threads_own_call_put_there_it_sees() {
 /// Processors keep the order through an object's reference; Java's rules have none for who reads that plainly.
 #[test]
 fn by_javas_rules_an_object_that_is_read_plainly_can_come_without_its_field() {
-    let (element, field) = (Y, Y + 0x100);
+    let (element, field) = (Y, Z + 0x100);
     let olders = |name: &str, stored: Order, read: Order| {
         let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
         (1..3).for_each(|t| m.begin(0, t));
         m.write(1, field, 4, 42, Plain, none, none, 0);
-        m.write(1, element, 4, field as i64, stored, none, none, 0);
+        m.write(1, element, 4, reference_to(field), stored, none, none, 0);
         let (item, known) = m.read(2, element, 4, read, 0, true, none, 0);
+        let item = reference_of(item);
         assert_eq!(item, field as i64);
         m.ways_to_load(2, field, 4, Plain, item, known) - 1
     };
@@ -619,18 +625,20 @@ fn what_differs_from_the_rules_of_javas_access_modes() {
 /// A String's bytes: who has the String has its array, and so what is in that.
 #[test]
 fn what_was_there_before_a_constructors_end_is_seen_through_two_references() {
-    let (published, object, array) = (X, Y, Y + 0x100);
+    let (published, object, array) = (X, Z, Z + 0x100);
     for name in ["views", "jam", "arm", "riscv", "power", "armv7"] {
         let (mut m, none) = (Memory::named(name).unwrap(), Known::default());
         (1..3).for_each(|t| m.begin(0, t));
         m.write(1, array, 4, 7, Plain, none, none, 0);
-        m.write(1, object, 4, array as i64, Plain, none, none, 0);
+        m.write(1, object, 4, reference_to(array), Plain, none, none, 0);
         m.fence_of(1, Fences::Stores(crate::hotspot::Stays::Final), 0);
-        m.write(1, published, 4, object as i64, Plain, none, none, 0);
+        m.write(1, published, 4, reference_to(object), Plain, none, none, 0);
         let (o, known) = m.read(2, published, 4, Plain, 0, true, none, 0);
+        let o = reference_of(o);
         assert_eq!(o, object as i64);
         assert_eq!(m.ways_to_load(2, object, 4, Plain, o, known), 1, "{name}");
         let (a, known) = m.read(2, object, 4, Plain, o, true, known, 0);
+        let a = reference_of(a);
         for way in 0..m.ways_to_load(2, a as u64, 4, Plain, a, known) {
             assert_eq!(m.clone().read(2, a as u64, 4, Plain, a, false, known, way).0, 7, "{name}, {way}");
         }

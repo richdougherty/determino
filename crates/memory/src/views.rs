@@ -278,12 +278,13 @@ impl Views {
                 p.bytes().for_each(|b| read[b] = read[b].max(sources[b]));
                 join(&mut s.at_fence, &carries);
             }
+            let to = if leads { crate::reference_of(v) } else { 0 };
             // What comes through the first reference comes through one that is read by it, too.
-            if let Some(more) = s.through.get(&base).filter(|_| leads && v != 0 && v != base).cloned() {
-                join(s.through.entry(v).or_default(), &more);
+            if let Some(more) = s.through.get(&base).filter(|_| to != 0 && to != base).cloned() {
+                join(s.through.entry(to).or_default(), &more);
             }
-            if leads && v != 0 && !follows.is_empty() {
-                join(s.through.entry(v).or_default(), &follows);
+            if to != 0 && !follows.is_empty() {
+                join(s.through.entry(to).or_default(), &follows);
             }
         }
         if order == Order::Volatile && self.several {

@@ -32,7 +32,7 @@ impl Graph<'_> {
         let is_trusted = TRUSTED.iter().any(is_in)
             || !self.by_statements
                 && (class.is_hidden() || &*class.name != "java/lang/System" && TRUSTED_BY_C2.iter().any(is_in));
-        let value = || e.cut(self.memory.at(object as u64 + at as u64, e.size()));
+        let value = || e.loaded(self.memory.at(object as u64 + at as u64, e.size()));
         if s.fixed && is_trusted {
             return Some(value());
         }
@@ -78,7 +78,7 @@ impl Graph<'_> {
         jvm.classes[k as usize]
             .name
             .starts_with("java/lang/reflect/")
-            .then(|| holds(how, e.cut(self.memory.at(object as u64 + at as u64, e.size())), 0))
+            .then(|| holds(how, e.loaded(self.memory.at(object as u64 + at as u64, e.size())), 0))
     }
 
     /// Of a call by a site that has been linked: the form's code, whose arguments then have what the site is linked to. The
@@ -95,13 +95,13 @@ impl Graph<'_> {
         };
         let on = match ins {
             Ins::LinkedOn(..) => self.number(*of.first()?)?,
-            _ => with as i64,
+            _ => with,
         };
         if !is_form(m) || !is_handle(on) {
             return None;
         }
         if with != 0 {
-            of.push(self.constant(with as i64));
+            of.push(self.constant(with));
         }
         Some(m)
     }

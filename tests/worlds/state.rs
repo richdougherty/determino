@@ -21,10 +21,12 @@ fn the_state_of_a_started_jvm_is_read_without_writing_all_of_it() {
     let classes = jvm["classes"]["..."].as_str().unwrap();
     assert!(classes.ends_with(" entries") && classes.len() > "99 entries".len(), "{classes}");
     let objects = w.state(&format!("{JVM}/objects"), 1).unwrap();
-    assert_eq!(objects["first"].as_array().map(Vec::len), Some(100));
+    assert_eq!(objects["first"].as_object().map(|o| o.len()), Some(100));
     assert_eq!(w.state(&format!("{JVM}/objects/3/kind"), 1).map(|k| k.is_null()), Ok(false));
     let memory = w.state("machines/0/processes/0/memory/space", 1).unwrap();
-    assert!(memory["own"]["..."].as_str().unwrap().ends_with(" bytes"), "{memory}");
+    assert_eq!(memory["own"]["..."], json!("2 entries"), "{memory}");
+    let own = w.state("machines/0/processes/0/memory/space/own", 1).unwrap();
+    assert!(own["bytes"].as_u64() > Some(100_000) && own["pages"]["..."].is_string(), "{own}");
     let name = w.state(&format!("{JVM}/class_names/java/lang/Object"), 1).unwrap();
     assert!(name.is_u64(), "{name}");
     // All of these together take a few milliseconds; written whole, the world is megabytes.

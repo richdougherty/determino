@@ -6,7 +6,7 @@ use crate::jvm::collect::{Collection, Collects, DeadLocal, GcAction, GcPlan, LIS
 use crate::jvm::collectors::Cause;
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::limits::Fails;
-use crate::jvm::{self, Jvm};
+use crate::jvm::{self, Element, Jvm};
 use crate::os::{Body, Process, Program, Thread};
 use crate::quirks::Quirk;
 
@@ -208,11 +208,21 @@ impl Process {
 
     /// Looks for room for so many bytes in the heap, as HotSpot does: what nobody can reach goes first, and if that isn't
     /// enough, what only soft references lead to. With `gc:off` nothing is cleared, but what can't be reached is room too.
-    pub(super) fn looks_for(&mut self, size: u64, now: i64) -> bool {
-        [false, true].into_iter().any(|soft| {
+    pub(super) fn looks_for(&mut self, size: u64, now: i64) -> Result<bool, Stop> {
+        for soft in [false, true] {
+            if let Program::Jvm(j) = &mut self.program {
+                j.addresses.are_used_again |= !j.has_addresses(size);
+            }
             self.collect(soft, &GcPlan::default(), Cause::NoRoom, now);
-            matches!(&self.program, Program::Jvm(j) if j.fits(size))
-        })
+            if matches!(&self.program, Program::Jvm(j) if j.fits(size) && j.has_addresses(size)) {
+                return Ok(true);
+            }
+        }
+        match &self.program {
+            // The heap would have the room.
+            Program::Jvm(j) if j.fits(size) => Err(Stop(j.no_addresses(size))),
+            _ => Ok(false),
+        }
     }
 
     /// What the thread stands before that can fail for want of something.
@@ -284,7 +294,10 @@ impl Process {
         // What was stored before the threads stood still, all of them see after it.
         self.settle();
         let Program::Jvm(j) = &self.program else { return };
-        let Collection { stores, used, unloaded, .. } = self.collection(j, soft, wishes);
+        let Collection { stores, used, unloaded, stays, .. } = self.collection(j, soft, wishes);
+        // Whoever has a debugger call something may have objects that the program hasn't.
+        let is_a_debuggers = |t: &Thread| matches!(&t.body, Body::Jvm(t) if t.is_in_a_debuggers_call(j));
+        let gives_back = !self.threads.iter().any(|t| !t.gone && is_a_debuggers(t));
         let [began, now] = [self.since, now].map(|at| at.div_euclid(1_000_000));
         let when = (now - began, now);
         let mut has_notices = false;
@@ -295,12 +308,24 @@ impl Process {
             has_notices = j.has_notices();
         }
         for (at, value) in stores {
-            self.memory.fill(at, &self.memory.byte_order().bytes(value, 4));
+            self.memory.fill(at, &self.memory.byte_order().bytes(Element::Reference.stored(value), 4));
+        }
+        if gives_back {
+            self.gives_back(&stays);
         }
         // Who tells the program of collections waits there too.
         if has_notices || self.memory.at(LIST, 4) != 0 {
             self.monitors.all_go_on(LIST);
         }
+    }
+
+    /// Forgets the objects that don't stay, with their memory, and what was kept by their addresses.
+    fn gives_back(&mut self, stays: &[bool]) {
+        let Program::Jvm(j) = &mut self.program else { return };
+        for (from, to) in j.gives_back(stays) {
+            self.memory.gives_back(from, to);
+        }
+        self.monitors.forgets(|at| j.was_collected(at as i64));
     }
 
     /// Whether the thread stands before two halves of a long, and either may be the first.

@@ -8,7 +8,7 @@
   <version>@VERSION@</version>
   <packaging>jar</packaging>
   <name>determino</name>
-  <description>An emulated machine that runs Java programs one step at a time, in the order you say</description>
+  <description>Deterministic JVM for reproducible Java testing and debugging</description>
   <url>https://github.com/richdougherty/determino</url>
   <inceptionYear>2026</inceptionYear>
   <licenses>

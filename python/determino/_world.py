@@ -206,6 +206,110 @@ class Bookmark(NamedTuple):
     thread: Optional[Thread]
 
 
+class UnpairedCall(NamedTuple):
+    """A call of one of two methods that belong together, without the other: one entry of `World.unpaired_calls`.
+
+    object: what was acquired, such as `shop.Connection@4711`.
+    call: which thread called the method, and where (`Access`).
+    is_release: whether it is a call of `release`, with nothing to release. Otherwise it is one of `acquire`, not released so far.
+    earlier: the call that had released the object before, if there is one (`Access`)."""
+
+    object: str
+    call: Access
+    is_release: bool
+    earlier: Optional[Access]
+
+    def __str__(self) -> str:
+        c, e = self.call, self.earlier
+        if not self.is_release:
+            return f"{self.object} is not released: acquired by {c.name} at {c.location}, step {c.step}"
+        before = f": already released by {e.name} at {e.location}, step {e.step}" if e else ": not acquired before"
+        return f"{self.object} is released by {c.name} at {c.location}, step {c.step}{before}"
+
+
+class UnsyncedOutput(NamedTuple):
+    """Output of a thread that had changed a file before, when a power failure would still have undone that change: one entry of
+    `World.unsynced_outputs`.
+
+    path: the file.
+    write: the last call by which the thread changed the file (`Access`, with an op such as `write`, `create` or `rename`).
+    destination: `console`, or the addresses of a socket, such as `10.0.0.1:5000 -> 10.0.0.2:80`.
+    output: the first output at this place after that write (`Access`).
+    times: how often there was output at this place after a write at that place."""
+
+    path: str
+    write: Access
+    destination: str
+    output: Access
+    times: int
+
+    def __str__(self) -> str:
+        w, o, times = self.write, self.output, f" ({self.times} times)" if self.times > 1 else ""
+        return f"{o.name} writes to {self.destination} at {o.location}{times}, step {o.step}, while its {w.op} of {self.path} at {w.location}, step {w.step}, is not durable"
+
+
+class MissedNotification(NamedTuple):
+    """A thread that waits for a notification which came before it waited: one entry of `World.missed_notifications`.
+
+    thread: the thread that waits (`Thread`).
+    monitor: the object or the `Condition` that it waits on, such as `shop.Till@4711`.
+    location: where the program waits, such as `shop.Till.await:15`.
+    notification: the last notification of the monitor, when no thread was waiting: which thread, where, and at which step (`Access`,
+        with the op `notify`, also for `notifyAll`, or `signal`)."""
+
+    thread: Thread
+    monitor: str
+    location: str
+    notification: Access
+
+    def __str__(self) -> str:
+        n, done = self.notification, "signalled" if self.notification.op == "signal" else "notified"
+        return f"{self.thread.name} is waiting on {self.monitor} at {self.location}, last {done} by {n.name} at {n.location}, step {n.step}, while no thread was waiting"
+
+
+class LockAcquisition(NamedTuple):
+    """A lock that a thread acquired, or waited for, in a `NestedAcquisition`.
+
+    lock: the monitor's object, or the lock of `java.util.concurrent`, such as `shop.Account@4711`.
+    access: which thread, where in the program, and at which step (`Access`, with the op `acquire`).
+    stack: the calls that acquired it, innermost first, each as `shop.Till.pay:15`."""
+
+    lock: str
+    access: Access
+    stack: list[str]
+
+
+class NestedAcquisition(NamedTuple):
+    """A thread that acquired a lock while it held another: one part of a `LockOrderInversion`.
+
+    held: the lock that it held.
+    acquired: the lock that it acquired then."""
+
+    held: LockAcquisition
+    acquired: LockAcquisition
+
+    def __str__(self) -> str:
+        a, h = self.acquired, self.held
+        return f"{a.access.name} acquires {a.lock} at {a.access.location} while holding {h.lock} from {h.access.location}"
+
+
+class LockOrderInversion(NamedTuple):
+    """Threads that acquire the same locks in different orders, which can end in a deadlock: one entry of `World.lock_order_inversions`.
+
+    acquisitions: one `NestedAcquisition` for each thread, each acquiring the lock that the next one holds.
+    guard: a further lock that two of the threads held at the time, which rules out the deadlock, or None.
+    times: how many such inversions there are at the same places in the code, between other locks or threads."""
+
+    acquisitions: list[NestedAcquisition]
+    guard: Optional[str]
+    times: int
+
+    def __str__(self) -> str:
+        what = f"guarded by {self.guard}" if self.guard else "potential deadlock"
+        times = f" ({self.times} times)" if self.times > 1 else ""
+        return f"lock order inversion, {what}{times}: " + "; ".join(map(str, self.acquisitions))
+
+
 class LeakedFile(NamedTuple):
     """A file, socket, selector, or pipe that a program left open: one entry of `World.leaked_files`.
 
@@ -991,6 +1095,84 @@ class World(Renamed):
         return [StaleLoad(name, Access(*load), loaded or "", Access(*store), stored or "", times)
                 for name, load, loaded, store, stored, times in self._native.stale_loads()]
 
+    def unpaired_calls(self, acquire: str, release: str) -> list[UnpairedCall]:
+        """Lists the calls of a method that should be followed by a call of another and are not, such as a connection that is borrowed
+        from a pool and never given back, and the calls of the other that come once too often:
+
+            for call in world.unpaired_calls("shop.Pool.borrow", "shop.Pool.giveBack"):
+                print(call)
+
+        acquire: the method that acquires something: `Class.method`, or with a descriptor for one of several.
+        release: the method that releases it.
+
+        The calls belong together by the object that `acquire` returned: `release` is called on it or has it as an argument. If `acquire`
+        returns no object, it is the one that `acquire` was called on, as for a semaphore. A call of `acquire` that returns null or
+        false, or throws an exception, acquires nothing.
+
+        What a thread still uses is listed too, so look at the end of the run. The world needs a history (`world.history = True` before
+        the first run), which is replayed; the world stays as it is. If no call of `acquire` returned, it raises `DeterminoError`."""
+        self._require_history()
+        return [UnpairedCall(name, Access(*call), is_release, earlier and Access(*earlier))
+                for name, call, is_release, earlier in self._native.unpaired_calls(acquire, release)]
+
+    def unsynced_outputs(self) -> list[UnsyncedOutput]:
+        """Lists the output of threads that had changed a file before, when a power failure would still have undone that change. If the
+        output says that something is saved, such as a reply to a client, it says so too early: the program has to call
+        `FileChannel.force` first, also for the directory of a new file.
+
+        Whether the output says anything about the file is for the reader to judge: a log message after a write to a cache is listed too.
+        Only what one thread does itself is compared, not what it asks another thread to write. Output is what the program sends over a
+        socket or writes to the console.
+
+        The machine needs a file system with rules for power failures (`disk="ext4"`); without them every write is durable at
+        once. The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is."""
+        if not self._is_analyzed:
+            self._require_history()
+        return [UnsyncedOutput(path, Access(*write), to, Access(*output), times)
+                for path, write, to, output, times in self._native.unsynced_outputs()]
+
+    def missed_notifications(self, *, include_jdk: bool = False) -> list[MissedNotification]:
+        """Lists the threads that wait for a notification that was already sent: the last `notify`, `notifyAll` or `signal` of the monitor
+        came when no thread was waiting, and nothing records it for a thread that waits later. Usually the program does not check its
+        condition before it waits, or checks it outside the lock.
+
+        Covered are `Object.wait` and `Condition.await` without a time limit. An `unpark` is not lost: the next `park` returns at once.
+        A thread is not listed if a later notification reached a waiting thread. Whether the thread should have had the notification is
+        for the reader to judge.
+
+        A run that ends with such a thread says so itself for `notify` and `notifyAll`. For `signal`, and for this list, the world needs
+        a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
+
+        include_jdk: also threads that wait inside a class of the JDK, such as a worker at an empty queue."""
+        if not self._is_analyzed:
+            self._require_history()
+        return [MissedNotification(Thread(self, who), on, location, Access(*by))
+                for who, _, on, location, _, by in self._native.missed_notifications(include_jdk)]
+
+    def lock_order_inversions(self, *, include_guarded: bool = False) -> list[LockOrderInversion]:
+        """Lists the lock order inversions of the run: threads that acquire the same locks in different orders. If each thread gets its
+        first lock before another gets its second, they deadlock. This finds them in a run that did not deadlock:
+
+            world.history = True
+            world.run()
+            print(*world.lock_order_inversions(), sep="\\n")
+
+        Covered are monitors (`synchronized`), `ReentrantLock`, and the write lock of `ReentrantReadWriteLock`. A lock acquired with
+        `tryLock` counts as held, but no thread waits for it, so it is never the second one. Threads that cannot run at the same time,
+        because one starts after the other was joined, are left out. Other means that keep threads apart, such as a queue or a latch,
+        are not considered: an inversion is a potential deadlock, not a certain one.
+
+        The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
+
+        include_guarded: also inversions that cannot deadlock because the threads hold a common lock around both."""
+        if not self._is_analyzed:
+            self._require_history()
+        def taken(words: tuple) -> LockAcquisition:
+            lock, access, stack = words
+            return LockAcquisition(lock, Access(*access), stack)
+        return [LockOrderInversion([NestedAcquisition(taken(held), taken(acquired)) for held, acquired in all], guard, times)
+                for all, guard, times in self._native.lock_order_inversions() if include_guarded or guard is None]
+
     def leaked_files(self, *, include_reachable: bool = False, include_jdk: bool = False) -> list[LeakedFile]:
         """Lists the files, sockets, selectors, and pipes that the program can no longer close: they are open, and nothing that a thread or
         a static field can reach has the object. Each entry has the stack that opened it:
@@ -1041,7 +1223,7 @@ class World(Renamed):
         self._require_history()
         return timeline(self, width)
 
-    def analyze(self, *, races: bool = False, potential_races: bool = False, stale_loads: bool = False, leaked_files: bool = False,
+    def analyze(self, *, races: bool = False, potential_races: bool = False, stale_loads: bool = False, leaked_files: bool = False, lock_order_inversions: bool = False, missed_notifications: bool = False, unsynced_outputs: bool = False,
                 access_log: Iterable[Union[Point, str]] = ()) -> Analysis:
         """Starts a replay of the history up to now that records what is asked for, in parts. A long replay can then show its
         progress or be abandoned, and one replay serves several questions:
@@ -1058,11 +1240,17 @@ class World(Renamed):
         potential_races: for `potential_races`, and all that `races` records.
         stale_loads: for `stale_loads`.
         leaked_files: for `leaked_files`.
+        lock_order_inversions: for `lock_order_inversions`.
+        missed_notifications: for `missed_notifications`.
+        unsynced_outputs: for `unsynced_outputs`.
         access_log: the places for `access_log`."""
         places = [as_place(p).words for p in ([access_log] if isinstance(access_log, (str, Point)) else access_log)]
-        if not (races or potential_races or stale_loads or leaked_files or places):
-            raise ValueError("name what to analyze: races, potential_races, stale_loads, leaked_files or access_log")
-        return Analysis(self._native.analyze(races, potential_races, stale_loads, leaked_files, places))
+        named = {"races": races, "potential races": potential_races, "stale loads": stale_loads, "leaked files": leaked_files, "lock order inversions": lock_order_inversions,
+                 "missed notifications": missed_notifications, "unsynced outputs": unsynced_outputs}
+        names = [name for name, is_wanted in named.items() if is_wanted]
+        if not names and not places:
+            raise ValueError("name what to analyze: races, potential_races, stale_loads, leaked_files, lock_order_inversions, missed_notifications, unsynced_outputs or access_log")
+        return Analysis(self._native.analyze(names, places))
 
     def happens_before(self, first: Access, second: Access) -> Optional[HappensBeforeChain]:
         """Returns what orders two accesses of the runs so far: the locks, volatile accesses, compare-and-swaps and thread starts by

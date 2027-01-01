@@ -32,6 +32,7 @@ impl World {
                 format!("{} is leaked: waiting on {on}, which is unreachable from any live thread", name(who))
             };
             all.extend(self.leaked_threads().into_iter().map(waits));
+            all.extend(self.missed_notifications().iter().filter(|n| n.is_direct).map(|n| n.told()));
         }
         let jvms = self.machines.iter().flat_map(|m| &m.processes).filter_map(|p| p.jvm());
         all.extend(jvms.flat_map(|j| &j.libraries.absent).map(|file| {

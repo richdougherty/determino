@@ -43,6 +43,16 @@ pub struct Memory {
     streams: BTreeSet<u32>,
 }
 
+/// A reference takes 4 bytes in memory, and has the address of its object without the lowest bits, which are always 0: so 4 bytes
+/// are enough for 32 GB. That is how HotSpot and OpenJ9 keep them in a large heap.
+pub const REFERENCE_SHIFT: u32 = 3;
+
+/// The address that these bits in memory refer to.
+#[inline]
+pub fn reference_of(bits: i64) -> i64 {
+    (bits as u32 as i64) << REFERENCE_SHIFT
+}
+
 /// How a load or a store is ordered with the thread's others.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Order {
@@ -842,6 +852,11 @@ impl Memory {
     /// Bytes that no other thread has the address of yet.
     pub fn fill(&mut self, at: u64, bytes: &[u8]) {
         self.space.put(at, bytes);
+    }
+
+    /// Whole pages in which nothing is any more, right after memory has settled: noughts, and nobody has seen anything there.
+    pub fn gives_back(&mut self, from: u64, to: u64) {
+        self.space.own.clear(from, to);
     }
 
     /// How many ways there are for a barrier, this one or the full one: on POWER a `sync` may take its time.
@@ -1644,6 +1659,6 @@ impl Memory {
 
     /// The first byte from there on that isn't zero.
     pub fn written(&self, from: u64) -> Option<u64> {
-        self.space.own.written(from as usize).map(|at| at as u64)
+        self.space.own.written(from)
     }
 }

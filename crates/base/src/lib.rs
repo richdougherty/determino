@@ -6,6 +6,7 @@ pub mod clock;
 pub mod ip;
 pub mod locales;
 pub mod modules;
+pub mod pieces;
 pub mod places;
 pub mod random;
 pub mod shared;

@@ -217,6 +217,7 @@ impl World {
 
     pub(super) fn request(&self, who: Who, r: &Request) -> String {
         let at = |a: &u64| self.process(who).place(*a);
+        let value_of = |a: u64, v: i64| self.process(who).jvm().map_or(v, |j| j.value_of(a, v));
         let bytes = |b: &Bytes| format!("{:?}", String::from_utf8_lossy(&self.process(who).bytes(who.2, b)));
         let ends = |d: &Option<Deadline>| match d {
             Some(d) => format!(" until {} on the {:?} clock", d.at, d.clock).to_lowercase(),
@@ -230,9 +231,15 @@ impl World {
             Request::Loaded(_) => "a value that isn't loaded yet".into(),
             Request::Load { at: a, order: Order::Plain, .. } => format!("load {}", at(a)),
             Request::Load { at: a, order, .. } => format!("load {} {order:?}", at(a)),
-            Request::Store { at: a, value, order: Order::Plain, .. } => format!("store {} = {value}", at(a)),
-            Request::Store { at: a, value, order, .. } => format!("store {} = {value} {order:?}", at(a)),
-            Request::Swap(Swap { at: a, old, new, .. }) => format!("swap {} {old} for {new}", at(a)),
+            Request::Store { at: a, value, order: Order::Plain, .. } => {
+                format!("store {} = {}", at(a), value_of(*a, *value))
+            }
+            Request::Store { at: a, value, order, .. } => {
+                format!("store {} = {} {order:?}", at(a), value_of(*a, *value))
+            }
+            Request::Swap(Swap { at: a, old, new, .. }) => {
+                format!("swap {} {} for {}", at(a), value_of(*a, *old), value_of(*a, *new))
+            }
             Request::Fill { at: a, bytes } => format!("fill {} bytes at {a}", bytes.len()),
             Request::Put { at: a, bytes } => format!("store {} bytes at {}", bytes.len(), at(a)),
             Request::Wait { at: a, .. } => format!("wait {}", at(a)),

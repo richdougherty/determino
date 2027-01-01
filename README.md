@@ -1,8 +1,10 @@
 # determino
 
-A deterministic, emulated JVM for reproducing race conditions and other hard-to-trigger bugs in Java programs.
+Deterministic JVM for reproducible Java testing and debugging.
 
-Bugs like thread races, power-loss corruption, and weak-memory reorderings might appear only once in a million runs on a normal JVM. With determino, you write a script that drives threads, memory, and I/O into the exact state you want, and running the script again gives the same execution every time.
+determino runs compiled Java programs on an emulated JVM and machine, with its own operating system, memory model, disk, network, and clock. The same program takes the same steps on every run. Run it as you would with `java`, debug it forwards and backwards in time, or control threads, memory, and I/O from a test in Python, Java, or JavaScript. Use it to reproduce race conditions, weak-memory reorderings, and data loss after a crash, and keep them as regression tests.
+
+On a normal JVM, such bugs might appear only once in a million runs. In this program, two people pay from the same till:
 
 ```java
 public class Till {
@@ -83,11 +85,11 @@ Determino runs on Linux and macOS (x86-64 and ARM) and on Windows (x86-64). You 
 - Python 3.9 or later, or Java 17 or later for the [Java library](docs/guides/java.md)
 - JDK 21 or 25 (tested with 21.0.13 and 25.0.5), or 17 on Linux, pointed to by `JAVA_HOME` (only its class files are read; the host JDK itself is never executed)
 
-Download the wheel for your system from the [releases page](https://github.com/richdougherty/determino/releases) and install it:
-
 ```sh
-pip install determino-*.whl
+pip install determino
 ```
+
+PyPI has only some of the versions. For the latest, download the wheel for your system from the [releases page](https://github.com/richdougherty/determino/releases) and run `pip install determino-*.whl`.
 
 To build from source instead, install [Rust](https://rustup.rs) 1.88 or later and run `pip install ./python` in a checkout. It takes a few minutes. Once installed, start with the [tutorial](docs/tutorial.md).
 

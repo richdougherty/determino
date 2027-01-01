@@ -229,8 +229,8 @@ impl Debugger {
         use crate::guest::Request;
         match self.world.next_request((self.of.0, self.of.1, t)) {
             Ok(Some(Request::Load { at, .. })) => (Some(at), 0),
-            Ok(Some(Request::Store { at, value, .. })) => (Some(at), value),
-            Ok(Some(Request::Swap(s))) => (Some(s.at), s.new),
+            Ok(Some(Request::Store { at, value, .. })) => (Some(at), self.jvm().value_of(at, value)),
+            Ok(Some(Request::Swap(s))) => (Some(s.at), self.jvm().value_of(s.at, s.new)),
             _ => (None, 0),
         }
     }
@@ -282,15 +282,16 @@ impl Debugger {
     /// As memory has it: a store that waits in a thread isn't there yet.
     pub(super) fn at(&self, at: u64, descriptor: &str) -> i64 {
         let e = Element::of(descriptor);
-        e.cut(self.process().memory.at(at, e.size()))
+        e.loaded(self.process().memory.at(at, e.size()))
     }
 
     /// Into memory at once, where all threads see it.
     pub(super) fn puts(&mut self, at: u64, descriptor: &str, v: i64) {
-        let size = Element::of(descriptor).size() as usize;
+        let e = Element::of(descriptor);
+        let size = e.size() as usize;
         let (m, p) = self.of;
         let process = &mut self.world.machines[m as usize].processes[p as usize];
-        process.memory.debugger_stores(at, &process.memory.byte_order().bytes(v, size));
+        process.memory.debugger_stores(at, &process.memory.byte_order().bytes(e.stored(v), size));
     }
 
     /// A value of this type that the debugger gives.

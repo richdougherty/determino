@@ -646,7 +646,7 @@ fn foreign(jvm: &Jvm, thread: &Thread, base: u32, memory: &Memory) -> Option<Nat
         descriptor += of.descriptor();
         let array = match given.arrays {
             0 => 0,
-            arrays => memory.at(first(jvm, arrays) + 4 * n, 4) as u32 as i64,
+            arrays => Element::Reference.loaded(memory.at(first(jvm, arrays) + 4 * n, 4)),
         };
         all.push(match array {
             0 => of.value(at, memory, pointer, most),

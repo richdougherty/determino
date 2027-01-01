@@ -1,0 +1,33 @@
+{
+  "name": "determino",
+  "version": "0.0.0",
+  "description": "Deterministic JVM for reproducible Java testing and debugging, as WebAssembly",
+  "keywords": ["java", "jvm", "concurrency", "testing", "race condition", "deterministic", "debugger", "emulator", "webassembly"],
+  "homepage": "https://github.com/richdougherty/determino",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/richdougherty/determino.git",
+    "directory": "js"
+  },
+  "license": "Apache-2.0",
+  "author": "Rich Dougherty <rich@rd.nz>",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./node.d.ts",
+        "default": "./node.js"
+      },
+      "types": "./determino.d.ts",
+      "default": "./determino.js"
+    },
+    "./determino_js_bg.wasm": "./pkg/determino_js_bg.wasm",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": ["determino.js", "determino.d.ts", "node.js", "node.d.ts", "pkg", "licences"]
+}

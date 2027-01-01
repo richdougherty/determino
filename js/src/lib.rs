@@ -740,23 +740,9 @@ impl World {
     }
 
     /// The history up to now, to be done again in parts, with the races, the stale loads, or the accesses to these places noted.
-    pub fn analyze(
-        &mut self,
-        races: bool,
-        potential: bool,
-        stale_loads: bool,
-        leaked_files: bool,
-        places: Vec<String>,
-    ) -> Result<Analysis> {
-        let accesses = places.iter().map(|p| Point::of_place(p)).collect();
-        let wanted = Wanted {
-            races,
-            potential_races: potential,
-            stale_loads,
-            open_files: leaked_files,
-            accesses,
-            observe: false,
-        };
+    pub fn analyze(&mut self, names: Vec<String>, places: Vec<String>) -> Result<Analysis> {
+        let wanted =
+            Wanted::of(&names, places.iter().map(|p| Point::of_place(p)).collect()).map_err(|e| JsError::new(&e))?;
         self.0.analyze(&wanted).map(Analysis).map_err(stopped)
     }
 
@@ -872,6 +858,98 @@ impl World {
                 ("load", access(s.load)),
                 ("store", access(s.store)),
                 ("times", (s.times as f64).into()),
+            ])
+        })))
+    }
+
+    /// Calls of the one method without the other: `[{object, call, isRelease, earlier}]`.
+    #[wasm_bindgen(js_name = unpairedCalls)]
+    pub fn unpaired_calls(&self, acquire: &str, release: &str) -> Result<JsValue> {
+        let access = |c: determino::drive::PairedCall| {
+            object([
+                ("thread", id(c.origin.who)),
+                ("threadName", c.thread.into()),
+                ("op", "call".into()),
+                ("location", c.location.into()),
+                ("step", (c.origin.step as f64).into()),
+            ])
+        };
+        Ok(list(self.0.unpaired_calls(acquire, release).map_err(stopped)?.into_iter().map(|c| {
+            object([
+                ("object", c.object.into()),
+                ("call", access(c.call)),
+                ("isRelease", c.is_release.into()),
+                ("earlier", c.earlier.map_or(JsValue::NULL, access)),
+            ])
+        })))
+    }
+
+    /// Output after a write that wasn't durable: `[{path, write, destination, output, times}]`.
+    #[wasm_bindgen(js_name = unsyncedOutputs)]
+    pub fn unsynced_outputs(&mut self) -> Result<JsValue> {
+        let access = |origin: determino::drive::Origin, name: &str, does: &str, at: String| {
+            object([
+                ("thread", id(origin.who)),
+                ("threadName", name.into()),
+                ("op", does.into()),
+                ("location", at.into()),
+                ("step", (origin.step as f64).into()),
+            ])
+        };
+        Ok(list(self.0.unsynced_outputs().map_err(stopped)?.into_iter().map(|o| {
+            object([
+                ("path", o.path.into()),
+                ("write", access(o.written, &o.thread, o.does, o.written_at)),
+                ("destination", o.to.into()),
+                ("output", access(o.sent, &o.thread, "write", o.sent_at)),
+                ("times", (o.times as f64).into()),
+            ])
+        })))
+    }
+
+    /// Threads that wait for a notification that came before: `[{thread, threadName, monitor, location, notification}]`.
+    #[wasm_bindgen(js_name = missedNotifications)]
+    pub fn missed_notifications(&mut self, all: bool) -> Result<JsValue> {
+        Ok(list(self.0.missed_notifications(all).map_err(stopped)?.into_iter().map(|n| {
+            let by = object([
+                ("thread", id(n.origin.who)),
+                ("threadName", n.notified_by.into()),
+                ("op", n.does.into()),
+                ("location", n.location.into()),
+                ("step", (n.origin.step as f64).into()),
+            ]);
+            object([
+                ("thread", id(n.who)),
+                ("threadName", n.thread.into()),
+                ("monitor", n.on.into()),
+                ("location", n.waits_at.into()),
+                ("notification", by),
+            ])
+        })))
+    }
+
+    /// Locks that threads take in opposite orders: `[{acquisitions: [{held, acquired}], guard, times}]`, each lock as `{lock, thread,
+    /// threadName, location, step, stack}`. With `all` also those under a common lock, `guard`.
+    #[wasm_bindgen(js_name = lockOrderInversions)]
+    pub fn lock_order_inversions(&mut self, all: bool) -> Result<JsValue> {
+        let taken = |name: &str, t: determino::drive::Taken| {
+            object([
+                ("stack", list(t.stack.into_iter().map(JsValue::from))),
+                ("lock", t.lock.into()),
+                ("thread", id(t.origin.who)),
+                ("threadName", name.into()),
+                ("location", t.location.into()),
+                ("step", (t.origin.step as f64).into()),
+            ])
+        };
+        let nested = |n: determino::drive::Nested| {
+            object([("held", taken(&n.thread, n.held)), ("acquired", taken(&n.thread, n.acquired))])
+        };
+        Ok(list(self.0.lock_inversions(all).map_err(stopped)?.into_iter().map(|i| {
+            object([
+                ("acquisitions", list(i.acquisitions.into_iter().map(nested))),
+                ("guard", i.guard.map_or(JsValue::NULL, |g| g.into())),
+                ("times", (i.times as f64).into()),
             ])
         })))
     }

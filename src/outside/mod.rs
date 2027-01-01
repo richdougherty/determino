@@ -48,6 +48,10 @@ pub struct Outside {
     pub(crate) stale: Option<Box<crate::drive::StaleLoads>>,
     /// The same of [`crate::drive::OpenFiles`].
     pub(crate) files: Option<Box<crate::drive::OpenFiles>>,
+    /// The same of [`crate::drive::Unsynced`].
+    pub(crate) unsynced: Option<Box<crate::drive::Unsynced>>,
+    /// Notifications that nobody waited for.
+    pub(crate) notices: Option<std::sync::Arc<crate::drive::Notices>>,
 }
 
 impl Outside {
@@ -57,6 +61,8 @@ impl Outside {
         self.accesses = other.accesses.take();
         self.stale = other.stale.take();
         self.files = other.files.take();
+        self.notices = other.notices.take();
+        self.unsynced = other.unsynced.take();
     }
 }
 
@@ -75,6 +81,8 @@ impl Clone for Outside {
             accesses: self.accesses.clone(),
             stale: self.stale.clone(),
             files: self.files.clone(),
+            notices: self.notices.clone(),
+            unsynced: self.unsynced.clone(),
         }
     }
 }
@@ -100,6 +108,8 @@ impl<'d> Deserialize<'d> for Outside {
             accesses: None,
             stale: None,
             files: None,
+            notices: None,
+            unsynced: None,
         })
     }
 }

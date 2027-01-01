@@ -199,7 +199,7 @@ impl World {
                 _ => of(&c.fields),
             }
         };
-        let has = |at: &u64| Element::Reference.cut(process.memory.at(*at, Element::Reference.size())) == object;
+        let has = |at: &u64| Element::Reference.loaded(process.memory.at(*at, Element::Reference.size())) == object;
         jvm.objects.iter().flat_map(slots).filter(has).take(most).collect()
     }
 
@@ -296,7 +296,7 @@ pub(super) fn calls_in(jvm: &Jvm, frames: &[Frame], slots: &[i64]) -> Vec<Call> 
 
 pub(super) fn value(f: &Field, object: u64, memory: &Memory) -> Value {
     let e = Element::of(&f.descriptor);
-    read(e, &f.descriptor, e.cut(memory.at(object + f.at as u64, e.size())))
+    read(e, &f.descriptor, e.loaded(memory.at(object + f.at as u64, e.size())))
 }
 
 /// What a slot of a thread has, by the descriptor of its type.
@@ -351,7 +351,7 @@ impl Inspects for Jvm {
         let class = &self.classes[o.class as usize];
         let element = |i: u32| {
             let at = o.at + self.first(class.each) + i as u64 * class.each.size() as u64;
-            class.each.cut(memory.at(at, class.each.size()))
+            class.each.loaded(memory.at(at, class.each.size()))
         };
         Some(match &o.kind {
             Kind::Array(n) => {

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Runs a small program for each library in tests/libraries, on a real JVM and in determino, and compares what they print.
 
-  library_programs.py [--jdk JAVA_HOME] [--part 1/3] [--jobs 3] [NAME...]
+  library_programs.py [--jdk JAVA_HOME] [--part 1/3] [--jobs 3] [--twice] [NAME...]
 
 It needs Maven and determino's Python package. Libraries and results go to target/libraries. --jdk may be HotSpot or a Semeru (OpenJ9),
-version 21 or 25; the default is JAVA_HOME's. The exit status is 1 if a program differs. The nightly workflow runs all of them."""
+version 21 or 25; the default is JAVA_HOME's. The exit status is 1 if a program differs. The nightly workflow runs all of them.
+With --twice each runs in determino a second time, which has to print the same bytes after the same number of steps."""
 from __future__ import annotations
 
 import argparse
@@ -33,6 +34,10 @@ REAL_LIMIT, LIMIT = 120, 1500
 #: What differs from run to run in the libraries' log lines.
 VARIES = [(r"\b(\w{3} \d{1,2}, \d{4},? \d{1,2}:\d\d:\d\d\s[AP]M|\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d([.,]\d+)?Z?|\d\d:\d\d:\d\d[.,]\d{3})", "TIME"),
           (r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", "UUID")]
+
+#: What these log besides depends on the order of their threads, which a real JVM doesn't fix: the lines of the real one's standard output
+#: have to be among determino's. In determino the order is fixed, so these always run twice there.
+LOG_BY_THREAD_ORDER = {"JeroMq"}
 
 
 class Program(NamedTuple):
@@ -164,7 +169,7 @@ def in_determino(name: str, jdk: str) -> None:
     print(f"#steps {steps} {why}", file=sys.stderr)
 
 
-def compare(p: Program, jdk: str, label: str) -> Result:
+def compare(p: Program, jdk: str, label: str, twice: bool = False) -> Result:
     if not (p.folder / "complete").exists():
         return Result(p.name, "doesn't compile, see above")
     out = AT / label
@@ -186,9 +191,14 @@ def compare(p: Program, jdk: str, label: str) -> Result:
     finally:
         shutil.rmtree(run_in, ignore_errors=True)
     between = time.monotonic()
-    try:
-        ours = subprocess.run([sys.executable, __file__, "--jdk", jdk, "--in-determino", p.name], env=environment, capture_output=True, text=True,
+    def run_ours() -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, __file__, "--jdk", jdk, "--in-determino", p.name], env=environment, capture_output=True, text=True,
                               encoding="utf-8", stdin=subprocess.DEVNULL, timeout=LIMIT)
+
+    is_free = p.name in LOG_BY_THREAD_ORDER
+    try:
+        ours = run_ours()
+        again = run_ours() if twice or is_free else ours
     except subprocess.TimeoutExpired:
         return Result(p.name, f"doesn't end in {LIMIT} s", between - at)
     end = time.monotonic()
@@ -198,11 +208,15 @@ def compare(p: Program, jdk: str, label: str) -> Result:
     if not said:
         return Result(p.name, f"determino failed: {ours.stderr[-600:]}", between - at, end - between)
     steps, why = int(said[1]), said[2]
+    if (again.stdout, again.stderr) != (ours.stdout, ours.stderr):
+        (out / f"{p.name}.again.txt").write_text(again.stdout + again.stderr, encoding="utf-8")
+        return Result(p.name, "a second run in determino differs from the first", between - at, end - between, steps)
     errors = set(lines_of(real.stderr))
     want = lines_of(real.stdout)
     # A machine's console has both streams.
     got = [line for line in lines_of(ours.stdout) if line not in errors]
-    if got == want:
+    rest = iter(got)
+    if got == want or is_free and all(line in rest for line in want):
         return Result(p.name, "same", between - at, end - between, steps)
     first = next((f"{a!r} instead of {b!r}" for a, b in zip(got + [""] * len(want), want + [""] * len(got)) if a != b), "")
     return Result(p.name, f"{why}; prints {first}".lstrip("; "), between - at, end - between, steps)
@@ -214,6 +228,7 @@ def main() -> int:
     a.add_argument("--compile-with", default=os.environ.get("JAVA_HOME"), help="the JDK that compiles; Kotlin's compiler can't run on 25")
     a.add_argument("--part", default="1/1", help="2/3: the second of three parts, each about the same number of programs")
     a.add_argument("--jobs", type=int, default=3, help="programs at a time")
+    a.add_argument("--twice", action="store_true", help="run each program twice in determino, and compare the two runs")
     a.add_argument("--in-determino", help=argparse.SUPPRESS)
     a.add_argument("names", nargs="*", help="only these programs")
     given = a.parse_args()
@@ -236,7 +251,7 @@ def main() -> int:
     label = pathlib.Path(given.jdk).name
     results = []
     with concurrent.futures.ThreadPoolExecutor(given.jobs) as pool:
-        for r in pool.map(lambda p: compare(p, given.jdk, label), chosen):
+        for r in pool.map(lambda p: compare(p, given.jdk, label, given.twice), chosen):
             results.append(r)
             print(f"{r.program:20} {r.real:6.1f} s {r.ours:7.1f} s {r.steps / 1e6:8.1f} M steps  {r.how}", flush=True)
     wrong = [r for r in results if r.how != "same"]

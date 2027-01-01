@@ -240,6 +240,110 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Returns the calls of a method that should be followed by a call of another and are not, such as a connection that is borrowed from
+     * a pool and never given back, and the calls of the other that come once too often. The calls belong together by the object that
+     * {@code acquire} returned: {@code release} is called on it or has it as an argument. If {@code acquire} returns no object, it is
+     * the one that {@code acquire} was called on. A call that returns null or false, or throws an exception, acquires nothing. The world
+     * needs a history ({@link #recordHistory} before the first run), which is replayed; the world stays as it is.
+     *
+     * @param acquire the method that acquires something, such as {@code shop.Pool.borrow}
+     * @param release the method that releases it, such as {@code shop.Pool.giveBack}
+     */
+    public List<UnpairedCall> unpairedCalls(String acquire, String release) {
+        List<String> words = ask("unpaired calls", acquire, release);
+        List<UnpairedCall> all = new ArrayList<>();
+        for (int i = 0; i < words.size(); i += 12) {
+            List<String> earlier = words.subList(i + 7, i + 12);
+            all.add(new UnpairedCall(words.get(i), access(words.subList(i + 2, i + 7)), Boolean.parseBoolean(words.get(i + 1)),
+                    earlier.get(0).isEmpty() ? Optional.empty() : Optional.of(access(earlier))));
+        }
+        return all;
+    }
+
+    /**
+     * Returns the output of threads that had changed a file before, when a power failure would still have undone that change. If the output
+     * says that something is saved, such as a reply to a client, it says so too early. Whether it says anything about the file is for the
+     * reader to judge. Output is what the program sends over a socket or writes to the console; only what one thread does itself is
+     * compared. The machine needs a file system with rules for power failures; without them every write is durable at once. The world
+     * needs a history ({@link #recordHistory} before the first run), which is replayed; the world stays as it is.
+     */
+    public List<UnsyncedOutput> unsyncedOutputs() {
+        List<String> words = ask("unsynced outputs");
+        List<UnsyncedOutput> all = new ArrayList<>();
+        for (int i = 0; i < words.size(); i += 14) {
+            all.add(new UnsyncedOutput(words.get(i), words.get(i + 1), access(words.subList(i + 2, i + 7)), words.get(i + 7),
+                    access(words.subList(i + 8, i + 13)), Long.parseLong(words.get(i + 13))));
+        }
+        return all;
+    }
+
+    /**
+     * Returns the threads that wait for a notification that was already sent: the last {@code notify}, {@code notifyAll} or {@code signal}
+     * of the monitor came when no thread was waiting, and nothing records it for a thread that waits later. Covered are
+     * {@code Object.wait} and {@code Condition.await} without a time limit; an {@code unpark} is not lost. Threads that wait inside a
+     * class of the JDK, such as a worker at an empty queue, are left out ({@link #allMissedNotifications}). The world needs a history
+     * ({@link #recordHistory} before the first run), which is replayed; the world stays as it is.
+     */
+    public List<MissedNotification> missedNotifications() {
+        return missed(false);
+    }
+
+    /** As {@link #missedNotifications}, and also the threads that wait inside a class of the JDK. */
+    public List<MissedNotification> allMissedNotifications() {
+        return missed(true);
+    }
+
+    private List<MissedNotification> missed(boolean all) {
+        List<String> words = ask("missed notifications", Boolean.toString(all));
+        List<MissedNotification> found = new ArrayList<>();
+        for (int i = 0; i < words.size(); i += 8) {
+            found.add(new MissedNotification(new EmulatedThread(this, words.get(i)), words.get(i + 1), words.get(i + 2),
+                    access(words.subList(i + 3, i + 8))));
+        }
+        return found;
+    }
+
+    /**
+     * Returns the lock order inversions of the run: threads that acquire the same locks in different orders, which can end in a deadlock,
+     * also of a run that did not. Covered are monitors, {@code ReentrantLock} and the write lock of {@code ReentrantReadWriteLock}. A
+     * lock acquired with {@code tryLock} is never the second one, as no thread waits for it. Threads that cannot run at the same time,
+     * because one starts after the other was joined, are left out, and so are inversions under a common lock
+     * ({@link #guardedLockOrderInversions}). Other means that keep threads apart, such as a queue, are not considered: each is a potential
+     * deadlock, not a certain one. The world needs a history ({@link #recordHistory} before the first run), which is replayed; the
+     * world stays as it is.
+     */
+    public List<LockOrderInversion> lockOrderInversions() {
+        return inversions().stream().filter(i -> i.guard().isEmpty()).toList();
+    }
+
+    /** As {@link #lockOrderInversions}, but the inversions that cannot deadlock because the threads hold a common lock around both. */
+    public List<LockOrderInversion> guardedLockOrderInversions() {
+        return inversions().stream().filter(i -> i.guard().isPresent()).toList();
+    }
+
+    private List<LockOrderInversion> inversions() {
+        var words = ask("lock order inversions").iterator();
+        List<LockOrderInversion> all = new ArrayList<>();
+        while (words.hasNext()) {
+            int threads = Integer.parseInt(words.next());
+            String guard = words.next();
+            long times = Long.parseLong(words.next());
+            List<LockOrderInversion.Nested> nested = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                nested.add(new LockOrderInversion.Nested(acquisition(words), acquisition(words)));
+            }
+            all.add(new LockOrderInversion(List.copyOf(nested), guard.isEmpty() ? Optional.empty() : Optional.of(guard), times));
+        }
+        return all;
+    }
+
+    private LockOrderInversion.Acquisition acquisition(java.util.Iterator<String> words) {
+        String lock = words.next();
+        Race.Access access = access(List.of(words.next(), words.next(), words.next(), words.next(), words.next()));
+        return new LockOrderInversion.Acquisition(lock, access, words.next().lines().toList());
+    }
+
+    /**
      * Returns the files, sockets, selectors and pipes that the program can no longer close: they are open, and nothing that a thread or a
      * static field can reach has the object. After a process has ended, these are what was open at its end. A {@code Cleaner} of the JDK
      * may close such a file at a later garbage collection. The world needs a history ({@link #recordHistory} before the first run), which

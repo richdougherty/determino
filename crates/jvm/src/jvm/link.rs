@@ -800,7 +800,7 @@ impl Jvm {
         for f in fields.iter() {
             let at = f.at as usize;
             match f.name.as_str() {
-                "value" => all[at..at + 4].copy_from_slice(&order.bytes(value, 4)),
+                "value" => all[at..at + 4].copy_from_slice(&order.bytes(Element::Reference.stored(value), 4)),
                 "coder" => all[at] = !narrow as u8,
                 _ => {}
             }

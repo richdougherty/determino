@@ -2,6 +2,7 @@
 //! where it stands, between two of its instructions, and then stands there again. What the method did to the world stays.
 
 use crate::drive::{Ended, Point, Run, Who};
+use crate::jvm::collect::DEBUGGERS_CALL;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::Handler;
 use crate::jvm::If;
@@ -119,7 +120,7 @@ impl World {
         code.extend([Goto(to), Goto(to + 1)]);
         let mut bytecode = vec![0; to as usize];
         bytecode.extend([RETURNED, THREW]);
-        let made = jvm.made_unnamed("debugger call", n, n, code);
+        let made = jvm.made_unnamed(DEBUGGERS_CALL, n, n, code);
         jvm.methods[made as usize].bytecode = bytecode;
         jvm.methods[made as usize].handlers.push(Handler { from: 0, to, at: to + 1, class: None });
         let found = thread.asked(jvm, made, &arguments).ok_or(NotStopped)?;

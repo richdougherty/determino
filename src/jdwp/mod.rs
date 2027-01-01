@@ -371,6 +371,13 @@ impl Debugger {
         &self.world.machines[self.of.0 as usize].processes[self.of.1 as usize]
     }
 
+    fn jvm_mut(&mut self) -> &mut Jvm {
+        match &mut self.world.machines[self.of.0 as usize].processes[self.of.1 as usize].program {
+            Program::Jvm(j) => j,
+            _ => unreachable!("a debugger is of a JVM"),
+        }
+    }
+
     fn jvm(&self) -> &Jvm {
         match &self.process().program {
             Program::Jvm(j) => j,

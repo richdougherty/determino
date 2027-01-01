@@ -58,6 +58,7 @@ use crate::jvm::native::invoke::Unlinked;
 use crate::jvm::version::Version;
 use crate::memory::hotspot::FullBarriers;
 use crate::memory::width::ByteOrder;
+use crate::pieces::{Numbered, Numbers};
 use crate::quirks::Quirk;
 use crate::random::mixed;
 use crate::shared::{Grown, Shared};
@@ -236,7 +237,7 @@ pub struct Jvm {
     pub(crate) signers: BTreeMap<u32, i64>,
     /// By what names it: the method that a call through a method handle or an invokedynamic goes to, and an object that
     /// it is given last (0: none).
-    pub(crate) linked: BTreeMap<u32, (u32, u32)>,
+    pub(crate) linked: BTreeMap<u32, (u32, i64)>,
     /// What couldn't be linked, and the error: from then on it is thrown at once (JVMS 5.4.3).
     pub(crate) unlinked: Vec<(Asked, Unlinked)>,
     /// What is kept of an initialization that failed: an exception to be the cause of others, or null.
@@ -283,7 +284,10 @@ pub struct Jvm {
     pub(crate) hidden_tops: BTreeSet<i64>,
     /// The classes that a collection has let go of, with their loaders. Nobody can come by them.
     pub unloaded: BTreeSet<u32>,
-    pub objects: Shared<Vec<Object>>,
+    /// By their numbers, which count up as objects are made.
+    pub objects: Numbered<Object>,
+    /// Of each class: how many objects were made, and how many bytes all their words are. What was collected counts too.
+    pub(crate) made_of: Shared<Vec<(u64, u64)>>,
     /// Of the memory outside the heap.
     #[serde(default)]
     pub native: native_memory::NativeMemory,
@@ -294,7 +298,11 @@ pub struct Jvm {
     #[serde(default, skip_serializing_if = "libraries::Libraries::is_empty")]
     pub libraries: libraries::Libraries,
     /// For each eight bytes of memory, the object they are in, and one more than its number: 0 is none.
-    pub owners: Shared<Vec<u32>>,
+    pub owners: Numbers,
+    /// Where new ones go.
+    pub addresses: heap::Addresses,
+    /// Those that a debugger wants kept, and how often it said so.
+    pub kept_for_debugger: BTreeMap<i64, u32>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -622,13 +630,17 @@ impl Jvm {
             peak: 0,
             hidden_tops: BTreeSet::new(),
             unloaded: BTreeSet::new(),
-            objects: Shared::default(),
+            objects: Numbered::default(),
+            made_of: Shared::default(),
             native: Default::default(),
             vectors: 0,
             libraries: Default::default(),
-            // Address 0 is null.
-            owners: vec![0; 2].into(),
+            owners: Default::default(),
+            addresses: Default::default(),
+            kept_for_debugger: BTreeMap::new(),
         };
+        // Address 0 is null.
+        j.owners.extend(2, 0);
         j.begin();
         j
     }

@@ -368,7 +368,19 @@ impl Debugger {
                 class?;
                 return self.calls(On::Object(id), true, data);
             }
-            7 | 8 => {}
+            7 => {
+                class?;
+                *self.jvm_mut().kept_for_debugger.entry(id).or_default() += 1;
+            }
+            8 => {
+                let all = &mut self.jvm_mut().kept_for_debugger;
+                if let Some(times) = all.get_mut(&id) {
+                    *times -= 1;
+                    if *times == 0 {
+                        all.remove(&id);
+                    }
+                }
+            }
             9 => o.truth(class.is_err()).end(),
             10 => {
                 class?;

@@ -139,6 +139,13 @@ pub(crate) enum From {
 }
 
 impl Compiled {
+    /// Those that its ways out give the interpreter: some are objects.
+    pub(crate) fn constants(&self) -> impl Iterator<Item = i64> + '_ {
+        let frames = self.exits.iter().flat_map(|e| &e.0);
+        let all = frames.flat_map(|f| f.values.iter().chain(&f.monitor));
+        all.filter_map(|v| if let From::Const(v) = v { Some(*v) } else { None })
+    }
+
     /// The locals that its ways out read, by instruction.
     pub(crate) fn read_by_exits(&self, code: &[Ins]) -> BTreeMap<u32, Vec<u32>> {
         let traps = (0..).zip(code).filter_map(|(at, i)| if let Ins::Trap(e) = i { Some((at, *e)) } else { None });

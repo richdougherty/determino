@@ -98,6 +98,14 @@ changes and causes
   timeline [WIDTH]       draw when each thread ran since the run began, and when it was runnable, blocked, or waiting
   access-log FIELD [COUNT]   list the last 20 or COUNT loads and stores of a field such as Till.balance since the run began, with
                          thread, line and value, and whether a load was stale; `access-log store Till.balance` for stores only
+  unpaired-calls ACQUIRE RELEASE
+                         list the calls of one method without the other, such as `shop.Pool.borrow shop.Pool.giveBack`
+  unsynced-outputs       list what a thread sent or printed after it wrote to a file, while a power failure would still have undone
+                         that write
+  missed-notifications   list the threads that wait for a notification that came before they waited; `missed-notifications all` also
+                         lists those that wait inside the JDK, such as at an empty queue
+  lock-order-inversions  list the threads that acquire the same locks in different orders, which can deadlock;
+                         `lock-order-inversions all` also lists those that a common lock keeps apart
   leaked-files           list the files and sockets that the program can no longer close, with the line that opened each;
                          `leaked-files all` lists all that are open
   stale-loads            list the loads since the run began that returned an older value than another thread had stored, each with
@@ -635,6 +643,28 @@ class Debugger:
         if len(found) > count:
             self.say(f"the last {count} of {len(found)}:")
         for entry in found[-count:]:
+            self.say(str(entry))
+
+    def do_unpaired_calls(self, words: list[str]) -> None:
+        if len(words) != 2:
+            raise Refused("unpaired-calls ACQUIRE RELEASE: two methods that belong together, such as shop.Pool.borrow shop.Pool.giveBack")
+        for entry in self.world.unpaired_calls(*words) or ["no unpaired calls"]:
+            self.say(str(entry))
+
+    def do_unsynced_outputs(self, words: list[str]) -> None:
+        for entry in self.world.unsynced_outputs() or ["no unsynced output"]:
+            self.say(str(entry))
+
+    def do_missed_notifications(self, words: list[str]) -> None:
+        if words not in ([], ["all"]):
+            raise Refused("missed-notifications, missed-notifications all: threads that wait for an earlier notification; all: also inside the JDK")
+        for entry in self.world.missed_notifications(include_jdk=bool(words)) or ["no missed notifications"]:
+            self.say(str(entry))
+
+    def do_lock_order_inversions(self, words: list[str]) -> None:
+        if words not in ([], ["all"]):
+            raise Refused("lock-order-inversions, lock-order-inversions all: locks that threads acquire in different orders; all: also under a common lock")
+        for entry in self.world.lock_order_inversions(include_guarded=bool(words)) or ["no lock order inversions"]:
             self.say(str(entry))
 
     def do_leaked_files(self, words: list[str]) -> None:
@@ -1409,6 +1439,10 @@ COMMANDS = {
     "accesses": Command(Debugger.do_accesses),
     "access-log": Command(Debugger.do_access_log),
     "stale-loads": Command(Debugger.do_stale_loads),
+    "unpaired-calls": Command(Debugger.do_unpaired_calls),
+    "unsynced-outputs": Command(Debugger.do_unsynced_outputs, "unsynced-outputs"),
+    "missed-notifications": Command(Debugger.do_missed_notifications),
+    "lock-order-inversions": Command(Debugger.do_lock_order_inversions),
     "leaked-files": Command(Debugger.do_leaked_files),
     "timeline": Command(Debugger.do_timeline),
     "conflicts": Command(Debugger.do_conflicts),

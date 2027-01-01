@@ -66,6 +66,8 @@ import nz.rd.determino.world.Views;
 import nz.rd.determino.world.SocketState;
 import nz.rd.determino.world.Splits;
 import nz.rd.determino.world.LeakedFile;
+import nz.rd.determino.world.LockOrderInversion;
+import nz.rd.determino.world.MissedNotification;
 import nz.rd.determino.world.StaleLoad;
 import nz.rd.determino.world.Syscall;
 import nz.rd.determino.world.Traffic;
@@ -73,6 +75,8 @@ import nz.rd.determino.world.TriedOrder;
 import nz.rd.determino.world.TriedRace;
 import nz.rd.determino.world.VirtualThread;
 import nz.rd.determino.world.Waits;
+import nz.rd.determino.world.UnpairedCall;
+import nz.rd.determino.world.UnsyncedOutput;
 import nz.rd.determino.world.World;
 import nz.rd.determino.world.ScriptedProcess.Act;
 import nz.rd.determino.world.ScriptedProcess.OpenFile;
@@ -1828,6 +1832,77 @@ public class WorldTest {
             w.run().go();
             Set<String> names = w.leakedThreads().stream().map(t -> t.name().orElse("")).collect(Collectors.toSet());
             same(Set.of("main", "asks", "pool-1-thread-1"), names);
+        }
+    }
+
+    static void outputBeforeTheFileIsDurableIsListed() {
+        if (!isForLinux()) {
+            return;  // the program syncs a directory, which Windows refuses to open
+        }
+        try (World w = new World()) {
+            w.recordHistory(true);
+            w.java(GUESTS, "SaysSaved").arguments("unsynced").disk("ext4").start();
+            w.run().go();
+            List<UnsyncedOutput> found = w.unsyncedOutputs();
+            same(1, found.size());
+            UnsyncedOutput early = found.get(0);
+            same(List.of("/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2L),
+                    List.of(early.path(), early.change(), early.write().location(), early.destination(), early.output().location(), early.times()));
+            try (Analysis analysis = w.analyze(new AnalysisOptions().unsyncedOutputs())) {
+                analysis.advance(Long.MAX_VALUE);
+                same(found.toString(), analysis.world().unsyncedOutputs().toString());
+            }
+        }
+    }
+
+    static void callsWithoutTheOtherAreListed() {
+        try (World w = new World()) {
+            w.recordHistory(true);
+            w.java(GUESTS, "Lending").start();
+            w.run().go();
+            List<UnpairedCall> found = w.unpairedCalls("Lending$Shelf.borrow", "Lending$Shelf.giveBack");
+            same(List.of(false, true), found.stream().map(UnpairedCall::isRelease).toList());
+            same(List.of("reader", "main"), found.stream().map(c -> c.call().threadName()).toList());
+            same(Optional.of("Lending.returnsTwice:41"), found.get(1).earlier().map(Race.Access::location));
+        }
+    }
+
+    static void aNotificationBeforeTheWaitIsListed() {
+        try (World w = new World()) {
+            w.recordHistory(true);
+            w.java(GUESTS, "EarlyNotify").arguments("condition").start();
+            w.run().go();
+            List<MissedNotification> found = w.missedNotifications();
+            same(1, found.size());
+            same(List.of("EarlyNotify.awaits:35", Race.Op.SIGNAL, "signaller", "EarlyNotify.signals:26"), List.of(found.get(0).location(),
+                    found.get(0).notification().op(), found.get(0).notification().threadName(), found.get(0).notification().location()));
+            same(true, found.get(0).toString().startsWith("main is waiting on "));
+            try (Analysis analysis = w.analyze(new AnalysisOptions().missedNotifications())) {
+                analysis.advance(Long.MAX_VALUE);
+                same(found.toString(), analysis.world().missedNotifications().toString());
+            }
+        }
+    }
+
+    static void locksInOppositeOrdersAreListedThoughTheRunEnds() {
+        for (String how : List.of("monitors", "guarded")) {
+            try (World w = new World()) {
+                w.recordHistory(true);
+                w.java(GUESTS, "LockOrder").arguments(how).start();
+                w.run().go();
+                boolean isGuarded = how.equals("guarded");
+                same(isGuarded ? 0 : 1, w.lockOrderInversions().size());
+                same(isGuarded ? 1 : 0, w.guardedLockOrderInversions().size());
+                LockOrderInversion found = (isGuarded ? w.guardedLockOrderInversions() : w.lockOrderInversions()).get(0);
+                LockOrderInversion.Nested one = found.acquisitions().get(0), two = found.acquisitions().get(1);
+                same(List.of(one.held().lock(), one.acquired().lock()), List.of(two.acquired().lock(), two.held().lock()));
+                same(List.of("LockOrder.ledgerFirst:64", "LockOrder.journalFirst:73"),
+                        List.of(one.held().access().location(), two.acquired().access().location()));
+                try (Analysis analysis = w.analyze(new AnalysisOptions().lockOrderInversions())) {
+                    analysis.advance(Long.MAX_VALUE);
+                    same(w.lockOrderInversions().toString(), analysis.world().lockOrderInversions().toString());
+                }
+            }
         }
     }
 

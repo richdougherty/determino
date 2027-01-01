@@ -3,8 +3,6 @@ import org.zeromq.*;
 /** ZeroMQ in Java: ask and answer over TCP, push and pull in one process, publish by topic. */
 public class JeroMq {
     public static void main(String[] a) throws Exception {
-        // What it logs while it closes isn't compared.
-        System.setErr(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
         try (ZContext c = new ZContext()) {
             ZMQ.Socket r = c.createSocket(SocketType.REP);
             int port = r.bindToRandomPort("tcp://127.0.0.1");

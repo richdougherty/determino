@@ -23,12 +23,15 @@ class State(unittest.TestCase):
         self.assertEqual(w.state(depth=0), {"...": "4 entries"})
         self.assertEqual(w.state("machines", 1), [{"...": "24 entries"}])
         space = w.state("machines/0/processes/0/memory/space", 1)
-        self.assertRegex(space["own"]["..."], r"^\d{6,} bytes$")
+        self.assertEqual(space["own"]["..."], "2 entries")
+        own = w.state("machines/0/processes/0/memory/space/own", 2)
+        self.assertGreater(own["bytes"], 100_000)
+        self.assertRegex(own["pages"]["..."], r"^\d+ entries$")
         objects = w.state("machines/0/processes/0/program/Jvm/objects", 1)
         self.assertRegex(objects["..."], r"^\d{4,} entries$")
         self.assertEqual((len(objects["first"]), _state.count(objects) > 1000), (100, True))
         more = w.state("machines/0/processes/0/program/Jvm/objects/100..103", 2)
-        self.assertEqual([set(o) for o in more], [{"at", "class", "kind"}] * 3)
+        self.assertEqual([set(o) for o in more.values()], [{"at", "class", "kind", "words"}] * 3)
         self.assertLess(len(repr(w.state("", 4))), 1_000_000)
 
     def test_a_path_that_leads_nowhere_names_what_is_there(self):
@@ -122,7 +125,7 @@ class Commands(unittest.TestCase):
         self.assertRegex("\n".join(counter[:2]), r"^cycles: (\d+)\nhertz: \1$")
         self.assertIn("  counter: 4 entries", self.say("state machines 2").splitlines())
         self.assertIn("no entry `nothing` at the top", self.say("state nothing"))
-        self.assertRegex(self.say("state machines/0/processes/0/program/Jvm/objects"), r"^\d+ entries, of which the first:\n  0: 3 entries\n")
+        self.assertRegex(self.say("state machines/0/processes/0/program/Jvm/objects"), r"^\d+ entries, of which the first:\n  0: 4 entries\n  1: 4 entries\n")
 
     def test_look_shows_the_new_components(self):
         self.assertIn("-- heap: ", self.say("look"))

@@ -111,38 +111,40 @@ impl Changes {
         if let Program::Jvm(j) = &new.program {
             // What a class's static fields are in, and the JVM's own words, are no objects of the program's.
             let is_one = |o: &&Object| !matches!(o.kind, Kind::Statics | Kind::Raw);
-            let made = || j.objects[were.min(are)..].iter().filter(is_one);
+            let made = || j.objects.range(were.min(are), are).map(|(_, o)| o).filter(is_one);
             self.created_in_all += made().count();
             let room = MOST.saturating_sub(self.created.len());
             self.created.extend(made().take(room).map(|o| Made { of, at: o.at, name: new.place(o.at) }));
         }
         // Whose word this is: 0 for nobody's, else the object's number and one.
         let owner = |a: u64| match &new.program {
-            Program::Jvm(j) => j.owners.get(a as usize / 8).copied().unwrap_or(0) as usize,
+            Program::Jvm(j) => j.owners.get(crate::jvm::heap::word_of(a as i64)) as usize,
             _ => 0,
         };
+        // A collection gave its memory back.
+        let went = |a: u64| new.jvm().is_some_and(|j| j.was_collected(a as i64));
         let (a, b) = (&old.memory.space.own, &new.memory.space.own);
         let mut at = 0;
         let end = a.len().min(b.len());
         while at < end {
             // Far the most of it is the same.
-            let far = ((at / PAGE + 1) * PAGE).min(end);
+            let far = ((at / PAGE as u64 + 1) * PAGE as u64).min(end);
             if a.is_same(b, at, far) {
                 at = far;
                 continue;
             }
-            if a.byte(at) == b.byte(at) || owner(at as u64) > were {
+            if a.byte(at) == b.byte(at) || owner(at) > were || went(at) {
                 at += 1;
                 continue;
             }
-            let (name, from, size, after) = new.value(at as u64);
+            let (name, from, size, after) = new.value(at);
             self.cells_in_all += 1;
             if self.cells.len() < MOST {
                 let before = old.value(from).3;
                 let (before_shown, after_shown) = (shown(old, from, before), shown(new, from, after));
                 self.cells.push(Cell { of, at: from, size, name, before, after, before_shown, after_shown });
             }
-            at = (from + size.max(1) as u64).max(at as u64 + 1) as usize;
+            at = (from + size.max(1) as u64).max(at + 1);
         }
         for t in 0..new.threads.len() as u32 {
             let who = (of.0, of.1, t);

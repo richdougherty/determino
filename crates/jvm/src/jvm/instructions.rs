@@ -13,7 +13,7 @@ use crate::jvm::intrinsics::text_copies::Text;
 use crate::jvm::native::sys::Sys;
 use crate::jvm::*;
 use crate::memory::hotspot::Stays;
-use crate::memory::{Order, Swaps};
+use crate::memory::{reference_of, Order, Swaps, REFERENCE_SHIFT};
 use determino_base::clock::{Clock, Deadline};
 use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
@@ -255,6 +255,7 @@ impl Element {
     }
 
     /// The number that these low bits are.
+    #[inline]
     pub fn cut(self, v: i64) -> i64 {
         match self {
             Element::Int => v as i32 as i64,
@@ -265,6 +266,24 @@ impl Element {
             Element::Char => v as u16 as i64,
             Element::Short => v as i16 as i64,
             _ => v,
+        }
+    }
+
+    /// The value that memory has as these bits: of a reference the address, which is kept shifted ([`REFERENCE_SHIFT`]).
+    #[inline]
+    pub fn loaded(self, bits: i64) -> i64 {
+        match self {
+            Element::Reference => reference_of(bits),
+            _ => self.cut(bits),
+        }
+    }
+
+    /// What memory has for this value.
+    #[inline]
+    pub fn stored(self, v: i64) -> i64 {
+        match self {
+            Element::Reference => ((v as u64) >> REFERENCE_SHIFT) as i64,
+            _ => self.cut(v),
         }
     }
 }
@@ -333,9 +352,9 @@ pub enum Ins {
     /// What it names isn't found yet: that is done first, step by step, and then this becomes another instruction.
     Find(u32),
     /// Calls the method, with this object after the arguments if it isn't 0.
-    Linked(u32, u32),
+    Linked(u32, i64),
     /// The same, on a handle that mustn't be null.
-    LinkedOn(u32, u32),
+    LinkedOn(u32, i64),
     /// The method on top, or a selector: it takes the place of the method that jumps, with its first arguments.
     Jump(Tail),
     /// From a MemberName's method and an array with one object: what the call of this number stands for.

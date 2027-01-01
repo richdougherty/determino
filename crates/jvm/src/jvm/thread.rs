@@ -485,7 +485,10 @@ impl Thread {
             }
             Some(First::Fill { at, bytes, .. }) => return Ok(Request::Fill { at: *at as u64, bytes: bytes.clone() }),
             Some(First::TellOfWide { at, flag }) => {
-                return Ok(Request::Fill { at: *at, bytes: jvm.byte_order().bytes(*flag, 4) })
+                return Ok(Request::Fill {
+                    at: *at,
+                    bytes: jvm.byte_order().bytes(Element::Reference.stored(*flag), 4),
+                })
             }
             Some(First::Put { at, bytes }) => return Ok(Request::Put { at: *at, bytes: bytes.clone() }),
             Some(First::Stores { at, bytes, size, .. }) => {
@@ -521,7 +524,7 @@ impl Thread {
                     return Ok(Request::Load { at, size, order, base: v.array, leads, address });
                 }
                 let n = v.slots_above(v.next);
-                let value = v.each.cut(self.top(n));
+                let value = v.each.stored(self.top(n));
                 return Ok(Request::Store { at, size, value, order, address, known: self.slots.known(n) });
             }
             Some(First::Unwind(_)) if self.throws_in_compiled(jvm).is_some() => return Ok(Request::Own),
@@ -560,7 +563,7 @@ impl Thread {
             Ok(Request::Load { at, size: e.size(), order, base, leads: e == Element::Reference, address })
         };
         let store = |at, e: Element, value, order, address, known| {
-            Ok(Request::Store { at, size: e.size(), value: e.cut(value), order, address, known })
+            Ok(Request::Store { at, size: e.size(), value: e.stored(value), order, address, known })
         };
         let deadline = || match top(1) {
             0 => None,
@@ -568,7 +571,7 @@ impl Thread {
             _ => Some(Deadline { clock: Clock::Real, at: top(0) }),
         };
         let class = |c: u32| jvm.classes[c as usize].statics_at;
-        let field = |o: i64, i: u32| jvm.object(o).map(|o| o.at + i as u64);
+        let field = |o: i64, i: u32| jvm.within(o, i);
         Ok(match ins {
             Ins::GetStatic(a, order, e) => return load(a, e, order, 0, Known::default()),
             Ins::PutStatic(a, order, e) => {
@@ -616,7 +619,7 @@ impl Thread {
             }
             Ins::SwapAt(e, Swapping { tells, order, weak }) => {
                 let (at, size) = (jvm.one_at(top(3), top(2), e)?, e.size());
-                let (old, new) = (e.cut(top(1)), e.cut(top(0)));
+                let (old, new) = (e.stored(top(1)), e.stored(top(0)));
                 // Simple: what it expects counts as a part of its address.
                 let (address, known) = (known(&[1, 2, 3]), known(&[0]));
                 Request::Swap(Swap { at, size, old, new, order, weak, tells, address, known })
@@ -684,7 +687,8 @@ impl Thread {
             Ins::TakeTold => Request::TakeList(crate::jvm::collect::TOLD),
             Ins::TakeFreed => Request::TakeFreed,
             Ins::SwapTold => {
-                let (at, old, new, known) = (crate::jvm::collect::TOLD, top(1), top(0), Known::default());
+                let [old, new] = [top(1), top(0)].map(|v| Element::Reference.stored(v));
+                let (at, known) = (crate::jvm::collect::TOLD, Known::default());
                 let (order, weak, tells, address) = (Swaps::Volatile, false, false, known);
                 Request::Swap(Swap { at, size: 4, old, new, order, weak, tells, address, known })
             }
@@ -1153,8 +1157,8 @@ impl Thread {
     fn only_loads_or_stores(&mut self, jvm: &Jvm, ins: Ins, memory: &mut impl AtOnce) -> bool {
         let (takes, at, e) = match ins {
             Ins::GetStatic(a, Order::Plain, e) => (0, a, e),
-            Ins::GetField(i, Order::Plain, e) => match jvm.object(self.top(0)) {
-                Ok(o) => (1, o.at + i as u64, e),
+            Ins::GetField(i, Order::Plain, e) => match jvm.within(self.top(0), i) {
+                Ok(at) => (1, at, e),
                 Err(_) => return false,
             },
             Ins::GetElement(e) => {
@@ -1170,7 +1174,7 @@ impl Thread {
                         return false;
                     };
                     self.drop(2);
-                    self.slots.push(each.cut(v));
+                    self.slots.push(each.loaded(v));
                     return true;
                 }
                 (2, at, e)
@@ -1195,7 +1199,7 @@ impl Thread {
         }
         let Some(v) = memory.loads(at, e.size()) else { return false };
         self.drop(takes);
-        self.push_of(e == Element::Wide, e.cut(v));
+        self.push_of(e == Element::Wide, e.loaded(v));
         true
     }
 
@@ -1336,7 +1340,7 @@ impl Thread {
         let receiver = |m: u32| self.top(jvm.methods[m as usize].arguments as usize - 1);
         let method = match ins {
             Ins::Call(m) => m,
-            Ins::CallDirect(m) if jvm.object(receiver(m)).is_ok() => m,
+            Ins::CallDirect(m) if jvm.is_there(receiver(m)) => m,
             Ins::CallVirtual(selector, m) => match jvm.simply_selected(receiver(m), selector, None) {
                 Some(m) => m,
                 None => return false,
@@ -1560,7 +1564,7 @@ impl Thread {
             self.slots.begin(answer.known().and(v.address));
             self.slots.promised(v.each);
             let to = self.slots.len() - 1 - v.slots_above(v.next);
-            self.slots.set(to, v.each.cut(answer.word()?));
+            self.slots.set(to, v.each.loaded(answer.word()?));
             self.slots.end();
         }
         v.left &= !(1 << v.next);
@@ -1676,14 +1680,15 @@ impl Thread {
         Ok(())
     }
 
-    /// A load that was left open is done, or an atomic instruction. Gives all numbers that are known by that, this one too.
+    /// A load that was left open is done, or an atomic instruction. Gives all numbers that are known by that, this one too, as
+    /// memory has them: a store of one can wait there.
     pub fn comes(&mut self, number: u32, value: i64, known: Known) -> Vec<(u32, i64, Known)> {
         let mut out = vec![];
-        let mut now = self.slots.loaded(number, value).map(|v| (number, v, known));
-        while let Some((n, v, k)) = now {
-            out.push((n, v, k));
+        let mut now = self.slots.loaded(number, value).map(|(e, v)| (number, v, known, e));
+        while let Some((n, v, k, e)) = now {
+            out.push((n, e.stored(v), k));
             self.slots.is(n, v, k);
-            now = self.slots.next_made();
+            now = self.slots.next_made().map(|(n, v, k)| (n, v, k, Element::Wide));
         }
         out
     }
@@ -1876,7 +1881,7 @@ impl Thread {
             }
             Ins::Own(c) => {
                 let size = jvm.classes[c as usize].size as u64;
-                jvm.addresses(size)?;
+                jvm.addresses_outside(size)?;
                 let o = jvm.make(c, size, Kind::Instance);
                 self.slots.push(o);
             }
@@ -1964,7 +1969,7 @@ impl Thread {
                     let given = jvm.methods[m as usize].arguments as usize - 1 - (with != 0) as usize;
                     jvm.object(self.top(given))?;
                 }
-                self.slots.extend((with != 0).then_some(with as i64));
+                self.slots.extend((with != 0).then_some(with));
                 self.call(jvm, m)?;
             }
             Ins::Jump(how) => {
@@ -1987,7 +1992,7 @@ impl Thread {
             Ins::Links(site) => {
                 let (with, m) = (self.pop(), self.pop());
                 // Another thread may have been quicker: then it is as that one found.
-                jvm.linked.entry(site).or_insert((m as u32, with as u32));
+                jvm.linked.entry(site).or_insert((m as u32, with));
             }
             Ins::Keeps(class, index) => {
                 let v = self.pop();
@@ -2101,7 +2106,8 @@ impl Thread {
                     let of = jvm.class_names["java/lang/Class"];
                     let all = jvm.classes[of as usize].fields.clone();
                     let field = all.iter().find(|f| &*f.name == "classLoader").ok_or(Stop("Class's fields".into()))?;
-                    let (at, bytes) = (jvm.mirror(c) + field.at as i64, jvm.byte_order().bytes(loader, 4));
+                    let bytes = jvm.byte_order().bytes(Element::Reference.stored(loader), 4);
+                    let at = jvm.mirror(c) + field.at as i64;
                     self.first = Some(First::Fill { at, bytes, text: None });
                 }
                 jvm.domains.insert(c, domain);
@@ -2520,7 +2526,7 @@ impl Thread {
             }
             Ins::Allocate => {
                 let n = self.pop();
-                jvm.addresses(n as u64)?;
+                jvm.addresses_outside(n as u64)?;
                 let at = jvm.allocates_native(n as u64, Site::of(self, t, true));
                 self.slots.push(at);
             }
@@ -2534,7 +2540,7 @@ impl Thread {
             }
             Ins::Resize => {
                 let (n, at) = (self.pop() as u64, self.pop() as u64);
-                jvm.addresses(n)?;
+                jvm.addresses_outside(n)?;
                 let (size, stays) = jvm.resizes_native(at, n, Site::of(self, t, true));
                 self.slots.extend([size as i64, stays as i64]);
             }
@@ -2974,18 +2980,18 @@ impl Thread {
             }
             Ins::GetStatic(_, _, e) => {
                 self.slots.promised(e);
-                self.push_of(e == Element::Wide, e.cut(answer.word()?));
+                self.push_of(e == Element::Wide, e.loaded(answer.word()?));
             }
             Ins::GetField(_, _, e) => {
                 self.drop(1);
                 self.slots.promised(e);
-                self.push_of(e == Element::Wide, e.cut(answer.word()?));
+                self.push_of(e == Element::Wide, e.loaded(answer.word()?));
             }
             Ins::GetElement(e) => {
                 let each = jvm.each(self.top(1), e)?;
                 self.drop(2);
                 self.slots.promised(each);
-                self.push_of(e == Element::Wide, each.cut(answer.word()?));
+                self.push_of(e == Element::Wide, each.loaded(answer.word()?));
             }
             Ins::PutStatic(_, order, e) => {
                 self.drop(1 + e.wide());
@@ -3005,7 +3011,7 @@ impl Thread {
                 let e = jvm.field_at(self.top(1), self.top(0), e)?;
                 self.drop(2);
                 self.slots.promised(e);
-                self.slots.push(e.cut(answer.word()?));
+                self.slots.push(e.loaded(answer.word()?));
             }
             Ins::PutAt(_, order) => {
                 self.drop(3);
@@ -3015,7 +3021,7 @@ impl Thread {
                 self.slots.leave(4);
                 let e = if tells { e } else { Element::Int };
                 self.slots.promised(e);
-                self.slots.push(e.cut(answer.word()?));
+                self.slots.push(e.loaded(answer.word()?));
             }
             Ins::Enter if answer == Answer::Word(0) => self.call(jvm, jvm.blocked)?,
             Ins::Enter => {
@@ -3042,7 +3048,7 @@ impl Thread {
                 self.has_waited_for(jvm, monitor);
             }
             Ins::MayLeave => self.slots.push(self.may_leave(jvm) as i64),
-            Ins::TakeTold => self.slots.push(answer.word()?),
+            Ins::TakeTold => self.slots.push(Element::Reference.loaded(answer.word()?)),
             Ins::SwapTold | Ins::SwapTime => {
                 self.drop(2);
                 self.slots.push(answer.word()?);

@@ -24,6 +24,9 @@ export class World {
     return this.#native;
   }
 
+  /**
+   * @param {Uint8Array} bytes
+   */
   static load(bytes) {
     return new World(Native.load(bytes));
   }
@@ -58,6 +61,8 @@ export class World {
    * below /app), `classPath` (names among these; without it all of /app), `memory` (plain, x86, views, jam, arm, power...),
    * `jvm`, `arguments`, `options`, `environment`, `processors`, `seed`, `gc`, `disk`, `pace`, `heap`, `stack`, `bits`, `ipv6`,
    * `quirks`, `name`, `start`.
+   * @param {Jdk} jdk
+   * @param {{main: string, files?: Record<string, Uint8Array>, [option: string]: any}} options
    */
   java(jdk, options) {
     return this.machine(this.#native.java(jdk, options));
@@ -69,6 +74,9 @@ export class World {
     return new Machine(this, n);
   }
 
+  /**
+   * @returns {Machine[]}
+   */
   get machines() {
     return this.#native.machines().map((_, n) => new Machine(this, n));
   }
@@ -78,6 +86,9 @@ export class World {
    * `onData(connection, bytes)`, `onClose(connection)`; they answer with `connection.send`. `server.address` is what the
    * program connects to. A copy of the world has the server, too (`server.on(copy)`), with the same handlers: what they keep
    * outside of `connection` is shared by all copies.
+   * @param {number} port
+   * @param {{machine?: Machine, name?: string, onConnect?: (connection: Connection) => void, onData?: (connection: Connection, bytes: Uint8Array) => void, onClose?: (connection: Connection) => void}} [handlers]
+   * @returns {Server}
    */
   server(port, handlers = {}) {
     const server = new Server(this, port, handlers);
@@ -89,6 +100,8 @@ export class World {
    * Connects to a server in this world, with the script as the client: `world.connectClient(7000).requestText("PING\r\n")`. The server
    * has to listen already: run its program first. The client is a process on the server's own machine, so that a server that listens
    * only on 127.0.0.1 is reached too. `machine`: that of the server, if the world has several.
+   * @param {number} port
+   * @param {{machine?: Machine, name?: string}} [options]
    */
   connectClient(port, { machine, name = "client" } = {}) {
     const { machines } = this;
@@ -103,12 +116,19 @@ export class World {
     return new Client(this, at, Number(got.words[0]));
   }
 
-  /** The threads that live, on all machines. */
+  /**
+   * The threads that live, on all machines.
+   * @returns {Thread[]}
+   */
   get threads() {
     return this.#native.threads().map((t) => this.thread(t.id));
   }
 
-  /** By its number, such as "0/0/1", or by its name. */
+  /**
+   * By its number, such as "0/0/1", or by its name.
+   * @param {string} idOrName
+   * @returns {Thread}
+   */
   thread(idOrName) {
     let id = idOrName;
     if (!/^\d+\/\d+\/\d+$/.test(id)) {
@@ -243,6 +263,9 @@ export class World {
    * includePotential: also find the pairs that only the order of a lock kept apart: `potentialRaces` of `conflicts`.
    * exclusiveCalls: methods that only one thread at a time may call on an object, such as `["org.example.Ring.poll"]`, or a class for all
    * its methods. Two such calls that nothing orders are listed as a race of two calls. Methods in an array of their own exclude each other.
+   * @param {boolean} [on]
+   * @param {string[]} [packages]
+   * @param {{includePotential?: boolean, exclusiveCalls?: (string | string[])[]}} [options]
    */
   detectRaces(on = true, packages = [], { includePotential = false, exclusiveCalls = [] } = {}) {
     this.#native.detectRaces(on, packages, includePotential);
@@ -289,6 +312,45 @@ export class World {
   }
 
   /**
+   * The calls of a method that should be followed by a call of another and are not, such as a connection that is borrowed from a pool and
+   * never given back, and the calls of the other that come once too often: `[{object, call, isRelease, earlier}]`. `call` is `{thread,
+   * threadName, op, location, step}`, and so is `earlier`, the call that had released the object before, or null. The calls belong together
+   * by the object that `acquire` returned, or else that it was called on. Needs `history = true`.
+   */
+  unpairedCalls(acquire, release) {
+    return this.#native.unpairedCalls(acquire, release);
+  }
+
+  /**
+   * The output of threads that had changed a file before, when a power failure would still have undone that change: `[{path, write,
+   * destination, output, times}]`. `write` and `output` are `{thread, threadName, op, location, step}`; `destination` is `console` or the
+   * addresses of a socket. Whether the output says anything about the file is for the reader to judge. The machine needs a file system
+   * with rules for power failures. Needs `history = true`.
+   */
+  unsyncedOutputs() {
+    return this.#native.unsyncedOutputs();
+  }
+
+  /**
+   * The threads that wait for a notification that was already sent, when no thread was waiting: `[{thread, threadName, monitor, location,
+   * notification}]`. `notification` is `{thread, threadName, op, location, step}`, with the op `notify`, also for `notifyAll`, or `signal`.
+   * With `includeJdk`, also threads that wait inside a class of the JDK, such as a worker at an empty queue. Needs `history = true`.
+   */
+  missedNotifications({ includeJdk = false } = {}) {
+    return this.#native.missedNotifications(includeJdk);
+  }
+
+  /**
+   * The lock order inversions of the run: threads that acquire the same locks in different orders, which can end in a deadlock, also of a
+   * run that did not: `[{acquisitions: [{held, acquired}], guard, times}]`, with one acquisition for each thread. `held` and
+   * `acquired` are `{lock, thread, threadName, location, step, stack}`. With `includeGuarded`, also those that cannot deadlock
+   * because the threads hold a common lock, `guard`. Needs `history = true`.
+   */
+  lockOrderInversions({ includeGuarded = false } = {}) {
+    return this.#native.lockOrderInversions(includeGuarded);
+  }
+
+  /**
    * The files, sockets, selectors and pipes that the program can no longer close, since nothing that a thread or a static field can reach
    * has the object: `[{kind, name, thread, threadName, location, step, stack, machine, process, descriptor, hasEnded, isReachable,
    * isJdk}]`, with who opened each. After a process has ended, what was open at its end. With `all`, everything that is open, also for
@@ -299,16 +361,19 @@ export class World {
   }
 
   /**
-   * The history up to now, replayed in parts with `races`, `potentialRaces`, `staleLoads`, `leakedFiles` or the `accessLog` of these places recorded.
+   * The history up to now, replayed in parts with `races`, `potentialRaces`, `staleLoads`, `leakedFiles`, `lockOrderInversions`, `missedNotifications`, `unsyncedOutputs` or the `accessLog` of these places recorded.
    * So a page can show the progress, cancel, and use this world meanwhile, which does not change the result. Needs `history = true`.
    *
    *     const analysis = world.analyze({ races: true });
    *     while (!analysis.advance(1_000_000)) console.log(analysis.steps / analysis.totalSteps);
    *     console.log(analysis.world.conflicts());
+   * @param {{races?: boolean, potentialRaces?: boolean, staleLoads?: boolean, leakedFiles?: boolean, accessLog?: string | string[] | string[][]}} [options]
    */
-  analyze({ races = false, potentialRaces = false, staleLoads = false, leakedFiles = false, accessLog = [] } = {}) {
-    if (!races && !potentialRaces && !staleLoads && !leakedFiles && !list(accessLog).length) throw new Error("name what to analyze: races, potentialRaces, staleLoads, leakedFiles or accessLog");
-    return new Analysis(this.#native.analyze(races, potentialRaces, staleLoads, leakedFiles, list(accessLog)));
+  analyze({ races = false, potentialRaces = false, staleLoads = false, leakedFiles = false, lockOrderInversions = false, missedNotifications = false, unsyncedOutputs = false, accessLog = [] } = {}) {
+    const named = { races, "potential races": potentialRaces, "stale loads": staleLoads, "leaked files": leakedFiles, "lock order inversions": lockOrderInversions, "missed notifications": missedNotifications, "unsynced outputs": unsyncedOutputs };
+    const names = Object.keys(named).filter((name) => named[name]);
+    if (!names.length && !list(accessLog).length) throw new Error("name what to analyze: races, potentialRaces, staleLoads, leakedFiles, lockOrderInversions, missedNotifications, unsyncedOutputs or accessLog");
+    return new Analysis(this.#native.analyze(names, list(accessLog)));
   }
 
   /**
@@ -416,6 +481,8 @@ export class World {
   /**
    * Names the current moment of the history, with a note and the thread to look at there. `save` saves the bookmarks with the history.
    * One that is ahead of the current moment is dropped when something else is done from here.
+   * @param {string} name
+   * @param {{note?: string, thread?: Thread | string}} [options]
    */
   bookmark(name, { note = "", thread } = {}) {
     this.#native.bookmark(name, note, thread && Uint32Array.from((thread.id ?? thread).split("/"), Number));
@@ -794,6 +861,20 @@ function isAboutTo(thread, name, op) {
 
 /** One connection that a server has accepted. */
 export class Connection {
+  /** @type {Server} */
+  server;
+  /** @type {number} */
+  number;
+  /** @type {boolean} */
+  isOpen;
+  /** While it is true, `send` keeps in `held` what it is given, until `release`.
+   * @type {boolean} */
+  holding;
+  /** @type {Uint8Array[]} */
+  held;
+  /** What went over the connection: `["in" or "out", bytes]` each.
+   * @type {[string, Uint8Array][]} */
+  log;
   constructor(server, file, number) {
     Object.assign(this, { server, file, number, isOpen: true, holding: false, held: [], log: [] });
   }
@@ -859,6 +940,10 @@ class NotReached extends Error {}
  * the connection, as far as the client has read: "closed", "reset", or null if it is still open.
  */
 export class Client {
+  /** @type {World} */
+  world;
+  /** @type {Ended | null} */
+  ended;
   #of;
   #file;
 
@@ -875,6 +960,9 @@ export class Client {
    *
    * seconds: then lets time advance by at most this much, for a server that replies after a delay, or to see a timeout.
    * maxSteps: the limit for each run of the world. An error if the server is still busy then, or doesn't read the data.
+   * @param {string | Uint8Array} [data]
+   * @param {{seconds?: number, maxSteps?: number}} [options]
+   * @returns {Uint8Array}
    */
   request(data = "", { seconds = 0, maxSteps = MOST_OF_A_REQUEST } = {}) {
     let rest = bytesOf(data);
@@ -896,7 +984,12 @@ export class Client {
     return joined(parts);
   }
 
-  /** The same, with the reply as a text in UTF-8. */
+  /**
+   * The same, with the reply as a text in UTF-8.
+   * @param {string | Uint8Array} [data]
+   * @param {{seconds?: number, maxSteps?: number}} [options]
+   * @returns {string}
+   */
   requestText(data, options) {
     return new TextDecoder().decode(this.request(data, options));
   }
@@ -924,6 +1017,8 @@ export class Client {
    * texts, which are then their own names. Or a function that is given the last exchange, null at first, and returns one of these.
    * most: an error if there are more exchanges. 10 messages with a depth of 3 are 1110.
    * seconds, maxSteps: as for `request`, for each message.
+   * @param {any} messages
+   * @param {{depth?: number, most?: number, seconds?: number, maxSteps?: number}} [options]
    */
   eachExchange(messages, { depth = 1, most = 1000, ...options } = {}) {
     if (!(depth >= 1)) throw new Error("depth must be at least 1");
@@ -1050,6 +1145,19 @@ export class Exchanges {
 
 /** A server that the script plays: see `World.server`. */
 export class Server {
+  /** @type {World} */
+  world;
+  /** @type {Machine} */
+  machine;
+  /** @type {number} */
+  port;
+  /** @type {Connection[]} */
+  connections;
+  /**
+   * @param {World} world
+   * @param {number} port
+   * @param {{machine?: Machine, name?: string, onConnect?: (connection: Connection) => void, onData?: (connection: Connection, bytes: Uint8Array) => void, onClose?: (connection: Connection) => void}} [options]
+   */
   constructor(world, port, { machine, name = "server", onConnect, onData, onClose } = {}) {
     Object.assign(this, { world, port, onConnect, onData, onClose, connections: [] });
     this.machine = machine ?? world.machine(name);
@@ -1141,6 +1249,12 @@ export class Ended {
 
 /** One machine. What concerns a program is of its first process, or of the one that `process` gives. */
 export class Machine {
+  /** @type {World} */
+  world;
+  /** @type {number} */
+  number;
+  /** @type {number} */
+  processNumber;
   constructor(world, number, processNumber = 0) {
     Object.assign(this, { world, number, processNumber });
   }
@@ -1158,6 +1272,9 @@ export class Machine {
     return this.world.native.machines()[this.number].name;
   }
 
+  /**
+   * @returns {Thread[]}
+   */
   get threads() {
     return this.world.threads.filter((t) => t.id.startsWith(`${this.number}/${this.processNumber}/`));
   }
@@ -1182,18 +1299,32 @@ export class Machine {
     }));
   }
 
+  /**
+   * @param {string} name
+   * @returns {Thread}
+   */
   thread(name) {
     const found = this.threads.find((t) => t.name === name);
     if (!found) throw new Error(`no thread is called ${name}: there are ${this.threads.map((t) => t.name).join(", ")}`);
     return found;
   }
 
-  /** The thread with this name at its very beginning; whoever isn't held runs until then. */
+  /**
+   * The thread with this name at its very beginning; whoever isn't held runs until then.
+   * @param {string} name
+   * @param {{hold?: any, maxSteps?: number}} [options]
+   * @returns {Thread}
+   */
   begin(name, options = {}) {
     return this.beginAll([name], options)[0];
   }
 
-  /** The threads with these names, each held at its very beginning until all have begun. */
+  /**
+   * The threads with these names, each held at its very beginning until all have begun.
+   * @param {string[]} names
+   * @param {{hold?: any, maxSteps?: number}} [options]
+   * @returns {Thread[]}
+   */
   beginAll(names, { hold, maxSteps } = {}) {
     const begun = new Map();
     while (begun.size < names.length) {
@@ -1306,7 +1437,11 @@ export class Machine {
     return Object.fromEntries(all.map((v) => [v.name, this.valueOf(v)]));
   }
 
-  /** How each thread sees a static field ("Till.balance"), or an object's field or element: `{name, address, isVolatile, inMemory, threads}`. */
+  /**
+   * How each thread sees a static field ("Till.balance"), or an object's field or element: `{name, address, isVolatile, inMemory, threads}`.
+   * @param {string | JavaObject} of
+   * @param {string | number} [part]
+   */
   views(of, part) {
     const [name, at] = this.#place(of, part);
     const v = this.world.native.views(this.number, this.processNumber, name, at);
@@ -1327,6 +1462,7 @@ export class Machine {
    * A large program has hundreds of thousands of them, since the JVM's own threads have loaded little. `limit` keeps only
    * those with the highest addresses, which belong to the newest objects. `includeJdk: false` leaves out fields of the JDK's classes, and
    * elements of byte arrays and of arrays of those classes.
+   * @param {{limit?: number, includeJdk?: boolean}} [options]
    */
   pendingViews({ limit, includeJdk = true } = {}) {
     return this.world.native.pendingViews(this.number, this.processNumber, limit, includeJdk).map((v) => this.#seen(v));
@@ -1404,6 +1540,10 @@ export class Machine {
 
 /** An object of the program's, as it is now: `className`, `fields` by their names, or `elements` of an array. */
 export class JavaObject {
+  /** @type {Machine} */
+  machine;
+  /** @type {number} */
+  address;
   constructor(machine, address) {
     Object.assign(this, { machine, address });
   }
@@ -1442,6 +1582,10 @@ const callsOf = (machine, all) => all.map((c) => ({ ...c, locals: Object.fromEnt
 
 /** A thread, as it is now. */
 export class Thread {
+  /** @type {World} */
+  world;
+  /** @type {string} */
+  id;
   constructor(world, id) {
     Object.assign(this, { world, id });
   }
@@ -1510,6 +1654,8 @@ export class Thread {
    * Throws an exception where it stands, in place of the instruction it stands before. At the start of a method, the method throws it
    * and does nothing; of a `synchronized` one, after it has taken the lock. `exception` is the full name of a class that the method can
    * load, made by its constructor that takes a message, or by the one without parameters.
+   * @param {string} exception
+   * @param {string} [message]
    */
   throwException(exception, message) {
     if (this.canGo && /^(try )?lock /.test(this.nextStep)) this.step();
@@ -1537,7 +1683,11 @@ export class Thread {
     return this;
   }
 
-  /** It alone, until it stands at one of the points. */
+  /**
+   * It alone, until it stands at one of the points.
+   * @param {string | string[]} points
+   * @param {{nextHit?: boolean, maxSteps?: number}} [options]
+   */
   until(points, { nextHit = false, maxSteps = 10_000_000 } = {}) {
     // Its name at the start: a main thread that ends has another one.
     const { name } = this, ended = this.world.run({ until: points, only: [this], nextHit, maxSteps, seconds: 0 });
@@ -1545,13 +1695,21 @@ export class Thread {
     return this;
   }
 
-  /** It alone, to its next line: "over" what it calls, "into" that, or "out" to its caller. False: it waits or is gone first. */
+  /**
+   * It alone, to its next line: "over" what it calls, "into" that, or "out" to its caller. False: it waits or is gone first.
+   * @param {"into" | "over" | "out"} [how]
+   * @param {{without?: string[]}} [options]
+   */
   nextLine(how = "over", { without = [] } = {}) {
     if (!this.world.native.calls(this.id).length && !this.isGone) this.step();
     return this.world.native.nextLine(this.id, how, without);
   }
 
-  /** Back to where the line before began: "over" the calls in between, or "into" the last of them. False: there is none. */
+  /**
+   * Back to where the line before began: "over" the calls in between, or "into" the last of them. False: there is none.
+   * @param {"into" | "over" | "out"} [how]
+   * @param {{without?: string[]}} [options]
+   */
   reverseNextLine(how = "over", { without = [] } = {}) {
     return this.world.native.lineBack(this.id, how, without);
   }
@@ -1568,6 +1726,8 @@ export class Thread {
   /**
    * On through what was gone back over, with all that other threads did there, to its next line, as `nextLine` has it. False: it
    * doesn't come to one, and the world is at the end of its history.
+   * @param {"into" | "over" | "out"} [how]
+   * @param {{without?: string[]}} [options]
    */
   replayNextLine(how = "over", { without = [] } = {}) {
     return this.world.native.replayNextLine(this.id, how, without);

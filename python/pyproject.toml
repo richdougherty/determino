@@ -4,12 +4,12 @@ build-backend = "maturin"
 
 [project]
 name = "determino"
-description = "An emulated machine that runs Java programs one step at a time, in the order you say"
+description = "Deterministic JVM for reproducible Java testing and debugging"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"
 authors = [{ name = "Rich Dougherty", email = "rich@rd.nz" }]
-keywords = ["java", "jvm", "concurrency", "testing", "race condition", "debugger", "emulator"]
+keywords = ["java", "jvm", "concurrency", "testing", "race condition", "deterministic", "debugger", "emulator"]
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
     "Environment :: Console",

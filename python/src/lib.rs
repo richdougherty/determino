@@ -61,6 +61,8 @@ fn told_call(call: FileSyscall) -> ToldCall {
 /// A thread's name and its calls.
 type LeakedWords =
     ((u32, u32), u32, &'static str, String, (Who, String, &'static str, String, u64), Vec<String>, (bool, bool, bool));
+type AccessWords = (Who, String, &'static str, String, u64);
+type TakenWords = (String, (Who, String, &'static str, String, u64), Vec<String>);
 type ToldSite = (String, Vec<String>);
 /// Address, size, whether it is of a file, who allocated it and who freed it.
 type ToldBlock = (u64, u64, bool, ToldSite, Option<ToldSite>);
@@ -734,6 +736,68 @@ impl PyWorld {
         Ok(all.into_iter().map(words).collect())
     }
 
+    /// Calls of the one method without the other: the object, the call as an access, whether it is one of the second method, and the
+    /// earlier one that had undone it already, if any.
+    #[allow(clippy::type_complexity)]
+    fn unpaired_calls(
+        &self,
+        py: Python<'_>,
+        acquire: &str,
+        release: &str,
+    ) -> PyResult<Vec<(String, AccessWords, bool, Option<AccessWords>)>> {
+        let h = &self.0;
+        let found = py.detach(|| h.unpaired_calls(acquire, release)).map_err(stopped)?;
+        let access = |c: determino::drive::PairedCall| (c.origin.who, c.thread, "call", c.location, c.origin.step);
+        Ok(found.into_iter().map(|c| (c.object, access(c.call), c.is_release, c.earlier.map(access))).collect())
+    }
+
+    /// Output after a write that wasn't durable: the file, the change to it, as an access, where the output went, that one as an access,
+    /// and how often.
+    #[allow(clippy::type_complexity)]
+    fn unsynced_outputs(&mut self, py: Python<'_>) -> PyResult<Vec<(String, AccessWords, String, AccessWords, u64)>> {
+        let h = &mut self.0;
+        let found = py.detach(|| h.unsynced_outputs()).map_err(stopped)?;
+        let words = |o: determino::drive::UnsyncedOutput| {
+            let wrote = (o.written.who, o.thread.clone(), o.does, o.written_at, o.written.step);
+            let sent = (o.sent.who, o.thread, "write", o.sent_at, o.sent.step);
+            (o.path, wrote, o.to, sent, o.times)
+        };
+        Ok(found.into_iter().map(words).collect())
+    }
+
+    /// The threads that wait for a notification that came before: each with its name, what it waits on, where, and whether its own code
+    /// called `wait`; and who notified, as an access.
+    #[allow(clippy::type_complexity)]
+    fn missed_notifications(
+        &mut self,
+        py: Python<'_>,
+        all: bool,
+    ) -> PyResult<Vec<(Who, String, String, String, bool, (Who, String, &'static str, String, u64))>> {
+        let h = &mut self.0;
+        let found = py.detach(|| h.missed_notifications(all)).map_err(stopped)?;
+        let words = |n: determino::drive::MissedNotification| {
+            let by = (n.origin.who, n.notified_by, n.does, n.location, n.origin.step);
+            (n.who, n.thread, n.on, n.waits_at, n.is_direct, by)
+        };
+        Ok(found.into_iter().map(words).collect())
+    }
+
+    /// Locks that threads take in opposite orders: of each thread the lock that it had and the one that it took, with where; the lock that
+    /// all this is within, and how often.
+    #[allow(clippy::type_complexity)]
+    fn lock_order_inversions(
+        &mut self,
+        py: Python<'_>,
+    ) -> PyResult<Vec<(Vec<(TakenWords, TakenWords)>, Option<String>, u64)>> {
+        let h = &mut self.0;
+        let all = py.detach(|| h.lock_inversions(true)).map_err(stopped)?;
+        let taken = |name: &str, t: determino::drive::Taken| {
+            (t.lock, (t.origin.who, name.to_string(), "acquire", t.location, t.origin.step), t.stack)
+        };
+        let nested = |n: determino::drive::Nested| (taken(&n.thread, n.held), taken(&n.thread, n.acquired));
+        Ok(all.into_iter().map(|i| (i.acquisitions.into_iter().map(nested).collect(), i.guard, i.times)).collect())
+    }
+
     /// All that programs have open, or had when they ended, with who opened it where, and whether each has ended, can come to it, and is
     /// the JDK.
     fn leaked_files(&mut self, py: Python<'_>) -> PyResult<Vec<LeakedWords>> {
@@ -773,16 +837,9 @@ impl PyWorld {
     }
 
     /// The history up to now, to be done again in parts with these things noted.
-    fn analyze(
-        &mut self,
-        races: bool,
-        potential_races: bool,
-        stale_loads: bool,
-        leaked_files: bool,
-        places: Vec<Vec<String>>,
-    ) -> PyResult<PyAnalysis> {
+    fn analyze(&mut self, names: Vec<String>, places: Vec<Vec<String>>) -> PyResult<PyAnalysis> {
         let accesses = places.into_iter().map(point).collect::<PyResult<Vec<_>>>()?;
-        let wanted = Wanted { races, potential_races, stale_loads, open_files: leaked_files, accesses, observe: false };
+        let wanted = Wanted::of(&names, accesses).map_err(PyValueError::new_err)?;
         self.0.analyze(&wanted).map(|a| PyAnalysis(Mutex::new(a))).map_err(stopped)
     }
 

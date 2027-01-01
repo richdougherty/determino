@@ -8,6 +8,7 @@ use crate::jvm::loaders::{shown, told};
 use crate::jvm::native_memory::SUSPECT;
 use crate::jvm::*;
 use crate::memory::{Memory, Order};
+use crate::pieces::PIECE;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -15,6 +16,8 @@ use std::collections::BTreeMap;
 pub struct Object {
     pub at: u64,
     pub class: u32,
+    /// How many times eight bytes it is, with its header.
+    pub words: u32,
     pub kind: Kind,
 }
 
@@ -45,6 +48,70 @@ pub struct Typed {
     pub is_final: bool,
 }
 
+/// Which word of memory it is in, for [`Jvm::owners`]. An address has more bits than an index where determino itself runs with 32.
+#[inline]
+pub fn word_of(at: i64) -> usize {
+    usize::try_from(at as u64 / 8).unwrap_or(usize::MAX)
+}
+
+/// So many bytes at the end are for what isn't in the heap, and for what the JVM makes without looking for room.
+const RESERVED_FOR_OTHERS: u64 = 1 << 30;
+
+/// Where new objects go. As long as there are addresses that no object had yet, each has one of these: so an address says which object
+/// it is, also of one that has gone. Only then those that collections gave back are used again, in whole pages.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Addresses {
+    /// If objects are to be below some address: a test needn't make as many as there is usually room for.
+    pub below: Option<u64>,
+    /// Whether addresses are used again by now.
+    pub are_used_again: bool,
+    /// How often a collection found such.
+    pub times: u64,
+    /// These are, in words from the one to the other: the last first.
+    free: Vec<(usize, usize)>,
+}
+
+impl Addresses {
+    /// Which of them fits so many words. One that a small object doesn't fit in any more is nearly used up.
+    fn fit(&self, words: usize) -> Option<usize> {
+        let fits = |(from, to): &(usize, usize)| to - from >= words;
+        let last = if words <= PIECE { 2 } else { self.free.len() };
+        self.free.iter().rev().take(last).position(fits).map(|n| self.free.len() - 1 - n)
+    }
+
+    fn has(&self, words: usize) -> bool {
+        self.fit(words).is_some()
+    }
+
+    #[inline]
+    fn takes(&mut self, words: usize) -> Option<usize> {
+        // As long as there are others.
+        if self.free.is_empty() {
+            return None;
+        }
+        self.takes_again(words)
+    }
+
+    fn takes_again(&mut self, words: usize) -> Option<usize> {
+        let n = self.fit(words)?;
+        if words <= PIECE {
+            self.free.truncate(n + 1);
+        }
+        let from = self.free[n].0;
+        self.free[n].0 += words;
+        if self.free[n].0 == self.free[n].1 {
+            self.free.remove(n);
+        }
+        Some(from)
+    }
+
+    /// Of these pages, which are the only ones from now on: the lowest are used first.
+    pub(super) fn are_free(&mut self, pages: impl DoubleEndedIterator<Item = (usize, usize)>) {
+        self.free = pages.rev().collect();
+        self.times += 1;
+    }
+}
+
 impl Jvm {
     /// So many bytes with its header, rounded up to a multiple of eight.
     pub(crate) fn make(&mut self, class: u32, size: u64, kind: Kind) -> i64 {
@@ -53,11 +120,28 @@ impl Jvm {
         self.used += if kind.is_in_heap() { 8 * size.div_ceil(8) } else { 0 };
         self.most_used = self.most_used.max(self.used);
         self.collected.most_new = self.collected.most_new.max(self.used.saturating_sub(self.collected.old));
-        let at = 8 * self.owners.len() as u64;
-        self.objects.push(Object { at, class, kind });
-        let end = self.owners.len() + size.div_ceil(8) as usize;
-        self.owners.resize(end, self.objects.len() as u32);
+        let words = size.div_ceil(8);
+        let from = self.new_place(words as usize);
+        let at = 8 * from as u64;
+        if kind != Kind::Statics {
+            if self.made_of.len() <= class as usize {
+                self.made_of.resize(class as usize + 1, (0, 0));
+            }
+            let made = &mut self.made_of[class as usize];
+            *made = (made.0 + 1, made.1 + 8 * words);
+        }
+        self.objects.push(Object { at, class, words: words as u32, kind });
+        self.owners.set(from, from + words as usize, self.objects.len() as u32);
         at as i64
+    }
+
+    /// Takes so many words: of what is to be used again if there is such, or else after all others.
+    fn new_place(&mut self, words: usize) -> usize {
+        self.addresses.takes(words).unwrap_or_else(|| {
+            let from = self.owners.len();
+            self.owners.extend(words, 0);
+            from
+        })
     }
 
     pub(crate) fn make_array(&mut self, class: u32, count: u32) -> i64 {
@@ -65,9 +149,9 @@ impl Jvm {
         self.make(class, size, Kind::Array(count))
     }
 
-    /// Where the next object will be.
-    pub fn next_address(&self) -> u64 {
-        8 * self.owners.len() as u64
+    /// The number of the next object.
+    pub fn next_number(&self) -> i64 {
+        self.objects.len() as i64 + 1
     }
 
     /// The class of the object there, if OpenJ9 has a word for its monitor in it: arrays have none, and few others.
@@ -149,19 +233,44 @@ impl Jvm {
         array as u64 + self.first(Element::Byte)
     }
 
-    /// Whether there is room for so many bytes in the heap. References have 4 bytes, and no address is used again.
+    /// Whether there is room for so many bytes in the heap, and addresses for them.
     pub(crate) fn room(&self, size: u64) -> Result<(), Trouble> {
-        if !self.fits(size) {
+        if self.objects.len() >= u32::MAX as usize - 1024 {
+            return stop("more than 4 billion objects made in one run")?;
+        }
+        if !self.fits(size) || !self.has_addresses(size) {
             return Err(Trouble::Room(size));
         }
-        self.addresses(size)
+        Ok(())
     }
 
-    pub(super) fn addresses(&self, size: u64) -> Result<(), Trouble> {
-        if 8 * self.owners.len() as u64 + size + 64 > u32::MAX as u64 {
-            return stop("more than 4 GB of objects made in one run")?;
+    /// No object is from there on: references have no bits for it, or mapped files are there.
+    fn end_of_addresses(&self) -> u64 {
+        let end = match self.width {
+            Width::Bits32 => self.width.files(),
+            Width::Bits64 => (1 << 32) << crate::memory::REFERENCE_SHIFT,
+        };
+        self.addresses.below.map_or(end, |below| below.min(end))
+    }
+
+    /// Whether there are addresses for a new object of so many bytes. If not, a collection finds some that can be used again.
+    pub fn has_addresses(&self, size: u64) -> bool {
+        let (end, taken) = (self.end_of_addresses(), 8 * self.owners.len() as u64);
+        taken + size + RESERVED_FOR_OTHERS.min(end / 32) <= end || self.addresses.has(size.div_ceil(8) as usize)
+    }
+
+    /// The same for what isn't in the heap: no collection goes before it.
+    pub(super) fn addresses_outside(&self, size: u64) -> Result<(), Trouble> {
+        let is_there = self.addresses.has(size.div_ceil(8) as usize + 2);
+        if !is_there && 8 * self.owners.len() as u64 + size + 64 > self.end_of_addresses() {
+            return stop(self.no_addresses(size))?;
         }
         Ok(())
+    }
+
+    pub fn no_addresses(&self, size: u64) -> String {
+        let end = self.end_of_addresses() >> 20;
+        format!("no {size} bytes in a row are left of the {end} MB that objects and native memory can have together")
     }
 
     pub(super) fn room_for_array(&self, class: u32, count: i64) -> Result<(), Trouble> {
@@ -175,16 +284,47 @@ impl Jvm {
         self.room(self.size_of_array(class, count as u32))
     }
 
+    #[inline]
     pub fn object(&self, reference: i64) -> Result<&Object, Trouble> {
-        match self.owners.get(reference as usize / 8) {
-            Some(n) if *n > 0 => Ok(&self.objects[*n as usize - 1]),
-            _ => null(),
+        // The number of nobody is none of the list, either.
+        let n = self.owners.get(word_of(reference)) as usize;
+        match self.objects.get(n.wrapping_sub(1)) {
+            Some(o) => Ok(o),
+            None => self.no_object(reference),
         }
+    }
+
+    /// Whether there is an object. Quicker than to ask for it, and most accesses to a field need no more.
+    #[inline]
+    pub(crate) fn is_there(&self, reference: i64) -> bool {
+        self.owners.get(word_of(reference)) != 0
+    }
+
+    /// Where something so far into an object is.
+    #[inline]
+    pub(crate) fn within(&self, reference: i64, offset: u32) -> Result<u64, Trouble> {
+        if !self.is_there(reference) {
+            self.no_object(reference)?;
+        }
+        Ok(reference as u64 + offset as u64)
+    }
+
+    #[cold]
+    fn no_object(&self, reference: i64) -> Result<&Object, Trouble> {
+        if self.was_collected(reference) {
+            return stop(format!("the object at {reference}, which was collected, is still used"))?;
+        }
+        null()
     }
 
     /// The object's number: they count up as objects are made.
     pub fn number(&self, reference: i64) -> i64 {
-        self.owners.get(reference as usize / 8).copied().unwrap_or(0) as i64
+        self.owners.get(word_of(reference)) as i64
+    }
+
+    /// Where the object with this number is.
+    pub fn numbered(&self, number: i64) -> Option<u64> {
+        self.objects.get(usize::try_from(number).ok()?.checked_sub(1)?).map(|o| o.at)
     }
 
     /// Whether this access that the instruction asks for is two: a plain one of 8 bytes on a machine of 32 bits. Simple:
@@ -243,35 +383,38 @@ impl Jvm {
     /// The value that an address is in: its name, where it begins, and what it is; nothing for the object itself.
     fn part(&self, a: u64) -> Option<(String, u64, Option<Element>)> {
         let o = self.object(a as i64).ok()?;
-        let (c, from) = (&self.classes[o.class as usize], (a - o.at) as u32);
+        let (c, from) = (&self.classes[o.class as usize], a - o.at);
         let name = told(&c.name);
         let own = match &o.kind {
             Kind::Statics => format!("{name}'s initialization"),
             Kind::Mirror(k) => format!("{}.class", told(&self.classes[*k as usize].name)),
             Kind::Bytes(_) => format!("memory@{}", o.at + OUTSIDE as u64),
             // Whoever asks for a name at each step asks for few objects themselves: only they are looked for.
-            _ => match (from < self.header()).then(|| self.interned.iter().find(|t| *t.1 == o.at as i64)).flatten() {
+            _ => match (from < self.header() as u64)
+                .then(|| self.interned.iter().find(|t| *t.1 == o.at as i64))
+                .flatten()
+            {
                 Some((text, _)) => format!("{text:?}"),
                 None => format!("{name}@{}", o.at),
             },
         };
-        let element = |e: Element, first: u32| {
-            let i = from.checked_sub(first)? / e.size() as u32;
-            Some((format!("{own}[{i}]"), o.at + (first + i * e.size() as u32) as u64, Some(e)))
+        let element = |e: Element, first: u64| {
+            let i = from.checked_sub(first)? / e.size() as u64;
+            Some((format!("{own}[{i}]"), o.at + first + i * e.size() as u64, Some(e)))
         };
         let field = |all: &[Field], on: &str| {
-            let of = |f: &&Field| (f.at..f.at + Element::of(&f.descriptor).size() as u32).contains(&from);
+            let of = |f: &&Field| (f.at as u64..f.at as u64 + Element::of(&f.descriptor).size() as u64).contains(&from);
             let f = all.iter().find(of)?;
             Some((format!("{on}.{}", f.name), o.at + f.at as u64, Some(Element::of(&f.descriptor))))
         };
         let found = match &o.kind {
             Kind::Statics => field(&c.statics, &name),
             Kind::Raw => Some(("the next thread's id".into(), o.at + OUTSIDE as u64, Some(Element::Wide))),
-            Kind::Bytes(_) => element(Element::Byte, OUTSIDE),
+            Kind::Bytes(_) => element(Element::Byte, OUTSIDE as u64),
             // What is after the last element is padding.
             Kind::Array(n) => {
-                let first = self.first(c.each) as u32;
-                element(c.each, first).filter(|_| from < first + n * c.each.size() as u32)
+                let first = self.first(c.each);
+                element(c.each, first).filter(|_| from < first + *n as u64 * c.each.size() as u64)
             }
             _ => field(&c.fields, &format!("{name}@{}", o.at)),
         };
@@ -294,6 +437,14 @@ impl Jvm {
         let is_volatile = field.is_some_and(|f| f.flags & crate::jvm::link::VOLATILE != 0);
         let is_final = field.is_some_and(|f| f.flags & crate::jvm::link::FINAL != 0);
         Some(Typed { name, at, base: if is_static { 0 } else { o.at as i64 }, each, descriptor, is_volatile, is_final })
+    }
+
+    /// The value that memory has or gets there as these bits: of a reference the address. Another is as it was given.
+    pub fn value_of(&self, a: u64, bits: i64) -> i64 {
+        match self.part(a) {
+            Some((_, _, Some(e @ Element::Reference))) => e.loaded(bits),
+            _ => bits,
+        }
     }
 
     /// Whether what is at an address belongs to the JDK as far as can be told: a field of one of its classes, or an element of an array
@@ -350,24 +501,18 @@ impl Jvm {
     pub fn value(&self, a: u64, memory: &Memory) -> Option<(String, u64, u8, i64)> {
         let (name, at, e) = self.part(a)?;
         let Some(e) = e else { return Some((self.place(a)?, a, 1, memory.at(a, 1))) };
-        Some((name, at, e.size(), e.cut(memory.at(at, e.size()))))
+        Some((name, at, e.size(), e.loaded(memory.at(at, e.size()))))
     }
 
-    /// Of each class: how many objects were made, and their bytes in the heap. What was collected counts too.
     /// The bytes of its objects now, the most that it was, and the limit (0: none was set).
     pub fn heap_use(&self) -> (u64, u64, u64) {
         (self.used, self.most_used, self.heap)
     }
 
+    /// Of each class: how many objects were made, and their bytes in the heap. What was collected counts too.
     pub fn allocated(&self) -> BTreeMap<String, (u64, u64)> {
-        let mut all = vec![(0, 0); self.classes.len()];
-        let is = |o: &&Object| o.kind != Kind::Statics;
-        self.objects.iter().filter(is).for_each(|o| all[o.class as usize].0 += 1);
-        for o in self.owners.iter().filter_map(|o| self.objects.get(o.checked_sub(1)? as usize)).filter(is) {
-            all[o.class as usize].1 += 8;
-        }
-        let named = self.classes.iter().zip(all).filter(|(_, n)| n.0 > 0);
-        named.map(|(c, n)| (told(&c.name), n)).collect()
+        let named = self.classes.iter().zip(self.made_of.iter()).filter(|(_, n)| n.0 > 0);
+        named.map(|(c, n)| (told(&c.name), *n)).collect()
     }
 
     pub fn length(&self, array: i64) -> Result<i64, Trouble> {

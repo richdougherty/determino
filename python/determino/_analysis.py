@@ -44,7 +44,7 @@ class Analysis:
     @property
     def world(self) -> World:
         """A world at the point that the replay has reached, without a history. Its `races`, `potential_races`, `lost_updates`,
-        `stale_loads`, `leaked_files`, and `access_log` (with the same places) return what the replay has recorded."""
+        `stale_loads`, `leaked_files`, `lock_order_inversions`, `missed_notifications`, `unsynced_outputs`, and `access_log` (with the same places) return what the replay has recorded."""
         if self._world is None:
             from ._world import World
             self._world = World()

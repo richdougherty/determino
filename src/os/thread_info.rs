@@ -112,7 +112,14 @@ impl Process {
         let class = j.class_names.get(class).map(|c| &j.classes[*c as usize]);
         // Its own come after those of the classes above it, which may have the same names: Thread and VirtualThread have a `cont`.
         let Some(f) = class.and_then(|c| c.fields.iter().rfind(|f| f.name == name)) else { return 0 };
-        self.memory.at(object as u64 + f.at as u64, Element::of(&f.descriptor).size())
+        let e = Element::of(&f.descriptor);
+        let v = self.memory.at(object as u64 + f.at as u64, e.size());
+        // A number stays without its sign.
+        if e == Element::Reference {
+            e.loaded(v)
+        } else {
+            v
+        }
     }
 
     /// So many bytes of stack the maker of this Thread object asked for. 0: nothing.
@@ -357,7 +364,7 @@ impl Process {
             let Some(Body::Jvm(t)) = self.threads.get(*n as usize).map(|t| &t.body) else { continue };
             for name in ["parkBlocker", "holder", "target", "threadLocals", "inheritableThreadLocals"] {
                 if let Some(at) = self.word_at(j, t.object, THREAD, name) {
-                    own.push((*n, p.memory.at(at, 4)));
+                    own.push((*n, Element::Reference.loaded(p.memory.at(at, 4))));
                     p.memory.fill(at, &[0; 4]);
                 }
             }

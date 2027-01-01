@@ -43,6 +43,12 @@ pub struct StaleLoads {
     last: HashMap<((u32, u32), u64), Stored>,
 }
 
+impl StaleLoads {
+    pub(super) fn forgets(&mut self, went: impl Fn(&((u32, u32), u64)) -> bool) {
+        self.last.retain(|at, _| !went(at));
+    }
+}
+
 /// So many addresses are kept. With more, those that were stored to longest ago go. Simple: a load that misses such an old store isn't found.
 const MOST: usize = 1 << 21;
 
@@ -132,7 +138,7 @@ impl World {
         let key = (of, [b.origin.place, b.own], [last.origin.place, last.own]);
         let new = || {
             let name = process.place(b.at);
-            let text = |v: i64| shown(process, b.at, jvm.typed(b.at).map_or(v & low, |place| place.each.cut(v)));
+            let text = |v: i64| shown(process, b.at, jvm.typed(b.at).map_or(v & low, |place| place.each.loaded(v)));
             let access = |origin: Origin, own, kind, loaded, stored| LoggedAccess {
                 origin,
                 kind,

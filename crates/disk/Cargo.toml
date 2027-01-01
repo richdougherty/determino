@@ -1,6 +1,6 @@
 [package]
 name = "determino-disk"
-description = "The disk of determino's emulated machines, with the file systems of Linux, macOS and Windows"
+description = "Emulated file systems for determino: Linux, macOS, and Windows paths and permissions, and what survives a power failure"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

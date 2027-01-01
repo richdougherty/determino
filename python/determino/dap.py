@@ -22,6 +22,7 @@ from ._export import Made
 from ._points import typed
 from ._expressions import LITERAL, PLACE, Refused, Scope, follow
 from . import _reached
+from ._pages import LOOKS, sections
 from ._picture import picture
 from ._sources import Sources
 from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, full_name, leaves, name_of, position
@@ -896,6 +897,18 @@ class Adapter:
         if not 0 <= m < len(world.machines):
             raise Failed(f"there is no machine {m}")
         return {"texts": [world.machines[m].look(c) for c in asked["components"]]}
+
+    def on_world_page(self, asked: dict) -> dict:
+        """A page of the terminal's screen for one machine, such as HEAP: its headings with their lines, each with whether the last move
+        changed it. Without `page`, only the names of the pages."""
+        page = asked.get("page")
+        if page is None:
+            return {"pages": list(LOOKS)}
+        if page not in LOOKS:
+            raise Failed(f"there is no page {page!r}; the pages are {', '.join(LOOKS)}")
+        about = {"machine": asked.get("machine", 0), "components": [component for _, component in LOOKS[page]]}
+        now, before = self.on_world_look(about)["texts"], self.on_world_look({**about, "before": True})["texts"]
+        return {"pages": list(LOOKS), "sections": sections(page, now, before)}
 
     def world_asked(self, asked: dict) -> Optional[World]:
         """The world, or with `before` the world as it was before the last move: None if nothing has moved yet. A client

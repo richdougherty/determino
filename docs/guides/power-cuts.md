@@ -97,6 +97,28 @@ print(jvm.read_file("/data/settings"), after.machines[0].read_file("/data/settin
 b'colour=blue' b'colour=red'
 ```
 
+## Find output that comes too early
+
+A program that says `"saved"` before the file is safe says so too early. `unsynced_outputs` lists any socket or console output emitted by a thread while a power cut could still roll back that thread's preceding file change:
+
+```python
+world = determino.World()
+world.history = True
+jvm = world.java("classes", "SafeSettings", disk="ext4")
+jvm.write_file("/data/settings", b"colour=red")
+world.run(until=jvm.outputs("saved"), hold=["disk"])
+for early in world.unsynced_outputs():
+    print(early.output.name, "writes to", early.destination, "at", early.output.location)
+    print("not durable:", early.path, "after", early.write.op, "at", early.write.location)
+```
+
+```text
+main writes to console at SafeSettings.main:13
+not durable: /data/settings after rename at SafeSettings.main:12
+```
+
+Output is what the program sends over a socket or writes to the console. Whether it says anything about the file is for you to judge: a log message after a write to a cache is listed, too. Only what one thread does itself is compared, not what it leaves to another thread. This check requires `world.history = True` (for replay) and a machine with a file system such as `disk="ext4"`.
+
 ## Testing recovery after a power cut
 
 Given one of these states, `fail_power` restarts the machine with it. Run this on a copy (`world.copy()`) for each state to check whether the program exits with status 0:

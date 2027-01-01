@@ -37,6 +37,24 @@ public final class AnalysisOptions {
         return this;
     }
 
+    /** For {@link World#unsyncedOutputs}. */
+    public AnalysisOptions unsyncedOutputs() {
+        words.add("unsynced outputs");
+        return this;
+    }
+
+    /** For {@link World#missedNotifications}. */
+    public AnalysisOptions missedNotifications() {
+        words.add("missed notifications");
+        return this;
+    }
+
+    /** For {@link World#lockOrderInversions}. */
+    public AnalysisOptions lockOrderInversions() {
+        words.add("lock order inversions");
+        return this;
+    }
+
     /** For {@link World#accessLog} of the same places. */
     public AnalysisOptions accessLog(String... places) {
         for (String place : places) {
@@ -47,7 +65,7 @@ public final class AnalysisOptions {
 
     Object[] words() {
         if (words.isEmpty()) {
-            throw new IllegalArgumentException("name what to analyze: races, potentialRaces, staleLoads, leakedFiles or accessLog");
+            throw new IllegalArgumentException("name what to analyze: races, potentialRaces, staleLoads, leakedFiles, lockOrderInversions, missedNotifications, unsyncedOutputs or accessLog");
         }
         return words.toArray();
     }

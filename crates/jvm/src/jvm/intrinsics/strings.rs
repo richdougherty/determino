@@ -95,7 +95,7 @@ impl SameText {
             let n = slots[from + LOADS];
             let to = [FIRST, SECOND, ARRAY, OTHER].get(n as usize).copied().unwrap_or([FIRST, SECOND][n as usize % 2]);
             slots.promised(e);
-            slots.set(from + to, e.cut(answer.word()?));
+            slots.set(from + to, e.loaded(answer.word()?));
             slots.end();
             slots.set(from + LOADS, n + 1);
             slots.set(from + LOADED, 1);

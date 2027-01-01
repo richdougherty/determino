@@ -163,7 +163,7 @@ impl World {
     }
 
     /// What it is and its name. None: nothing that a program opens by itself, such as the console or a counter of a selector's.
-    fn open_shown(&self, m: u32, open: u32) -> Option<(&'static str, String)> {
+    pub(super) fn open_shown(&self, m: u32, open: u32) -> Option<(&'static str, String)> {
         let machine = self.machines.get(m as usize)?;
         let Open { thing, .. } = machine.open.get(&open)?;
         Some(match thing {

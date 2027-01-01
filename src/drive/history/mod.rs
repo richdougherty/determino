@@ -22,7 +22,10 @@ use crate::drive::profile::Profile;
 use crate::drive::run::Turns;
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
-use crate::drive::{Ended, LeakedFile, Link, LoggedAccess, Point, Run, StaleLoad, StepScope, Tells, Told};
+use crate::drive::{
+    Ended, LeakedFile, Link, LockInversion, LoggedAccess, MissedNotification, Point, Run, StaleLoad, StepScope, Tells,
+    Told, UnsyncedOutput,
+};
 use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
@@ -549,6 +552,36 @@ impl History {
             self.replay_with(World::log_open_files)?.open_files()
         };
         Ok(open.into_iter().filter(|f| all || !f.is_reachable && !f.is_jdks).collect())
+    }
+
+    /// Threads that wait for what was notified or signalled before, as [`World::missed_notifications`] has them, looked for since the
+    /// history began. With `all` also those that wait within something of the JDK, such as a queue.
+    pub fn missed_notifications(&mut self, all: bool) -> Result<Vec<MissedNotification>, Stop> {
+        let found = if !self.keeps && self.now.logs_signals() {
+            self.now.missed_notifications()
+        } else {
+            self.replay_with(World::log_signals)?.missed_notifications()
+        };
+        Ok(found.into_iter().filter(|n| all || n.is_direct).collect())
+    }
+
+    /// Output of threads whose last writes to files weren't durable by then, since the history began: [`World::unsynced_outputs`].
+    pub fn unsynced_outputs(&mut self) -> Result<Vec<UnsyncedOutput>, Stop> {
+        if !self.keeps && self.now.outside.unsynced.is_some() {
+            return Ok(self.now.unsynced_outputs().to_vec());
+        }
+        Ok(self.replay_with(World::log_unsynced_outputs)?.unsynced_outputs().to_vec())
+    }
+
+    /// Locks that threads took in opposite orders since the history began, as [`World::lock_inversions`] has them. With `all` also those
+    /// where a further lock keeps the threads from waiting for one another.
+    pub fn lock_inversions(&mut self, all: bool) -> Result<Vec<LockInversion>, Stop> {
+        let found = if !self.keeps && self.now.outside.races.as_ref().is_some_and(|r| r.locks.is_some()) {
+            self.now.lock_inversions()
+        } else {
+            self.replay_with(World::log_lock_order)?.lock_inversions()
+        };
+        Ok(found.into_iter().filter(|i| all || i.guard.is_none()).collect())
     }
 
     /// What orders two accesses, each by its thread and the number of its step, in the history done again. None: nothing does.

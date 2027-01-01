@@ -260,6 +260,9 @@ impl World {
         for (who, on) in self.leaked_threads() {
             out += &format!("  {} is leaked: {on} is unreachable from any live thread\n", name(who));
         }
+        for n in self.missed_notifications().iter().filter(|n| n.is_direct) {
+            out += &format!("  {}\n", n.told());
+        }
         let sockets = self.socket_states();
         for s in &sockets {
             let from = s.remote.map_or(String::new(), |r| format!(" (from {r})"));
