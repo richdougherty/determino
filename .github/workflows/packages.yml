@@ -93,6 +93,10 @@ jobs:
       - run: python3 scripts/licences.py js/licences
       # An npm package, which nothing publishes: `"private": true` in it has npm refuse to.
       - run: npm install -g typescript@6.0.2 && sh js/pack.sh js/licences && mkdir out && cp js/target/*.tar.gz out/
+      - name: The compiler of Java expressions
+        run: |
+          curl -sSfL --retry 8 --retry-all-errors -o ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+          echo "DETERMINO_ECJ=$(pwd -W 2>/dev/null || pwd)/ecj.jar" >> "$GITHUB_ENV"
       - run: node --test js/test/test.mjs js/test/package.test.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -170,6 +174,10 @@ jobs:
       - name: Python
         working-directory: packages
         run: echo go | python -m determino ../tests/guests/classes Hello | tee said && grep -q 'Hello' said
+      - name: The compiler of Java expressions
+        run: |
+          curl -sSfL --retry 8 --retry-all-errors -o ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+          echo "DETERMINO_ECJ=$(pwd -W 2>/dev/null || pwd)/ecj.jar" >> "$GITHUB_ENV"
       - run: sh java/test.sh packages/determino.jar
       - uses: actions/download-artifact@v5
         with:
