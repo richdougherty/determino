@@ -2380,7 +2380,7 @@ fn is_counted(pieces: &[Piece], tree: &Tree, code: &[Ins], first: usize, all: &B
             .map(|i| (i.0, i.2 as i64))
             .collect::<Vec<_>>()
     };
-    let mut ways_back = all.iter().filter(|p| pieces[**p].next.iter().any(|n| n.1 == first));
+    let ways_back = || all.iter().filter(|p| pieces[**p].next.iter().any(|n| n.1 == first));
     all.iter().find_map(|p| {
         let piece = &pieces[*p];
         let fixed = |i: Ins| match i {
@@ -2416,7 +2416,7 @@ fn is_counted(pieces: &[Piece], tree: &Tree, code: &[Ins], first: usize, all: &B
             _ => return None,
         };
         let is_right = by > 0 && matches!(how, If::Lt | If::Le) || by < 0 && matches!(how, If::Gt | If::Ge);
-        let each = tree.turns[within] == tree.turns[first] && ways_back.all(|b| tree.is_above(within, *b));
+        let each = tree.turns[within] == tree.turns[first] && ways_back().all(|b| tree.is_above(within, *b));
         let ahead = *p == first && within != first;
         (!sets(local) && is_right && each).then_some(Counted { local, by, how, on, ahead })
     })

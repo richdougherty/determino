@@ -1,5 +1,18 @@
 # Changes
 
+## 0.128.0, 1 January 2027
+
+- **Compiled code:** As in HotSpot 21 and 25, C1 now inlines an interface call only when a single class implements the interface, counting abstract classes and classes that are only loaded. Previously, it also inlined when all implementing classes had the same method, so a field loaded before the call was not reloaded after it.
+- **Loops in compiled code:** A loop whose counter is not stepped on every iteration always has a safepoint poll. With a second test of the counter, C2's model could omit the poll, leaving a garbage collection waiting forever for that thread.
+- **Method handles:** Calling `findConstructor` on an abstract class returns a handle that throws `InstantiationException` when invoked. Calling it on an interface throws `NoSuchMethodException`. Previously, both threw `IllegalAccessException`.
+- **Records:** `RecordComponent.getAccessor` always returns the accessor. Previously, with a seed, it could return a bridge method with the same name.
+- **Lambdas:** A lambda that captures a variable whose class the code cannot access, such as a `var` of another package's package-private class, now fails with `IllegalAccessError`.
+- **Reflection on JDK 17:** Caller-sensitive methods such as `Class.forName` and `MethodHandles.lookup` now see the class that called `Method.invoke`. Previously, they saw a class in the JDK's reflection code, so `Class.forName` did not find the program's classes.
+- **Interrupts on Semeru:** `System.gc()` and `System.runFinalization()` no longer clear the thread's interrupt status.
+- **Native memory:** Blocks of 4 GB or more now keep their full size. Freeing a zero-byte block, such as one returned by `malloc(0)`, is no longer reported as a double free.
+- **Socket options:** On macOS and Windows, `IP_DONTFRAGMENT` no longer changes the time-to-live of multicast datagrams. On Linux, a TCP socket keeps only the upper six bits of `IP_TOS`.
+- **File lists:** Each entry in `machine.list_files` (`listFiles`) now includes the owning `user` and `group`. An owner change that has not been synced no longer counts as durable.
+
 ## 0.127.0, 1 January 2027
 
 - **Step limit:** `run` and similar calls now stop after 1 billion steps by default (about half a minute), up from 100 million. A JUnit run of three small tests takes 116 million steps.

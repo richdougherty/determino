@@ -381,20 +381,22 @@ public final class Machine extends AbstractProcess {
     public List<FileState> listFiles(String directory) {
         List<String> found = world.ask("list files", number, directory);
         List<FileState> all = new ArrayList<>();
-        for (int i = 0; i < found.size(); i += 11) {
-            String kept = found.get(i + 8);
+        for (int i = 0; i < found.size(); i += 13) {
+            String kept = found.get(i + 10);
             all.add(new FileState(
                     found.get(i),
                     Long.parseLong(found.get(i + 1)),
                     found.get(i + 2),
                     Integer.parseInt(found.get(i + 3)),
                     Integer.parseInt(found.get(i + 4)),
-                    Long.parseLong(found.get(i + 5)),
+                    Integer.parseInt(found.get(i + 5)),
                     Integer.parseInt(found.get(i + 6)),
-                    Boolean.parseBoolean(found.get(i + 7)),
-                    kept.isEmpty() ? OptionalLong.empty() : OptionalLong.of(Long.parseLong(kept)),
+                    Long.parseLong(found.get(i + 7)),
+                    Integer.parseInt(found.get(i + 8)),
                     Boolean.parseBoolean(found.get(i + 9)),
-                    found.get(i + 10)));
+                    kept.isEmpty() ? OptionalLong.empty() : OptionalLong.of(Long.parseLong(kept)),
+                    Boolean.parseBoolean(found.get(i + 11)),
+                    found.get(i + 12)));
         }
         return List.copyOf(all);
     }

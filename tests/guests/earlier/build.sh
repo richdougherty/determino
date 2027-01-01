@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 java=${JDK17:-/usr/lib/jvm/java-17-openjdk-amd64}
-guests="Cleared Digests Formats Framed Handles Hello Kept Lambdas Loaders Locks Owners Paths Reflects Remainders States Streams Vars Zips"
+guests="CalledByReflection Cleared Digests Formats Framed Handles Hello Kept Lambdas Loaders Locks Owners Paths Reflects Remainders States Streams Vars Zips"
 rm -rf classes told shapes
 for g in $guests Limits; do "$java/bin/javac" -nowarn -encoding UTF-8 -g:lines -sourcepath .. -d classes "../$g.java"; done
 # It isn't there when Framed looks for it.

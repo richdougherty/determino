@@ -611,7 +611,7 @@ impl Jvm {
                     let gets = |m: &Member| m.name == p.name && m.descriptor == format!("(){}", p.descriptor);
                     let accessor = match f.methods.iter().any(gets) {
                         true => {
-                            let which = (p.name.clone(), "()".into());
+                            let which = (p.name.clone(), format!("(){}", p.descriptor));
                             vec![Call(self.methods_named(c, &which)), Const(0), GetElement(Element::Reference)]
                         }
                         false => vec![Const(0)],

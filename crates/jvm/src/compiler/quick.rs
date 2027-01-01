@@ -16,7 +16,7 @@ use crate::compiler::joins::{self, joins, Line, Settled};
 use crate::compiler::Compiled;
 use crate::guest::{stop, Stop};
 use crate::jvm::compiled::{live, next, From, Ready, ReadyFrame, Uncompiled, WhyNot};
-use crate::jvm::link::{ABSTRACT, NATIVE, STATIC, SYNCHRONIZED};
+use crate::jvm::link::{ABSTRACT, IS_INTERFACE, NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::{Check, Do, Element, Handler, Ins, Jvm, Method, Narrow, Thread, Ty};
 use crate::memory::Order;
 use crate::quirks::Quirk;
@@ -295,10 +295,12 @@ impl Taken {
     fn takes_in(&mut self, jvm: &mut Jvm, ins: Ins, own: u32, callers: &mut Vec<u32>) -> Result<bool, Stop> {
         let (m, selector) = match ins {
             Ins::Call(m) | Ins::CallDirect(m) => (m, None),
-            Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) if callers.len() == 1 => match only_one(jvm, s, m) {
-                Some(m) => (m, Some(s)),
-                None => return Ok(false),
-            },
+            Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) if callers.len() == 1 => {
+                match only_one_of(jvm, ins, s, m) {
+                    Some(m) => (m, Some(s)),
+                    None => return Ok(false),
+                }
+            }
             _ => return Ok(false),
         };
         let of = &jvm.methods[m as usize];
@@ -478,7 +480,7 @@ impl Taken {
     ) -> Result<bool, Stop> {
         let m = match ins {
             Ins::Call(m) | Ins::CallDirect(m) => m,
-            Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => match only_one(jvm, s, m) {
+            Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => match only_one_of(jvm, ins, s, m) {
                 Some(m) => m,
                 None => return Ok(false),
             },
@@ -754,6 +756,21 @@ fn behind(jvm: &Jvm, code: &[Ins], depths: &[Option<usize>], at: u32) -> Vec<u32
 
 pub(super) fn can_throw(ins: Ins) -> bool {
     needs(ins).is_some() || !is_simple(ins)
+}
+
+/// The one method that a call comes to. By an interface C1 only looks for it if one class implements that, counting those
+/// that are abstract or only loaded, and not what is below one of them.
+fn only_one_of(jvm: &Jvm, ins: Ins, selector: u32, m: u32) -> Option<u32> {
+    if let Ins::CallInterface(.., of) = ins {
+        let implements = |c: &u32| {
+            let class = &jvm.classes[*c as usize];
+            class.flags & IS_INTERFACE == 0 && jvm.is_a(*c, of) && !class.above.is_some_and(|above| jvm.is_a(above, of))
+        };
+        if (0..jvm.classes.len() as u32).filter(implements).count() != 1 {
+            return None;
+        }
+    }
+    only_one(jvm, selector, m)
 }
 
 /// Whether all that the instruction can do besides its work is to throw what [`needs`] knows of.

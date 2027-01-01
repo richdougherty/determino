@@ -241,4 +241,23 @@ public class Joined {
         int b() { int i = x, j = y; kept = () -> second = 1; return 10 * j + x + 100 * i; }
         public static void main(String[] args) throws Exception { new CapturesNothing().run(new CapturesNothing()); }
     }
+
+    interface Kind { default int kind() { return 0; } }
+    interface KindOfTwo { default int kind() { return 0; } }
+    static final class OfOne implements Kind { }
+    static final class First implements KindOfTwo { }
+    static final class Second implements KindOfTwo { }
+
+    /** With a call by an interface that one class implements, and by one that two do. */
+    static final class ByOnly extends Stores {
+        static final Kind of = new OfOne();
+        int b() { int i = x, j = y; j += of.kind(); return 10 * j + x + 100 * i; }
+        public static void main(String[] args) throws Exception { new ByOnly().run(new ByOnly()); }
+    }
+
+    static final class ByOneOfTwo extends Stores {
+        static final KindOfTwo of = new First(), other = new Second();
+        int b() { int i = x, j = y; j += of.kind(); return 10 * j + x + 100 * i; }
+        public static void main(String[] args) throws Exception { new ByOneOfTwo().run(new ByOneOfTwo()); }
+    }
 }

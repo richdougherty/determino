@@ -1,0 +1,6 @@
+()Abstract invoked: java.lang.InstantiationException: LooksAhead$Abstract
+Interface looked up: java.lang.NoSuchMethodException: no such constructor: LooksAhead$Interface.<init>()void/newInvokeSpecial
+int[] looked up: java.lang.NoSuchMethodException: no constructor for array class: [I
+()Number invoked: java.lang.InstantiationException: java.lang.Number
+public java.lang.String LooksAhead$Both.name()
+public int LooksAhead$Both.size()

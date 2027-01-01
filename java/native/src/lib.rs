@@ -1235,12 +1235,12 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("list files", [m, under]) => {
             let words = |f: determino::drive::FileState| {
                 let shown = f.to_string();
-                let numbers =
-                    [f.inode.to_string(), f.kind.into(), f.mode.to_string(), f.links.to_string(), f.size.to_string()];
+                let owner = [f.owner.user.to_string(), f.owner.group.to_string()];
+                let numbers = [f.inode.to_string(), f.kind.into(), f.mode.to_string(), f.links.to_string()];
                 let kept = f.durable_size.map_or(String::new(), |n| n.to_string());
                 let rest =
                     [f.dirty_pages.len().to_string(), f.is_durable.to_string(), kept, f.is_unlinked.to_string(), shown];
-                [f.path].into_iter().chain(numbers).chain(rest)
+                [f.path].into_iter().chain(numbers).chain(owner).chain([f.size.to_string()]).chain(rest)
             };
             w.list_files(of_machine(w, m)?, under).unwrap_or_default().into_iter().flat_map(words).collect()
         }

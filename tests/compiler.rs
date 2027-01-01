@@ -186,7 +186,7 @@ fn a_lock_that_was_left_out_is_taken_on_the_way_out() {
 #[test]
 fn a_loop_to_an_arrays_end_is_a_counted_one() {
     let (w, _) = second_round("plain");
-    for (name, count) in [("sums", 2), ("ends", 1), ("behind", 0), ("follows", 0)] {
+    for (name, count) in [("sums", 2), ("ends", 1), ("behind", 0), ("follows", 0), ("sometimes", 0)] {
         let mut w = w.clone();
         compile(&mut w, &full(name), 0, 0);
         let (_, c) = w.jvm(0, 0).unwrap().compiled_of(method(&w, &full(name))).next().unwrap();
@@ -1175,12 +1175,13 @@ fn c1_makes_one_of_two_loads_unless_something_stands_between() {
         "ByTry",
         "AfterTryLater",
         "CapturesNothing",
+        "ByOnly",
     ] {
         let (by_interpreter, by_c1) = given(name);
         assert!(by_interpreter.contains("0,1") && by_interpreter.contains("0,11"), "{name}: {by_interpreter:?}");
         assert_eq!(by_c1.iter().collect::<Vec<_>>(), ["0,0", "0,10", "0,101", "0,111"], "{name}");
     }
-    for name in ["Volatile", "Same", "Locks", "Calls", "Handler", "AfterTry", "Captures"] {
+    for name in ["Volatile", "Same", "Locks", "Calls", "Handler", "AfterTry", "Captures", "ByOneOfTwo"] {
         let (by_interpreter, by_c1) = given(name);
         assert_eq!(by_c1, by_interpreter, "{name}");
     }

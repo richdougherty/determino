@@ -1269,6 +1269,8 @@ impl World {
                 ("type", f.kind.into()),
                 ("mode", f.mode.into()),
                 ("links", f.links.into()),
+                ("user", f.owner.user.into()),
+                ("group", f.owner.group.into()),
                 ("size", (f.size as f64).into()),
                 ("modified", (f.modified as f64 / 1e6).into()),
                 ("dirtyPages", list(pages)),

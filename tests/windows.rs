@@ -355,6 +355,11 @@ fn on_windows_groups_are_as_on_linux_but_no_socket_is_at_a_groups_address() {
     gives("Rally", &[], &[("address: nothing nothing n", refused)]);
 }
 
+#[test]
+fn on_windows_datagrams_that_mustnt_be_cut_go_as_far_as_others() {
+    gives("Uncut", &[], &[]);
+}
+
 /// Each is a file of its own that goes along with the other. `a:b` was seen on a real one; the rest is as Microsoft's pages say.
 #[test]
 fn what_is_kept_beside_a_file_is_a_stream_of_it() {

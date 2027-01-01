@@ -264,7 +264,7 @@ impl Jvm {
     /// The same for what isn't in the heap: no collection goes before it.
     pub(super) fn addresses_outside(&self, size: u64) -> Result<(), Trouble> {
         let is_there = self.addresses.has(size.div_ceil(8) as usize + 2);
-        if !is_there && 8 * self.owners.len() as u64 + size + 64 > self.end_of_addresses() {
+        if !is_there && size.saturating_add(8 * self.owners.len() as u64 + 64) > self.end_of_addresses() {
             return stop(self.no_addresses(size))?;
         }
         Ok(())

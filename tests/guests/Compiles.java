@@ -130,6 +130,22 @@ public class Compiles {
         return i;
     }
 
+    /** The step is on one way only, so neither test of it counts the turns. */
+    static int sometimes(Box p, int x) {
+        int n = 0;
+        for (int i = 0; i < x; ) {
+            if (p.a > n) {
+                i++;
+                continue;
+            }
+            if (i >= 5) {
+                break;
+            }
+            n++;
+        }
+        return n;
+    }
+
     static int nested(Box p, int x) {
         int sum = 0;
         for (int i = 0; i < x; i++) {

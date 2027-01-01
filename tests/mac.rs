@@ -323,6 +323,11 @@ fn on_a_mac_groups_are_as_on_linux() {
 }
 
 #[test]
+fn on_a_mac_datagrams_that_mustnt_be_cut_go_as_far_as_others() {
+    gives("Uncut", &[]);
+}
+
+#[test]
 fn a_jvm_looks_for_libraries_where_one_on_a_mac_does() {
     for mut w in macs("Launched", Memory::plain(), &[]) {
         w.run_cooperative(u64::MAX).unwrap();

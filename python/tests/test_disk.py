@@ -1,7 +1,7 @@
 """Files, full disks, and power cuts."""
 import unittest
 
-from support import said, temporary_directory, world
+from support import CLASSES, is_for_windows, said, temporary_directory, world
 
 import determino
 
@@ -90,6 +90,27 @@ class Disk(unittest.TestCase):
         journal = next(f for f in jvm.list_files(temporary_directory()) if f.path == temporary_directory() + "/journal")
         self.assertEqual((journal.dirty_pages, journal.is_durable, journal.durable_size), ({}, True, 8))
         self.assertEqual([f.path for f in jvm.list_files(temporary_directory() + "/journal")], [temporary_directory() + "/journal"])
+
+    @unittest.skipIf(is_for_windows(), "its files have no numbers of users")
+    def test_a_file_s_new_owner_is_listed_and_lost_in_a_power_failure_until_it_is_synced(self):
+        w = determino.World()
+        jvm = w.java(CLASSES, "GivesAway", arguments=["/data/a"], user=0, disk="ext4")
+        jvm.write_file("/data/a", b"text")
+
+        def owner():
+            a, = jvm.list_files("/data/a")
+            return a.user, a.group, a.is_durable
+
+        self.assertEqual(owner(), (0, 0, True))
+        w.run(until=determino.text("sync fd"))
+        self.assertEqual(owner(), (7, 8, False))
+        self.assertIn("contents, mode, or owner not durable (4 bytes on disk)", str(jvm.list_files("/data/a")[0]))
+        after = w.copy()
+        after.machines[0].fail_power()
+        lost, = after.machines[0].list_files("/data/a")
+        self.assertEqual((lost.user, lost.group), (0, 0))
+        w.run()
+        self.assertEqual(owner(), (7, 8, True))
 
     def test_one_system_call_takes_as_long_as_a_script_says(self):
         w, jvm = world("Journal")

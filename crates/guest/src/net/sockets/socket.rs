@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 /// Options, by Linux's numbers: the level over the name.
 pub mod options {
+    /// The kind of service that datagrams ask for.
+    pub const SERVICE: u32 = 1;
     pub const REUSE: u32 = 1 << 16 | 2;
     pub const ERROR: u32 = 1 << 16 | 4;
     pub const SENDS: u32 = 1 << 16 | 7;

@@ -87,7 +87,9 @@ pub(super) const RULES: Rules = Rules {
     keeps_datagram,
 
     option: |_, _| None,
-    sets: |_, option, value| {
+    sets: |s, option, value| {
+        // The two lowest bits are TCP's own.
+        let value = if option == options::SERVICE && s.kind == Kind::Stream { value & !3 } else { value };
         Some(match option {
             options::RECEIVES => value.clamp(1_152, MOST),
             options::SENDS => value.clamp(2_304, MOST),
