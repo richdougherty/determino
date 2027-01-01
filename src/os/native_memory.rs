@@ -170,7 +170,8 @@ impl Process {
         self.jvm().map_or(vec![], |j| j.native.errors.iter().map(|e| self.error_shown(e)).collect())
     }
 
-    /// Keeps the error, or counts it if one like it is there. The run stops there if it is to, or if it has to.
+    /// Keeps the error, or counts it if one like it is there. The run stops there if it is to, or if it has to: then the thread
+    /// stands before it still, and whoever tries again comes to no other error.
     fn has_native_error(&mut self, t: u32, fault: Fault, of: Use, must_stop: bool) -> Result<(), Stop> {
         let Some((jvm, thread)) = self.jvm_thread(t) else { return Ok(()) };
         let (at, by) = (of.0 & !SUSPECT, Site::of(thread, t, false));
@@ -180,7 +181,7 @@ impl Process {
         let shown = self.error_shown(&error).to_string();
         let Some((jvm, _)) = self.runs_mut(t) else { return Ok(()) };
         match jvm.native.errors.iter_mut().find(|e| e.is_like(&error)) {
-            Some(e) => e.count += 1,
+            Some(e) => e.count += goes_on as u64,
             None => jvm.native.errors.push(error),
         }
         if goes_on {

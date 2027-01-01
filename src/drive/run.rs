@@ -19,6 +19,9 @@ use crate::world::{Step, World};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+/// Asked now and then whether the run is to end, as when somebody presses a key for that.
+pub type Asks = Box<dyn FnMut() -> bool + Send>;
+
 /// Whoever is told where a run comes past: the world as it is there, which thread, which point, and after how many steps.
 pub type Tells<'t> = &'t mut (dyn FnMut(&World, Who, usize, u64) + Send);
 
@@ -109,6 +112,8 @@ pub struct Run {
     pub calls: bool,
     /// Of these the one of this number fails, from 1.
     pub fails: Option<(u64, SyscallFault)>,
+    /// The threads that its points were for, of a run that is done again without them: it goes on for a cleaner among them, as it did.
+    pub asked: Vec<Who>,
 }
 
 impl Default for Run {
@@ -130,6 +135,7 @@ impl Default for Run {
             ends_blocked: false,
             calls: false,
             fails: None,
+            asked: vec![],
         }
     }
 }
@@ -153,7 +159,7 @@ impl World {
     /// The thread alone until it has jumped back in the method that it is in, to where a loop begins: that method's number
     /// and the instruction's, for a compile. None: it can't go on, or left the method.
     pub fn run_until_loop(&mut self, who: Who) -> Result<Option<(u32, u32)>, Stop> {
-        let at = |w: &World| match &w.process(who).threads.get(who.2 as usize)?.body {
+        let at = |w: &World| match &w.process_of((who.0, who.1))?.threads.get(who.2 as usize)?.body {
             Body::Jvm(t) => t.frames.last().map(|f| (t.frames.len(), f.method, f.at)),
             _ => None,
         };
@@ -417,16 +423,31 @@ pub(super) fn is_one_of<'p>(name: &str, patterns: impl IntoIterator<Item = &'p S
 
 /// Whether a name is as a shell's pattern says.
 fn is_named(name: &[char], pattern: &[char]) -> bool {
-    let Some((first, rest)) = pattern.split_first() else { return name.is_empty() };
-    if *first == '*' {
-        return (0..=name.len()).any(|n| is_named(&name[n..], rest));
+    let (mut n, mut p) = (0, 0);
+    // Behind the last star, and how much of the name it has taken. Only that one has to be tried with more.
+    let mut star = None;
+    loop {
+        let rest = &pattern[p..];
+        // One of none is no pattern: the bracket stands for itself.
+        let end = rest.iter().skip(2).position(|c| *c == ']').filter(|_| rest[0] == '[');
+        let fits = match (name.get(n), rest.first()) {
+            (None, None) => return true,
+            (_, Some('*')) => {
+                p += 1;
+                star = Some((p, n));
+                continue;
+            }
+            (Some(c), Some(first)) => end.map_or(*first == '?' || first == c, |e| is_among(*c, &rest[1..e + 2])),
+            _ => false,
+        };
+        if fits {
+            (n, p) = (n + 1, p + end.map_or(1, |e| e + 3));
+            continue;
+        }
+        let Some((behind, taken)) = star.filter(|s| s.1 < name.len()) else { return false };
+        (n, p) = (taken + 1, behind);
+        star = Some((behind, taken + 1));
     }
-    let Some((c, after)) = name.split_first() else { return false };
-    // One of none is no pattern: the bracket stands for itself.
-    if let (true, Some(end)) = (*first == '[', rest.iter().skip(1).position(|c| *c == ']')) {
-        return is_among(*c, &rest[..=end]) && is_named(after, &rest[end + 2..]);
-    }
-    (*first == '?' || first == c) && is_named(after, rest)
 }
 
 /// What stands between brackets: letters, and `a-c` for all from one to another; after `!` all but these.
@@ -880,7 +901,8 @@ impl<'t, 'p> Runner<'t, 'p> {
 
     /// Whether the run was given a cleaner's thread by name.
     fn is_for_cleaners(&self, world: &World) -> bool {
-        let mut named = self.run.only.iter().chain(self.run.points.iter().flat_map(|p| &p.0));
+        let points = self.run.points.iter().flat_map(|p| &p.0);
+        let mut named = self.run.only.iter().chain(&self.run.asked).chain(points);
         named.any(|who| world.is_idle_cleaner(*who))
     }
 
@@ -1004,6 +1026,15 @@ mod tests {
             );
         }
         assert!(all > 3000, "{all}");
+    }
+
+    /// Tried in every way, this would take longer than anybody waits.
+    #[test]
+    fn a_pattern_of_many_stars_takes_no_longer() {
+        let (name, pattern): (Vec<char>, Vec<char>) =
+            ("a".repeat(200).chars().collect(), "*a".repeat(60).chars().collect());
+        assert!(super::is_named(&name, &pattern));
+        assert!(!super::is_named(&name, &[pattern, vec!['b']].concat()));
     }
 
     #[test]

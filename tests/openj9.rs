@@ -313,12 +313,13 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
 
 /// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of
 /// its folders, its disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: digests by OpenSSL,
-/// constraints of a loader that is gone. And one that needs arguments.
-const NOT_COMPARED: [&str; 17] = [
+/// constraints of a loader that is gone. And those that need arguments or options.
+const NOT_COMPARED: [&str; 18] = [
     "Agrees",
     "Curves",
     "Digests",
     "Edges",
+    "Generic",
     "Handles",
     "Heaps",
     "KeptApart",
@@ -405,6 +406,20 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// It takes HotSpot's option for that, and does nothing about it.
+#[test]
+fn a_semeru_verifies_whatever_hotspots_option_says() {
+    for version in [21, 25] {
+        let Ok(home) = std::env::var(format!("SEMERU{version}")) else {
+            eprintln!("not run: no SEMERU{version}");
+            continue;
+        };
+        let mut m = new_on(Image::of(Path::new(&home)).unwrap(), "tests/guests/classes", "MadeFiles", &[]);
+        m.add_option("-XX:-BytecodeVerificationRemote").unwrap();
+        assert_eq!(printed(m), include_str!("guests/openj9/semeru/MadeFiles.expected"), "{version}");
+    }
+}
+
 /// With a heap that can be full, too: then the thread for references and finalizers is there from the start. Not run without
 /// a Semeru.
 #[test]
@@ -460,14 +475,15 @@ fn what_was_null_is_said_in_openj9s_words() {
     }
 }
 
-/// The guests of `worlds/earlier.rs`. Four print what HotSpot doesn't. Not run without a Semeru 17.
+/// The guests of `worlds/earlier.rs`. Some print what HotSpot doesn't. Not run without a Semeru 17.
 #[test]
 fn programs_print_on_a_semeru_17_what_they_print_on_a_real_one() {
     let Ok(home) = std::env::var("SEMERU17") else { return eprintln!("not run: no SEMERU17") };
     let jdk = Image::of(Path::new(&home)).unwrap();
     let guests = Path::new("tests/guests/earlier");
     let same = ["Formats", "Hello", "Kept", "Lambdas", "Locks", "Paths", "States", "StrictSums", "Zips"];
-    let own = ["Naps", "Owners", "Reflects", "Stops", "Vars"].map(|main| (main, guests.join("on-openj9")));
+    let own = ["FusedNans", "InvokedBoxes", "Naps", "Owners", "Reflects", "Stops", "Vars"]
+        .map(|main| (main, guests.join("on-openj9")));
     for (main, at) in same.map(|main| (main, guests.to_path_buf())).into_iter().chain(own) {
         let mut w = World::default();
         w.add(started(new_on(jdk.clone(), "tests/guests/earlier/classes", main, &[])).unwrap());
@@ -755,4 +771,27 @@ fn openj9_makes_a_loop_of_a_method_that_calls_itself_last() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// It knows `IOT`, and not the other names that only HotSpot has; the output is a real one's.
+#[test]
+fn openj9_has_names_of_its_own_for_signals() {
+    let mut w = World::default();
+    w.add(started(new("tests/guests/classes", "Signals", &[])).unwrap());
+    w.run_cooperative(u64::MAX).unwrap();
+    let said = "SIGALRM 14 in SIGALRM handler true system 10
+Signal already used by VM or OS: SIGKILL
+Signal already used by VM or OS: SIGSEGV
+Unknown signal: NONE
+Unknown signal: PWR
+Unknown signal: STKFLT
+Unknown signal: INFO
+Unknown signal: EMT
+IOT 6
+Unknown signal: CLD
+assertions: false
+hook
+";
+    assert_eq!(w.console(0), said);
+    assert_eq!(w.machines[0].processes[0].ended, Some(143));
 }

@@ -14,7 +14,6 @@ use crate::net::Network;
 use crate::os::clock::Clock;
 use crate::os::Machine;
 use crate::outside::Outside;
-use crate::step::Carried;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::File;
@@ -133,16 +132,7 @@ impl World {
     }
 
     fn does(&mut self, s: Step) -> Result<bool, Stop> {
-        let seen = if self.outside.ledgers.is_some() { self.sees(s) } else { None };
-        let looks = if self.outside.races.is_some() { self.looks(s) } else { None };
-        let who = match s {
-            Step::Thread(m, p, t) | Step::Older(m, p, t, _) | Step::Later(m, p, t) if self.counts_calls() => {
-                Some((m, p, t))
-            }
-            _ => None,
-        };
-        let used_again = self.addresses_used_again();
-        self.outside.carried = Carried::Nothing;
+        let before = self.before_step(s);
         let done = self.try_step(s);
         if let Ok(false) = done {
             return done;
@@ -151,18 +141,7 @@ impl World {
         self.outside.steps += matches!(done, Ok(true)) as u64;
         // Whatever of a mapped file it stored is in the file with the same step.
         self.machines.iter_mut().for_each(|m| m.write_mapped_stores());
-        if let (Some(seen), Ok(true)) = (seen, &done) {
-            self.notes(seen, self.outside.carried);
-        }
-        if let (Some(looks), Ok(true)) = (looks, &done) {
-            self.notes_race(looks, self.outside.carried);
-        }
-        if let (Some(who), Ok(true)) = (who, &done) {
-            self.notes_calls(who);
-        }
-        if self.addresses_used_again() != used_again {
-            self.forgets_what_went();
-        }
+        self.after_step(before, matches!(done, Ok(true)));
         done
     }
 
@@ -188,6 +167,9 @@ impl World {
         for p in self.network.travelling.iter_mut().filter(|p| p.from == m) {
             p.due = p.due.map(|at| if at == i64::MIN { at } else { at.saturating_sub(before).saturating_add(after) });
         }
+        for (_, b) in self.network.bandwidth.iter_mut().filter(|(link, _)| link.0 == m) {
+            b.busy = b.busy.saturating_sub(before).saturating_add(after);
+        }
         self.forgets_threads_of(m);
         true
     }
@@ -205,41 +187,9 @@ impl World {
     fn answers(&mut self, (m, p, t): Who, r: Request, way: usize) -> Result<(), Stop> {
         // The guest knows nothing of this one.
         let wakes = r == Request::Wakes;
-        let logged = self.logs((m, p, t), &r);
-        let before = self.before_an_access((m, p, t), &r);
-        if self.outside.files.is_some() {
-            self.before_an_end((m, p, t), &r);
-        }
-        let notice = self.may_notify(&r).then(|| r.clone());
-        let sees = if self.outside.unsynced.is_some() { self.sees_output((m, p, t), &r) } else { None };
+        let noted = self.before_request((m, p, t), &r);
         let answer = self.answer_to((m, p, t), r, way)?;
-        self.outside.carried = match &answer {
-            Answer::Asleep => Carried::Nothing,
-            Answer::Swapped(s) if !s.stored => Carried::NoStore,
-            _ => Carried::Out,
-        };
-        if let Some(sees) = sees {
-            self.notes_output((m, p, t), sees, &answer);
-        }
-        if let Some(r) = notice {
-            self.notes_notice((m, p, t), &r, &answer);
-        }
-        if self.outside.files.is_some() {
-            self.notes_open_files((m, p, t));
-        }
-        if let Some(l) = logged {
-            self.notes_access(l, Some(&answer));
-        }
-        if let Some(b) = before {
-            self.after_an_access(b, Some(&answer));
-        }
-        if let Some(ledgers) = &mut self.outside.ledgers {
-            ledgers.answered = match &answer {
-                Answer::Word(n) => Some(Ok(*n)),
-                Answer::Error(e) => Some(Err(e.clone())),
-                _ => None,
-            };
-        }
+        self.after_request(noted, &answer);
         let machine = &mut self.machines[m as usize];
         if !wakes && !matches!(answer, Answer::Asleep) {
             machine.processes[p as usize].complete_request(t, answer)?;
@@ -284,17 +234,10 @@ impl World {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
                 let r = machine.next_request(p, t)?.filter(|r| machine.can_put_off(p, t, r));
                 let Some(r) = r else { return Ok(false) };
-                let logged = self.logs((m, p, t), &r);
-                let before = self.before_an_access((m, p, t), &r);
+                let noted = self.before_request((m, p, t), &r);
                 let machine = &mut self.machines[m as usize];
                 let answer = machine.defer(p, t, r);
-                self.outside.carried = Carried::PutOff;
-                if let Some(l) = logged {
-                    self.notes_access(l, None);
-                }
-                if let Some(b) = before {
-                    self.after_an_access(b, None);
-                }
+                self.after_it_was_put_off(noted);
                 let machine = &mut self.machines[m as usize];
                 machine.processes[p as usize].complete_request(t, answer)?;
                 machine.count_step(p, t);
@@ -316,11 +259,8 @@ impl World {
             Step::Arrive(m, s, n) => return Ok(self.arrives(m, s, n)),
             Step::Reset(m, s) => return Ok(self.is_reset(m, s)),
             Step::GiveUp(m, s) => return Ok(self.gives_up(m, s)),
-            Step::Cut(from, to) => {
-                let there = (from.max(to) as usize) < self.machines.len() && from != to;
-                return Ok(there && self.network.cut.insert((from, to)));
-            }
-            Step::Mend(from, to) => return Ok(self.network.cut.remove(&(from, to))),
+            Step::Cut(from, to) => return Ok(self.cuts(from, to)),
+            Step::Mend(from, to) => return Ok(self.mends(from, to)),
             Step::Latency(from, to, n) => return Ok(self.sets_latency(from, to, n)),
             Step::Bandwidth(from, to, n) => return Ok(self.sets_bandwidth(from, to, n)),
             Step::Lose(n) => {
@@ -376,7 +316,7 @@ impl World {
                 if let Request::Close { .. } = r {
                     self.answer_to((m, p, t), r.clone(), 0)?;
                 }
-                if let Some(ledgers) = &mut self.outside.ledgers {
+                if let Some(ledgers) = &mut self.outside.notes.ledgers {
                     ledgers.answered = Some(Err(error.into()));
                 }
                 let machine = &mut self.machines[m as usize];
@@ -413,13 +353,17 @@ impl World {
                 if !machine.next_request(p, t)?.is_some_and(|r| machine.is_nearly_over(p, t, &r)) {
                     return Ok(false);
                 }
-                machine.processes[p as usize].monitors.roused.insert(t);
+                if !machine.processes[p as usize].monitors.roused.insert(t) {
+                    return Ok(false);
+                }
             }
             Step::Wake(m, p, t) => {
                 let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
                 match machine.next_request(p, t)? {
                     Some(r @ (Request::Park(_) | Request::Woken { .. })) if machine.ways(p, t, &r) == 0 => {
-                        machine.processes[p as usize].monitors.roused.insert(t);
+                        if !machine.processes[p as usize].monitors.roused.insert(t) {
+                            return Ok(false);
+                        }
                     }
                     _ => return Ok(false),
                 }
@@ -476,7 +420,7 @@ impl World {
             Step::Signal(m, p, n) => {
                 let m =
                     self.machines.get_mut(m as usize).filter(|m| m.rules().signals_can_be_sent && (1..32).contains(&n));
-                return Ok(m.is_some_and(|m| m.send_signal(p, n as i32)));
+                return m.map_or(Ok(false), |m| m.send_signal(p, n as i32));
             }
             Step::Kill(m, p) => return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.kill(p))),
             Step::Tick(m, n) => {
@@ -494,6 +438,7 @@ impl World {
             Step::Refuse(m, n, p) => {
                 return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.disk.fail_next_write(n, p)))
             }
+            Step::Evict(m, n, p) => return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.evicts(n, p))),
             Step::Tear(m, n, p, from, to) => {
                 let machine = self.machines.get_mut(m as usize).filter(|m| m.disk_may(&BackgroundOp::Page(n, p)));
                 return Ok(machine.is_some_and(|m| m.disk.tear(n, p, from, to)));

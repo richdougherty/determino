@@ -282,11 +282,6 @@ impl Jvm {
             // As a JVM for a processor that the JDK has no linker for: `Linker.nativeLinker()` throws.
             ("jdk/internal/vm/ForeignLinkerSupport", "isSupported0()Z") => vec![Const(0), ReturnValue],
             ("java/lang/ProcessEnvironment", "environ()[[B") => self.environment_words(),
-            // Random bytes are the kernel's: no provider of the JDK's comes in between. It keeps no algorithm's name.
-            ("java/security/SecureRandom", "getDefaultPRNG(Z[B)V" | "setSeed([B)V") => vec![Return],
-            ("java/security/SecureRandom", "nextBytes([B)V") => {
-                vec![Local(1), Const(0), Local(1), Length, Sys(crate::jvm::native::sys::Sys::Random), Return]
-            }
             ("jdk/internal/misc/Signal", "findSignal0(Ljava/lang/String;)I") => self.finds_signal(),
             ("jdk/internal/misc/Signal", "handle0(IJ)J") => {
                 let mut code = Code::new(&[]);

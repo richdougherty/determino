@@ -1,7 +1,7 @@
 //! What names and descriptors a program's class file can have: those of classes, fields and methods, wherever a constant or
 //! a member says one. Each JVM has its own words for those that can't be, and they differ in where they look.
 
-use super::classfile::{ClassFile, Const, In, Member};
+use super::classfile::{ClassFile, Const, Member};
 use super::flags::again;
 use super::flavour::Flavour;
 use super::loaders::MOST_DIMENSIONS;
@@ -108,6 +108,11 @@ fn is_type(text: &str, version: u16) -> Result<(), Wrong> {
     }
 }
 
+/// Whether it is a field's descriptor in a class file of this version.
+pub(super) fn is_descriptor(text: &str, version: u16) -> bool {
+    is_type(text, version).is_ok()
+}
+
 fn is_of_method(text: &str, version: u16) -> Result<(), Wrong> {
     let mut rest = text.strip_prefix('(').ok_or(Wrong::Else)?;
     while !rest.starts_with(')') {
@@ -129,47 +134,7 @@ impl ClassFile {
     }
 }
 
-/// The version of class files that a constant came with, if there is one of this tag.
-fn since(tag: u8) -> Option<u16> {
-    match tag {
-        1 | 3..=12 => Some(0),
-        HANDLE | TYPE | DYNAMIC_CALL => Some(JAVA_7),
-        // Of modules and packages.
-        19 | 20 => Some(53),
-        DYNAMIC => Some(55),
-        _ => None,
-    }
-}
-
 impl Jvm {
-    /// The error for the first constant of a kind that there isn't, or not in class files of its version.
-    pub(crate) fn has_known_constants(&self, bytes: &[u8], class: &str) -> Result<(), Trouble> {
-        let version = bytes.get(6..8).map_or(0, |v| u16::from_be_bytes([v[0], v[1]]));
-        // Bytes that end too early are told so later.
-        let found = In(bytes).first_tag(|tag| since(tag).is_none_or(|from| version < from));
-        let Ok(Some((tag, rest))) = found else { return Ok(()) };
-        let is_of_module = matches!(tag, 19 | 20);
-        Err(format(match (self.flavour, since(tag)) {
-            (Flavour::HotSpot, Some(_)) if !is_of_module => {
-                format!("Class file version does not support constant tag {tag} in class file {class}")
-            }
-            (Flavour::HotSpot, _) => format!("Unknown constant tag {tag} in class file {class}"),
-            (Flavour::OpenJ9, from) => {
-                let what = match from {
-                    None => "JVMCFRE067 unknown constant pool entry tag".into(),
-                    Some(JAVA_7) => {
-                        "JVMCFRE129 constant pool entry not valid in class files with versions < 51.0".into()
-                    }
-                    Some(from) => {
-                        let code = if is_of_module { 151 } else { 153 };
-                        format!("JVMCFRE{code} Constant pool entry not valid in class files with versions < {from}.0")
-                    }
-                };
-                format!("{what}; class={class}, offset={}", bytes.len() - rest)
-            }
-        }))
-    }
-
     fn hotspots<'a>(&self, file: &'a ClassFile) -> Hotspots<'a> {
         let (tells_of_class, need_void) =
             (self.version.tells_of_class_in_descriptor, self.version.initializers_return_nothing);

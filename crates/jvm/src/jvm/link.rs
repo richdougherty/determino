@@ -7,9 +7,10 @@ use crate::jvm::classfile::{units_of, ClassFile, Const};
 use crate::jvm::flags::STRICT;
 use crate::jvm::layout::{self, Wanted, Width, OUTSIDE};
 use crate::jvm::layout_openj9::{self, Fits};
-use crate::jvm::loaders::{lambda_in, package, seen_by, shown};
+use crate::jvm::loaders::{hidden_told, lambda_in, package, seen_by, shown};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
+use crate::jvm::verify::length;
 use crate::jvm::{
     Asked, Class, Collects, Do, Element, Field, Flavour, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref,
     Switch, Trouble, Ty,
@@ -54,14 +55,20 @@ pub fn types(descriptor: &str) -> (Vec<&str>, &str) {
     while !rest.is_empty() && !rest.starts_with(')') {
         let dims = rest.bytes().take_while(|b| *b == b'[').count();
         let n = match rest.as_bytes().get(dims) {
-            Some(b'L') => rest.find(';').unwrap_or(rest.len() - 1) + 1,
-            _ => dims + 1,
+            Some(b'L') => rest.find(';').map_or(rest.len(), |at| at + 1),
+            // None has a letter of two bytes: that is only so that nothing is cut in the middle of one.
+            _ => dims + rest[dims..].chars().next().map_or(0, char::len_utf8),
         };
         let (one, more) = rest.split_at(n.min(rest.len()));
         out.push(one);
         rest = more;
     }
     (out, rest.strip_prefix(')').unwrap_or(""))
+}
+
+/// Whether it is a class's or an array's.
+fn descends(descriptor: &str) -> bool {
+    descriptor.starts_with(['L', '['])
 }
 
 fn wide(descriptor: &str) -> bool {
@@ -74,7 +81,7 @@ pub(crate) fn slots(types: &[&str]) -> u32 {
 
 /// The class that a descriptor of a class or an array names.
 pub(crate) fn class_in(descriptor: &str) -> &str {
-    descriptor.strip_prefix('L').map_or(descriptor, |d| &d[..d.len() - 1])
+    descriptor.strip_prefix('L').map_or(descriptor, |d| d.strip_suffix(';').unwrap_or(d))
 }
 
 pub fn descriptor_of(class: &str) -> String {
@@ -752,8 +759,34 @@ impl Jvm {
         self.classes[c as usize].mirror
     }
 
-    /// The text of a String that is a constant.
+    /// The number that a native method has for a text.
+    pub(crate) fn hears(&mut self, text: String) -> i64 {
+        if let Some(n) = self.heard_as.get(&text) {
+            return !(*n as i64);
+        }
+        let n = self.heard.len() as u32;
+        self.heard.push(text.clone());
+        self.heard_as.insert(text, n);
+        !(n as i64)
+    }
+
+    /// What makes such a number of the String on the stack.
+    pub(crate) fn hearing(&mut self) -> Ins {
+        const NAME: &str = "the text that a native method is given";
+        if let Some(m) = self.method_names.get(NAME) {
+            return Ins::Call(*m);
+        }
+        const STRING: &str = "java/lang/String";
+        let (value, coder) = (self.get(STRING, "value", "[B"), self.get(STRING, "coder", "B"));
+        let code = vec![Ins::Local(0), Ins::Local(0), value, Ins::Local(0), coder, Ins::Heard, Ins::ReturnValue];
+        Ins::Call(self.made(NAME, 1, 1, code))
+    }
+
+    /// The text of a String that is a constant, or of one that a native method was given.
     pub(crate) fn literal(&self, reference: i64) -> Result<&str, Stop> {
+        if reference < 0 {
+            return Ok(&self.heard[!reference as usize]);
+        }
         let found = self.interned.iter().find(|t| *t.1 == reference);
         found.map(|t| t.0.as_str()).ok_or_else(|| Stop("a native method given a String that isn't a constant".into()))
     }
@@ -842,6 +875,7 @@ impl Jvm {
             Ref::Field { class, .. } | Ref::Method { class, .. } => class,
             Ref::New(c)
             | Ref::NewArray(c)
+            | Ref::NewArrays(c, _)
             | Ref::Cast(c)
             | Ref::InstanceOf(c)
             | Ref::Mirror(c)
@@ -918,6 +952,10 @@ impl Jvm {
                 initialized(self, c, Ins::New(c))
             }
             Ref::NewArray(_) => Found::Keep(Ins::NewArray(c)),
+            Ref::NewArrays(_, levels) => {
+                let class = self.classes[c as usize].name.clone();
+                Found::Keep(Ins::Call(self.arrays(&class, levels)))
+            }
             Ref::Cast(_) => Found::Keep(Ins::Cast(c)),
             Ref::InstanceOf(_) => Found::Keep(Ins::InstanceOf(c)),
             Ref::Mirror(_) | Ref::Named { .. } => {
@@ -1009,7 +1047,8 @@ impl Jvm {
                     Ok(there) => there,
                     Err(missing) => return Ok(Found::Load(missing)),
                 };
-                let made = there.then(|| self.lambda(caller, c, &method, &checked, &captured, kind, &class, &target));
+                let made = (there && self.is_interface(c))
+                    .then(|| self.lambda(caller, c, &method, &checked, &captured, kind, &class, &target));
                 match made.flatten() {
                     Some(found) => found,
                     None => Found::Ask(self.link_site(site, of, index)?),
@@ -1057,6 +1096,15 @@ impl Jvm {
         true
     }
 
+    /// Whether what is of one type may be given as the other: no, if both are classes that are there and aren't one the other.
+    fn may_be(&self, from: &str, to: &str) -> bool {
+        if from == to || !descends(from) || !descends(to) {
+            return true;
+        }
+        let find = |d| self.class_names.get(class_in(d)).copied();
+        find(from).zip(find(to)).is_none_or(|(a, b)| self.is_a(a, b))
+    }
+
     /// A class for one lambda or method reference, with one method that calls what it stands for. Nothing of
     /// java.lang.invoke runs. `method` is the interface's; `checked` its types as javac knows them here. None if a type
     /// needs a conversion that isn't here: the JDK then makes the class. It is of the package and the loader of `caller`,
@@ -1085,7 +1133,11 @@ impl Jvm {
             code.extend([self.refer(Ref::New(class.into())), Ins::Dup(1, 0)]);
         }
         code.push(Ins::Captured);
-        let mut fits = takes.len() == captured.len() + arguments.len();
+        let (given, wanted) = types(&checked[checked.find('(').unwrap_or(0)..]);
+        let mut fits = takes.len() == captured.len() + arguments.len()
+            && captured.iter().map(String::as_str).chain(given).zip(&takes).all(|(a, b)| self.may_be(a, b))
+            // What a generic method gives is cast, as in `Map.Entry::getKey` for what gives a String.
+            && (self.may_be(gives, wanted) || self.may_be(wanted, gives));
         let mut at = 1;
         for (i, (a, b)) in arguments.iter().zip(types(checked).0).enumerate() {
             code.push(if wide(a) { Ins::LocalWide(at) } else { Ins::Local(at) });
@@ -1105,7 +1157,12 @@ impl Jvm {
         match back {
             "V" if gives == "V" => {}
             "V" => code.push(Ins::Pop(1 + wide(gives) as u8)),
-            _ => fits = fits && self.adapt(gives, back, &mut code),
+            _ => {
+                if !self.may_be(gives, back) {
+                    code.push(self.refer(Ref::Cast(class_in(back).into())));
+                }
+                fits = fits && self.adapt(gives, back, &mut code);
+            }
         }
         code.push(match back {
             "V" => Ins::Return,
@@ -1227,10 +1284,16 @@ impl Jvm {
         let strict = if self.has_values() && file.has_strict_fields() { STRICT } else { 0 };
         let finals = |of: u16| file.fields.iter().any(|f| f.flags & (FINAL | STATIC | strict) == FINAL | of);
         let is_constructor = m.name.contains(".<init>(");
-        let freeze = [finals(0), strict != 0 && finals(strict)].map(|f| f && is_constructor);
+        // On POWER HotSpot's barrier of a volatile store is before the next volatile load, so a constructor ends with one too if it
+        // stores to such a field.
+        let volatile = || {
+            let is = file.fields.iter().any(|f| f.flags & (VOLATILE | STATIC) == VOLATILE);
+            is && self.flavour == Flavour::HotSpot && self.architecture == "ppc64le"
+        };
+        let freeze = [finals(0) || volatile(), strict != 0 && finals(strict)].map(|f| f && is_constructor);
         let (ins, bytecode) =
             self.instructions(m.class, &file, &code.bytes, types(&m.name[m.name.find('(').unwrap_or(0)..]).1, freeze)?;
-        let place = |b: u16| bytecode.iter().position(|x| *x >= b).unwrap_or(bytecode.len()) as u32;
+        let place = |b: u16| bytecode.partition_point(|x| *x < b) as u32;
         let mut handlers = Vec::new();
         for [from, to, at, class] in &code.handlers {
             let class = if *class == 0 { None } else { Some(file.text(*class)?.into()) };
@@ -1261,8 +1324,16 @@ impl Jvm {
         let four = |i: usize| ((two(i) as u32) << 16 | two(i + 2) as u32) as i32;
         // How many objects of the class above are being made for the constructor's own use.
         let mut others = 0;
+        let mut ends = false;
         while at < b.len() {
             let op = byte(at);
+            // Only code that nobody has verified.
+            if length(b, at).is_none() && op < 0xca {
+                code.push(self.refuse(format!("an instruction of {} that isn't whole, at {at},", c.name)));
+                from.push(at as u16);
+                break;
+            }
+            ends = matches!(op, 0xa7 | 0xa9..=0xb1 | 0xbf | 0xc8) || op == 0xc4 && byte(at + 1) == 0xa9;
             let to = || (at as i32 + two(at + 1) as i16 as i32) as u32;
             // Long and double are the second and the fourth of the five kinds of local.
             let get = |k: u8, i: u16| if k == 1 || k == 3 { Ins::LocalWide(i) } else { Ins::Local(i) };
@@ -1409,7 +1480,7 @@ impl Jvm {
                         _ => (self.refuse(format!("the wide bytecode {op:#04x}")), 4),
                     }
                 }
-                0xc5 => (Ins::Call(self.arrays(&self.seen(class, c.text(two(at + 1))?), byte(at + 3))), 4),
+                0xc5 => (self.refer(Ref::NewArrays(c.text(two(at + 1))?.into(), byte(at + 3))), 4),
                 0xc9 => (Ins::Jsr((at as i32 + four(at + 1)) as u32), 5),
                 0xc8 => (Ins::Goto((at as i32 + four(at + 1)) as u32), 5),
                 _ => (self.refuse(format!("the bytecode {op:#04x}")), 1),
@@ -1422,13 +1493,18 @@ impl Jvm {
             from.push(at as u16);
             at += size;
         }
+        if !ends {
+            code.push(self.refuse(format!("what follows the last instruction of a method of {}", c.name)));
+            from.push(at as u16);
+        }
         // Jumps were to places in the bytes.
-        let place = |to: &mut u32| match from.iter().position(|f| *f as u32 == *to) {
-            Some(p) => {
-                *to = p as u32;
-                Ok(())
+        let place = |to: &mut u32| {
+            let p = from.partition_point(|f| (*f as u32) < *to);
+            if from.get(p).is_none_or(|f| *f as u32 != *to) {
+                return stop(format!("a jump in {} to the middle of a bytecode", c.name));
             }
-            None => stop(format!("a jump in {} to the middle of a bytecode", c.name)),
+            *to = p as u32;
+            Ok(())
         };
         for i in &mut code {
             if let Ins::If(_, to) | Ins::IfTwo(_, to) | Ins::Goto(to) | Ins::Jsr(to) = i {
@@ -1452,33 +1528,64 @@ impl Jvm {
             return stop("an invokedynamic without its bootstrap");
         };
         let general = Ref::Site { class: id, index: i };
-        let (factory, how, _) = c.member(c.pair(*handle)?.1)?;
+        let Const::Pair(15, kind, of) = *c.get(*handle)? else { return Ok(self.refer(general)) };
+        let (factory, how, takes) = c.member(of)?;
         let (captured, made) = types(descriptor);
+        // Each of them has the same first three.
+        const LOOKUP: &str = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/";
+        let takes = takes.strip_prefix(LOOKUP).filter(|_| kind == 6).unwrap_or("");
         // The classes that would be made here are in none of the program's own loaders: for those the JDK makes them.
         if self.loader_of(id) > 0 {
             return Ok(self.refer(general));
         }
-        match (factory, how) {
-            ("java/lang/invoke/StringConcatFactory", "makeConcatWithConstants") => {
-                let mut constants = Vec::new();
-                for r in &rest[1..] {
-                    match c.get(*r)? {
-                        Const::Text(8, _) => constants.push(c.text(*r)?),
-                        _ => return Ok(self.refer(general)),
-                    }
+        // Another order, number or kind of arguments than those that javac gives is for the JDK to judge.
+        let text = |i: u16, tag: u8| match c.get(i) {
+            Ok(Const::Text(t, _)) if *t == tag => c.text(i).ok(),
+            _ => None,
+        };
+        let handle = |i: u16| match c.get(i) {
+            Ok(Const::Pair(15, kind, of)) => Some((*kind, *of)),
+            _ => None,
+        };
+        const TEXT: &str = "Ljava/lang/String;";
+        match (factory, how, takes) {
+            (
+                "java/lang/invoke/StringConcatFactory",
+                "makeConcatWithConstants",
+                "MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;",
+            ) => {
+                let all: Option<Vec<_>> = rest.iter().map(|r| text(*r, 8)).collect();
+                let Some([recipe, constants @ ..]) = all.as_deref() else { return Ok(self.refer(general)) };
+                let has = |mark| recipe.matches(mark).count();
+                // It makes no more than a method with 200 arguments.
+                let fits = has('\u{1}') == captured.len() && has('\u{2}') == constants.len();
+                if !fits || slots(&captured) > 200 || made != TEXT {
+                    return Ok(self.refer(general));
                 }
-                let recipe = c.text(rest[0])?;
-                Ok(Ins::Call(self.joining(&captured, recipe, &constants)))
+                Ok(Ins::Call(self.joining(&captured, recipe, constants)))
             }
-            ("java/lang/invoke/LambdaMetafactory", "metafactory") => {
-                let erased = c.text(rest[0])?;
-                let (kind, target) = c.pair(rest[1])?;
+            (
+                "java/lang/invoke/LambdaMetafactory",
+                "metafactory",
+                "MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;",
+            ) => {
+                let &[erased, of, checked] = &rest[..] else { return Ok(self.refer(general)) };
+                let (Some(erased), Some((kind, target)), Some(checked)) = (text(erased, 16), handle(of), text(checked, 16))
+                else {
+                    return Ok(self.refer(general));
+                };
+                // A lambda's own types may say more than its interface's, but not something else.
+                let same = |(a, b): (&&str, &&str)| a == b || descends(a) && descends(b);
+                let ((a, x), (b, y)) = (types(erased), types(checked));
+                if !made.starts_with('L') || a.len() != b.len() || !a.iter().zip(&b).all(same) || !same((&x, &y)) {
+                    return Ok(self.refer(general));
+                }
                 let as_interfaces = matches!(c.get(target)?, Const::Pair(11, ..));
                 let (class, target, d) = c.member(target)?;
                 Ok(self.refer(Ref::Lambda {
                     interface: class_in(made).into(),
                     method: format!("{name}{erased}"),
-                    checked: c.text(rest[2])?.into(),
+                    checked: checked.into(),
                     captured: captured.iter().map(|s| s.to_string()).collect(),
                     kind: kind as u8,
                     as_interfaces,
@@ -1487,15 +1594,34 @@ impl Jvm {
                     site: (id, i),
                 }))
             }
-            ("java/lang/runtime/ObjectMethods", "bootstrap") => {
-                let mut fields = Vec::new();
-                for r in &rest[2..] {
-                    let (class, name, descriptor) = c.member(c.pair(*r)?.1)?;
-                    fields.push((class, name, descriptor));
+            (
+                "java/lang/runtime/ObjectMethods",
+                "bootstrap",
+                "TypeDescriptor;Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;",
+            ) => {
+                let [of, names, getters @ ..] = &rest[..] else { return Ok(self.refer(general)) };
+                let itself = descriptor_of(&c.name);
+                let is_right = match name {
+                    "equals" => *descriptor == format!("({itself}Ljava/lang/Object;)Z"),
+                    "hashCode" => *descriptor == format!("({itself})I"),
+                    "toString" => *descriptor == format!("({itself}){TEXT}"),
+                    _ => false,
+                };
+                let getter = |r: &u16| handle(*r).filter(|h| h.0 == 1).and_then(|h| c.member(h.1).ok());
+                let fields: Option<Vec<_>> = getters.iter().map(getter).collect();
+                let Some(fields) = fields.filter(|_| is_right) else { return Ok(self.refer(general)) };
+                let names_are = fields.iter().map(|f| f.1).collect::<Vec<_>>().join(";");
+                let is_own = text(*of, 7) == Some(&c.name) && fields.iter().all(|f| f.0 == c.name);
+                if !is_own || text(*names, 8) != Some(&names_are) {
+                    return Ok(self.refer(general));
                 }
                 Ok(Ins::Call(self.of_record(c, name, &fields)))
             }
-            ("java/lang/runtime/SwitchBootstraps", "typeSwitch") => {
+            (
+                "java/lang/runtime/SwitchBootstraps",
+                "typeSwitch",
+                "MethodType;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;",
+            ) if matches!(captured[..], [on, "I"] if descends(on)) && made == "I" => {
                 let mut labels = Vec::new();
                 for r in rest {
                     labels.push(match c.get(*r)? {
@@ -1704,7 +1830,7 @@ impl Jvm {
         let host = host.filter(|_| k.file.is_none()).map_or(k, |c| &self.classes[*c as usize]);
         FrameTold {
             // A hidden class has a number in its name, which is told after a slash.
-            class: if k.is_hidden() { shown(&k.name).replace('+', "/") } else { shown(&k.name) },
+            class: if k.is_hidden() { hidden_told(&shown(&k.name)) } else { shown(&k.name) },
             method: m.name[k.name.len() + 1..].split('(').next().unwrap_or("").to_string(),
             source: k.file.as_ref().and_then(|f| f.source.clone()),
             line: if m.flags & NATIVE != 0 { -2 } else { self.line(m, at as usize).map_or(-1, |l| l as i64) },

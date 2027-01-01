@@ -213,6 +213,10 @@ impl World {
                 let does = if let Step::Tear(..) = step { "has written part of the page" } else { "loses the write of that page" };
                 format!("the drive {does} of {}", named.unwrap_or("unlinked file".into()))
             }
+            Step::Evict(m, n, _) => {
+                let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));
+                format!("drop the cached page of {}", named.unwrap_or("unlinked file".into()))
+            }
             Step::Rot(m, n, ..) => {
                 let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));
                 format!(

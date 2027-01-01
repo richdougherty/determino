@@ -376,15 +376,20 @@ pub fn started(m: Machine) -> Result<Machine, String> {
     key.console.clear();
     key.starts.clear();
     let known = {
-        let mut all = STARTS.lock().map_err(|e| e.to_string())?;
+        // Nobody leaves it half done, so whoever failed meanwhile is no matter.
+        let mut all = STARTS.lock().unwrap_or_else(|e| e.into_inner());
         let known = all.iter().find(|s| s.0 == key).map(|s| s.1.clone());
         known.unwrap_or_else(|| {
+            // The oldest goes: a program that starts machines with ever other seeds would have each of them for good.
+            if all.len() >= MOST_STARTS {
+                all.remove(0);
+            }
             all.push((key, Starts::default()));
             all[all.len() - 1].1.clone()
         })
     };
     // Whoever wants the same meanwhile waits here, and others don't.
-    let mut known = known.lock().map_err(|e| e.to_string())?;
+    let mut known = known.lock().unwrap_or_else(|e| e.into_inner());
     let same = |s: &&Start| s.asked.iter().all(|(path, real, answer)| m.disk.asked(path, *real) == *answer);
     if let Some(s) = known.iter().find(same) {
         let mut given = Machine { disk: m.disk, console: m.console, starts: m.starts, ..s.machine.clone() };
@@ -401,6 +406,9 @@ pub fn started(m: Machine) -> Result<Machine, String> {
 }
 
 /// What was started, by what it was before without what doesn't matter.
+/// Of so many different machines.
+const MOST_STARTS: usize = 64;
+
 static STARTS: Mutex<Vec<(Machine, Starts)>> = Mutex::new(Vec::new());
 
 type Starts = Arc<Mutex<Vec<Start>>>;

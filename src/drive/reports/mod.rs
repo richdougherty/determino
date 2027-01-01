@@ -2,6 +2,7 @@
 //! layout or colours. The fields are those of the structs here, and `docs/reference/reports.md` describes them.
 
 mod findings;
+mod interleaving;
 mod profile;
 mod snapshot;
 
@@ -11,7 +12,7 @@ use crate::guest::Stop;
 use serde::{Deserialize, Serialize};
 
 /// The names that [`History::report`] knows.
-pub const REPORTS: [&str; 4] = ["findings", "timeline", "profile", "snapshot"];
+pub const REPORTS: [&str; 5] = ["findings", "timeline", "profile", "snapshot", "interleaving"];
 
 #[derive(Serialize)]
 struct Timeline {
@@ -49,12 +50,13 @@ impl History {
                 json(&self.timeline_report()?)
             }
             "profile" => json(&self.profile_report(&read(name, options)?)?),
+            "interleaving" => json(&self.interleaving_report(&read(name, options)?)?),
             "snapshot" => json(&snapshot::of(self, &read(name, options)?)),
             _ => Err(Stop(format!("there is no report {name:?}: it is one of {}", REPORTS.join(", ")))),
         }
     }
 
-    fn timeline_report(&self) -> Result<Timeline, Stop> {
+    fn timeline_report(&mut self) -> Result<Timeline, Stop> {
         let lanes = self.timeline()?;
         let steps = lanes.iter().filter_map(|l| l.spans.last()).map(|s| s.to).max().unwrap_or(0);
         let span = |s: &crate::drive::timeline::Span| Span { start: s.from, end: s.to, state: s.did.name() };

@@ -1512,6 +1512,17 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Compiles Java expressions, those of {@link EmulatedThread#evaluate(int, String)}, with this copy of the Eclipse compiler for Java:
+     * the jar {@code org.eclipse.jdt:ecj}, version 3.47.0. It runs in an emulated machine of its own, on the JDK of the program.
+     *
+     * <p>Without this call, the jar is taken from where the environment variable {@code DETERMINO_ECJ} points, or from Maven's local
+     * repository.
+     */
+    public static void useExpressionCompiler(Path jar) {
+        Native.answer(0, "use expression compiler", jar.toString());
+    }
+
+    /**
      * Saves the entire world to a file, to be loaded by {@link #load} with the same version of determino and the same
      * JDK.
      */

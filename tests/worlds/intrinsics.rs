@@ -522,7 +522,12 @@ fn what_only_calculates_and_compared_strings_are_a_real_jvms_by_the_machines_cod
     let functions = ["functions".to_string()];
     let on_25 = || machine_25("Calculates").into_iter();
     for (own, java) in std::iter::once((on_21(), on_21())).chain(on_25().zip(on_25())) {
-        assert_eq!(run(own, "element", &functions).1, run(java, "off", &functions).1);
+        let (own, java) = (run(own, "element", &functions).1, run(java, "off", &functions).1);
+        // NaNs of 16 bits: the processor's instruction keeps other bits of them than the Java code. Both are a real JVM's.
+        let (own, own_halves) = own.split_once("all halves ").unwrap();
+        let (java, halves) = java.split_once("all halves ").unwrap();
+        assert_eq!((own_halves, halves), ("ce71a621696c528e\n", "46ffec438341fbe\n"));
+        assert_eq!(own, java);
     }
 }
 

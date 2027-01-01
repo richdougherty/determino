@@ -1,0 +1,8 @@
+C
+java.lang.IllegalArgumentException: argument type mismatch
+java.lang.IllegalArgumentException: argument type mismatch
+false
+false
+true
+java.lang.NullPointerException
+java.lang.NullPointerException: Cannot invoke "java.lang.Object.getClass()" because "obj" is null

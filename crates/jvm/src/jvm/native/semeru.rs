@@ -512,8 +512,8 @@ impl Jvm {
             return Call(*m);
         }
         let (slot, find) = (self.get(METHOD, "slot", "I"), self.finds_member(METHOD));
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-        let mut code = Code::new(&[Local(0), CheckClass, Local(1), intern, Local(4), intern, MethodsNamed]);
+        let hears = self.hearing();
+        let mut code = Code::new(&[Local(0), CheckClass, Local(1), hears, Local(4), hears, MethodsNamed]);
         code.add(&[SetLocal(5), Const(0), SetLocal(6)]);
         code.add(&[Local(3), If(self::If::Eq, label(1))]).mark(0);
         code.add(&[Local(6), Local(5), Length, IfTwo(self::If::Ge, label(1))]);
@@ -943,7 +943,7 @@ impl Jvm {
     }
 
     fn semeru_loader(&mut self, method: &str) -> Option<Vec<Ins>> {
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
+        let hears = self.hearing();
         let boot = "findBootstrapClass(Ljava/lang/String;)Ljava/lang/Class;";
         Some(match method.split_once('(')?.0 {
             "initAnonClassLoader" => vec![Return],
@@ -968,7 +968,7 @@ impl Jvm {
                 let (real, boot) = (self.real_loader(), self.as_elsewhere(LOADER, boot, 1));
                 let mut code = Code::new(&[Local(1), If(self::If::Eq, label(1))]);
                 code.add(&[Local(0), real, If(self::If::Eq, label(0))]);
-                code.add(&[Local(1), intern, Local(0), LoadedBy(false), ReturnValue]).mark(0);
+                code.add(&[Local(1), hears, Local(0), LoadedBy(false), ReturnValue]).mark(0);
                 code.add(&[Local(1), boot, ReturnValue]).mark(1).add(&[Const(0), ReturnValue]).end()
             }
             // No library is looked for: what is native in the JDK is here.

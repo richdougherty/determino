@@ -1,7 +1,7 @@
 //! Loading, linking and verifying classes, modules, reflection, and the errors of all that.
 
 use crate::support::*;
-use determino::drive::{java_machine, java_machine_on, java_machine_with, Who};
+use determino::drive::{java_machine, java_machine_on, java_machine_with, started, Run, Who};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::world::World;
@@ -615,4 +615,23 @@ fn a_jdk_that_jlink_compressed_runs() {
         "{error}"
     );
     [zip, other].iter().for_each(|d| std::fs::remove_dir_all(d).unwrap());
+}
+
+/// HotSpot's barrier at the end of a constructor is for `final` fields, and on POWER for `volatile` ones too: there the one of a
+/// volatile store comes before the next volatile load.
+#[test]
+fn on_power_a_constructor_that_stores_a_volatile_field_ends_with_a_barrier() {
+    for (memory, jvm, is_there) in
+        [("power", "hotspot", true), ("arm", "hotspot", false), ("x86", "hotspot", false), ("power", "openj9", false)]
+    {
+        let mut m = java_machine("m0", Memory::named(memory).unwrap(), Path::new(CLASSES), "Sound").unwrap();
+        m.set_jvm(jvm).unwrap();
+        let mut w = World::default();
+        w.add(started(m).unwrap());
+        // With turns: on x86, one of its threads spins until another has gone on.
+        w.run(&Run::default()).unwrap();
+        let code = w.code(0, 0, "java/util/concurrent/atomic/AtomicInteger.<init>(I)V").unwrap();
+        assert!(code.contains("PutField"), "{code}");
+        assert_eq!(code.contains("StoreFence"), is_there, "{memory}, {jvm}: {code}");
+    }
 }

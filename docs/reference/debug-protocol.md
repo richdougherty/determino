@@ -12,7 +12,7 @@ For debuggers that use Java's own protocol, such as `jdb` and IntelliJ, see [Jav
 | `python3 -m determino.dap --port 4711` | Listens on the port for one client, which sends `launch`. Exits when the client disconnects |
 | `python3 -m determino --serve 4711 -cp classes Till` | Starts with the program specified on its command line and listens on the port. A client sends `attach`. Clients connect sequentially, and each finds the program where the previous client left it |
 
-Port 0 selects a free port. The debugger prints `Listening at PORT` when it is ready. The port is only accessible from this computer, not from other computers.
+Port 0 selects a free port. When ready, the debugger prints `Listening at PORT`. The port accepts connections only from the local machine, not over the network. There is no authentication, so any local user can connect. Do not use it on a machine shared with untrusted users.
 
 `--serve` accepts the same options as the [debugger](../guides/debugger.md#command-line-options): `--source`, `--memory`, `--load FILE`, and the others. It exits when a client sends `terminate` or `disconnect` with `terminateDebuggee: true`, or on Ctrl-C.
 
@@ -26,7 +26,11 @@ Content-Length: 68\r\n
 {"seq": 1, "type": "request", "command": "threads", "arguments": {}}
 ```
 
-If a request cannot be answered, the response has `success: false` and gives the reason in `message`.
+If a request fails, the response sets `success: false` with the reason in `message`. On a malformed message (such as one missing a length header), the debugger sends the reason in an `output` event and closes the connection.
+
+While the program runs, the debugger accepts `pause`, `threads`, `source`, `evaluate`, and breakpoint requests. It refuses requests that inspect a stopped thread or advance the program.
+
+Stack frame and variable IDs remain valid only until the program moves and are never reused. Requests carrying stale IDs are refused.
 
 Threads have two identifiers. `threadId` is the integer used by DAP, numbered from 1 in the order the debugger encountered the threads. `who` is the thread identifier used elsewhere in determino: `machine/process/thread`, such as `0/0/1`.
 

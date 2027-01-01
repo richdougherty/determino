@@ -86,20 +86,20 @@ impl OnPower {
     /// The ways to do it, if the barrier before it has gone out or comes with it.
     pub(super) fn ways(&self, power: &Power, thread: u32, behind: bool, last: u64) -> Vec<Goes> {
         // Whoever goes alone makes a difference only where there are others.
-        let alone = power.is_seen_by_others();
+        let has_others = power.is_seen_by_others();
         match &self.what {
             Access::Load => {
                 let reads = power.reads(thread, self.part, self.address, behind, last);
                 reads.into_iter().map(Goes::Load).collect()
             }
             Access::Store { known, .. } if !power.can_store(thread, self.part, *known, behind) => vec![],
-            Access::Store { .. } if alone => vec![Goes::Store { all: true }, Goes::Store { all: false }],
+            Access::Store { .. } if has_others => vec![Goes::Store { all: true }, Goes::Store { all: false }],
             Access::Store { .. } => vec![Goes::Store { all: true }],
             Access::Swap(s) => {
                 let old = self.part.cut(self.part.put(0, s.old));
                 let ways =
                     power.ways_to_swap(thread, self.part, self.address, s.known, behind, |v| v == old, s.weak, last);
-                let stores = |w: &power::Way| alone && matches!(w, power::Way::Stores(_));
+                let stores = |w: &power::Way| has_others && matches!(w, power::Way::Stores(_));
                 let late: Vec<_> = ways.iter().copied().filter(stores).collect();
                 let at_once = ways.into_iter().map(|way| Goes::Swap { way, all: true });
                 at_once.chain(late.into_iter().map(|way| Goes::Swap { way, all: false })).collect()
@@ -209,8 +209,9 @@ impl Memory {
             power.brings_to_all(n, &last);
         }
         let fails = matches!(goes, Goes::Swap { way: power::Way::Fails(_), .. });
-        if on.made.after && !(on.bare && fails) {
-            if let (Some(n), true) = (power.barrier(thread, Barrier::Full, &last), at_once) {
+        if let Some(kind) = on.made.after.filter(|_| !(on.bare && fails)) {
+            let n = power.barrier(thread, kind, &last).filter(|_| at_once && kind == Barrier::Full);
+            if let Some(n) = n {
                 power.brings_to_all(n, &last);
             }
         }

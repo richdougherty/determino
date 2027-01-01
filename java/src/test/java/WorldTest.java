@@ -1511,6 +1511,18 @@ public class WorldTest {
         return c.method() + ":" + c.line().orElse(-1);
     }
 
+    static void anInterruptEndsALongRunAndTheWorldGoesOn() {
+        try (World w = new World()) {
+            w.java(GUESTS, "Sweeps").start();
+            Thread.currentThread().interrupt();
+            Ended ended = w.run().maxSteps(30_000_000).go();
+            same(true, Thread.interrupted());
+            same(Ended.Reason.INTERRUPTED, ended.reason());
+            same(true, ended.steps() < 1_000_000);
+            same(Ended.Reason.LIMIT, w.run().maxSteps(200_000).go().reason());
+        }
+    }
+
     static void aRunThatATimerKeepsAliveSaysWhichThreadTookTheStepsAndHowFarTimeWent() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Sweeps").start();

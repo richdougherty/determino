@@ -173,9 +173,9 @@ impl Space {
     /// Can a thread use all of these? Not what isn't mapped, nor pages past the end of the file.
     pub fn is_there(&self, at: u64, count: u64) -> bool {
         let Some((n, from)) = self.place(at) else { return at < SUSPECT };
-        let within =
-            |f: &Mapped| f.parts.iter().any(|p| p.0 <= from && from + count <= p.0 + p.1.next_multiple_of(PAGE));
-        self.files.get(n).and_then(Option::as_ref).is_some_and(|f| within(f) && from + count <= f.end())
+        let Some(to) = from.checked_add(count) else { return false };
+        let within = |f: &Mapped| f.parts.iter().any(|p| p.0 <= from && to <= p.0 + p.1.next_multiple_of(PAGE));
+        self.files.get(n).and_then(Option::as_ref).is_some_and(|f| within(f) && to <= f.end())
     }
 
     pub fn files(&self) -> impl Iterator<Item = (u64, &Mapped)> {

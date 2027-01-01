@@ -176,15 +176,15 @@ impl History {
     }
 
     fn has_noted(&self, kind: Kind) -> bool {
-        let (races, outside) = (self.outside.races.as_ref(), &self.outside);
+        let (races, outside) = (self.outside.notes.races.as_ref(), &self.outside);
         match kind {
             Kind::DataRace | Kind::ConcurrentCalls | Kind::LostUpdate => races.is_some_and(|r| r.looks_for_races()),
             Kind::PotentialRace => races.is_some_and(|r| r.looks_through_locks()),
-            Kind::StaleLoad => outside.stale.is_some(),
-            Kind::LeakedFile => outside.files.is_some(),
+            Kind::StaleLoad => outside.notes.stale.is_some(),
+            Kind::LeakedFile => outside.notes.files.is_some(),
             Kind::LockOrderInversion => races.is_some_and(|r| r.locks.is_some()),
             Kind::MissedNotification => self.logs_signals(),
-            Kind::UnsyncedOutput => outside.unsynced.is_some(),
+            Kind::UnsyncedOutput => outside.notes.unsynced.is_some(),
             Kind::UnpairedCall => false,
         }
     }

@@ -7,7 +7,7 @@
 use crate::jvm::arithmetic::{db, fl, of_d, of_f};
 use crate::jvm::link::STATIC;
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::{If, Ins, Jvm};
+use crate::jvm::{Flavour, If, Ins, Jvm};
 use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
 use Ins::*;
@@ -200,9 +200,8 @@ fn half(v: f32) -> u16 {
     let bits = v.to_bits();
     let sign = (bits >> 16) as u16 & 0x8000;
     if v.is_nan() {
-        // What it says of itself is kept as far as there is room.
-        let behind = (bits >> 13 & 0x3ff) | (bits >> 4 & 0x1ff) | (bits & 0xf);
-        return sign | 0x7c00 | behind as u16;
+        // A processor cuts off what has no room, and makes it a quiet one. The JDK's Java code mixes the low bits into the others.
+        return sign | 0x7e00 | (bits >> 13 & 0x1ff) as u16;
     }
     let a = v.abs() as f64;
     if a >= 65520.0 {
@@ -269,19 +268,27 @@ impl Calculation {
                 v if v < 0.0 => SIGN as i64 | NAN,
                 v => of_d(v.sqrt()),
             },
-            Floor | Ceil | Rint if db(a).is_nan() => a,
+            Floor | Ceil if db(a).is_nan() => a,
+            Rint if db(a).is_nan() => (a | QUIET as i64) & !(SIGN as i64),
             Floor => of_d(db(a).floor()),
             Ceil => of_d(db(a).ceil()),
             Rint => of_d(db(a).round_ties_even()),
             RoundDouble => rounded(db(a)) as i64,
             RoundFloat => int(rounded(fl(a) as f64) as i32),
-            FmaDouble => match db(a).mul_add(db(b), db(of[4])) {
-                v if v.is_nan() => NAN,
-                v => of_d(v),
+            // As the instruction of x86-64 that HotSpot takes: the second goes before the first, and that before the third.
+            FmaDouble => match [b, a, of[4]].into_iter().find(|v| db(*v).is_nan()) {
+                Some(v) => v | QUIET as i64,
+                None => match db(a).mul_add(db(b), db(of[4])) {
+                    v if v.is_nan() => SIGN as i64 | NAN,
+                    v => of_d(v),
+                },
             },
-            FmaFloat => match fl(a).mul_add(fl(of[1]), fl(of[2])) {
-                v if v.is_nan() => NAN_FLOAT,
-                v => of_f(v),
+            FmaFloat => match [of[1], a, of[2]].into_iter().find(|v| fl(*v).is_nan()) {
+                Some(v) => v | 1 << 22,
+                None => match fl(a).mul_add(fl(of[1]), fl(of[2])) {
+                    v if v.is_nan() => int(i32::MIN) | NAN_FLOAT,
+                    v => of_f(v),
+                },
             },
             SignumDouble if db(a) == 0.0 || db(a).is_nan() => a,
             SignumDouble => of_d(1f64.copysign(db(a))),
@@ -299,7 +306,10 @@ impl Calculation {
             Exp => exact(Function::Exp),
             Pow => of_d(Function::Pow.of(db(a), db(b))),
             Cbrt => exact(Function::Cbrt),
-            HalfToFloat => of_half(a as u16),
+            HalfToFloat => match of_half(a as u16) {
+                v if fl(v).is_nan() => v | 1 << 22,
+                v => v,
+            },
             FloatToHalf => int(half(fl(a)) as i16 as i32),
             DoubleBits if db(a).is_nan() => NAN,
             DoubleBits => a,
@@ -357,6 +367,10 @@ impl Calculation {
 
     /// The code for its method.
     pub(crate) fn code(self, jvm: &Jvm, id: u32) -> Vec<Ins> {
+        use Calculation::*;
+        if matches!(self, HalfToFloat | FloatToHalf) && jvm.flavour == Flavour::OpenJ9 {
+            return vec![InJava(id)];
+        }
         let m = &jvm.methods[id as usize];
         let descriptor = m.name.split_once('(').expect("a method has one").1;
         // An object that is the first isn't looked at either.
@@ -370,8 +384,20 @@ impl Calculation {
         if self.may_throw() {
             code.add(&parameters).add(&[Calculate(self, true), If(self::If::Ne, label(0))]);
         }
+        // OpenJ9 gives what the JDK's code does, and HotSpot what the processor has, for what isn't a number.
+        let asks = match self {
+            FmaDouble => Some(DoubleIsFinite),
+            FmaFloat => Some(FloatIsFinite),
+            _ => None,
+        };
+        let asks = asks.filter(|_| jvm.flavour == Flavour::OpenJ9);
+        if let Some(asks) = asks {
+            for p in &parameters {
+                code.add(&[*p, Calculate(asks, false), If(self::If::Eq, label(0))]);
+            }
+        }
         code.add(&parameters).add(&[Calculate(self, false), if self.shape().1 { ReturnWide } else { ReturnValue }]);
-        if self.may_throw() {
+        if self.may_throw() || asks.is_some() {
             code.mark(0).add(&[InJava(id)]);
         }
         code.end()

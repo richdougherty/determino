@@ -12,7 +12,9 @@ use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::layout::{Width, OUTSIDE};
 use crate::jvm::limits::Stack;
 use crate::jvm::link::{class_in, descriptor_of, primitive_letter, Found};
-use crate::jvm::loaders::{is_name, kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS};
+use crate::jvm::loaders::{
+    hidden_told, is_name, kind_of, loader_in, plain, seen_by, shown, told, For, MOST_DIMENSIONS,
+};
 use crate::jvm::mains::MainOf;
 use crate::jvm::modules::Told;
 use crate::jvm::native::beans::SAYS_WHAT_WAS_NULL;
@@ -658,7 +660,7 @@ impl Thread {
                 Some(bytes) => Request::Peek(bytes),
                 None => Request::Own,
             },
-            Ins::Intern => {
+            Ins::Intern | Ins::Heard => {
                 let Kind::Array(count) = jvm.object(top(1))?.kind else { return stop("a String without its bytes")? };
                 Request::Peek(Bytes::At { from: jvm.bytes_of(top(1)), count })
             }
@@ -1127,6 +1129,8 @@ impl Thread {
             Ins::SetLocalWide(i) => {
                 let v = self.pop_of(Ty::Long);
                 self.slots.set(base + i as usize, v);
+                // The other half: what was there is no local any more.
+                self.slots.set(base + i as usize + 1, 0);
             }
             Ins::Inc(i, by) => {
                 let v = self.slots.take(base + i as usize);
@@ -1545,7 +1549,7 @@ impl Thread {
         let receiver = |m: u32| self.top(jvm.methods[m as usize].arguments as usize - 1);
         let method = match ins {
             Ins::Call(m) => m,
-            Ins::CallDirect(m) if jvm.is_there(receiver(m)) => m,
+            Ins::CallDirect(m) if jvm.is_there(receiver(m)) && jvm.has_private(receiver(m), m).is_ok() => m,
             Ins::CallVirtual(selector, m) => match jvm.simply_selected(receiver(m), selector, None) {
                 Some(m) => m,
                 None => return false,
@@ -2182,7 +2186,9 @@ impl Thread {
             }
             Ins::Call(m) => self.call(jvm, m)?,
             Ins::CallDirect(m) => {
-                jvm.object(self.top(jvm.methods[m as usize].arguments as usize - 1))?;
+                let on = self.top(jvm.methods[m as usize].arguments as usize - 1);
+                jvm.object(on)?;
+                jvm.has_private(on, m)?;
                 self.call(jvm, m)?;
             }
             Ins::CallVirtual(..) | Ins::CallInterface(..) => {
@@ -2290,10 +2296,17 @@ impl Thread {
                 self.slots.push(at);
                 self.first = Some(First::Fill { at: jvm.bytes_of(at) as i64, bytes, text: None });
             }
-            Ins::ConstantAt => {
+            Ins::ConstantAt(kind) => {
                 let file = jvm.classes[jvm.mirrored(self.top(1))? as usize].file.clone();
                 let Some(file) = file else { return stop("a constant of a class without a file")? };
+                const WRONG: &str = "java/lang/IllegalArgumentException";
+                if !u16::try_from(self.top(0)).is_ok_and(|i| file.has(i)) {
+                    return Err(Trouble::Throw(WRONG, Some("Constant pool index out of bounds".into())));
+                }
                 let v = match file.get(self.top(0) as u16)? {
+                    c if !kind.is(c) => {
+                        return Err(Trouble::Throw(WRONG, Some("Wrong type at constant pool index".into())))
+                    }
                     Const::Int(v) => *v as i64,
                     Const::Float(v) => *v as i32 as i64,
                     Const::Long(v) => *v,
@@ -2302,7 +2315,7 @@ impl Thread {
                         Some(s) => s,
                         None => return Ok(()),
                     },
-                    _ => return Err(Trouble::Throw("java/lang/IllegalArgumentException", None)),
+                    _ => unreachable!("there is no other kind"),
                 };
                 self.drop(2);
                 self.slots.push(v);
@@ -2720,7 +2733,7 @@ impl Thread {
                     }
                 }
             }
-            Ins::Intern => {
+            Ins::Intern | Ins::Heard => {
                 let (coder, _, s) = (self.pop(), self.pop(), self.pop());
                 let bytes = answer.bytes()?;
                 let text = match coder {
@@ -2730,7 +2743,10 @@ impl Thread {
                         text_of(&units)
                     }
                 };
-                self.slots.push(*jvm.interned.entry(text).or_insert(s));
+                self.slots.push(match ins {
+                    Ins::Intern => *jvm.interned.entry(text).or_insert(s),
+                    _ => jvm.hears(text),
+                });
             }
             Ins::CheckSize => {
                 let n = self.pop();
@@ -2798,6 +2814,7 @@ impl Thread {
                 let at = jvm.at_offset(object, offset, n)?;
                 // HotSpot stores as many at once as the address and the number of them are multiples of.
                 let size = 1 << (at | n as u64 | 8).trailing_zeros();
+                let n = if object == 0 { jvm.fills(at, n as u64) } else { n as u64 };
                 self.stores(jvm, at, vec![v as u8; n as usize], size);
             }
             Ins::Sys(s) => match s.done(jvm, &mut self.slots, answer)? {
@@ -3093,7 +3110,7 @@ impl Thread {
                 let k = &jvm.classes[c as usize];
                 let mut name = shown(&k.name);
                 if jvm.is_of_hidden(k) {
-                    name = name.replace('+', "/");
+                    name = hidden_told(&name);
                 }
                 if let Some(s) = self.text(jvm, &name)? {
                     self.drop(1);
@@ -3138,7 +3155,8 @@ impl Thread {
                 };
                 // The JDK's way to show that no descriptor names it.
                 if jvm.is_of_hidden(k) {
-                    text = text.replace('+', ".");
+                    let number = text.rfind('+').expect("before its number");
+                    text.replace_range(number..=number, ".");
                 }
                 if let Some(s) = self.text(jvm, &text)? {
                     self.drop(1);
@@ -3661,21 +3679,24 @@ impl Thread {
                     return Ok(());
                 }
                 Answer::Error(_) => {
+                    let mut told = l.name.to_string();
                     if let Ins::Find(r) = self.instruction(jvm) {
                         let caller = jvm.methods[self.frame().method as usize].class;
+                        let kept = jvm.kept_as(r, &l.name);
                         if caller > 0 && jvm.flavour == Flavour::OpenJ9 {
-                            jvm.unresolved.insert((caller, jvm.kept_as(r, &l.name).as_str().into()), (0, 0));
+                            jvm.unresolved.insert((caller, kept.as_str().into()), (0, 0));
                         }
+                        told = jvm.told_as(&l.name, &kept).into();
                     }
                     self.frame().at += 1;
-                    let m = jvm.not_there(&l.name);
+                    let m = jvm.not_there(&l.name, &told);
                     return self.call(jvm, m);
                 }
                 a => Stage::Read(a.word()? as u32),
             },
             Stage::Read(fd) => {
                 let bytes = answer.bytes()?;
-                let read = jvm.parsed(&bytes, Some(&l.name), 0);
+                let read = jvm.parsed(&bytes, Some(&l.name), l.place == THE_PROGRAMS);
                 let mut file = match read.and_then(|f| jvm.is_as_asked_for(&f, Some(&l.name)).map(|()| f)) {
                     Ok(file) => file,
                     Err(e) => {

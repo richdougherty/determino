@@ -2,6 +2,7 @@
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -60,6 +61,48 @@ class TheSameSession(unittest.TestCase):
         self.assertGreater(len(real), 110)
         self.assertEqual("\n".join(ours), "\n".join(wanted))
         self.assertEqual((status, our_status), (1, 1))
+
+
+class TheConnection(unittest.TestCase):
+    GREETING = b"JDWP-Handshake"
+
+    def comes(self, *sent):
+        """Connects, sends this, and gives all that comes until the other side closes, or the connection if it doesn't."""
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=30)
+        self.addCleanup(s.close)
+        s.sendall(b"".join(sent))
+        return s
+
+    @staticmethod
+    def packet(s):
+        head = s.recv(11, socket.MSG_WAITALL)
+        return head, s.recv(int.from_bytes(head[:4], "big") - 11, socket.MSG_WAITALL)
+
+    def test_debuggers_come_one_after_another_and_who_is_none_does_no_harm(self):
+        command = [sys.executable, "-m", "determino", "--listen", "0", GUESTS / "classes", "SpinsOn"]
+        program = subprocess.Popen(list(map(str, command)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(program.stdout.close)
+        self.addCleanup(program.wait)
+        self.addCleanup(program.kill)
+        self.port = int(re.search(r"address: (\d+)", program.stdout.readline())[1])
+        # One that says nothing and goes, and one of another protocol, get no answer.
+        self.comes().close()
+        self.assertEqual(self.comes(b"GET / HTTP/1.1").recv(100), b"")
+        # A packet shorter than its own head ends the connection.
+        bad = self.comes(self.GREETING, bytes([0, 0, 0, 3]) + bytes(9))
+        self.assertEqual(bad.recv(14, socket.MSG_WAITALL), self.GREETING)
+        self.packet(bad)
+        self.assertEqual(bad.recv(100), b"")
+        # The program went on when that one had gone. The next one finds it, leaves, and another ends it.
+        for last in bytes([1, 6]), bytes([1, 10]) + (7).to_bytes(4, "big"):
+            s = self.comes(self.GREETING)
+            self.assertEqual(s.recv(14, socket.MSG_WAITALL), self.GREETING)
+            _, event = self.packet(s)
+            self.assertEqual((event[0], event[5]), (0, 90), "the JVM's beginning, and nothing stands still")
+            s.sendall((11 + len(last) - 2).to_bytes(4, "big") + bytes([0, 0, 0, 1, 0]) + last)
+            self.assertEqual(self.packet(s), (bytes([0, 0, 0, 11, 0, 0, 0, 1, 128, 0, 0]), b""))
+            s.close()
+        self.assertEqual(program.wait(timeout=60), 7)
 
 
 if __name__ == "__main__":

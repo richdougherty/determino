@@ -6,13 +6,14 @@ pub mod change;
 mod chaos;
 mod diagnostics;
 mod differs;
-pub mod evaluate;
 mod exclusive;
+pub mod expressions;
 mod faults;
 mod file_calls;
 mod files;
 pub mod history;
 mod inspect;
+mod interleaving;
 mod invoke;
 mod leaked_files;
 mod ledgers;
@@ -29,6 +30,7 @@ pub mod policy;
 pub mod profile;
 mod quick_map;
 mod races;
+mod recorders;
 pub mod reports;
 mod rests;
 mod run;
@@ -39,6 +41,7 @@ mod sockets;
 mod spins;
 mod stale_loads;
 pub mod state;
+mod system_calls;
 pub mod timeline;
 mod touches;
 mod turns;
@@ -57,6 +60,7 @@ pub use files::FileState;
 pub use history::{Analysis, Wanted};
 pub(crate) use inspect::Inspects;
 pub use inspect::*;
+pub use interleaving::Interleaving;
 pub(crate) use invoke::*;
 pub use leaked_files::{LeakedFile, OpenFiles};
 pub(crate) use ledgers::ByHand;
@@ -71,12 +75,14 @@ pub use pending::{Due, Pending};
 pub use point::*;
 pub use policy::Policy;
 pub use races::{Access, Race, Races};
+pub use recorders::Recorders;
 pub use rests::*;
 pub use run::*;
 pub use setup::*;
 pub use show::COMPONENTS;
 pub use sockets::{InFlight, SocketState, Undelivered};
 pub use stale_loads::{StaleLoad, StaleLoads};
+pub use system_calls::FileChange;
 pub use touches::Touch;
 pub(crate) use turns::*;
 pub use unpaired::{PairedCall, UnpairedCall};
@@ -127,7 +133,8 @@ impl World {
     /// What the thread stands before that [`Step::Fail`] can let fail.
     pub fn can_fail_now(&self, (m, p, t): Who) -> Option<Fails> {
         let machine = self.machines.get(m as usize)?;
-        let calls = || machine.system_call(p, t).ok().flatten().map(|_| Fails::SystemCall);
+        let has_errors = || machine.possible_errors(p, t).is_ok_and(|all| !all.is_empty());
+        let calls = || has_errors().then_some(Fails::SystemCall);
         machine.processes.get(p as usize)?.can_fail_now(t).or_else(calls)
     }
 
@@ -426,7 +433,7 @@ impl World {
         all
     }
 
-    /// One thread alone until it waits or is gone. How many steps.
+    /// One thread alone until it waits or is gone. How many steps. For one that goes round and round until another thread does something there is no end.
     pub fn run_thread(&mut self, who: Who) -> Result<u64, Stop> {
         let (m, p, t) = who;
         let mut n = self.steps_at_once(who, u64::MAX)?;

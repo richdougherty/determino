@@ -50,7 +50,7 @@ impl fmt::Display for Line {
         if let Some((n, fault)) = run.fails {
             write!(f, " fails {n} {fault}")?;
         }
-        for (word, all) in [("hold", &run.hold), ("only", &run.only)] {
+        for (word, all) in [("hold", &run.hold), ("only", &run.only), ("for", &run.asked)] {
             if !all.is_empty() {
                 write!(f, " {word}")?;
                 all.iter().try_for_each(|(m, p, t)| write!(f, " {m}/{p}/{t}"))?;
@@ -95,8 +95,12 @@ impl FromStr for Line {
                 "hold-named" => run.hold_named.push(words.next().and_then(of_one_word).ok_or_else(wrong)?),
                 "no-arrivals" => run.arrives = false,
                 "no-disk" => run.disk = false,
-                "hold" | "only" => {
-                    let all = if word == "hold" { &mut run.hold } else { &mut run.only };
+                "hold" | "only" | "for" => {
+                    let all = match word {
+                        "hold" => &mut run.hold,
+                        "only" => &mut run.only,
+                        _ => &mut run.asked,
+                    };
                     while let Some(who) = words.peek().and_then(|w| who(w)) {
                         all.push(who);
                         words.next();

@@ -184,6 +184,17 @@ impl Jvm {
         }
     }
 
+    /// How many of so many bytes a thread stores from here on: those behind the block's end are never there, as the first of them is a
+    /// fault.
+    pub(super) fn fills(&self, at: u64, count: u64) -> u64 {
+        const MORE: u64 = 16;
+        if self.is_mapped(at) {
+            return count;
+        }
+        let room = self.block_at(at & !SUSPECT).map_or(0, |(from, n)| (from + n).saturating_sub(at & !SUSPECT));
+        count.min(room + MORE)
+    }
+
     /// The address without its mark, unless it is in no block at all.
     pub fn unmarked(&self, at: u64) -> u64 {
         if at & SUSPECT != 0 && self.is_native(at) {

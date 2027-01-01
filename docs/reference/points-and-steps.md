@@ -82,6 +82,7 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | `native-memory m/n` \* | how [wrong uses of off-heap memory](../guides/native-memory.md) are handled: the sum of 1 (report and continue), 2 (reuse freed addresses), and 4 (detect uninitialized reads) |
 | `disk-space m/n` \* | the disk is full except for `n` pages of 4096 bytes; -1 restores free space |
 | `refuse m/n/p` \* | on ext4: the drive refuses to write page `p` of file `n` the next time it receives it |
+| `evict m/n/p` \* | On ext4: drops the kernel's cached copy of page `p` of file `n` after the drive refused it; programs then read [what the drive has](emulated/files.md#a-drive-that-refuses-a-page) |
 | `tear m/n/p/from/to` \* | on ext4: the drive writes page `p` of file `n` from byte `from` to byte `to`, and [not the rest yet](emulated/files.md#a-page-that-is-half-written) |
 | `rot m/n/byte/bit` \* | one bit (0 to 7) of a byte of file `n` [flips on the drive](emulated/files.md#a-bit-that-flips-on-the-drive), though no program wrote it. Not on btrfs and APFS |
 | `kill m/p` \* | process `p` ends, and its program has no say in it: what it had open is closed, and its locks are released |

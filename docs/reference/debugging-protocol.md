@@ -33,6 +33,8 @@ Some details:
 - **Dropped frames** release their monitors, and the thread stands before the call again. Changes to fields and arrays stay.
 - **A method that returns early** releases its monitors and returns once the thread goes on.
 - **A redefined class** can have other code, but the same methods and fields. Calls that are under way continue in the old code.
+- **Input is checked.** Values that do not fit their field or variable, fields from another class, and commands that require a stopped thread while it is running are rejected with the protocol's error code, leaving state unchanged.
+- **Debuggers can attach sequentially.** When a debugger disconnects, the program continues running and another debugger can attach to the same port. Connections that do not start with the protocol handshake are closed.
 - **A method entry** is also reported when a loop jumps back to the first instruction of the method.
 
 Not supported: frames of a virtual thread that no thread carries. The debugger is notified of this and reports it.

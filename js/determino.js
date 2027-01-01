@@ -1,8 +1,8 @@
 // determino for JavaScript: emulated machines that run Java programs one step at a time, in the order that the script says.
 // The names are those of the Python library, written as JavaScript has them. `README.md` has an example.
-import load, { initSync, World as Native, Jdk, version, classFile } from "./pkg/determino_js.js";
+import load, { initSync, World as Native, Jdk, version, classFile, useExpressionCompiler } from "./pkg/determino_js.js";
 
-export { load, initSync, Jdk, version, classFile };
+export { load, initSync, Jdk, version, classFile, useExpressionCompiler };
 
 /** A policy as text. A seed for everything comes first, so that it doesn't undo the others. */
 const policyWords = (policy) => {
@@ -1969,7 +1969,8 @@ export class Thread {
   /**
    * The `{type, value}` of a Java expression in one of its active calls (0 is the innermost), such as `list.size() > 3`. The methods
    * that it calls run in a copy of the world, where all other threads stand still: this world does not change, and a returned object
-   * belongs to the copy. `variables` provides more variables.
+   * belongs to the copy. `variables` provides more variables. The expression is compiled by the Eclipse compiler for Java, which
+   * `useExpressionCompiler(jar)` needs to have been given; only the name of a variable alone needs no compiler.
    */
   evaluate(expression, { call = 0, variables = {} } = {}) {
     const world = this.world.copy();
@@ -2030,6 +2031,14 @@ export class Thread {
   repeatCall() {
     this.world.native.repeatCall(this.id);
     return this;
+  }
+
+  /**
+   * At the start of a method: a new thread makes this call, and this one returns from it at once, as if the call were done. Returns the
+   * new thread, which stands before the call. `value`: what this thread's call returns, as for `forceReturn`.
+   */
+  detachCall(value) {
+    return this.world.thread(this.world.native.detachCall(this.id, value));
   }
 
   /**

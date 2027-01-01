@@ -3,7 +3,7 @@
 //! for a MemberName, the last step of a call goes to the method that such a name holds, and classes are made of bytes.
 
 use crate::guest::{stop, Stop};
-use crate::jvm::classfile::{ClassFile, Const, NO_TEXT, TOO_SHORT};
+use crate::jvm::classfile::{ClassFile, Const};
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, class_in, slots, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{hidden_name, plain, seen_by, shown};
@@ -250,9 +250,9 @@ impl Jvm {
             return *m;
         }
         let message = self.get("java/lang/Throwable", "detailMessage", TEXT);
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let hears = self.hearing();
         let mut code = Code::new(&[Local(0), If(self::If::Eq, label(0)), Local(0), message, SetLocal(0), Local(0)]);
-        code.add(&[If(self::If::Eq, label(0)), Local(0), intern, ReturnValue]);
+        code.add(&[If(self::If::Eq, label(0)), Local(0), hears, ReturnValue]);
         let code = code.mark(0).add(&[Const(0), ReturnValue]).end();
         self.made(NAME, 1, 1, code)
     }
@@ -605,9 +605,9 @@ impl Jvm {
                 code
             }
             (NATIVES, "resolve") => {
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+                let hears = self.hearing();
                 let mut code = Code::new(&[Local(0), self.get(MEMBER, "clazz", MIRROR)]);
-                code.add(&[Local(0), self.get(MEMBER, "name", TEXT), intern]);
+                code.add(&[Local(0), self.get(MEMBER, "name", TEXT), hears]);
                 code.add(&[Local(0), self.get(MEMBER, "flags", "I"), Const(IS_FIELD)]);
                 code.add(&[Do(Ty::Int, self::Do::And), If(self::If::Eq, label(0))]);
                 code.add(&[
@@ -618,7 +618,7 @@ impl Jvm {
                 code.add(&[self.refer(call(VIRTUAL, "java/lang/Class", &format!("descriptorString(){TEXT}")))]);
                 code.add(&[Goto(label(1))]).mark(0).add(&[Local(0)]);
                 code.add(&[self.refer(call(VIRTUAL, MEMBER, &format!("getMethodDescriptor(){TEXT}")))]).mark(1);
-                code.add(&[intern, Local(0), self.get(MEMBER, "flags", "I"), Local(1), Local(3), FindMember]);
+                code.add(&[hears, Local(0), self.get(MEMBER, "flags", "I"), Local(1), Local(3), FindMember]);
                 self.tell(&mut code);
                 // It has no class if it isn't there and that was only a question.
                 code.add(&[Local(4), If(self::If::Eq, label(2)), Local(0), ReturnValue]);
@@ -688,98 +688,24 @@ impl Jvm {
         code.add(&[Local(2), Local(0), Const(0), LookInside, Pop(1), Goto(label(0))]).mark(1).add(&[Return]).end()
     }
 
-    /// Its bytes read, or the error of this JVM if they are no class file.
-    /// The first loader's are taken to be right.
-    pub(crate) fn parsed(&self, bytes: &[u8], name: Option<&str>, loader: i64) -> Result<ClassFile, Trouble> {
-        let unnamed = if self.flavour == Flavour::OpenJ9 { "" } else { "<Unknown>" };
-        if let Some(magic) = bytes.first_chunk().map(|b| u32::from_be_bytes(*b)).filter(|m| *m != 0xcafe_babe) {
-            let of = name.unwrap_or(unnamed);
-            let what = match self.flavour {
-                Flavour::HotSpot => format!("Incompatible magic value {magic} in class file {of}"),
-                Flavour::OpenJ9 => format!("JVMCFRE076 bad magic number; class={of}, offset=0"),
-            };
-            return Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)));
-        }
-        let is_looked_at = loader != 0 && self.choices.verifies;
+    /// Its bytes read, or the error of this JVM if they are no class file, or none that it takes. If it isn't a program's, all is
+    /// taken to be right but the version.
+    pub(crate) fn parsed(&self, bytes: &[u8], name: Option<&str>, is_programs: bool) -> Result<ClassFile, Trouble> {
+        self.has_form(bytes, name, is_programs)?;
+        let file = ClassFile::read(bytes)?;
+        let is_looked_at = is_programs && self.choices.verifies;
         if is_looked_at {
-            self.has_known_constants(bytes, name.unwrap_or(unnamed))?;
+            self.has_legal_constants(&file)?;
         }
-        match ClassFile::read(bytes) {
-            Err(s) if s.0 == TOO_SHORT => {
-                let what = match self.flavour {
-                    Flavour::HotSpot => "Truncated class file".into(),
-                    Flavour::OpenJ9 => {
-                        let (of, at) = (name.unwrap_or(unnamed), bytes.len());
-                        format!("JVMCFRE113 unexpected EOF; class={of}, offset={at}")
-                    }
-                };
-                Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)))
-            }
-            Err(s) if s.0.starts_with(NO_TEXT) => {
-                let i = s.0.trim_start_matches(NO_TEXT);
-                let what = format!("Invalid constant pool index {i} in class file {}", name.unwrap_or(unnamed));
-                Err(Trouble::Throw("java/lang/ClassFormatError", Some(what)))
-            }
-            read => {
-                let file = read?;
-                // One that is too new, or has previews without leave, is told so first.
-                if file.version <= self.version.class_files() && (!file.is_preview || self.choices.previews) {
-                    if is_looked_at {
-                        self.has_legal_constants(&file)?;
-                    }
-                    self.has_legal_flags(&file, bytes)?;
-                    if is_looked_at {
-                        self.has_legal_members(&file)?;
-                    }
-                }
-                Ok(file)
-            }
+        self.has_legal_flags(&file, bytes)?;
+        if is_looked_at {
+            self.has_legal_members(&file)?;
         }
+        Ok(file)
     }
 
-    /// That this JVM is new enough for it, and that it is the class of this name.
+    /// That it is the class of this name.
     pub(crate) fn is_as_asked_for(&self, file: &ClassFile, name: Option<&str>) -> Result<(), Trouble> {
-        let (newest, is) = (self.version.class_files(), file.version);
-        if is > newest {
-            if self.flavour == Flavour::OpenJ9 {
-                let of = plain(&file.name);
-                let what = format!(
-                    "JVMCFRE199E bad major version {is}.0 of class={of}, the maximum supported major version is \
-                     {newest}.0; offset=6"
-                );
-                return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
-            }
-            let what = format!(
-                "{} has been compiled by a more recent version of the Java Runtime (class file version {is}.0), this \
-                 version of the Java Runtime only recognizes class file versions up to {newest}.0",
-                name.unwrap_or(&file.name)
-            );
-            return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
-        }
-        // Later ones don't know them any more.
-        if file.is_preview && (is < newest || !self.choices.previews) {
-            let (openj9, of) = (self.flavour == Flavour::OpenJ9, name.unwrap_or(&file.name));
-            let plain = plain(&file.name);
-            let what = match (openj9, is < newest) {
-                (true, true) => format!(
-                    "JVMCFRE202E version {is}.65535 of class {plain} is an unsupported preview major version, runtime \
-                     only allows {newest}.65535, try re-compiling the code with the same version of the runtime; offset=6"
-                ),
-                (true, false) => format!(
-                    "JVMCFRE201E version {is}.65535 of class {plain} is a preview version but preview is not enabled, \
-                     please enable it with --enable-preview; offset=6"
-                ),
-                (false, true) => format!(
-                    "{of} (class file version {is}.65535) was compiled with preview features that are unsupported. This \
-                     version of the Java Runtime only recognizes preview features for class file version {newest}.65535"
-                ),
-                (false, false) => format!(
-                    "Preview features are not enabled for {of} (class file version {is}.65535). Try running with \
-                     '--enable-preview'"
-                ),
-            };
-            return Err(Trouble::Throw("java/lang/UnsupportedClassVersionError", Some(what)));
-        }
         self.has_all_that_is_used(file, name.unwrap_or(&file.name))?;
         if let Some(name) = name.filter(|n| *n != file.name) {
             let (first, second) = match self.flavour {
@@ -801,13 +727,14 @@ impl Jvm {
         nest: u32,
         flags: i64,
     ) -> Result<ClassFile, Trouble> {
-        let mut file = self.parsed(bytes, name, loader)?;
+        let mut file = self.parsed(bytes, name, loader != 0)?;
         self.is_as_asked_for(&file, name)?;
         let number = self.number_of_loader(loader)?;
         if loader != 0 && flags & HEEDED == 0 {
             file.not_the_jdks(self.choices.contended_in_programs);
         }
-        file.program = loader != 0;
+        // What the platform loader defines is of the JDK, as all in its modules: that gives it its loader.
+        file.program = loader != 0 && !self.is_platforms(loader);
         if flags & NEST_MATE != 0 {
             if let Some(m) = self.host_first(nest) {
                 return Err(Trouble::First(m));
@@ -848,5 +775,73 @@ impl Jvm {
             return Err(Trouble::Throw("java/lang/LinkageError", Some(what)));
         }
         Ok(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jvm::image::Image;
+    use crate::jvm::verify::is_followed;
+    use crate::jvm::version::Version;
+    use std::sync::Arc;
+
+    /// Whatever a program hands over as a class file gives a class or an error, here and in the code of its methods.
+    #[test]
+    fn no_bytes_of_a_class_file_end_the_run() {
+        let image = Image::of_this_computer().unwrap();
+        let object = Arc::new(ClassFile::read(image.file("java/lang/Object.class").unwrap()).unwrap());
+        let classes = ["Told", "Shapes", "ClassFlags", "MadeFiles", "Cut", "Verifies"];
+        let rounds: u32 = std::env::var("ROUNDS").map_or(300, |r| r.parse().unwrap());
+        // Any numbers will do, as long as they are the same each time.
+        let mut number = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |below: usize| {
+            number ^= number << 13;
+            number ^= number >> 7;
+            number ^= number << 17;
+            (number >> 20) as usize % below
+        };
+        let mut defined = 0;
+        for class in classes {
+            let path = format!("{}/../../tests/guests/classes/{class}.class", env!("CARGO_MANIFEST_DIR"));
+            let whole = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            for round in 0..rounds {
+                let mut bytes = whole.clone();
+                for _ in 0..1 + next(3) {
+                    let at = next(bytes.len());
+                    bytes[at] = [0, 1, 0x7f, 0x80, 0xff, next(256) as u8, next(256) as u8, bytes[at] ^ 1][next(8)];
+                }
+                // An old file says nothing of types.
+                if next(3) == 0 {
+                    bytes[7] = 49;
+                }
+                if next(20) == 0 {
+                    bytes.truncate(next(whole.len()));
+                }
+                let flavour = [Flavour::HotSpot, Flavour::OpenJ9][round as usize % 2];
+                let mut jvm = Jvm::with_path("Main", "/app", Version(21));
+                jvm.flavour = flavour;
+                jvm.choices.verifies = next(4) != 0;
+                let Ok(mut file) = jvm.parsed(&bytes, None, true) else { continue };
+                if jvm.is_as_asked_for(&file, None).is_err() {
+                    continue;
+                }
+                if jvm.choices.verifies {
+                    is_followed(&file, flavour);
+                }
+                // Only the code is looked at, which needs no others.
+                (file.super_name, file.interfaces) = ("java/lang/Object".into(), vec![]);
+                jvm.define(object.clone()).unwrap();
+                let from = jvm.methods.len() as u32;
+                if jvm.define(Arc::new(file)).is_err() {
+                    continue;
+                }
+                defined += 1;
+                for m in from..jvm.methods.len() as u32 {
+                    let _ = jvm.translate(m);
+                }
+            }
+        }
+        assert!(defined > 300, "{defined}");
     }
 }

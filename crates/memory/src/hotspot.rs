@@ -66,6 +66,9 @@ pub struct Code {
     /// for all that isn't said otherwise.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quick: bool,
+    /// The thread is in C1's code, in whatever JDK.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub c1: bool,
     /// The JVM is OpenJ9, whose instructions are in `memory/openj9.rs`. If not, HotSpot.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub openj9: bool,
@@ -105,7 +108,7 @@ impl Code {
     pub(crate) fn when(self, runs: Runs) -> Code {
         let quick = runs == Runs::Quick;
         let has_its_own = self.jdk >= 28 && !self.is_narrow() && !self.openj9;
-        Code { runs: if quick { Runs::Interpreter } else { runs }, quick: quick && has_its_own, ..self }
+        Code { runs: if quick { Runs::Interpreter } else { runs }, quick: quick && has_its_own, c1: quick, ..self }
     }
 
     fn is_narrow(self) -> bool {
@@ -228,6 +231,10 @@ impl Code {
         if self.quick {
             // CASAL, or a pair of LDAXR and STLXR, and nothing behind it.
             return Made { before: &[], how: self.atomic(true, true), after: None };
+        }
+        if self.c1 && self.has_pairs() {
+            // LDAXR and STLXR: unlike the JVM's own, with no barrier before. One that fails may so be ahead of an earlier store.
+            return Made { before: &[], how: self.atomic(true, true), after: Some(Barrier::Full) };
         }
         if self.runs == Runs::Interpreter {
             // All are the strong volatile one. Without atomics it is a pair that neither acquires nor releases, between barriers.
@@ -359,8 +366,8 @@ pub struct OnPower {
     pub before: Option<Barrier>,
     /// Behind it a branch on what it read, and an `isync`.
     pub stands: bool,
-    /// And a `sync`.
-    pub after: bool,
+    /// Or a barrier.
+    pub after: Option<Barrier>,
 }
 
 impl Code {
@@ -370,10 +377,11 @@ impl Code {
         }
         match (self.runs, order) {
             (_, Order::Plain) => OnPower::default(),
-            _ if self.is_narrow() => OnPower { after: true, ..OnPower::default() },
-            // Below C2 one that acquires is a volatile one.
+            _ if self.is_narrow() => OnPower { after: Some(Barrier::Full), ..OnPower::default() },
+            // Below C2 one that acquires is a volatile one. C1 has an `lwsync` behind it.
+            (Runs::Quick, _) => OnPower { before: Some(Barrier::Full), stands: false, after: Some(Barrier::Light) },
             (Runs::Interpreter, _) | (_, Order::Volatile) => {
-                OnPower { before: Some(Barrier::Full), stands: true, after: false }
+                OnPower { before: Some(Barrier::Full), stands: true, after: None }
             }
             (_, Order::AcquireRelease) => OnPower { stands: true, ..OnPower::default() },
         }
@@ -386,7 +394,7 @@ impl Code {
         }
         if self.is_narrow() {
             let made = self.store(order);
-            return OnPower { before: made.before.first().copied(), stands: false, after: made.after.is_some() };
+            return OnPower { before: made.before.first().copied(), stands: false, after: made.after };
         }
         OnPower { before: (order != Order::Plain).then_some(Barrier::Light), ..OnPower::default() }
     }
@@ -402,11 +410,13 @@ impl Code {
             return openj9.swap_on_power();
         }
         if self.is_narrow() {
-            return OnPower { before: Some(Barrier::Full), stands: false, after: true };
+            return OnPower { before: Some(Barrier::Full), stands: false, after: Some(Barrier::Full) };
         }
         match (self.runs, order) {
-            (Runs::Interpreter, _) => OnPower { before: Some(Barrier::Full), stands: false, after: true },
-            (_, Swaps::Volatile | Swaps::Unused) => OnPower { before: Some(Barrier::Full), stands: true, after: false },
+            (Runs::Interpreter, _) => {
+                OnPower { before: Some(Barrier::Full), stands: false, after: Some(Barrier::Full) }
+            }
+            (_, Swaps::Volatile | Swaps::Unused) => OnPower { before: Some(Barrier::Full), stands: true, after: None },
             (_, Swaps::Acquire) => OnPower { stands: true, ..OnPower::default() },
             (_, Swaps::Release) => OnPower { before: Some(Barrier::Light), ..OnPower::default() },
             (_, Swaps::Plain) => OnPower::default(),
@@ -446,5 +456,20 @@ impl Code {
     /// Whether there is a `sync` before one: see [`OpenJ9::enters_behind_a_sync_on_power`].
     pub fn enters_behind_a_sync_on_power(self) -> bool {
         self.openj9().is_some_and(OpenJ9::enters_behind_a_sync_on_power)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without atomics C1's pair has no barrier before it, and the JVM's own, which the interpreter calls, has one.
+    #[test]
+    fn a_compare_and_swap_of_c1s_begins_with_no_barrier() {
+        let made = |cpu, runs| Code { jdk: 21, cpu, ..Code::default() }.when(runs).swap(Swaps::Volatile, false);
+        let (pair, own) = (made(Cpu::Pairs, Runs::Quick), made(Cpu::Pairs, Runs::Interpreter));
+        assert_eq!((pair.before, pair.how.acquires, pair.how.releases), (&[][..], true, true));
+        assert_eq!((own.before, own.how.acquires, own.how.releases), (FULL, false, false));
+        assert_eq!((pair.after, own.after), (Some(Barrier::Full), Some(Barrier::Full)));
     }
 }

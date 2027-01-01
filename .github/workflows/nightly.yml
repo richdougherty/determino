@@ -176,6 +176,9 @@ jobs:
       - run: sh scripts/jdks.sh "$HOME/jdks" >> "$GITHUB_ENV"
       - run: rustup update stable && rustup default stable
       - run: cargo update --verbose
+      - run: |
+          curl -sSfL --retry 8 --retry-all-errors -o ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+          echo "DETERMINO_ECJ=$PWD/ecj.jar" >> "$GITHUB_ENV"
       - run: JAVA_HOME=$LINUX_JDK21 cargo test --profile quick --workspace --exclude determino-python --exclude determino-java --exclude determino-js --lib
 
   packages:

@@ -2,6 +2,7 @@
 
 use crate::support::*;
 use determino::drive::{java_machine_on, started, Point, Run};
+use determino::guest::{CreateKind, Request};
 use determino::jvm::image::Image;
 use determino::jvm::limits::Fails;
 use determino::memory::Memory;
@@ -84,6 +85,33 @@ fn a_limit_on_open_files_below_what_is_open_closes_nothing() {
     w.must_step("open-files 0/-1".parse().unwrap()).unwrap();
     assert_eq!(w.machines[0].most_open, 1024);
     assert!(!w.step("open-files 1/9".parse().unwrap()).unwrap(), "there is no such machine");
+}
+
+/// Three pipes are made for a process that is started. If there is none left, those made before are closed.
+#[test]
+fn a_start_that_finds_no_pipe_leaves_none_open() {
+    for which in 0..3 {
+        let mut w = java("Launches", Memory::plain());
+        let open = |w: &World| w.machines[0].processes[0].numbers.iter().flatten().count();
+        let (mut made, mut before) = (0, 0);
+        while made <= which {
+            if !matches!(w.next_request(MAIN).unwrap(), Some(Request::Make(CreateKind::Pipe { .. }))) {
+                w.must_step(step(MAIN)).unwrap();
+                continue;
+            }
+            if made == 0 {
+                before = open(&w);
+            }
+            let fails = if made == which { "fail 0/0/0/EMFILE".parse().unwrap() } else { step(MAIN) };
+            w.must_step(fails).unwrap();
+            made += 1;
+        }
+        assert_eq!(open(&w), before + 2 * which);
+        while !matches!(w.next_request(MAIN).unwrap(), Some(Request::Write { .. })) {
+            w.must_step(step(MAIN)).unwrap();
+        }
+        assert_eq!(open(&w), before, "after {which} pipes");
+    }
 }
 
 #[test]

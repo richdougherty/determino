@@ -150,6 +150,10 @@ impl Btrfs {
         self.contents.insert(n, Contents { size: bytes.len(), blocks });
     }
 
+    pub fn time_changed(&mut self, n: Node) {
+        self.touched(n);
+    }
+
     pub fn mode_changed(&mut self, n: Node) {
         self.touched(n);
     }

@@ -5,9 +5,10 @@ use super::files::Files;
 use super::network::Network;
 use super::posix::{Event, Failed, Number, Posix};
 use super::recording::{Log, Tape};
-use super::{Asks, Waited};
+use super::Waited;
 use crate::disk::system::System;
 use crate::disk::Error;
+use crate::drive::Asks;
 use crate::drive::Who;
 use crate::guest::{stop, Answer, Bytes, Request, Stop};
 use crate::os::{flags, Machine, Open, Program, Thing};
@@ -233,6 +234,15 @@ impl Real {
                     Err(known) => return Ok(Some(known)),
                 }
             }
+            Request::LockPart { fd, from, count, shared, waits: true } => {
+                match self.files.number(&world.machines[m as usize], p, *fd) {
+                    Some(n) => match os.locks(n, *from, *count, Some(*shared)) {
+                        Ok(false) => Some(os.waits_to_lock(n, *from, *count, *shared)),
+                        done => return Ok(Some(as_answer(done.map(|_| Answer::Word(1))))),
+                    },
+                    None => None,
+                }
+            }
             Request::NameOf(Ip::Four(ip)) if !Ip::Four(*ip).is_loopback() => Some(os.names(*ip)),
             _ => None,
         };
@@ -317,6 +327,9 @@ impl Real {
             Event::Named(n, name) => {
                 let name = name.map(|n| Answer::Bytes(n.into_bytes()));
                 self.is_known(world, n, name.unwrap_or(Answer::Error("ENOENT".into())));
+            }
+            Event::Locked(n, done) => {
+                self.is_known(world, n, as_answer(done.map(|()| Answer::Word(1)).map_err(|e| e.0)));
             }
             Event::Changed(n, all) => self.files.changed(machine, n, all),
             Event::Exited(n, status) => self.children.exited(machine, n, status),

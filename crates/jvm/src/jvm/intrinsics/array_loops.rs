@@ -275,16 +275,26 @@ impl Jvm {
     pub(crate) fn first_that_differs(&mut self) -> Vec<Ins> {
         // Behind the parameters: how many bytes there are, and at how many of them it looks.
         let (size, bytes, end, at) = (7, 8, 9, 10);
-        let shift = |by| [Local(size), Do(Ty::Int, by)];
+        // A long in one slot, as there may be more bytes than an int can count.
+        let long = |by| [Const(0), Do(Ty::Long, by), Pop(1)];
+        let shift = |by| [Const(0), Local(size), Do(Ty::Long, by), Pop(1)];
         let mut code = Code::new(&[Local(6)]);
-        code.add(&shift(self::Do::Shl)).add(&[SetLocal(bytes), Local(bytes), Const(-8), Local(size), Const(2)]);
+        code.add(&shift(self::Do::Shl)).add(&[
+            SetLocal(bytes),
+            Local(bytes),
+            Const(0),
+            Const(-8),
+            Local(size),
+            Const(2),
+        ]);
         code.add(&[IfTwo(self::If::Ge, label(0)), Pop(1), Const(-4)]).mark(0);
-        code.add(&[Do(Ty::Int, self::Do::And), SetLocal(end)]);
+        code.add(&long(self::Do::And)).add(&[SetLocal(end)]);
         code.add(&[Const(0), Local(0), Local(1), Local(3), Local(4), Local(end), Const(0), Const(0)]);
-        code.add(&[Scan(Scan::Differs), Neg(Ty::Int), Local(end), Do(Ty::Int, self::Do::Add), SetLocal(at)]);
+        code.add(&[Scan(Scan::Differs), SetLocal(at), Local(end), Const(0), Local(at)]);
+        code.add(&long(self::Do::Sub)).add(&[SetLocal(at)]);
         code.add(&[Local(at), Local(end), IfTwo(self::If::Eq, label(1))]);
         code.add(&[Local(at)]).add(&shift(self::Do::Shr)).add(&[ReturnValue]);
-        code.mark(1).add(&[Local(end), Local(bytes), Do(Ty::Int, self::Do::Sub)]).add(&shift(self::Do::Shr));
+        code.mark(1).add(&[Local(end), Const(0), Local(bytes)]).add(&long(self::Do::Sub)).add(&shift(self::Do::Shr));
         // So many are left, but below 0: with 1 less it is the inverse.
         code.add(&[Const(1), Do(Ty::Int, self::Do::Sub), ReturnValue]).end()
     }
@@ -296,7 +306,14 @@ impl Jvm {
         code.add(&[Local(0), If(self::If::Eq, no), Local(1), If(self::If::Eq, no)]);
         code.add(&[Local(0), Length, Local(1), Length, IfTwo(self::If::Ne, no)]);
         code.add(&[Const(0), Local(0), Const(first), Local(1), Const(first), Local(0), Length]);
-        code.add(&[Const(each.size().ilog2() as i64), Do(Ty::Int, self::Do::Shl), Const(0), Const(0)]);
+        code.add(&[
+            Const(0),
+            Const(each.size().ilog2() as i64),
+            Do(Ty::Long, self::Do::Shl),
+            Pop(1),
+            Const(0),
+            Const(0),
+        ]);
         code.add(&[Scan(Scan::Differs), If(self::If::Ne, no)]);
         code.mark(0).add(&[Const(1), ReturnValue]).mark(1).add(&[Const(0), ReturnValue]).end()
     }

@@ -55,6 +55,9 @@ pub struct Way {
     pub end: bool,
     /// Beside them.
     pub reset: bool,
+    /// What has arrived, while no answer could come back: it still takes up room here, and is sent again.
+    #[serde(default)]
+    pub unanswered: usize,
     /// When the greeting, the bytes and the end can arrive, and when the reset can.
     pub due: Due,
     pub reset_due: Option<i64>,
@@ -63,6 +66,16 @@ pub struct Way {
 impl Way {
     pub fn is_empty(&self) -> bool {
         !self.greeting && self.bytes.is_empty() && !self.end && !self.reset
+    }
+
+    /// The other end has all of it, and has said so.
+    pub fn is_answered(&self) -> bool {
+        self.is_empty() && self.unanswered == 0
+    }
+
+    /// Bytes that the kernel keeps for it.
+    pub fn kept(&self) -> usize {
+        self.bytes.len() + self.unanswered
     }
 
     /// How many things are in it, but for the reset: the greeting, each byte, the end.

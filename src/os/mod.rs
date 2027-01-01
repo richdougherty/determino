@@ -17,7 +17,7 @@ mod open;
 pub mod partial_io;
 mod process;
 pub mod reservations;
-mod rules;
+pub(crate) mod rules;
 pub mod spawn;
 pub use determino_disk::system;
 mod screen;
@@ -27,7 +27,7 @@ pub mod windows;
 
 pub use crate::guest::calls::flags;
 pub(crate) use crate::guest::calls::MOST_OPEN;
-pub use faults::FileChange;
+
 pub use open::{Call, Open, Thing};
 pub use process::{Body, Process, Program, Thread};
 
@@ -499,6 +499,9 @@ impl Machine {
         self.disk_busy_until = 0;
         self.disk.power_fail();
         self.processes.clear();
+        self.pids.clear();
+        self.awaits.clear();
+        self.stored.clear();
         self.open.clear();
         self.file_locks = Default::default();
         self.sockets = self.sockets.restart();
@@ -578,21 +581,24 @@ impl Machine {
             Thing::File(ref place) => self.loses_locks(Holder::Open(n), place),
         }
         if let (Some(Place::Node(f)), true) = (o.place().cloned(), o.flags & flags::GOES != 0) {
-            // Its name goes too, if it has one.
-            if let Some(path) = self.disk.path_of(f) {
-                let name = self.disk.name(&path).expect("it is there");
-                let _ = self.disk.unlink(name, false, self.clocks.read(&self.counter, Clock::Real));
+            // The name that it was opened by goes too; if it has been renamed since, one that it has.
+            let is_still = |(d, name): &(_, String)| self.disk.directory(*d).and_then(|all| all.get(name)) == Some(&f);
+            let now_named = || {
+                let path = self.disk.path_of(f)?;
+                self.disk.name(&path).ok().map(|(d, name)| (d, name.to_string()))
+            };
+            if let Some((d, name)) = o.by.clone().filter(is_still).or_else(now_named) {
+                if self.disk.unlink((d, &name), false, self.clocks.read(&self.counter, Clock::Real)).is_ok() {
+                    self.reports_end((d, &name), f);
+                    self.tells((d, &name), happens::REMOVED, false);
+                }
             }
         }
         if let Some(Place::Node(f)) = o.place().cloned() {
             if o.wrote {
                 self.tells_change(f, o.by.clone(), happens::WRITTEN);
             }
-            let others: Vec<_> = self.open.values().filter(|o| o.place() == Some(&Place::Node(f))).collect();
-            let last_writer = others.iter().all(|o| o.flags & 3 == 0);
-            if o.flags & 3 != 0 && last_writer {
-                self.disk.close_write(f);
-            }
+            self.disk.sends_if_cut(f);
             self.unless_used(f);
         }
     }
@@ -1124,7 +1130,14 @@ impl Machine {
             }
             Request::Signals { process, signal } => {
                 self.served.0 += 1;
-                let there = self.process_of(process).is_some_and(|n| self.send_signal(n as u32, signal));
+                // Linux has 64 of them, macOS 31.
+                if !(0..=if self.system == System::Mac { 31 } else { 64 }).contains(&signal) {
+                    return Ok(Answer::Error("EINVAL".into()));
+                }
+                let there = match self.process_of(process) {
+                    Some(n) => self.send_signal(n as u32, signal)?,
+                    None => false,
+                };
                 Ok(if there { Answer::Word(0) } else { Answer::Error("ESRCH".into()) })
             }
             Request::Heeds { signal, how } => {

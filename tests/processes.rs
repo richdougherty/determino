@@ -307,16 +307,21 @@ fn windows_finds_a_program_by_the_line_it_is_given() {
 
 #[test]
 fn a_programs_code_is_told_of_signals_and_one_ends_it_by_its_hooks() {
-    for (jdk, _, _) in on_each_system().into_iter().filter(|s| s.2 != 1) {
+    let of_linux = "PWR 30\nSTKFLT 16\nUnknown signal: INFO\nUnknown signal: EMT\nUnknown signal: IOT\nCLD 17\n";
+    let of_a_mac =
+        "Unknown signal: PWR\nUnknown signal: STKFLT\nINFO 29\nEMT 7\nUnknown signal: IOT\nUnknown signal: CLD\n";
+    for ((jdk, _, _), own) in on_each_system().into_iter().filter(|s| s.2 != 1).zip([of_linux, of_a_mac]) {
         let mut w = runs(jdk, "Signals", &["-ea"]);
         w.run_cooperative(u64::MAX).unwrap();
-        let all = "SIGALRM 14 in SIGALRM handler true system 9
+        let all = format!(
+            "SIGALRM 14 in SIGALRM handler true system 9
 Signal already used by VM or OS: SIGKILL
 Signal already used by VM or OS: SIGSEGV
 Unknown signal: NONE
-assertions: true
+{own}assertions: true
 hook
-";
+"
+        );
         assert_eq!(said(&w.machines[0].console), all);
         assert_eq!(w.machines[0].processes[0].ended, Some(143));
     }

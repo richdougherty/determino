@@ -275,6 +275,44 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.stops(), ("step", "shop.Till.main", 38))
         self.assertIn("has advanced", self.refused("scopes", frameId=1000))
 
+    def test_a_request_that_comes_too_early_is_refused_and_the_next_one_is_answered(self):
+        self.asks("initialize", adapterID="determino")
+        for command in ("continue", "stepBack", "evaluate", "threads", "stackTrace", "pause"):
+            self.assertIn("not started yet", self.refused(command, threadId=1, expression="1"))
+        self.assertIn("unknown request: fly", self.refused("fly"))
+        self.wire.send("request", arguments={})
+        self.seq += 1
+        answer = next(m for m in self.messages if m["type"] == "response")
+        self.assertEqual((answer["success"], answer["request_seq"]), (False, self.seq))
+        self.assertEqual(self.begins([14])[0]["line"], 14)
+        self.stops()
+        self.assertIn("'frameId' is missing", self.refused("scopes"))
+
+    def test_a_number_from_before_a_step_finds_nothing_after_it(self):
+        self.begins([14])
+        self.stops()
+        before, this = self.frames[0]["id"], self.scope()["this"]["variablesReference"]
+        self.asks("next", threadId=self.at)
+        self.stops()
+        self.scope()
+        self.assertIn("has advanced", self.refused("scopes", frameId=before))
+        self.assertIn("has advanced", self.refused("setVariable", variablesReference=this, name="balance", value="7"))
+
+    def test_while_the_program_runs_nothing_else_moves_it(self):
+        self.asks("initialize", adapterID="determino")
+        self.asks("launch", mainClass="SpinsOn", classPath=str(GUESTS / "classes"), stopOnEntry=True)
+        self.asks("configurationDone")
+        self.stops()
+        self.asks("continue", threadId=self.at)
+        for command in ("next", "stepBack", "continue", "stackTrace"):
+            self.assertIn("is running", self.refused(command, threadId=self.at))
+        for words in ("undo", "next", "reverse-next"):
+            self.assertIn("is running", self.refused("evaluate", expression=words, context="repl"))
+        self.assertIn("main", self.asks("evaluate", expression="threads", context="repl")["result"])
+        self.asks("pause", threadId=self.at)
+        self.assertEqual(self.until("stopped")["reason"], "pause")
+        self.asks("evaluate", expression="undo", context="repl")
+
     def test_what_is_asked_without_a_frame_is_about_the_thread_that_stopped(self):
         self.begins([36])
         self.stops()
@@ -462,6 +500,21 @@ class Editor(unittest.TestCase):
             self.assertEqual(adapter.wait(), 0)
         self.assertEqual([m.get("command") or m["event"] for m in told], ["initialize", "initialized", "disconnect"])
         self.assertTrue(told[0]["body"]["supportsDataBreakpoints"])
+
+
+class Malformed(unittest.TestCase):
+    def test_a_malformed_message_ends_the_session_with_the_reason(self):
+        for sent, why in [
+            (b"Content-Length: x\r\n\r\n{}", "malformed message: b'Content-Length: x'"),
+            (b"Content-Length: -1\r\n\r\n{}", "malformed message"),
+            (b"Content-Length: 3\r\n\r\n{a}", "malformed message: Expecting"),
+            (b"Content-Length: 2\r\n\r\n[]", "malformed message: not an object"),
+            (b"\xff\xfe: 1\r\n\r\n", None),
+            (b"Content-Length: 30\r\n\r\n{", None),
+        ]:
+            out = io.BytesIO()
+            Adapter(Wire(io.BytesIO(sent), out)).run()
+            self.assertIn(why, out.getvalue().decode()) if why else self.assertEqual(out.getvalue(), b"")
 
 
 if __name__ == "__main__":

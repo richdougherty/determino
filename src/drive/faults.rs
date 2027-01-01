@@ -21,7 +21,7 @@ impl World {
     /// can't have what it asks for; a process that is ended; a machine that loses its power.
     ///
     /// Each was tried on a copy, so each can be done. Time and the clocks aren't among them: see [`Step::Tick`],
-    /// [`Step::Set`]. Nor are those of the disk that need a place to be chosen: [`Step::Refuse`], [`Step::Tear`],
+    /// [`Step::Set`]. Nor are those of the disk that need a place to be chosen: [`Step::Refuse`], [`Step::Evict`], [`Step::Tear`],
     /// [`Step::Rot`], [`Step::DiskSpace`].
     pub fn faults(&self) -> Result<Vec<(Part, Step)>, Stop> {
         use Step::*;

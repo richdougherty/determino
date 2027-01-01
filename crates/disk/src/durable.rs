@@ -137,9 +137,11 @@ impl Disk {
                 BackgroundOp::Send(_) | BackgroundOp::Written(_) => false,
                 BackgroundOp::Page(n, p) => b.flush_page(&self.nodes, n, p),
                 BackgroundOp::Commit => {
-                    let can = b.can_commit();
+                    if !b.can_commit() {
+                        return false;
+                    }
                     b.commit(&self.nodes);
-                    can
+                    true
                 }
             };
         }
@@ -275,6 +277,30 @@ impl Disk {
         true
     }
 
+    /// The kernel lets go of its copy of a page, as it does when it needs the memory: whoever reads that next has what the drive has.
+    /// That is something else only if the drive refused it. Gives where the page begins and what it has now. None: it waits to be
+    /// written, or it is the same. Only on ext4.
+    pub fn evict(&mut self, n: Node, p: u32) -> Option<(usize, Vec<u8>)> {
+        let (e, file) = (self.ext4.as_mut()?, self.nodes.get_mut(&n)?);
+        let FileKind::File(b) = &mut file.what else { return None };
+        let k = e.kept.get_mut(&n)?;
+        if k.pages.contains_key(&p) || !k.placed.contains(&p) {
+            return None;
+        }
+        let from = (p as usize * e.page).min(b.len());
+        let to = (from + e.page).min(b.len());
+        let arrived = e.arrived.values().rev().find(|a| (a.0, a.1) == (n, p)).map(|a| &a.2);
+        let mut there = arrived.or_else(|| e.blocks.get(&n)?.get(&p)).cloned().unwrap_or_default();
+        there.resize(to - from, 0);
+        // From here on the page is like any other.
+        let was_lost = k.lost.remove(&p);
+        if !was_lost && b[from..to] == there[..] {
+            return None;
+        }
+        b[from..to].copy_from_slice(&there);
+        Some((from, there))
+    }
+
     /// Whether this byte of a file's contents is on the drive as programs read it: the file isn't a link, and on ext4
     /// the byte's page has a place and doesn't wait to be written.
     fn on_drive(&self, n: Node, at: usize) -> bool {
@@ -366,6 +392,16 @@ impl Disk {
         if self.ext4.as_ref().is_some_and(waits) {
             while self.step_action(BackgroundOp::Commit) {}
         }
+        // The file's times go along, unless only the contents are asked for.
+        let now = self.nodes.get(&n).map(|f| f.changed).filter(|_| !contents_only);
+        if let (Some(now), Some(f)) = (now, self.ext4.as_mut().and_then(|e| e.files.get_mut(&n))) {
+            f.changed = now;
+        }
+    }
+
+    /// Something isn't safe yet.
+    pub(super) fn has_unsafe(&self) -> bool {
+        !self.pending_actions().is_empty()
     }
 
     /// Some of what `after_power_cuts` tells, for a disk with too much that waits to tell all: a number that grows with

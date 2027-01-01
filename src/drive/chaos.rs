@@ -86,7 +86,7 @@ impl Chaos {
     pub fn turn(&mut self, n: u64) -> u64 {
         match self.policy.threads {
             Threads::RandomQuantum => {}
-            Threads::RandomPriority => return self.until - n,
+            Threads::RandomPriority => return self.until.saturating_sub(n).max(1),
             _ => return self.policy.quantum,
         }
         let bits = if self.dice.one_in(32) { 17 } else { 12 };
@@ -197,6 +197,10 @@ impl Chaos {
                 }
                 Step::Deliver(_) | Step::Lose(_) | Step::Reset(..) if network => all.push(s),
                 // In pieces: one letter, some, or all that there is.
+                // A request for a connection, to one of the listeners.
+                Step::Arrive(m, n, _) if network && world.machines[m as usize].sockets.sockets[&n].peer.is_none() => {
+                    all.push(s)
+                }
                 Step::Arrive(m, s, 0) if network => {
                     let sent = world.machines[m as usize].sockets.sockets[&s].way.bytes.len();
                     let n = if self.dice.one_in(4) { 0 } else { self.dice.part_of(sent) };

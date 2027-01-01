@@ -39,7 +39,7 @@ pub(super) struct Kept {
     /// there, but it still reads as noughts once the page is no longer in memory, until the file is cut before it.
     pub(super) lost: BTreeSet<u32>,
     pub(super) pages: BTreeMap<u32, Page>,
-    /// It was cut to nothing: who closes it last sends its pages off.
+    /// It was cut to nothing: who closes it first sends its pages off.
     pub(super) cut: bool,
 }
 
@@ -113,13 +113,16 @@ impl Ext4 {
     }
 
     pub(super) fn commit(&mut self, Entry { of, change }: Entry) {
+        // Gives what had the name before.
         let point = |files: &mut BTreeMap<Node, Safe>, d: &Node, name: String, to: Option<Node>| {
-            if let Some(d) = files.get_mut(d) {
-                match (d.names.as_mut(), to) {
-                    (Some(names), Some(n)) => _ = names.insert(name, n),
-                    (Some(names), None) => _ = names.remove(&name),
-                    (None, Some(n)) => _ = d.streams.insert(name, n),
-                    (None, None) => d.streams.retain(|k, _| letters::large(k) != letters::large(&name)),
+            let d = files.get_mut(d)?;
+            match (d.names.as_mut(), to) {
+                (Some(names), Some(n)) => names.insert(name, n),
+                (Some(names), None) => names.remove(&name),
+                (None, Some(n)) => d.streams.insert(name, n),
+                (None, None) => {
+                    d.streams.retain(|k, _| letters::large(k) != letters::large(&name));
+                    None
                 }
             }
         };
@@ -139,22 +142,34 @@ impl Ext4 {
                 point(&mut self.files, &name.0, name.1, Some(of));
             }
             Change::Names(names) => {
+                let mut before = vec![];
                 for (d, name, to) in names {
-                    point(&mut self.files, &d, name, to);
+                    before.extend(point(&mut self.files, &d, name, to));
+                }
+                // What has no name in what is safe is gone after a failure, and nothing gives it one again.
+                for n in before {
+                    let is_it = |f: &Safe| {
+                        f.names.iter().flat_map(|d| d.values()).chain(f.streams.values()).any(|other| *other == n)
+                    };
+                    if !self.files.values().any(is_it) {
+                        self.files.remove(&n);
+                        self.blocks.remove(&n);
+                    }
                 }
             }
             Change::Size { size, changed } | Change::Cut { size, changed } => {
-                let f = self.files.get_mut(&of).expect("it was new before");
+                let Some(f) = self.files.get_mut(&of) else { return };
                 if size < f.size {
                     let keep = size.div_ceil(self.page) as u32;
                     self.blocks.entry(of).or_default().retain(|p, _| *p < keep);
                 }
                 (f.size, f.changed) = (size, changed);
             }
-            Change::Mode(mode) => self.files.get_mut(&of).expect("the same").mode = mode,
-            Change::Attributes(all) => self.files.get_mut(&of).expect("the same").attributes = all,
+            Change::Mode(mode) => _ = self.files.get_mut(&of).map(|f| f.mode = mode),
+            Change::Attributes(all) => _ = self.files.get_mut(&of).map(|f| f.attributes = all),
             Change::Placed(p, count) => {
-                if let Some((n, _, bytes)) = self.arrived.remove(&count) {
+                let arrived = self.arrived.remove(&count).filter(|a| self.files.contains_key(&a.0));
+                if let Some((n, _, bytes)) = arrived {
                     self.blocks.entry(n).or_default().insert(p, bytes);
                 }
             }

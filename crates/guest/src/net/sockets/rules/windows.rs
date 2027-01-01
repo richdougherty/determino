@@ -14,6 +14,7 @@ const EMPTY: usize = 104;
 pub(super) const RULES: Rules = Rules {
     // Three requests: 3 seconds, 6, and 12.
     request_time: 21_000_000_000,
+    answer_time: 21_000_000_000,
     rest_time: 60_000_000_000,
     linger_time: |seconds, waits| if waits { seconds as i64 * 1_000_000_000 } else { 0 },
     stream_sends: KEEPS,
@@ -33,6 +34,7 @@ pub(super) const RULES: Rules = Rules {
     most_ready: 200,
     counts_coming: true,
     refuses_when_full: true,
+    shares_connections: false,
     refuses_when_full_by_path: true,
     refuses_any: true,
     refuses_port_0: false,
@@ -97,6 +99,7 @@ fn no_way(s: &Speaks) -> Option<Error> {
     match s {
         _ if s.is_other => Some(if s.is_stream && s.own.is_four() { "ENETUNREACH" } else { "EADDRNOTAVAIL" }),
         _ if !s.has_way => Some("ENETUNREACH"),
+        _ if s.leaves_loopback() => Some("EADDRNOTAVAIL"),
         _ => None,
     }
 }

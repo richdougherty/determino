@@ -863,6 +863,18 @@ fn on_arm_openj9s_interpreter_lets_a_monitor_go_while_a_load_is_open_and_its_com
     }
 }
 
+/// The interpreter and C2 have an `isync` behind a volatile load, which stands for the later loads. C1 has an `lwsync`.
+#[test]
+fn on_power_c1_has_an_lwsync_behind_a_volatile_load() {
+    use crate::hotspot::OnPower;
+    let of = |runs| Code { runs, jdk: 21, ..Code::default() }.load_on_power(Volatile);
+    let (full, light) = (Some(Barrier::Full), Some(Barrier::Light));
+    assert_eq!(of(Runs::Quick), OnPower { before: full, stands: false, after: light });
+    for runs in [Runs::Interpreter, Runs::Compiled] {
+        assert_eq!(of(runs), OnPower { before: full, stands: true, after: None });
+    }
+}
+
 /// What OpenJ9 has for POWER: nothing that orders behind a load, a `sync` behind a volatile store, a fence of loads
 /// that is nothing.
 #[test]
@@ -875,15 +887,18 @@ fn on_power_openj9s_loads_are_all_plain_and_its_volatile_store_has_a_sync_behind
             assert_eq!(code.load_on_power(order), OnPower::default());
         }
         assert_eq!(code.store_on_power(Plain), OnPower::default());
-        assert_eq!(code.store_on_power(Volatile), OnPower { before: light, stands: false, after: true });
+        assert_eq!(code.store_on_power(Volatile), OnPower { before: light, stands: false, after: Some(Barrier::Full) });
         assert_eq!(code.fence_on_power(None), None);
         for stays in [Stays::All, Stays::Stores, Stays::Final] {
             assert_eq!(code.fence_on_power(Some(stays)), light);
         }
-        assert_eq!(code.swap_on_power(Swaps::Plain), OnPower { before: light, stands: false, after: true });
+        assert_eq!(
+            code.swap_on_power(Swaps::Plain),
+            OnPower { before: light, stands: false, after: Some(Barrier::Full) }
+        );
         assert!(!code.has_weak_swaps_on_power() && !code.enters_behind_a_barrier_on_power());
     }
-    assert_eq!(compiled.store_on_power(AcquireRelease), OnPower { before: light, stands: false, after: false });
+    assert_eq!(compiled.store_on_power(AcquireRelease), OnPower { before: light, stands: false, after: None });
     for stays in [Stays::Return, Stays::Made] {
         assert_eq!((compiled.fence_on_power(Some(stays)), interpreter.fence_on_power(Some(stays))), (None, light));
         assert_eq!((compiled.store_fence(stays), interpreter.store_fence(stays)), (&[][..], &[Barrier::Stores][..]));

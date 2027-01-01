@@ -100,7 +100,7 @@ A program's class is verified (JVMS 4.10.1) before it is initialized or its memb
 - Flags that contradict each other, such as an abstract final class, throw `ClassFormatError` when the class is defined. 288 combinations for class files of Java 1.4 to 17 were compared with real JDKs 21, 25, and 28 and with Semeru 21 and 25.
 - Names of classes, fields and methods, descriptors, and the kinds of constants in a class file are checked by the rules of its version, as are fields, methods and interfaces that appear twice. 966 class files were compared with real JDKs 17, 21, 25, and 28 and with Semeru 17, 21 and 25.
 
-The JDK's own classes are assumed valid. `-XX:-BytecodeVerificationRemote` turns verification off (a real JDK 21 requires `-XX:+UnlockDiagnosticVMOptions` before it, which is also accepted here). Verification adds startup time: a program using Spring takes a tenth longer with it enabled.
+The JDK's own classes are assumed valid. `-XX:-BytecodeVerificationRemote` disables verification on HotSpot and has no effect on OpenJ9 (on a real HotSpot it must be preceded by `-XX:+UnlockDiagnosticVMOptions`, which is also accepted here). Verification increases startup time: a program using Spring takes 10% longer to start with it enabled.
 
 Compared against HotSpot 21 and 25: the test `Verifies`, which prints which classes a loader is asked for, what a missing class causes, and why invalid classes are rejected, gives the same output. Every class of JDK 21 and 25, plus 99,268 classes from 220 published jars (from the Java, Kotlin, Scala, Groovy, and Clojure compilers), ran through verification and none was rejected.
 
@@ -440,7 +440,7 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 
 **Verification and linking**
 
-- Class files before version 50 are not verified, and an invalid version 50 class file is accepted unless the instruction at fault comes before any jump in a method without a `StackMapTable`: HotSpot uses an older verifier for these.
+- Class files older than version 50, and version 50 files that fail the initial check, do not state their types. They are verified by analysing the bytecode, as HotSpot's older verifier does, except that where two paths with different object classes merge, the result is treated as an object of any class. Such a file can be accepted where a real JVM rejects it, and error messages may differ.
 - A class's methods are verified in class file order. HotSpot orders them by where their names sit in memory, so which of two classes a loader is asked for first can differ.
 - When a class is not permitted by a sealed class, the error messages for another package or module are omitted.
 - If a bootstrap method throws a `LinkageError` that is a class of the program's own, the call is linked again next time.

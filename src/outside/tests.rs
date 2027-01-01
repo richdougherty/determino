@@ -30,6 +30,8 @@ struct State {
     files: BTreeMap<String, Vec<u8>>,
     /// By number: the path, and where it stands.
     open: BTreeMap<Number, (String, usize)>,
+    /// Another program has all files locked.
+    is_locked: bool,
     /// What was asked of it, but for files and time.
     asked: Vec<String>,
 }
@@ -151,6 +153,16 @@ impl Posix for Fake {
 
     fn sync(&mut self, _: Number, _: bool) -> Result<(), Error> {
         self.asks("sync", Ok(()))
+    }
+
+    fn locks(&mut self, n: Number, from: u64, count: u64, shared: Option<bool>) -> Result<bool, Error> {
+        let has_it = !self.has().is_locked;
+        Ok(self.asks(format!("lock {n} {from} {count} {shared:?}"), has_it))
+    }
+
+    fn waits_to_lock(&mut self, n: Number, from: u64, count: u64, shared: bool) -> Number {
+        self.asks(format!("wait to lock {n} {from} {count} {shared}"), ());
+        self.has().number()
     }
 
     fn stat(&mut self, of: FileTarget) -> Result<Stat, Error> {
@@ -326,6 +338,25 @@ fn files_are_those_outside() {
     assert_eq!(fake.asked(), ["Remove { directory: false } /there/new"]);
     // Nothing of it is on the machine's own disk.
     assert!(w.machines[0].disk.find("/there/old").is_err());
+}
+
+/// A program that holds one keeps others out of its files, and isn't to think that it has what another program has.
+#[test]
+fn a_lock_on_a_file_is_taken_outside() {
+    let (mut w, fake) = begins();
+    fake.has().files.insert("/there/old".into(), vec![]);
+    does(&mut w, call("open", &["old", "r+"]));
+    let n = *fake.has().open.keys().next().unwrap();
+    let lock = |waits| call("lock", &["3", "5", "2", "false", waits]);
+    assert_eq!(does(&mut w, lock("false")), Some(CallResult::Truth(true)));
+    does(&mut w, call("unlock", &["3", "5", "2"]));
+    assert_eq!(fake.asked(), [format!("lock {n} 5 2 Some(false)"), format!("lock {n} 5 2 None")]);
+    fake.has().is_locked = true;
+    assert_eq!(does(&mut w, lock("false")), Some(CallResult::Truth(false)));
+    assert_eq!(does(&mut w, lock("true")), None);
+    let waits = fake.has().next;
+    fake.tells(Event::Locked(waits, Ok(())));
+    assert_eq!(goes(&mut w), Some(CallResult::Truth(true)));
 }
 
 #[test]
@@ -513,6 +544,57 @@ fn in_a_recording_one_goes_along_what_was_done() {
     assert_eq!(c.run(&Run::default()).unwrap(), (Ended::Rests, steps - 1));
     assert_eq!(c.machines[0].console, b"ab");
     assert_eq!(fake.asked(), ["output a", "output b"]);
+}
+
+#[test]
+fn a_recording_changed_in_the_middle_of_a_run_goes_back_and_on() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let (mut w, fake) = (World::default(), Fake::default());
+    let mut m = java_machine("m", Memory::plain(), &classes, "SleepsOnce").unwrap();
+    m.set_arguments(&["450".into()]);
+    w.add(m);
+    w.run(&Run { time: 0, ..Run::default() }).unwrap();
+    w.connect_to(0, Box::new(fake.clone())).unwrap();
+    let mut h = History::new(w);
+    h.run(&Run::default()).unwrap();
+    let mut c = h.clone();
+    c.back_by(20).unwrap();
+    let (steps, clock) = (c.steps(), c.machines[0].now());
+    c.machines[0].counter.pace += 1;
+    while c.undo().unwrap() {}
+    assert!(c.steps() == 0 && steps > 0);
+    c.on_by(steps).unwrap();
+    assert_eq!((c.steps(), c.machines[0].now()), (steps, clock));
+}
+
+/// Nobody is asked in a copy whether the run is to end, so it ends where the recording says.
+#[test]
+fn a_recording_of_an_interrupted_run_goes_back_and_on() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let (mut w, fake) = (World::default(), Fake::default());
+    let mut m = java_machine("m", Memory::plain(), &classes, "SleepsOnce").unwrap();
+    m.set_arguments(&["450".into()]);
+    w.add(m);
+    w.run(&Run { time: 0, ..Run::default() }).unwrap();
+    w.connect_to(0, Box::new(fake.clone())).unwrap();
+    let mut h = History::new(w);
+    let mut interrupted = 0;
+    // With one look that says no, it is interrupted as it waits.
+    for after in [1, 1, 2] {
+        let mut asked = 0;
+        h.set_stop_check(Some(Box::new(move || {
+            asked += 1;
+            asked > after
+        })));
+        interrupted += (h.run(&Run::default()).unwrap().0 == Ended::Interrupted) as u32;
+    }
+    h.set_stop_check(None);
+    h.run(&Run::default()).unwrap();
+    assert!(interrupted > 1 && fake.asked().iter().any(|a| a.contains("awake")));
+    let mut c = h.clone();
+    while c.undo().unwrap() {}
+    while c.redo().unwrap() {}
+    assert!(c.steps() == h.steps() && *c.world() == *h.world());
 }
 
 /// The clock goes past the time that a thread sleeps until while nobody looks: in a wait that takes longer than it should, or

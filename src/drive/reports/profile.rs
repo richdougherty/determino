@@ -44,7 +44,7 @@ struct Method {
 }
 
 impl History {
-    pub(super) fn profile_report(&self, options: &Options) -> Result<Profile, Stop> {
+    pub(super) fn profile_report(&mut self, options: &Options) -> Result<Profile, Stop> {
         let every = options.every.unwrap_or(if self.steps() < SHORT { 1 } else { EVERY }).max(1);
         let all = self.profile(every)?.steps();
         let threads: BTreeSet<&str> = all.iter().map(|s| &*s.thread).collect();

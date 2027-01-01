@@ -63,12 +63,12 @@ pub struct OpenFiles {
 impl World {
     /// From now on it is noted what each thing that is opened was opened by. The world takes the same steps, more slowly.
     pub fn log_open_files(&mut self) {
-        self.outside.files = Some(Box::default());
+        self.outside.notes.files = Some(Box::default());
     }
 
     /// Of what was opened since [`World::log_open_files`]: first what processes left open when they ended, and then what is open now.
     pub fn open_files(&self) -> Vec<LeakedFile> {
-        let Some(files) = &self.outside.files else { return vec![] };
+        let Some(files) = &self.outside.notes.files else { return vec![] };
         let mut all = files.left.clone();
         for (m, machine) in (0..).zip(&self.machines) {
             for p in 0..machine.processes.len() as u32 {
@@ -79,7 +79,7 @@ impl World {
     }
 
     fn open_in(&self, of: (u32, u32)) -> Vec<LeakedFile> {
-        let Some((files, process)) = self.outside.files.as_ref().zip(self.process_of(of)) else { return vec![] };
+        let Some((files, process)) = self.outside.notes.files.as_ref().zip(self.process_of(of)) else { return vec![] };
         let mine: Vec<_> = files.open.range((of, 0)..=(of, u32::MAX)).collect();
         if mine.is_empty() {
             return vec![];
@@ -101,13 +101,13 @@ impl World {
             return;
         }
         let left = self.open_in((m, p)).into_iter().map(|f| LeakedFile { has_ended: true, ..f }).collect::<Vec<_>>();
-        self.outside.files.as_mut().expect("the caller looked").left.extend(left);
+        self.outside.notes.files.as_mut().expect("the caller looked").left.extend(left);
     }
 
     /// After a thread's request was answered, and before the thread goes on.
     pub(crate) fn notes_open_files(&mut self, who: Who) {
         let of = (who.0, who.1);
-        let Some((files, process)) = self.outside.files.as_ref().zip(self.process_of(of)) else { return };
+        let Some((files, process)) = self.outside.notes.files.as_ref().zip(self.process_of(of)) else { return };
         let machine = &self.machines[who.0 as usize];
         let counts = |open: &u32| {
             use Thing::{File, Pipe, Queue, Socket};
@@ -127,7 +127,7 @@ impl World {
         let gone: Vec<_> = files.open.range((of, 0)..=(of, u32::MAX)).map(|(at, _)| *at).collect();
         let gone: Vec<_> =
             gone.into_iter().filter(|(_, n)| process.number(*n) != Some(files.open[&(of, *n)].0)).collect();
-        let files = self.outside.files.as_mut().expect("just now");
+        let files = self.outside.notes.files.as_mut().expect("just now");
         gone.iter().for_each(|at| _ = files.open.remove(at));
         files.open.extend(new);
     }

@@ -1,10 +1,14 @@
 //! Sockets, datagrams and several machines.
 
 use crate::support::*;
-use determino::drive::{java_machine, toy_machine, Ended, Run};
+use determino::disk::system::System;
+use determino::drive::{empty_machine, java_machine, toy_machine, Ended, Run};
+use determino::guest::scripted::{Call, CallResult};
 use determino::guest::{NetCall, Request};
 use determino::memory::Memory;
-use determino::net::sockets::Address;
+use determino::net::ip::Ip;
+use determino::net::sockets::{Address, Kind};
+use determino::os::clock::Clock;
 use determino::os::Machine;
 use determino::world::{Step, World};
 use std::path::Path;
@@ -645,4 +649,190 @@ fn pair(memory: &str) -> World {
         w.add(m);
     }
     start(w)
+}
+
+/// Two machines with a program each that a test gives its calls, and a connection from the second to the first: what has it there,
+/// and here.
+fn connected(system: System) -> (World, (u32, u32), (u32, u32)) {
+    let mut w = World::default();
+    for name in ["server", "client"] {
+        let mut m = empty_machine(name);
+        m.set_system(system);
+        let m = w.add(m);
+        w.machines[m as usize].add_scripted(name, vec![]);
+    }
+    let listener = fd(does(&mut w, 0, "socket", &[]));
+    does(&mut w, 0, "bind", &[&listener.to_string(), "7000"]);
+    does(&mut w, 0, "listen", &[&listener.to_string()]);
+    let here = fd(does(&mut w, 1, "socket", &[]));
+    let ip = Ip::Four(w.machines[0].sockets.ip).to_string();
+    connects(&mut w, here, &ip, "7000");
+    rests(&mut w);
+    let there = fd(does(&mut w, 0, "accept", &[&listener.to_string()]));
+    let number = |w: &World, m: usize| {
+        let all = &w.machines[m].sockets.sockets;
+        *all.iter().find(|(_, s)| s.peer.is_some()).unwrap().0
+    };
+    let (theirs, ours) = (number(&w, 0), number(&w, 1));
+    (w, (there, theirs), (here, ours))
+}
+
+fn fd(done: Option<CallResult>) -> u32 {
+    match done {
+        Some(CallResult::Open(fd)) => fd,
+        Some(CallResult::Number(fd)) => fd as u32,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn does(w: &mut World, m: u32, name: &str, words: &[&str]) -> Option<CallResult> {
+    w.scripted_call(m, 0, Call::parse(name, words).unwrap()).unwrap()
+}
+
+/// It asks for the connection, and waits.
+fn connects(w: &mut World, fd: u32, ip: &str, port: &str) {
+    w.machines[1].set_scripted_call(0, Call::parse("connect", &[&fd.to_string(), ip, port]).unwrap()).unwrap();
+    w.must_step(Step::Thread(1, 0, 0)).unwrap();
+}
+
+/// All happens that can without time; what is cut stays so.
+/// Everything that can happen with no time going by.
+fn rests(w: &mut World) {
+    while let Some(s) = w.can().unwrap().into_iter().find(|s| !matches!(s, Step::Mend(..) | Step::Tick(..))) {
+        w.must_step(s).unwrap();
+    }
+}
+
+const HOUR: u64 = 3600;
+
+fn goes_by(w: &mut World, m: u32, seconds: u64) {
+    let hertz = w.machines[m as usize].counter.hertz;
+    w.must_step(Step::Tick(m, seconds * hertz)).unwrap();
+}
+
+/// The end of a connection to a machine that began again is answered like anything else. But who has had the other's end, in order,
+/// gets no reset for its own.
+#[test]
+fn an_end_that_finds_nobody_is_answered_with_a_reset() {
+    let (mut w, _, (fd, ours)) = connected(System::Linux);
+    w.must_step(Step::Power(0)).unwrap();
+    let socket = w.machines[1].sockets.sockets.get_mut(&ours).unwrap();
+    (socket.way.end, socket.shut_sending) = (true, true);
+    rests(&mut w);
+    let read = does(&mut w, 1, "read", &[&fd.to_string(), "9", ""]);
+    assert_eq!(read, Some(CallResult::Error("ECONNRESET".into())));
+
+    let (mut w, (there, _), (fd, _)) = connected(System::Linux);
+    does(&mut w, 0, "close", &[&there.to_string()]);
+    rests(&mut w);
+    does(&mut w, 1, "says all", &[&fd.to_string()]);
+    rests(&mut w);
+    assert_eq!(does(&mut w, 1, "read", &[&fd.to_string(), "9", ""]), Some(CallResult::Bytes(vec![])));
+}
+
+/// The kernel sends again from when it gets no answer: that somebody didn't read for long is no reason.
+#[test]
+fn a_connection_outlives_a_short_cut_after_a_long_wait() {
+    let (mut w, _, (fd, ours)) = connected(System::Linux);
+    assert_eq!(does(&mut w, 1, "write", &[&fd.to_string(), "hello", ""]), Some(CallResult::Number(5)));
+    goes_by(&mut w, 1, HOUR);
+    w.must_step(Step::Cut(1, 0)).unwrap();
+    assert!(!w.step(Step::GiveUp(1, ours)).unwrap());
+    goes_by(&mut w, 1, 900);
+    assert!(!w.step(Step::GiveUp(1, ours)).unwrap());
+    goes_by(&mut w, 1, 30);
+    w.must_step(Step::GiveUp(1, ours)).unwrap();
+}
+
+/// What arrives is there; but who sent it doesn't know, keeps it, and gives up in the end.
+#[test]
+fn what_arrives_without_an_answer_still_takes_up_room() {
+    let (mut w, (there, _), (fd, ours)) = connected(System::Linux);
+    w.must_step(Step::Cut(0, 1)).unwrap();
+    assert_eq!(does(&mut w, 1, "write", &[&fd.to_string(), "hello", ""]), Some(CallResult::Number(5)));
+    rests(&mut w);
+    assert_eq!(does(&mut w, 0, "read", &[&there.to_string(), "9", ""]), Some(CallResult::Bytes(b"hello".into())));
+    assert_eq!(w.machines[1].sockets.sockets[&ours].way.unanswered, 5);
+    // Whole again: it hears of it, and has nothing to give up.
+    let mut whole = w.clone();
+    whole.must_step(Step::Mend(0, 1)).unwrap();
+    goes_by(&mut whole, 1, HOUR);
+    assert_eq!(whole.machines[1].sockets.sockets[&ours].way.unanswered, 0);
+    assert!(!whole.step(Step::GiveUp(1, ours)).unwrap());
+    goes_by(&mut w, 1, HOUR);
+    w.must_step(Step::GiveUp(1, ours)).unwrap();
+}
+
+/// A listener has room for only so many that are on their way.
+#[test]
+fn a_connection_whose_other_end_lost_its_power_before_it_was_there_goes() {
+    let (mut w, ..) = connected(System::Mac);
+    let fd = fd(does(&mut w, 1, "socket", &[]));
+    let ip = Ip::Four(w.machines[0].sockets.ip).to_string();
+    connects(&mut w, fd, &ip, "7000");
+    let asks = *w.machines[1].sockets.sockets.keys().last().unwrap();
+    w.must_step(Step::Arrive(1, asks, 0)).unwrap();
+    w.must_step(Step::Power(1)).unwrap();
+    let count = w.machines[0].sockets.sockets.len();
+    let waits = *w.machines[0].sockets.sockets.keys().last().unwrap();
+    assert!(!w.step(Step::GiveUp(0, waits)).unwrap());
+    goes_by(&mut w, 0, 75);
+    w.must_step(Step::GiveUp(0, waits)).unwrap();
+    assert_eq!(w.machines[0].sockets.sockets.len(), count - 1);
+}
+
+#[test]
+fn a_link_is_free_again_after_a_power_failure() {
+    let (mut w, ..) = connected(System::Linux);
+    goes_by(&mut w, 1, HOUR);
+    w.must_step(Step::Bandwidth(1, 0, 1000)).unwrap();
+    let fd = fd(does(&mut w, 1, "datagram socket", &[]));
+    let ip = Ip::Four(w.machines[0].sockets.ip).to_string();
+    does(&mut w, 1, "send to", &[&fd.to_string(), &ip, "5000", &"x".repeat(2000)]);
+    w.must_step(Step::Power(1)).unwrap();
+    let m = &w.machines[1];
+    let busy = w.network.bandwidth[&(1, 0)].busy - m.clocks.read(&m.counter, Clock::Monotonic);
+    assert!((1_900_000_000..3_000_000_000).contains(&busy), "{busy}");
+}
+
+/// As seen on Linux 6.18.
+#[test]
+fn a_connection_from_the_loopback_address_doesnt_leave_the_machine() {
+    let (mut w, ..) = connected(System::Linux);
+    let sockets = &mut w.machines[1].sockets;
+    let n = sockets.socket(Kind::Stream);
+    sockets.at(n).local = Address { ip: Ip::Four(0x7f00_0001), port: 4000 };
+    let to = |ip| Some(Address { ip: Ip::Four(ip), port: 7000 });
+    assert!(matches!(sockets.connect(n, to(0x0a00_0001), 0), Err("EINVAL")));
+}
+
+/// Linux chooses among those by a number that it makes up, so each can have it.
+#[test]
+fn a_connection_to_a_port_that_several_share_can_come_to_each_of_them() {
+    for (system, count) in [(System::Linux, 2), (System::Mac, 1)] {
+        let (mut w, ..) = connected(system);
+        let mut fds = vec![];
+        for _ in 0..2 {
+            let fd = fd(does(&mut w, 0, "socket", &[])).to_string();
+            let sockets = &mut w.machines[0].sockets;
+            let n = *sockets.sockets.keys().last().unwrap();
+            sockets.at(n).options.insert(determino::net::sockets::options::REUSE_PORT, 1);
+            does(&mut w, 0, "bind", &[&fd, "7100"]);
+            does(&mut w, 0, "listen", &[&fd]);
+            fds.push(fd);
+        }
+        let fd = fd(does(&mut w, 1, "socket", &[]));
+        let ip = Ip::Four(w.machines[0].sockets.ip).to_string();
+        connects(&mut w, fd, &ip, "7100");
+        let ways: Vec<Step> = w.can().unwrap().into_iter().filter(|s| matches!(s, Step::Arrive(1, ..))).collect();
+        assert_eq!(ways.len(), count, "{ways:?}");
+        for (way, mine) in ways.iter().zip(&fds) {
+            let mut w = w.clone();
+            w.must_step(*way).unwrap();
+            rests(&mut w);
+            for fd in &fds {
+                assert_eq!(does(&mut w, 0, "accept", &[fd]).is_some(), fd == mine);
+            }
+        }
+    }
 }

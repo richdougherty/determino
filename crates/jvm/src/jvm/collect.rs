@@ -802,14 +802,18 @@ impl Thread {
 
     fn unread(&self, jvm: &Jvm) -> Vec<DeadLocal> {
         let mut out = vec![];
+        // A method that calls itself is looked at once.
+        let mut known = std::collections::HashMap::new();
         for (i, f) in self.frames.iter().enumerate() {
             let m = &jvm.methods[f.method as usize];
             // Of the JVM's own code nobody knows what it reads.
             if m.member.is_none() || m.bytecode.is_empty() || f.again || f.enters {
                 continue;
             }
-            let also = jvm.compiled.get(&f.method).map(|c| c.read_by_exits(&m.code)).unwrap_or_default();
-            let live = crate::jvm::compiled::live_with(jvm, f.method, &also);
+            let live = known.entry(f.method).or_insert_with(|| {
+                let also = jvm.compiled.get(&f.method).map(|c| c.read_by_exits(&m.code)).unwrap_or_default();
+                crate::jvm::compiled::live_with(jvm, f.method, &also)
+            });
             // Within a call: what is read after it, or by a handler.
             let from = if i + 1 < self.frames.len() { f.at.saturating_sub(1) } else { f.at };
             let mut safepoint = None;
@@ -862,7 +866,7 @@ impl Thread {
         };
         let own = [self.object, self.current, self.scoped, self.stops, first, second];
         let entries = self.entries.iter().flat_map(|e| [e.continuation, e.scope]);
-        let monitors = self.frames.iter().map(|f| f.monitor);
+        let monitors = self.frames.iter().map(|f| f.monitor).chain(self.locked.iter().map(|l| l.1));
         own.into_iter().chain(entries).chain(monitors)
     }
 }

@@ -60,6 +60,15 @@ impl Memory {
         }
     }
 
+    /// [`Memory::bytes`] for a count that nobody has looked at: no more than a host has room for.
+    pub fn some_bytes(&self, from: u64, count: u64) -> Result<Vec<u8>, String> {
+        const MOST: u64 = 1 << 30;
+        match count {
+            0..=MOST => Ok(self.bytes(from, count as usize)),
+            _ => Err(format!("{count} bytes are too many at once: {MOST} at most")),
+        }
+    }
+
     /// The bytes from an address on, as they are in memory. Those that nobody has stored to are zero.
     pub fn bytes(&self, from: u64, count: usize) -> Vec<u8> {
         let mut all = vec![0; count];

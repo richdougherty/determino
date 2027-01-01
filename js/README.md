@@ -39,8 +39,9 @@ The package includes TypeScript types. The API may still change. `determino.js` 
 | `machine.views("Till.balance")` | returns the value of the field in memory and the values that each thread can load |
 | `world.monitors()`, `machine.heapUsage`, `machine.clock` | who owns, enters and waits on each monitor; heap usage by class; cycles and clocks |
 | `thread.throwException(name, message)` | throws an exception where the thread stands |
-| `thread.forceReturn(value)`, `.repeatCall()` | returns from the method at once; makes the call that the thread is about to begin twice |
+| `thread.forceReturn(value)`, `.repeatCall()`, `.detachCall(value)` | returns from the method at once; makes the call that the thread is about to begin twice; has a new thread make it, which `detachCall` returns |
 | `thread.evaluate(expression, {call, variables})` | `{type, value}` of a Java expression, such as `list.get(0).name`, in one of the thread's active calls. The methods it calls run in a copy of the world |
+| `useExpressionCompiler(jar)` | compiles the expressions of `evaluate` with this copy of the Eclipse compiler for Java: the bytes of `org.eclipse.jdt:ecj`, version 3.47.0 |
 | `machine.pendingViews({ limit, includeJdk })` | the same of every field and element that threads may see differently at this moment. With a large program, set a `limit`, and leave out the JDK's own with `includeJdk: false` |
 | `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |

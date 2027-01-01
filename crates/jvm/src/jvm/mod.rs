@@ -17,6 +17,7 @@ pub mod compiled;
 pub mod continuations;
 pub(crate) mod flags;
 pub mod flavour;
+mod form;
 pub mod heap;
 pub mod image;
 pub(crate) mod instructions;
@@ -42,7 +43,7 @@ pub mod stops;
 pub mod thread;
 pub mod turned;
 pub mod vectors;
-pub(crate) mod verify;
+pub mod verify;
 pub mod version;
 
 use crate::disk::system::System;
@@ -194,6 +195,9 @@ pub struct Jvm {
     pub(crate) texts: Shared<Vec<String>>,
     pub(crate) bytes: Shared<Vec<Vec<u8>>>,
     pub interned: Shared<BTreeMap<String, i64>>,
+    /// The texts of Strings that native methods were given: see [`Ins::Heard`]. And the number of each.
+    pub(crate) heard: Shared<Vec<String>>,
+    pub(crate) heard_as: Shared<BTreeMap<String, u32>>,
     /// The program's own class loaders, in the order in which they first had to do with a class. See `jvm/loaders.rs`.
     pub loaders: Vec<i64>,
     /// By the name of a class: the loaders that must mean the same by it.
@@ -476,6 +480,8 @@ pub enum Ref {
     },
     New(String),
     NewArray(String),
+    /// An array of arrays, so many levels of it made at once.
+    NewArrays(String, u8),
     Cast(String),
     InstanceOf(String),
     Text(String),
@@ -600,6 +606,8 @@ impl Jvm {
             texts: Shared::default(),
             bytes: Shared::default(),
             interned: Shared::default(),
+            heard: Shared::default(),
+            heard_as: Shared::default(),
             loaders: Vec::new(),
             agreed: BTreeMap::new(),
             modules: Default::default(),

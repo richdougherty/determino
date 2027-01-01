@@ -128,8 +128,20 @@ impl Sockets {
         Sockets { system, ip, ipv6, next, next_port, ..Sockets::default() }
     }
 
-    pub fn next_id(&self) -> i64 {
+    /// How long a request for a connection is sent again.
+    pub fn request_time(&self) -> i64 {
         self.rules().request_time
+    }
+
+    /// This one came to a listener that hasn't heard yet that it is there: how long the kernel sends its answer again.
+    pub fn answer_time(&self, s: &Socket) -> Option<i64> {
+        let waits = self.has_come(s)?;
+        waits.then_some(self.rules().answer_time)
+    }
+
+    fn has_come(&self, s: &Socket) -> Option<bool> {
+        let listener = self.sockets.get(&s.came_to?).filter(|_| s.kind == Kind::Stream)?;
+        Some(!listener.ready.iter().any(|n| std::ptr::eq(&self.sockets[n], s)))
     }
 
     /// Is this listener full, for one more connection?
@@ -587,7 +599,7 @@ impl Sockets {
                 }
                 self.tidy(n);
             }
-            (Kind::Stream, State::Over) if !s.way.is_empty() => s.orphan = true,
+            (Kind::Stream, State::Over) if !s.way.is_answered() => s.orphan = true,
             _ => {
                 self.sockets.remove(&n);
             }
@@ -597,7 +609,7 @@ impl Sockets {
     /// Whoever closed it has to wait, if a time is set for that. `waits`: its calls do.
     pub fn lingers(&mut self, n: u32, waits: bool, now: i64) -> bool {
         let rules = self.rules();
-        let Some(s) = self.sockets.get_mut(&n).filter(|s| s.orphan && !s.way.reset && !s.way.is_empty()) else {
+        let Some(s) = self.sockets.get_mut(&n).filter(|s| s.orphan && !s.way.reset && !s.way.is_answered()) else {
             return false;
         };
         let time = s.options.get(&options::LINGER).map_or(0, |v| (rules.linger_time)(*v, waits));
@@ -626,7 +638,7 @@ impl Sockets {
 
     /// Nobody has it, and nothing of it is on its way: it is gone.
     fn tidy(&mut self, n: u32) {
-        if self.sockets.get(&n).is_some_and(|s| s.orphan && s.way.is_empty() && s.came_to.is_none()) {
+        if self.sockets.get(&n).is_some_and(|s| s.orphan && s.way.is_answered() && s.came_to.is_none()) {
             self.sockets.remove(&n);
         }
     }
@@ -656,15 +668,15 @@ impl Sockets {
             _ => return Err(rules.write_when_shut),
         }
         if rules.takes_whole_writes {
-            if s.way.bytes.len() >= sends {
+            if s.way.kept() >= sends {
                 return Ok(Err(Waits(0)));
             }
             // It takes all, but a long piece keeps who waits until its rest is as short as what it keeps itself.
             s.way.bytes.extend(bytes);
-            let waits = bytes.len() > sends && s.way.bytes.len() >= sends;
+            let waits = bytes.len() > sends && s.way.kept() >= sends;
             return Ok(if waits { Err(Waits(bytes.len())) } else { Ok(bytes.len()) });
         }
-        let fits = sends.saturating_sub(s.way.bytes.len()).min(bytes.len());
+        let fits = sends.saturating_sub(s.way.kept()).min(bytes.len());
         s.way.bytes.extend(&bytes[..fits]);
         Ok(if fits < bytes.len() { Err(Waits(fits)) } else { Ok(fits) })
     }
@@ -812,7 +824,10 @@ impl Sockets {
 
     /// Which socket is told that.
     pub fn told_unreachable(&self, from: Address, to: Address) -> Option<u32> {
-        let sender = |s: &Socket| s.kind == Kind::Datagram && s.local.port == from.port && s.remote == Some(to);
+        let sender = |s: &Socket| {
+            let is_here = s.local.ip == from.ip || s.local.ip.is_any();
+            s.kind == Kind::Datagram && s.local.port == from.port && is_here && s.remote == Some(to)
+        };
         self.sockets.iter().find(|(_, s)| sender(s)).map(|(n, _)| *n)
     }
 
@@ -844,7 +859,7 @@ impl Sockets {
                 let used = s.peer.and_then(|p| self.sockets.get(&p.1)).map_or(0, |o| o.costs());
                 (self.rules().has_room_by_path)(used, keeps)
             }
-            _ => (self.rules().has_room)(s.way.bytes.len(), s.sends(self.system)),
+            _ => (self.rules().has_room)(s.way.kept(), s.sends(self.system)),
         };
         out | if s.shut_sending || room { OUT } else { 0 }
     }
@@ -862,29 +877,40 @@ impl Sockets {
     }
 
     /// Whom a request for a connection to there comes to, on this machine.
-    fn listener(&self, to: Address) -> Option<u32> {
+    /// Who listens there, by number: with `SO_REUSEPORT` there can be several. Linux chooses one by a number that it makes up when it
+    /// starts, so any can be meant. Simple: on macOS it's the first.
+    fn listeners(&self, to: Address) -> Vec<u32> {
         let fits = |s: &Socket| {
             let mine = s.kind == Kind::Stream && s.state == State::Listening && s.local.port == to.port;
             (mine && s.local.ip.covers(to.ip)).then_some(!s.local.ip.is_any())
         };
-        let all = self.sockets.iter().filter_map(|(n, s)| Some((fits(s)?, std::cmp::Reverse(*n))));
-        all.max().map(|s| s.1 .0)
+        let all: Vec<_> = self.sockets.iter().filter_map(|(n, s)| Some((fits(s)?, *n))).collect();
+        // One of just this address comes before one of any.
+        let is_exact = all.iter().any(|l| l.0);
+        let mut best: Vec<u32> = all.into_iter().filter(|l| l.0 == is_exact).map(|l| l.1).collect();
+        best.truncate(if self.rules().shares_connections { usize::MAX } else { 1 });
+        best
     }
 
     pub fn has_listener(&self, to: Address) -> bool {
-        self.listener(to).is_some()
+        !self.listeners(to).is_empty()
     }
 
-    /// Whether there is room for one more connection there, or nobody to have it, or whether
-    /// it hears at once that there is none.
-    pub fn takes_request(&self, to: Address) -> bool {
-        self.rules().refuses_when_full || self.listener(to).is_none_or(|l| !self.is_full(l))
+    /// Which of those can have one more connection, counted from 0. If nobody listens, or if that is told at once when there is no
+    /// room, the request can arrive all the same, and 0 stands for that.
+    pub fn takes_request(&self, to: Address) -> Vec<u32> {
+        let all = self.listeners(to);
+        if all.is_empty() {
+            return vec![0];
+        }
+        let has_room = |l: &u32| self.rules().refuses_when_full || !self.is_full(*l);
+        (0..).zip(&all).filter(|(_, l)| has_room(l)).map(|(n, _)| n).collect()
     }
 
-    /// The request arrives here: the number of this side's end, which the listener has once the greeting is there.
-    /// None: nobody listens. It waits: there is no room.
-    pub fn request(&mut self, from: Address, to: Address, peer: (u32, u32)) -> Result<Option<u32>, Waits> {
-        let Some(l) = self.listener(to) else { return Ok(None) };
+    /// The request arrives here, at the listener of this number: the number of this side's end, which the listener has once the
+    /// greeting is there. None: nobody listens. It waits: there is no room.
+    pub fn request(&mut self, from: Address, to: Address, peer: (u32, u32), which: u32) -> Result<Option<u32>, Waits> {
+        let Some(&l) = self.listeners(to).get(which as usize) else { return Ok(None) };
         if self.is_full(l) {
             return if self.rules().refuses_when_full { Ok(None) } else { Err(Waits(0)) };
         }
@@ -967,13 +993,25 @@ impl Sockets {
 
     /// The kernel has sent for long enough without an answer.
     pub fn fail_timeout(&mut self, n: u32, error: Error) {
+        // No program has heard of it.
+        if self.answer_time(&self.sockets[&n]).is_some() {
+            self.sockets.remove(&n);
+            return;
+        }
         self.at(n).ends_with(error);
         self.tidy(n);
     }
 
     /// Something of its way has got through, or all.
     pub fn ack_sent(&mut self, n: u32, now: i64) {
-        self.at(n).since = now;
+        let s = self.at(n);
+        (s.since, s.way.unanswered) = (now, 0);
+        self.tidy(n);
+    }
+
+    /// Nothing of it is on its way any more, nor ever will be.
+    pub fn forgets_way(&mut self, n: u32) {
+        self.at(n).way = Default::default();
         self.tidy(n);
     }
 }

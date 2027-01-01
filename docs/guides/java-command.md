@@ -59,7 +59,7 @@ In the debugger, `reverse-continue`, `reverse-next`, and the other commands [go 
 
 For a real-world run, the file stores everything that came from outside: data read from files, connections, and the terminal, plus the time. You can step through it anywhere with the same JDK, without touching anything on that machine.
 
-**Warning:** Treat the file like a heap dump: it contains everything the program read. The recording stays in memory until the program exits.
+**Warning:** Treat the file like a heap dump: it contains everything the program read, including environment variables and the names and contents of files. The recording stays in memory until the program exits.
 
 ## Options
 

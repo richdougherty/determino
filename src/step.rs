@@ -134,6 +134,9 @@ pub enum Step {
     /// The next time that a page of a file is brought to the machine's drive, it can't write it: machine, file, page. On
     /// ext4. The next who syncs the file is told of it, and the kernel doesn't try again.
     Refuse(u32, u32, u32),
+    /// The machine's kernel lets go of a page that its drive has refused, so that programs read what is on the drive: machine, file,
+    /// page. On ext4.
+    Evict(u32, u32, u32),
     /// The drive has written a page of a file from one byte to another, and not the rest yet: machine, file, page, from,
     /// to. On ext4, in whole sectors of 512 bytes, of a page that was on the disk before.
     Tear(u32, u32, u32, u32, u32),
@@ -250,6 +253,7 @@ impl std::fmt::Display for Step {
             Step::OpenFiles(m, n) => write!(f, "open-files {m}/{n}"),
             Step::NativeMemory(m, n) => write!(f, "native-memory {m}/{n}"),
             Step::Refuse(m, n, p) => write!(f, "refuse {m}/{n}/{p}"),
+            Step::Evict(m, n, p) => write!(f, "evict {m}/{n}/{p}"),
             Step::Tear(m, n, p, from, to) => write!(f, "tear {m}/{n}/{p}/{from}/{to}"),
             Step::Rot(m, n, at, bit) => write!(f, "rot {m}/{n}/{at}/{bit}"),
         }
@@ -338,6 +342,7 @@ impl std::str::FromStr for Step {
             ("commit", Some(&[m])) => Ok(Step::Disk(m, BackgroundOp::Commit)),
             ("written", Some(&[m, n])) => Ok(Step::Disk(m, BackgroundOp::Written(n))),
             ("refuse", Some(&[m, n, p])) => Ok(Step::Refuse(m, n, p)),
+            ("evict", Some(&[m, n, p])) => Ok(Step::Evict(m, n, p)),
             ("tear", Some(&[m, n, p, from, to])) => Ok(Step::Tear(m, n, p, from, to)),
             ("rot", Some(&[m, n, at, bit])) => Ok(Step::Rot(m, n, at, bit)),
             ("settle", Some(&[m])) => Ok(Step::Settle(m)),

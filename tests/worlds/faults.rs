@@ -5,7 +5,7 @@ use determino::drive::Who;
 use determino::guest::Request;
 use determino::memory::Memory;
 use determino::os::Program;
-use determino::world::World;
+use determino::world::{Step, World};
 
 /// After `main` and the JDK's cleaner.
 const CLIENT: Who = (0, 0, 2);
@@ -157,6 +157,25 @@ fn a_machine_whose_own_name_has_no_address_lists_its_interfaces() {
     }
     assert_ne!(refused, 0);
     assert_eq!(w.console(0), "eth0 [127.0.0.1]\nlo [0:0:0:0:0:0:0:1%lo, 127.0.0.1]\nnull\n");
+}
+
+/// A signal that nobody has asked for: a JVM prints its threads at the one, and goes on at others.
+#[test]
+fn a_signal_does_what_it_does_by_itself() {
+    let mut w = refused("write");
+    for signal in [3, 13, 17, 18, 25, 28] {
+        assert!(w.step(Step::Signal(0, 0, signal)).unwrap());
+        assert_eq!(w.machines[0].processes[0].ended, None, "{signal}");
+    }
+    let before = w.clone();
+    for signal in [19, 20, 21, 22] {
+        let stop = w.step(Step::Signal(0, 0, signal)).unwrap_err().to_string();
+        assert_eq!(stop, format!("not modelled: a process stopped by signal {signal} isn't modelled"));
+    }
+    assert!(w == before);
+    assert!(w.step(Step::Signal(0, 0, 15)).unwrap());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert!(w.machines[0].processes[0].ended.is_some());
 }
 
 /// What can go wrong now is a list of steps, each of which can be done.

@@ -435,8 +435,9 @@ impl Inspects for Jvm {
     fn characters(&self, fields: &[(String, Value)], memory: &Memory) -> Option<String> {
         let of = |name: &str| fields.iter().find(|f| f.0 == name).map(|f| f.1);
         let (Value::Reference(bytes), Value::Whole(coder)) = (of("value")?, of("coder")?) else { return None };
-        let HeapObject::Array(_, _, bytes) = self.thing(bytes, 0..usize::MAX, memory)? else { return None };
-        let bytes: Vec<u8> = bytes.iter().map(|b| if let Value::Whole(b) = b { *b as u8 } else { 0 }).collect();
+        let array = self.object(bytes).ok().filter(|o| o.at == bytes as u64)?;
+        let Kind::Array(length) = array.kind else { return None };
+        let bytes = memory.bytes(array.at + self.first(Element::Byte), length as usize);
         Some(match coder {
             0 => bytes.iter().map(|b| *b as char).collect(),
             _ => {

@@ -195,9 +195,11 @@ The interpreter has an `lwsync` at every `return` of a `void` method and behind 
 | `compareAndSet` | `sync`, a loop, `isync` | `sync`, a loop, `sync` |
 | `fullFence` | `sync` | |
 | other fences | `lwsync` | `sync` |
-| end of a constructor with `final` fields | `lwsync` | |
+| end of a constructor of a class with `final` or `volatile` fields | `lwsync` | |
 | taking a monitor | a loop and `isync`; on JDK 21 with `lwsync` before | |
 | leaving a monitor | `lwsync`, then a store | |
+
+Code of C1 has an `lwsync` after a volatile load, in place of the `isync`.
 
 As a result:
 

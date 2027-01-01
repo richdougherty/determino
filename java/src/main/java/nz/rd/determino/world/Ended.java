@@ -42,8 +42,10 @@ public record Ended(
      * the step limit was reached. {@code NATIVE_CALL}: a call of Java is over that a test made by hand from a native
      * method ({@link NativeCall#upcall}); {@link Ended#thread} is in that method. {@code TIME}: the time that the run was given
      * ({@link World.Run#maxTime}) is over, while a thread was still running on a machine where steps take time.
+     * {@code INTERRUPTED}: the thread of this JVM that ran the world was interrupted, as by a test's time limit. It stays
+     * interrupted, and the world can go on.
      */
-    public enum Reason { REACHED, IDLE, BLOCKED, LIMIT, NATIVE_CALL, TIME }
+    public enum Reason { REACHED, IDLE, BLOCKED, LIMIT, NATIVE_CALL, TIME, INTERRUPTED }
 
     public Ended {
         List<Map.Entry<EmulatedThread, Long>> busiest = new ArrayList<>(stepsByThread.entrySet());

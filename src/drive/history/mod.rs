@@ -18,10 +18,10 @@ pub use analysis::{Analysis, Wanted};
 pub use bookmarks::Bookmark;
 
 use crate::drive::change::Given;
-use crate::drive::evaluate::Evaluated;
+use crate::drive::expressions::Evaluated;
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
-use crate::drive::run::{Turns, Watch};
+use crate::drive::run::{Asks, Turns, Watch};
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
 use crate::drive::{
@@ -232,6 +232,11 @@ impl History {
         self.now.set_policy(policy);
     }
 
+    /// [`World::set_stop_check`]: it is about who drives, so nothing of it is written down.
+    pub fn set_stop_check(&mut self, asks: Option<Asks>) {
+        self.now.set_stop_check(asks);
+    }
+
     /// The world is observed from now on, or no longer ([`World::observe`]): here and wherever the history can go
     /// back to, so that what is done again from there is noted too. Nothing of the world itself changes.
     pub fn observe(&mut self, on: bool) {
@@ -381,7 +386,11 @@ impl History {
         match &ended {
             // Whatever stopped it, no point does the next time. In the real world it may only have waited.
             Ok((_, n)) if *n > 0 || self.now.told() > told => {
-                self.did(Does::Run(Box::new(Run { points: vec![], ..run.clone() })), *n)
+                let mut asked =
+                    [&run.asked[..], &run.points.iter().flat_map(|p| p.0.clone()).collect::<Vec<_>>()].concat();
+                asked.sort();
+                asked.dedup();
+                self.did(Does::Run(Box::new(Run { points: vec![], asked, ..run.clone() })), *n)
             }
             Ok(_) => {}
             // How far it came isn't known.
@@ -406,7 +415,17 @@ impl History {
             return self.goes_along(&run).map(|(ended, _)| matches!(ended, Ended::At(..)));
         }
         let is_recorded = self.keeps && self.next_recorded() == Some(step);
-        let could = self.now.step(step)?;
+        let could = match self.now.step(step) {
+            Ok(could) => could,
+            Err(stop) => {
+                // What it did before it stopped isn't known.
+                if self.keeps {
+                    self.did(Does::Unknown, 1);
+                    self.changes = true;
+                }
+                return Err(stop);
+            }
+        };
         if could && is_recorded {
             // The same run as before: what comes after it stays.
             let (i, n) = self.at;
@@ -482,9 +501,9 @@ impl History {
         self.edits(|w| w.repeat_call(who))
     }
 
-    /// [`World::give_call`].
-    pub fn give_call(&mut self, from: Who, to: Who) -> Result<(), String> {
-        self.edits(|w| w.give_call(from, to))
+    /// [`World::detach_call`].
+    pub fn detach_call(&mut self, who: Who, value: Option<Given>) -> Result<Who, String> {
+        self.edits(|w| w.detach_call(who, value))
     }
 
     /// [`World::evaluate`].
@@ -515,7 +534,8 @@ impl History {
         self.observed.take_if(|(at, _)| *at > (i, n));
         self.done.truncate(if n > 0 { i + 1 } else { i });
         if n > 0 {
-            (self.done[i].steps, self.done[i].told) = (n, 0);
+            // Within a recording only a change by hand is made here, and that hears nothing from the outside.
+            (self.done[i].steps, self.done[i].told) = (n, self.now.told());
             if let Does::Steps(all) = &mut self.done[i].does {
                 all.truncate(n as usize);
             }
@@ -583,9 +603,9 @@ impl History {
     /// The world with the races of all of its history, for which it is done again. Looked for is what this world was told to look for,
     /// such as [`World::detect_races_in`], or else every race; and [`World::races_through_locks`], too, if that is asked for here.
     pub fn with_races(&mut self, through_locks: bool) -> Result<World, Stop> {
-        let races = self.now.outside.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
+        let races = self.now.outside.notes.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
         self.replay_with(|w| {
-            w.outside.races = Some(std::sync::Arc::new(races));
+            w.outside.notes.races = Some(std::sync::Arc::new(races));
             if through_locks {
                 w.detect_races_through_locks();
             }
@@ -607,7 +627,7 @@ impl History {
     /// The loads since the history began that gave an older value than another thread's last store, as [`History::access_log`]
     /// has the accesses.
     pub fn stale_loads(&mut self) -> Result<Vec<StaleLoad>, Stop> {
-        if !self.keeps && self.now.outside.stale.is_some() {
+        if !self.keeps && self.now.outside.notes.stale.is_some() {
             return Ok(self.now.noted_stale_loads().to_vec());
         }
         let world = self.replay_with(World::log_stale_loads)?;
@@ -617,7 +637,7 @@ impl History {
     /// What the program has left open, as [`World::open_files`] has it, noted since the history began. With `all` also what the program
     /// can still close, and what the JDK has open for itself.
     pub fn leaked_files(&mut self, all: bool) -> Result<Vec<LeakedFile>, Stop> {
-        let open = if !self.keeps && self.now.outside.files.is_some() {
+        let open = if !self.keeps && self.now.outside.notes.files.is_some() {
             self.now.open_files()
         } else {
             self.replay_with(World::log_open_files)?.open_files()
@@ -638,7 +658,7 @@ impl History {
 
     /// Output of threads whose last writes to files weren't durable by then, since the history began: [`World::unsynced_outputs`].
     pub fn unsynced_outputs(&mut self) -> Result<Vec<UnsyncedOutput>, Stop> {
-        if !self.keeps && self.now.outside.unsynced.is_some() {
+        if !self.keeps && self.now.outside.notes.unsynced.is_some() {
             return Ok(self.now.unsynced_outputs().to_vec());
         }
         Ok(self.replay_with(World::log_unsynced_outputs)?.unsynced_outputs().to_vec())
@@ -647,7 +667,7 @@ impl History {
     /// Locks that threads took in opposite orders since the history began, as [`World::lock_inversions`] has them. With `all` also those
     /// where a further lock keeps the threads from waiting for one another.
     pub fn lock_inversions(&mut self, all: bool) -> Result<Vec<LockInversion>, Stop> {
-        let found = if !self.keeps && self.now.outside.races.as_ref().is_some_and(|r| r.locks.is_some()) {
+        let found = if !self.keeps && self.now.outside.notes.races.as_ref().is_some_and(|r| r.locks.is_some()) {
             self.now.lock_inversions()
         } else {
             self.replay_with(World::log_lock_order)?.lock_inversions()
@@ -705,7 +725,7 @@ impl History {
         for (i, did) in self.done[..i].iter().enumerate().skip(first) {
             if let (Does::Unknown, Some(after)) = (&did.does, self.kept.get(&(i + 1))) {
                 let mut after = after.clone();
-                after.outside.takes_notes_of(&mut world.outside);
+                after.takes_notes_of(&mut world);
                 world = after;
             } else {
                 did.again_from(&mut world, m, did.steps)?;
@@ -790,6 +810,9 @@ impl History {
     /// On through what was gone back over, to the next time that a thread stands at one of these points. None: it doesn't, and all
     /// of it has been done again.
     pub fn on_to(&mut self, points: &Points) -> Result<Option<(Who, usize)>, Stop> {
+        if self.now.is_live() {
+            return Err(Stop(LIVE.into()));
+        }
         self.has_changed();
         let here = self.at;
         let mut world = self.world_at((here.0, 0))?;
@@ -820,7 +843,8 @@ impl History {
 
     /// Tells of each time between now and the end of the history that a thread stands at one of these points: of the world as it
     /// is there, whose, which point, and after how many steps since the history began. The history stays where it is.
-    pub fn for_each_hit(&self, points: &Points, tells: Tells) -> Result<(), Stop> {
+    pub fn for_each_hit(&mut self, points: &Points, tells: Tells) -> Result<(), Stop> {
+        self.has_changed();
         if self.now.is_live() {
             return Err(Stop(LIVE.into()));
         }
@@ -847,7 +871,8 @@ impl History {
 
     /// When each thread ran and what it waited for, from where the history began to its end, in the order in which they
     /// came to be. A state that another thread's steps change has its end at most a 5,000th of the history too late, or 20 steps. The history stays where it is.
-    pub fn timeline(&self) -> Result<Vec<Lane>, Stop> {
+    pub fn timeline(&mut self) -> Result<Vec<Lane>, Stop> {
+        self.has_changed();
         if self.now.is_live() {
             return Err(Stop(LIVE.into()));
         }
@@ -865,7 +890,8 @@ impl History {
     }
 
     /// Where the steps of the whole history went, of so many steps one looked at: see [`Profile`]. The history stays where it is.
-    pub fn profile(&self, every: u64) -> Result<Profile, Stop> {
+    pub fn profile(&mut self, every: u64) -> Result<Profile, Stop> {
+        self.has_changed();
         if self.now.is_live() {
             return Err(Stop(LIVE.into()));
         }
@@ -1029,5 +1055,14 @@ mod tests {
         }
         assert!(h.every > EVERY && h.every <= 8 * EVERY);
         assert!(h.kept.len() <= 4 * KEPT + 1 && (0..=3 * KEPT).all(|i| h.kept.contains_key(&i)));
+    }
+
+    #[test]
+    fn who_asks_for_the_end_changes_nothing_that_is_written_down() {
+        let mut h = History::new(World::default());
+        h.set_recording(true);
+        h.set_stop_check(Some(Box::new(|| false)));
+        h.set_stop_check(None);
+        assert!(h.is_kept() && !h.changes && h.done.is_empty());
     }
 }

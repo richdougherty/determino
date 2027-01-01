@@ -25,7 +25,7 @@ const ABSTRACT: u16 = 0x400;
 pub(crate) const STRICT: u16 = 0x800;
 const ANNOTATION: u16 = 0x2000;
 pub(crate) const ENUM: u16 = 0x4000;
-const MODULE: u16 = 0x8000;
+pub(crate) const MODULE: u16 = 0x8000;
 
 const FORMAT: &str = "java/lang/ClassFormatError";
 /// Versions of class files: Java 5's, 6's, 8's, 9's and 17's.
@@ -60,22 +60,18 @@ impl Jvm {
     /// The error for the first flags in the file that can't be together.
     pub(crate) fn has_legal_flags(&self, file: &ClassFile, bytes: &[u8]) -> Result<(), Trouble> {
         match self.flavour {
-            Flavour::HotSpot => self.has_flags_legal_in_hotspot(file, bytes),
+            Flavour::HotSpot => self.has_flags_legal_in_hotspot(file),
             Flavour::OpenJ9 => Ok(has_flags_legal_in_openj9(file, bytes)?),
         }
     }
 
-    fn has_flags_legal_in_hotspot(&self, file: &ClassFile, bytes: &[u8]) -> Result<(), Trouble> {
+    fn has_flags_legal_in_hotspot(&self, file: &ClassFile) -> Result<(), Trouble> {
         let (name, version) = (&file.name, file.version);
         let throws = |what: String| Err(Trouble::Throw(FORMAT, Some(what)));
         let is_modern = version >= JAVA_5;
         let mut flags = file.flags;
         if self.version.has_value_classes && !file.has_strict_fields() && !has(flags, INTERFACE) {
             flags |= IDENTITY;
-        }
-        if has(flags, MODULE) {
-            let what = format!("{name} is not a class because access_flag ACC_MODULE is set");
-            return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
         }
         let (is_interface, is_abstract) = (has(flags, INTERFACE), has(flags, ABSTRACT));
         if is_abstract && has(flags, FINAL)
@@ -84,9 +80,6 @@ impl Jvm {
             || file.is_of_values() && !has(flags, ABSTRACT | FINAL)
         {
             return throws(format!("Illegal class modifiers in class {name}: 0x{flags:X}"));
-        }
-        if let Some((tag, _)) = of_a_module(bytes)? {
-            return throws(format!("Unknown constant tag {tag} in class file {name}"));
         }
         for f in &file.fields {
             if let Some(why) = wrong_with_field(file, f.flags) {
@@ -167,19 +160,6 @@ fn has_flags_legal_in_openj9(file: &ClassFile, bytes: &[u8]) -> Result<(), Troub
         let what = format!("{what}; class={}, offset={at}", file.name);
         Err(Trouble::Throw(FORMAT, Some(what)))
     };
-    if version >= JAVA_9 && has(flags, MODULE) {
-        let at = place_of(bytes, Part::Flags)?;
-        let what = format!(
-            "JVMCFRE152 module-info is not a class because access_flag ACC_MODULE is set; class={}, offset={at}",
-            file.name
-        );
-        return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
-    }
-    if let Some((tag, at)) = of_a_module(bytes)? {
-        let code = if tag == 19 { 149 } else { 150 };
-        let what = format!("JVMCFRE{code} Unknown constant tag {tag} in class file; class={}, offset={at}", file.name);
-        return Err(Trouble::Throw(FORMAT, Some(what)));
-    }
     let wrong = match () {
         _ if version >= JAVA_5 && is_interface && !has(flags, ABSTRACT) => "JVMCFRE077 interfaces must be abstract",
         _ if version >= JAVA_5 && is_interface && has(flags, FINAL | IDENTITY | ENUM) => {
@@ -252,13 +232,6 @@ fn has_flags_legal_in_openj9(file: &ClassFile, bytes: &[u8]) -> Result<(), Troub
 pub(crate) fn again<T: Ord>(mut all: impl Iterator<Item = T>) -> Option<usize> {
     let mut seen = BTreeSet::new();
     all.position(|one| !seen.insert(one))
-}
-
-/// The tag of the first constant that names a module or a package, which only a module's own class file may have, and where
-/// it is.
-fn of_a_module(bytes: &[u8]) -> Result<Option<(u8, usize)>, Stop> {
-    let found = In(bytes).first_tag(|tag| matches!(tag, 19 | 20))?;
-    Ok(found.map(|(tag, rest)| (tag, bytes.len() - rest)))
 }
 
 fn place_of(bytes: &[u8], part: Part) -> Result<usize, Stop> {

@@ -1,7 +1,7 @@
 //! Data races where the step that loads or stores isn't the whole story: it fails, or the processor puts it off.
 
 use crate::support::*;
-use determino::drive::By;
+use determino::drive::{By, Run};
 use determino::guest::Request;
 use determino::memory::Memory;
 use determino::world::{Step, World};
@@ -162,4 +162,26 @@ fn threads_from_before_a_power_failure_race_with_none_after_it() {
     w.run_thread(A).unwrap();
     assert!(w.is_gone(A));
     assert_eq!(times(&w), found);
+}
+
+/// A value that a thread leaves for another by any of the ways in which the language orders them, in several orders of the threads:
+/// no race, with either JVM. Without one of those it is one.
+#[test]
+fn what_the_language_orders_is_no_race() {
+    let ways = ["join", "alive", "sleep", "wait", "park", "asks", "joins", "finalizer", "cleaner", "queue"];
+    for (jvm, how) in ["hotspot", "openj9"].iter().flat_map(|jvm| ways.iter().chain(&["none"]).map(move |h| (jvm, *h)))
+    {
+        let mut begun = from_the_start(CLASSES, "HandsOver", Memory::x86());
+        begun.machines[0].set_jvm(jvm).unwrap();
+        begun.machines[0].set_arguments(&[how.to_string()]);
+        let mut begun = start(begun);
+        begun.detect_races(true);
+        for order in ["threads=round-robin", "threads=random seed=1", "threads=random seed=2"] {
+            let mut w = begun.clone();
+            w.run(&Run { policy: order.parse().unwrap(), most: 30_000_000, ..Run::default() }).unwrap();
+            assert!(w.console(0).starts_with(how), "{jvm}, {how}, {order}: {}", w.console(0));
+            let expected = names(if how == "none" { &["HandsOver.value"] } else { &[] });
+            assert_eq!(raced(&w), expected, "{jvm}, {how}, {order}");
+        }
+    }
 }

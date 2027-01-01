@@ -62,7 +62,14 @@ class Values(unittest.TestCase):
         self.assertEqual(main.evaluate("adds(2)", call=1), 9)
         self.assertEqual(determino.class_name(main.evaluate("new StringBuilder(name)", call=1)), "java.lang.StringBuilder")
         self.assertTrue(w.state_equals(before))
-        for wrong, why in [("nobody + 1", "nobody"), ("fails(3)", "IllegalStateException"), ("list.", "")]:
+        # A private member of another class, a lambda, and an array.
+        self.assertEqual(main.evaluate("map.entrySet().stream().map(e -> e.getKey() + name.hash).toList().toString()", call=1)[:4], "[one")
+        self.assertEqual(main.evaluate("new int[] {n, 2}[0]", call=1), 5)
+        for wrong, why in [
+            ("nobody + 1", "nobody cannot be resolved to a variable"),
+            ("fails(3)", "java.lang.IllegalStateException: no 3"),
+            ("list.", "Syntax error"),
+        ]:
             with self.assertRaisesRegex(ValueError, why):
                 main.evaluate(wrong, call=1)
 

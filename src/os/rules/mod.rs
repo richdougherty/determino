@@ -45,6 +45,8 @@ pub(crate) struct Rules {
     /// Those that nobody minds, if nothing was said of them: a child's end, that it goes on, and what happens to a socket
     /// or a window.
     pub quiet_signals: &'static [i32],
+    /// Those that stop one until it is told to go on, if nothing was said of them.
+    pub stopping_signals: &'static [i32],
 
     // Open files.
     /// Who opens a file says what others may do with it meanwhile: see `windows.rs`.

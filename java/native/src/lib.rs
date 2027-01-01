@@ -317,6 +317,15 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
     Ok(vec![format!("{m}/{p}")])
 }
 
+/// Whether somebody has interrupted the Java thread that is here. It stays interrupted.
+fn is_interrupted() -> jni::errors::Result<bool> {
+    jni::JavaVM::singleton()?.attach_current_thread(|env| {
+        let (name, signature) = (jni::jni_str!("currentThread"), jni::jni_sig!("()Ljava/lang/Thread;"));
+        let thread = env.call_static_method(jni::jni_str!("java/lang/Thread"), name, signature, &[])?.l()?;
+        env.call_method(&thread, jni::jni_str!("isInterrupted"), jni::jni_sig!("()Z"), &[])?.z()
+    })
+}
+
 fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result<Vec<String>, Failure> {
     let [hold, hold_named, only, policy, most, time, since, drift, uses_up_time, arrives, disk, past, fails, fault, points @ ..] =
         words
@@ -346,17 +355,21 @@ fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result
         // Which call has this fault, from 1; 0: none, and the calls are only told of. Empty: they aren't.
         calls: !fails.is_empty(),
         fails: if fails.is_empty() { None } else { Some((number(fails)?, fault.parse()?)) },
+        asked: vec![],
     };
     let mut told = Told::default();
-    let (ended, n) = w.run_told(&run, profile, &mut told)?;
+    w.set_stop_check(Some(Box::new(|| is_interrupted().unwrap_or(false))));
+    let did = w.run_told(&run, profile, &mut told);
+    w.set_stop_check(None);
+    let (ended, n) = did?;
     let (reason, who, point) = match ended {
         Ended::At(who, i) => ("reached", thread_id(who), i.to_string()),
         Ended::Rests => ("idle", String::new(), String::new()),
         Ended::Blocked => ("blocked", String::new(), String::new()),
         Ended::Native(who) => ("native_call", thread_id(who), String::new()),
         Ended::Scripted(who) => ("scripted", thread_id(who), String::new()),
-        // Nothing interrupts one from Java.
-        Ended::Long | Ended::Interrupted => ("limit", String::new(), String::new()),
+        Ended::Long => ("limit", String::new(), String::new()),
+        Ended::Interrupted => ("interrupted", String::new(), String::new()),
         Ended::Time => ("time", String::new(), String::new()),
     };
     let spinning = if ended == Ended::Long { w.spinning(&run, &told) } else { vec![] };
@@ -453,6 +466,11 @@ const NO_TERMINAL: &str = "the console is not a terminal: call setTerminal first
 fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure> {
     match (what, words) {
         ("new", _) => return Ok(keep(World::default().into())),
+        ("use expression compiler", [jar]) => {
+            let jar = std::fs::read(jar).map_err(|e| Failure::Wrong(format!("{jar}: {e}")))?;
+            determino::drive::expressions::use_expression_compiler(jar);
+            return Ok(vec![]);
+        }
         ("fromFile", [path, over]) => {
             let mut file = WorldFile::read(path.as_ref(), over)?;
             let policy = std::mem::take(&mut file.policy);
@@ -899,16 +917,12 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("evaluate", [t, call, text]) => {
             let found = w.evaluate(who(t)?, number(call)?, text, &[]).map_err(Failure::Wrong)?;
-            value_words(found.value).to_vec()
+            let [kind, value] = value_words(found.value);
+            vec![kind, value, if found.is_new { "new" } else { "" }.into()]
         }
-        // In this world itself, not in a copy. The object, if any, is called `it`.
-        ("evaluate here", [t, text, it @ ..]) => {
-            let it = if it.is_empty() { vec![] } else { vec![("it".to_string(), given(it)?)] };
-            value_words(w.evaluate(who(t)?, 0, text, &it).map_err(Failure::Wrong)?.value).to_vec()
-        }
-        ("give call", [t, other]) => {
-            w.give_call(who(t)?, who(other)?).map_err(Failure::Wrong)?;
-            vec![]
+        ("detach call", [t, value @ ..]) => {
+            let value = if value.is_empty() { None } else { Some(given(value)?) };
+            vec![thread_id(w.detach_call(who(t)?, value).map_err(Failure::Wrong)?)]
         }
         // Five words of each: address, size, whether it is of a file, who allocated it and in which calls.
         ("native blocks", [p]) => {
@@ -1281,7 +1295,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("read memory", [p, address, count]) => {
             let (m, p) = of_process(w, p)?;
-            vec![as_text(&w.machines[m as usize].processes[p as usize].memory.bytes(number(address)?, number(count)?))]
+            let memory = &w.machines[m as usize].processes[p as usize].memory;
+            vec![as_text(&memory.some_bytes(number(address)?, number(count)?)?)]
         }
         ("architecture", [p]) => {
             let (m, p) = of_process(w, p)?;
@@ -1329,13 +1344,13 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("put", [m, path, text]) => {
             let m = of_machine(w, m)?;
             let bytes = text.chars().map(|c| c as u8).collect();
-            w.machines[m as usize].disk.put(path, bytes).map_err(|e| format!("{path}: {e:?}"))?;
+            w.machines[m as usize].put_file(path, Some(bytes)).map_err(|e| format!("{path}: {e:?}"))?;
             vec![]
         }
         ("replace", [m, directory, files @ ..]) => {
             let m = of_machine(w, m)?;
             let files = files.chunks_exact(2).map(|f| (f[0].to_string(), Some(as_bytes(f[1])))).collect();
-            w.machines[m as usize].disk.replace(directory, files).map_err(|e| format!("{directory}: {e:?}"))?;
+            w.machines[m as usize].replace_files(directory, files).map_err(|e| format!("{directory}: {e:?}"))?;
             vec![]
         }
         _ => return Err(Failure::Wrong(format!("nobody knows what {what:?} is with {} words", words.len()))),

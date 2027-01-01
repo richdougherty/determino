@@ -336,11 +336,39 @@ fn a_history_is_the_same_after_a_file() {
     assert_eq!(why, "line 1, drain 0/0/1: this can't happen now");
 }
 
+/// It waits by the clock again and again, and a run goes on with that only if it was asked to look for something there.
+#[test]
+fn a_run_for_an_idle_cleaner_can_be_done_again() {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let mut m = java_machine("m0", Memory::plain(), &classes, "Midway").unwrap();
+    m.set_arguments(&["over".into()]);
+    let mut w = World::default();
+    w.add(started(m).unwrap());
+    let mut h = History::new(w);
+    while h.world().machines[0].processes[0].threads.len() == 1 {
+        h.run(&Run { most: 1_000, ..Run::default() }).unwrap();
+    }
+    let most = 50_000;
+    let alone = Run { hold: vec![MAIN], most, ..Run::default() };
+    let never = (vec![A], Point::Place("Midway.nothing".into(), "store".into()));
+    let (ended, steps) = h.run(&Run { points: vec![never], ..alone.clone() }).unwrap();
+    assert!(ended == Ended::Long && steps == most, "{ended:?} {steps}");
+    let end = h.world().clone();
+    assert!(h.undo().unwrap() && h.redo().unwrap() && *h.world() == end);
+    let line = h.script().last().unwrap().to_string();
+    assert!(line.ends_with(" for 0/0/1"), "{line}");
+    assert!(h.undo().unwrap());
+    h.run_script(&[line.parse().unwrap()]).unwrap();
+    assert!(*h.world() == end);
+    assert_eq!(h.run(&alone).unwrap().0, Ended::Rests);
+}
+
 #[test]
 fn a_run_as_a_line_is_the_same_run() {
     for line in [
         "run 12",
         "run 12 quantum=3 time 0 hold 0/0/1 0/1/2 only 1/0/0 no-arrivals no-disk",
+        "run 12 for 0/0/3 0/0/7",
         "run 12 only 1/0/0 hold-named pool-* hold-named 100%25;%20;sure",
         "drain 0/0/1",
         "changed",
@@ -404,6 +432,22 @@ fn a_timeline_has_each_threads_turns_and_what_it_waited_for() {
     }
     // One thread at a time, and little else than their steps.
     assert!(ran <= end && ran > end * 9 / 10, "{ran} of {end}");
+}
+
+/// The history takes in a change at its next step, or when it is asked for something.
+#[test]
+fn what_is_asked_right_after_a_change_by_hand_knows_of_it() {
+    let mut h = buffers("x86");
+    h.run(&Run { most: 100, ..Run::default() }).unwrap();
+    let changed = |h: &mut History, pace| h.machines[0].counter.pace = pace;
+    changed(&mut h, 10);
+    assert!(!h.timeline().unwrap().is_empty());
+    changed(&mut h, 20);
+    assert!(!h.profile(1).unwrap().steps().is_empty());
+    changed(&mut h, 30);
+    let mut paces = vec![];
+    h.for_each_hit(&[(vec![MAIN], Point::Any)], &mut |w, _, _, _| paces.push(w.machines[0].counter.pace)).unwrap();
+    assert!(paces.iter().all(|p| *p == 30), "{paces:?}");
 }
 
 #[test]

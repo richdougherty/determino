@@ -198,8 +198,8 @@ impl Jvm {
             (FALLBACK, _) => return self.linker_native(name),
             (RAW, "load0") => {
                 let handle = self.put(&format!("{RAW}$RawNativeLibraryImpl"), "handle", "J");
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                let mut code = Code::new(&[Local(1), intern, Foreign(self::Foreign::Opens), SetLocal(2)]);
+                let hears = self.hearing();
+                let mut code = Code::new(&[Local(1), hears, Foreign(self::Foreign::Opens), SetLocal(2)]);
                 code.add(&[Local(0), Local(2), Const(0), handle, Local(2), If(self::If::Eq, label(0))]);
                 code.add(&[Const(1), ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
             }
@@ -211,8 +211,8 @@ impl Jvm {
                 vec![Local(0), Local(1), text, self.refer(call(VIRTUAL, RAW, by_name)), ReturnValue]
             }
             ("jdk/internal/loader/NativeLibrary", "findEntry0") => {
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                vec![Local(0), Local(2), intern, Foreign(self::Foreign::Finds), Const(0), ReturnWide]
+                let hears = self.hearing();
+                vec![Local(0), Local(2), hears, Foreign(self::Foreign::Finds), Const(0), ReturnWide]
             }
             _ => return None,
         })

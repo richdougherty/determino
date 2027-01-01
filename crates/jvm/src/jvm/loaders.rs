@@ -10,6 +10,7 @@
 //! before any of them has a class for it: whichever comes later and is another isn't let in.
 
 use crate::guest::Stop;
+use crate::jvm::classfile::ClassFile;
 use crate::jvm::heap::Kind;
 use crate::jvm::link::{call, class_in, descriptor_of, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
@@ -19,6 +20,7 @@ use crate::jvm::Ins::{self, *};
 use crate::jvm::{Class, Flavour, Jvm, Ref, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 const TEXT: &str = "Ljava/lang/String;";
 const THROWS: &str = "java/lang/Throwable";
@@ -95,6 +97,14 @@ fn around_lambda(name: &str) -> Option<(&str, &str)> {
 /// HotSpot has an address there.
 pub(crate) fn hidden_name(class: &str, number: usize) -> String {
     format!("{class}+0x{number:016x}")
+}
+
+/// As it is told: the number comes after a slash. A `+` may stand in the class's own name, too.
+pub(crate) fn hidden_told(name: &str) -> String {
+    match name.rsplit_once('+') {
+        Some((class, number)) => format!("{class}/{number}"),
+        None => name.into(),
+    }
 }
 
 pub fn is_lambda(name: &str) -> bool {
@@ -496,6 +506,12 @@ impl Jvm {
         seen_by(self.loader_of(by), name)
     }
 
+    /// The loaded class of this name, as the loader of another has it.
+    pub fn class_seen(&self, by: u32, name: &str) -> Option<u32> {
+        let seen = self.class_names.get(self.seen(by, name).as_str());
+        seen.or_else(|| self.class_names.get(name)).copied()
+    }
+
     pub(crate) fn types_seen(&self, by: u32, descriptor: &str) -> String {
         types_seen_by(self.loader_of(by), descriptor)
     }
@@ -632,6 +648,7 @@ impl Jvm {
         if let Some(m) = self.method_names.get(method.as_str()) {
             return *m;
         }
+        let told = self.told_as(name, kept);
         let loader = self.loader_object(name);
         if loader == 0 {
             // The JVM's own has no object to ask.
@@ -644,7 +661,7 @@ impl Jvm {
         let load = Call(self.holding("the JVM's call of a class loader", 2, &[Local(0), Local(1), load]));
         let (error, says) = match asks {
             For::Reflection => (ABSENT, dotted),
-            _ => (NONE, self.refer(Ref::Text(plain(name)))),
+            _ => (NONE, self.refer(Ref::Text(plain(told)))),
         };
         let mut code = Code::new(&[Const(loader), dotted, load, Initiated(text)]);
         code.add(&[If(crate::jvm::If::Ne, label(0)), self.refer(Ref::New(error.into())), Dup(1, 0), says]);
@@ -663,7 +680,7 @@ impl Jvm {
                 code.add(&[Local(0), Local(0), cause, Unresolved(c, text)]).mark(2);
             }
             code.add(&[Local(0), self.refer(Ref::InstanceOf(ABSENT.into())), If(crate::jvm::If::Ne, label(3))]);
-            code.add(&[Local(0), Throw]).mark(3).add(&[Local(0), Call(self.absent(name)), Return]);
+            code.add(&[Local(0), Throw]).mark(3).add(&[Local(0), Call(self.absent(told)), Return]);
         }
         let m = self.made(&method, 0, 1, code.end());
         if asks != For::Reflection {
@@ -673,8 +690,8 @@ impl Jvm {
     }
 
     /// Throws that there is no file of such a class. The JDK's loader of the program says so itself, with its methods in
-    /// the trace of the cause.
-    pub(crate) fn not_there(&mut self, name: &str) -> u32 {
+    /// the trace of the cause. `told`: what the error calls it.
+    pub(crate) fn not_there(&mut self, name: &str, told: &str) -> u32 {
         let app = "appClassLoader()Ljava/lang/ClassLoader;";
         let app = self.refer(call(STATICALLY, "jdk/internal/loader/ClassLoaders", app));
         let load = self.refer(call(VIRTUAL, LOADER, &format!("loadClass({TEXT})Ljava/lang/Class;")));
@@ -682,8 +699,8 @@ impl Jvm {
         let at = code.len();
         code.add(&[SetLocal(0), Local(0), self.refer(Ref::InstanceOf(ABSENT.into()))]);
         code.add(&[If(crate::jvm::If::Ne, label(0)), Local(0), Throw]);
-        code.mark(0).add(&[Local(0), Call(self.absent(name)), Return]);
-        let m = self.made(&format!("throw that there is no file of {name}"), 0, 1, code.end());
+        code.mark(0).add(&[Local(0), Call(self.absent(told)), Return]);
+        let m = self.made(&format!("throw that there is no file of {name} for {told}"), 0, 1, code.end());
         let handler = crate::jvm::Handler { from: 0, to: at, at, class: None };
         if self.methods[m as usize].handlers.is_empty() {
             self.methods[m as usize].handlers.push(handler);
@@ -704,16 +721,31 @@ impl Jvm {
     }
 
     /// Under which name it is kept that this class, which the instruction asks for, isn't there. OpenJ9 keeps that for each
-    /// class as the class file names it: for a new array by what it holds, and else for an array apart from that.
+    /// class as the class file names it: for a new array by what it holds, and else for an array apart from that. HotSpot
+    /// does so with arrays.
     pub(crate) fn kept_as(&self, r: u32, name: &str) -> String {
-        match &self.refs[r as usize] {
-            Ref::NewArray(c) if self.flavour == Flavour::OpenJ9 => plain(class_in(&c[1..])),
-            Ref::New(c) | Ref::Cast(c) | Ref::InstanceOf(c) | Ref::Mirror(c) | Ref::Named { class: c, .. }
-                if self.flavour == Flavour::OpenJ9 =>
-            {
-                plain(c)
-            }
-            _ => self.kept_plainly(name),
+        let named = match &self.refs[r as usize] {
+            Ref::NewArray(c) => class_in(&c[1..]),
+            Ref::New(c)
+            | Ref::NewArrays(c, _)
+            | Ref::Cast(c)
+            | Ref::InstanceOf(c)
+            | Ref::Mirror(c)
+            | Ref::Named { class: c, .. } => c,
+            _ => return self.kept_plainly(name),
+        };
+        match self.flavour == Flavour::OpenJ9 || named.starts_with('[') {
+            true => plain(named),
+            false => name.into(),
+        }
+    }
+
+    /// What an error calls a class that isn't there. OpenJ9 names the one that it looked for, HotSpot the one that it was
+    /// asked for, which may be an array of it.
+    pub(crate) fn told_as<'a>(&self, name: &'a str, kept: &'a str) -> &'a str {
+        match self.flavour {
+            Flavour::HotSpot => kept,
+            Flavour::OpenJ9 => name,
         }
     }
 
@@ -948,6 +980,9 @@ impl Jvm {
 
     /// Reflection makes classes that HotSpot lets do anything.
     pub(crate) fn is_magic(&self, c: u32) -> bool {
+        if self.classes[c as usize].file.as_ref().is_some_and(|f| f.trusted) {
+            return true;
+        }
         self.class_names.get("jdk/internal/reflect/MagicAccessorImpl").is_some_and(|m| self.is_a(c, *m))
     }
 
@@ -1080,13 +1115,39 @@ impl Jvm {
         self.throws(LINKAGE, &format!("throw that {name} is there already"), says)
     }
 
+    /// Has a class beside another, of the same loader, as if it had been defined there, but with no check and no step: for a
+    /// debugger, whose class may use what is private too. Its number. An error: nothing was defined.
+    pub fn define_trusted(&mut self, bytes: &[u8], beside: u32) -> Result<u32, String> {
+        let mut file = ClassFile::read(bytes).map_err(|e| e.0)?;
+        let Some(of) = self.classes[beside as usize].file.as_ref() else {
+            return Err(format!("{} has no class file", told(&self.classes[beside as usize].name)));
+        };
+        (file.program, file.trusted) = (of.program, true);
+        if of.loader > 0 {
+            file.defined_by(of.loader);
+        }
+        if let Some(c) = self.class_names.get(file.name.as_str()) {
+            return Ok(*c);
+        }
+        if let Some(n) =
+            file.interfaces.iter().chain([&file.super_name]).find(|n| !self.class_names.contains_key(n.as_str()))
+        {
+            return Err(format!("{} is not loaded yet", told(n)));
+        }
+        let name = file.name.clone();
+        self.define(Arc::new(file)).map_err(|e| e.0)?;
+        let c = self.class_names[name.as_str()];
+        self.checked.insert(c);
+        Ok(c)
+    }
+
     /// Which locals have the loader, the name, the bytes, from where, how many, and the protection domain.
     pub(crate) fn defines(&mut self, all: [u16; 6]) -> Vec<Ins> {
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let hears = self.hearing();
         let name = all[1];
-        let mut code = Code::new(&[Local(name), If(crate::jvm::If::Eq, label(0)), Local(name), intern, SetLocal(name)]);
-        code.mark(0);
+        let mut code = Code::new(&[]);
         self.asks_agents(&mut code, all);
+        code.add(&[Local(name), If(crate::jvm::If::Eq, label(0)), Local(name), hears, SetLocal(name)]).mark(0);
         code.add(&all.map(Local));
         // Name, loader, nest, bytes, from, count, flags; and the protection domain.
         let of = [Local(1), Local(0), Const(0), Local(2), Local(3), Local(4), Const(0), Define, Local(5), Defined];
@@ -1095,7 +1156,7 @@ impl Jvm {
     }
 
     pub(crate) fn loader_native(&mut self, method: &str) -> Option<Vec<Ins>> {
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let hears = self.hearing();
         Some(match method {
             "defineClass1" => self.defines([0, 1, 2, 3, 4, 5]),
             "defineClass0" => {
@@ -1112,7 +1173,7 @@ impl Jvm {
             }
             "findLoadedClass0" => {
                 // Asked for null, it has none.
-                let mut code = Code::new(&[Local(1), If(crate::jvm::If::Eq, label(0)), Local(1), intern, Local(0)]);
+                let mut code = Code::new(&[Local(1), If(crate::jvm::If::Eq, label(0)), Local(1), hears, Local(0)]);
                 code.add(&[LoadedBy(false), ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
             }
             _ => return None,

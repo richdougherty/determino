@@ -22,8 +22,8 @@ mod recording;
 #[cfg(test)]
 mod tests;
 
-use crate::drive::Policy;
 use crate::drive::Who;
+use crate::drive::{Asks, Policy};
 use crate::guest::{stop, Answer, Request, Stop};
 use crate::world::World;
 use posix::Posix;
@@ -38,45 +38,18 @@ use std::sync::{Mutex, MutexGuard};
 pub struct Outside {
     /// How many steps the world has done.
     pub(crate) steps: u64,
+    /// Whoever wants to be asked whether a run is to end, in a world that isn't in touch with the real one, and at which step that
+    /// was last. Not in a copy.
+    asks: Option<(Mutex<Asks>, u64)>,
     real: Option<Box<Mutex<Real>>>,
     /// What was changed by hand in this world so far, the first first. So a history that is done again can note it, as no step did it.
     pub(crate) changed: std::sync::Arc<Vec<crate::drive::ByHand>>,
     /// What a run does here where nothing else is said ([`World::policy`]).
     pub(crate) policy: Policy,
-    /// What is noted of each step while the world is observed. See [`crate::drive::Ledgers`].
-    pub(crate) ledgers: Option<Box<crate::drive::Ledgers>>,
-    /// See [`crate::drive::Races`]: while they are looked for.
-    pub(crate) races: Option<std::sync::Arc<crate::drive::Races>>,
-    /// What came of the last step's access, for those.
-    pub(crate) carried: crate::step::Carried,
+    /// What is noted of each step while the world is observed.
+    pub(crate) notes: crate::drive::Recorders,
     /// A step has begun and not ended: see [`crate::world::World::begins_to_change`].
     pub(crate) is_midway: bool,
-    /// See [`crate::drive::AccessLog`]: while accesses are noted.
-    pub(crate) accesses: Option<Box<crate::drive::AccessLog>>,
-    /// The same of [`crate::drive::StaleLoads`].
-    pub(crate) stale: Option<Box<crate::drive::StaleLoads>>,
-    /// The same of [`crate::drive::OpenFiles`].
-    pub(crate) files: Option<Box<crate::drive::OpenFiles>>,
-    /// The same of [`crate::drive::Unsynced`].
-    pub(crate) unsynced: Option<Box<crate::drive::Unsynced>>,
-    /// Notifications that nobody waited for.
-    pub(crate) notices: Option<std::sync::Arc<crate::drive::Notices>>,
-}
-
-impl Outside {
-    /// What was noted beside another world goes on beside this one.
-    pub(crate) fn takes_notes_of(&mut self, other: &mut Outside) {
-        (self.ledgers, self.races) = (other.ledgers.take(), other.races.take());
-        self.accesses = other.accesses.take();
-        self.stale = other.stale.take();
-        self.files = other.files.take();
-        self.notices = other.notices.take();
-        self.unsynced = other.unsynced.take();
-        let known = other.changed.len().min(self.changed.len());
-        if let Some(ledgers) = &mut self.ledgers {
-            self.changed[known..].iter().for_each(|c| ledgers.notes_change(c));
-        }
-    }
 }
 
 fn has(real: &Mutex<Real>) -> MutexGuard<'_, Real> {
@@ -88,18 +61,12 @@ impl Clone for Outside {
         let real = self.real.as_ref().and_then(|r| has(r).again());
         Outside {
             steps: self.steps,
+            asks: None,
             real: real.map(|r| Box::new(Mutex::new(r))),
             changed: self.changed.clone(),
             policy: self.policy.clone(),
-            ledgers: self.ledgers.clone(),
-            races: self.races.clone(),
-            carried: self.carried,
+            notes: self.notes.clone(),
             is_midway: self.is_midway,
-            accesses: self.accesses.clone(),
-            stale: self.stale.clone(),
-            files: self.files.clone(),
-            notices: self.notices.clone(),
-            unsynced: self.unsynced.clone(),
         }
     }
 }
@@ -124,7 +91,8 @@ impl<'d> Deserialize<'d> for Outside {
         let Written(steps, real, policy, changed) = Written::<Real>::deserialize(d)?;
         Ok(Outside {
             steps,
-            carried: Default::default(),
+            asks: None,
+            notes: Default::default(),
             is_midway: false,
             changed: match &*changed {
                 "" => Default::default(),
@@ -132,13 +100,6 @@ impl<'d> Deserialize<'d> for Outside {
             },
             policy: policy.parse().map_err(serde::de::Error::custom)?,
             real: real.map(|r| Box::new(Mutex::new(r))),
-            ledgers: None,
-            races: None,
-            accesses: None,
-            stale: None,
-            files: None,
-            notices: None,
-            unsynced: None,
         })
     }
 }
@@ -157,8 +118,8 @@ impl std::fmt::Debug for Outside {
     }
 }
 
-/// Asked now and then whether the run is to end, as when somebody presses a key for that.
-pub type Asks = Box<dyn FnMut() -> bool + Send>;
+/// Some milliseconds of a run.
+const STEPS_BETWEEN: u64 = 1 << 16;
 
 /// What came of waiting.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -195,6 +156,8 @@ impl World {
     pub fn set_stop_check(&mut self, asks: Option<Asks>) {
         if let Some(real) = &mut self.outside.real {
             real.get_mut().expect("nobody panics with it").asks = asks;
+        } else {
+            self.outside.asks = asks.map(|a| (Mutex::new(a), self.outside.steps));
         }
     }
 
@@ -269,10 +232,14 @@ impl World {
 
     /// What has come from outside since the last time, and the time it is. True: the run is to end.
     pub(crate) fn hears(&mut self, arrives: bool) -> Result<bool, Stop> {
-        if self.real.is_none() {
-            return Ok(false);
-        }
         let step = self.outside.steps;
+        if self.real.is_none() {
+            let Some((asks, last)) = self.outside.asks.as_mut().filter(|a| step - a.1 >= STEPS_BETWEEN) else {
+                return Ok(false);
+            };
+            *last = step;
+            return Ok((asks.get_mut().expect("nobody panics with it"))());
+        }
         self.with_outside(|real, world| real.hears(world, step, arrives))
     }
 

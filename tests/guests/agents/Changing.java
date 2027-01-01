@@ -78,6 +78,10 @@ public class Changing {
         System.out.println(Kept.ended.get() + " " + Kept.who());
 
         tries("no class", () -> in.redefineClasses(new ClassDefinition(Kept.class, new byte[10])));
+        tries("a class cut off", () -> {
+            byte[] whole = version("new");
+            in.redefineClasses(new ClassDefinition(Kept.class, Arrays.copyOf(whole, whole.length - 1)));
+        });
         tries("another class", () -> in.redefineClasses(
             new ClassDefinition(Kept.class, Said.class.getResourceAsStream("Changing$Said.class").readAllBytes())));
         tries("an array", () -> in.retransformClasses(int[].class));

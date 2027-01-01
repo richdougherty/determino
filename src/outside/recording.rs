@@ -6,8 +6,9 @@
 use super::posix::*;
 use crate::disk::Error;
 use crate::net::sockets::Address;
+use determino_base::random::mixed;
 use serde::{Deserialize, Serialize};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -71,6 +72,7 @@ tells! {
     (): () => Told::Nothing, Told::Nothing => (), ();
     u32: n => Told::Number(n), Told::Number(n) => n, 0;
     u64: n => Told::Count(n), Told::Count(n) => n, 0;
+    bool: b => Told::Count(b as u64), Told::Count(n) => n != 0, false;
     usize: n => Told::Count(n as u64), Told::Count(n) => n as usize, 0;
     (u64, u64): (a, b) => Told::Two(a, b), Told::Two(a, b) => (a, b), (0, 0);
     (u64, i64): (a, b) => Told::Clocks(a, b), Told::Clocks(a, b) => (a, b), (0, 0);
@@ -140,9 +142,43 @@ const OTHERWISE: &str = "the program asks for something else here than when it w
 
 /// Of a question: which, and what about.
 fn sum(question: impl Hash) -> u32 {
-    let mut h = DefaultHasher::new();
+    let mut h = Sum(1);
     question.hash(&mut h);
     h.finish() as u32
+}
+
+/// The same with every version of Rust and on all computers, as a recording may be read by another: `std`'s own may change, and a count
+/// has the width of a pointer.
+struct Sum(u64);
+
+impl Hasher for Sum {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..b.len()].copy_from_slice(b);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(n as u64);
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = mixed(self.0, n);
+    }
+
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+
+    fn write_isize(&mut self, n: isize) {
+        self.write_u64(n as u64);
+    }
 }
 
 impl Tape {
@@ -265,6 +301,8 @@ impl Posix for Tape {
         seek(file: Number, to: i64, from: u32) -> Result<u64, Error>;
         resize(file: Number, size: u64) -> Result<(), Error>;
         sync(file: Number, contents_only: bool) -> Result<(), Error>;
+        locks(file: Number, from: u64, count: u64, shared: Option<bool>) -> Result<bool, Error>;
+        waits_to_lock(file: Number, from: u64, count: u64, shared: bool) -> Number;
         stat(of: FileTarget) -> Result<Stat, Error>;
         set_mode(of: FileTarget, mode: u32) -> Result<(), Error>;
         set_time(of: FileTarget, at: i64) -> Result<(), Error>;
@@ -356,5 +394,12 @@ mod tests {
             let text = serde_json::to_string(&Told::Bytes(all.clone())).unwrap();
             assert!(matches!(serde_json::from_str(&text).unwrap(), Told::Bytes(b) if b == all), "{text}");
         }
+    }
+
+    /// Another computer may read the recording: a count is as wide as a pointer, and `std`'s own sums change with its version.
+    #[test]
+    fn the_sum_of_a_question_is_the_same_everywhere() {
+        assert_eq!(sum(("random", 3usize)), sum(("random", 3u64)));
+        assert_eq!(sum(("open", b"/a/b".as_slice(), 2u32)), 489_055_720);
     }
 }

@@ -55,14 +55,14 @@ impl By {
 /// A value that was put into memory by hand, or an object that was made so.
 #[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ByHand {
-    of: (u32, u32),
-    at: u64,
-    is_object: bool,
-    steps: u64,
+    pub(super) of: (u32, u32),
+    pub(super) at: u64,
+    pub(super) is_object: bool,
+    pub(super) steps: u64,
 }
 
 /// A place in a process's memory: machine, process, address.
-type Place = ((u32, u32), u64);
+pub(super) type Place = ((u32, u32), u64);
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Ledgers {
@@ -149,12 +149,12 @@ impl Layers {
         self.new.retain(|at, _| !went(at));
     }
 
-    /// The entry of the last place from the one to the other.
+    /// The newest entry from the one place to the other, and of those of one step the last place's.
     fn last_in(&self, from: Place, to: Place) -> Option<By> {
         let layers = self.old.iter().map(|l| &**l).chain([&self.new]);
         // Of the same place the newest layer's counts.
-        let found = (0..).zip(layers).filter_map(|(n, l)| l.range(from..=to).next_back().map(|(k, v)| (*k, n, *v)));
-        found.max_by_key(|(k, n, _)| (*k, *n)).map(|f| f.2)
+        let found = (0..).zip(layers).flat_map(|(n, l)| l.range(from..=to).map(move |(k, v)| (v.step(), *k, n, *v)));
+        found.max_by_key(|(step, k, n, _)| (*step, *k, *n)).map(|f| f.3)
     }
 }
 
@@ -162,6 +162,13 @@ impl Ledgers {
     pub(crate) fn notes_change(&mut self, c: &ByHand) {
         let layers = if c.is_object { &mut self.births } else { &mut self.origins };
         layers.note([((c.of, c.at), By::Hand(c.steps))].into_iter());
+    }
+
+    /// Of the objects at such addresses, or of all addresses of a process.
+    pub(super) fn forgets(&mut self, went: impl Fn(&Place) -> bool + Copy) {
+        self.origins.forgets(went);
+        self.births.forgets(went);
+        self.tags.retain(|at, _| !went(at));
     }
 }
 
@@ -184,92 +191,38 @@ impl World {
     /// same steps as one that isn't, more slowly: its threads go one step at a time.
     pub fn observe(&mut self, on: bool) {
         match on {
-            true if self.outside.ledgers.is_none() => self.outside.ledgers = Some(Box::default()),
+            true if self.outside.notes.ledgers.is_none() => self.outside.notes.ledgers = Some(Box::default()),
             true => {}
-            false => self.outside.ledgers = None,
+            false => self.outside.notes.ledgers = None,
         }
     }
 
     pub fn is_observed(&self) -> bool {
-        self.outside.ledgers.is_some()
+        self.outside.notes.ledgers.is_some()
     }
 
     /// Notes that no step stored this, or made this object: now, and whenever the history is done again.
     pub(super) fn is_changed(&mut self, of: (u32, u32), at: u64, is_object: bool) {
         let c = ByHand { of, at, is_object, steps: self.outside.steps };
-        if let Some(ledgers) = &mut self.outside.ledgers {
-            ledgers.notes_change(&c);
-        }
+        self.notes_change(&c);
         Arc::make_mut(&mut self.outside.changed).push(c);
     }
 
     /// Who last stored to the value at this address, if it was observed.
     pub fn origin(&self, of: (u32, u32), address: u64) -> Option<By> {
         let from = self.process_of(of).map_or(address, |p| p.value(address).1);
-        let ledgers = self.outside.ledgers.as_ref()?;
+        let ledgers = self.outside.notes.ledgers.as_ref()?;
         ledgers.origins.last_in((of, from), (of, address.max(from)))
     }
 
     /// Who made the object at this address, if it was observed.
     pub fn birth(&self, of: (u32, u32), object: u64) -> Option<By> {
-        self.outside.ledgers.as_ref()?.births.last_in((of, object), (of, object))
-    }
-
-    /// How often a JVM began to use addresses again. Nobody asks if nothing is noted by them.
-    pub(crate) fn addresses_used_again(&self) -> u64 {
-        let o = &self.outside;
-        if o.ledgers.is_none() && o.races.is_none() && o.accesses.is_none() && o.stale.is_none() {
-            return 0;
-        }
-        let all = self.machines.iter().flat_map(|m| &m.processes).filter_map(|p| p.jvm());
-        all.map(|j| j.addresses.times).sum()
-    }
-
-    /// Drops what is noted of the objects whose addresses others are going to have.
-    pub(crate) fn forgets_what_went(&mut self) {
-        let machines = &self.machines;
-        let went = |(of, at): &Place| {
-            let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
-            process.and_then(|p| p.jvm()).is_some_and(|j| j.was_collected(*at as i64))
-        };
-        if let Some(l) = &mut self.outside.ledgers {
-            l.origins.forgets(went);
-            l.births.forgets(went);
-            l.tags.retain(|at, _| !went(at));
-        }
-        if let Some(r) = &mut self.outside.races {
-            Arc::make_mut(r).forgets(went);
-        }
-        if let Some(l) = &mut self.outside.accesses {
-            l.forgets(went);
-        }
-        if let Some(l) = &mut self.outside.stale {
-            l.forgets(went);
-        }
-    }
-
-    /// Drops what is noted of a machine's processes: others are going to have their numbers, and their threads and addresses.
-    pub(crate) fn forgets_threads_of(&mut self, m: u32) {
-        let went = |(of, _): &Place| of.0 == m;
-        if let Some(l) = &mut self.outside.ledgers {
-            l.origins.forgets(went);
-            l.births.forgets(went);
-            l.tags.retain(|at, _| !went(at));
-        }
-        if let Some(r) = &mut self.outside.races {
-            Arc::make_mut(r).forgets_machine(m);
-        }
-        if let Some(l) = &mut self.outside.accesses {
-            l.forgets(went);
-        }
-        if let Some(l) = &mut self.outside.stale {
-            l.forgets(went);
-        }
+        self.outside.notes.ledgers.as_ref()?.births.last_in((of, object), (of, object))
     }
 
     /// A name for an object, which [`World::tags`] lists; an empty one takes it away.
     pub fn tag(&mut self, of: (u32, u32), object: u64, name: &str) {
-        let ledgers = self.outside.ledgers.get_or_insert_with(Box::default);
+        let ledgers = self.outside.notes.ledgers.get_or_insert_with(Box::default);
         match name.is_empty() {
             true => ledgers.tags.remove(&(of, object)),
             false => ledgers.tags.insert((of, object), name.into()),
@@ -278,7 +231,7 @@ impl World {
 
     /// The names given, by machine, process and address.
     pub fn tags(&self) -> Vec<((u32, u32), u64, String)> {
-        let tags = self.outside.ledgers.iter().flat_map(|l| &l.tags);
+        let tags = self.outside.notes.ledgers.iter().flat_map(|l| &l.tags);
         tags.map(|((of, at), name)| (*of, *at, name.clone())).collect()
     }
 
@@ -376,7 +329,7 @@ impl World {
         let machine = &self.machines[m as usize];
         let Some(Thing::Socket(s)) = machine.open.get(&io.open).map(|o| &o.thing) else { return };
         let Some(socket) = machine.sockets.sockets.get(s) else { return };
-        let answered = self.outside.ledgers.as_ref().and_then(|l| l.answered.clone());
+        let answered = self.outside.notes.ledgers.as_ref().and_then(|l| l.answered.clone());
         let (answered, error) = match answered {
             Some(Ok(n)) => (Some(n), None),
             Some(Err(e)) => (None, Some(e)),
@@ -405,7 +358,7 @@ impl World {
         }
         let (local, remote) = (socket.local, io.datagram.map_or(socket.remote, |d| d.1));
         let origin = Origin { place: io.place.or(origin.place), ..origin };
-        let Some(ledgers) = &mut self.outside.ledgers else { return };
+        let Some(ledgers) = &mut self.outside.notes.ledgers else { return };
         let datagram = io.datagram.is_some();
         ledgers.traffic.1.push(Traffic { origin, local, remote, sent: io.sent, bytes, datagram, refused });
         if ledgers.traffic.1.len() >= PART {
@@ -421,7 +374,7 @@ impl World {
 
     /// The same with datagrams, and with what the system refused to take.
     pub fn all_traffic(&self) -> Vec<&Traffic> {
-        let Some(ledgers) = &self.outside.ledgers else { return vec![] };
+        let Some(ledgers) = &self.outside.notes.ledgers else { return vec![] };
         ledgers.traffic.0.iter().flat_map(|part| part.iter()).chain(&ledgers.traffic.1).collect()
     }
 
@@ -446,12 +399,12 @@ impl World {
         let mut noted = vec![];
         let Stretch { most, memory, room, defines, through, before, .. } = of;
         // An access that is logged, or that can race, is a step of its own. Between them no step makes a race.
-        let log = &mut self.outside.accesses;
+        let log = &mut self.outside.notes.accesses;
         let logged = log.as_mut().and_then(|l| l.places.take());
         let is_free = log.is_none() || logged.is_some();
-        let looks = self.outside.stale.is_some() || self.outside.races.is_some() || has_signals;
+        let looks = self.outside.notes.stale.is_some() || self.outside.notes.races.is_some() || has_signals;
         let memory = memory && is_free && !looks;
-        let notes = self.outside.ledgers.is_some().then_some(&mut noted);
+        let notes = self.outside.notes.ledgers.is_some().then_some(&mut noted);
         let through = &mut |j: &Jvm, method: u32| through(j, method);
         let went = match logged {
             None => machine.stretch(p, t, Stretch { most, memory, room, defines, through, before, notes }),
@@ -461,14 +414,14 @@ impl World {
                     |j: &Jvm, at: u64| before.is_some_and(|is_one| is_one(j, at)) || logged.may_have(j, (m, p), at);
                 let before = Some(&is_one as &IsOne);
                 let went = machine.stretch(p, t, Stretch { most, memory, room, defines, through, before, notes });
-                self.outside.accesses.as_mut().expect("a log").places = Some(logged.kept());
+                self.outside.notes.accesses.as_mut().expect("a log").places = Some(logged.kept());
                 went
             }
         }?;
         let earlier = self.outside.steps;
         self.outside.steps += went;
         let objects = self.machines[m as usize].processes.get(p as usize).and_then(|p| p.jvm()).map(|j| &j.objects);
-        let Some(ledgers) = &mut self.outside.ledgers else { return Ok(went) };
+        let Some(ledgers) = &mut self.outside.notes.ledgers else { return Ok(went) };
         for n in noted {
             let origin = Origin { who: (m, p, t), step: earlier + n.step, place: n.place, thread: n.thread };
             ledgers.origins.note(n.stored.into_iter().map(|at| (((m, p), at), By::Step(origin))));
@@ -503,7 +456,7 @@ impl World {
             Some(j) => j.objects.range(seen.objects, usize::MAX).map(|(_, o)| o.at).collect(),
             None => vec![],
         };
-        let Some(ledgers) = &mut self.outside.ledgers else { return };
+        let Some(ledgers) = &mut self.outside.notes.ledgers else { return };
         ledgers.origins.note(stored.into_iter().map(|at| ((of, at), By::Step(origin))));
         ledgers.births.note(made.into_iter().map(|at| ((of, at), By::Step(origin))));
     }
@@ -609,6 +562,12 @@ mod tests {
         assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 23)).map(By::step), Some(150_002));
         assert_eq!(all.last_in(((0, 0), 400_000), ((0, 0), 400_007)), None);
         assert_eq!(all.last_in(((0, 1), 16), ((0, 1), 16)), None);
+        // Something was filled word by word, and then its first half was stored to.
+        let mut filled = Layers::default();
+        filled.note([(((0, 0), 16), origin(1)), (((0, 0), 20), origin(1))].into_iter());
+        assert_eq!(filled.last_in(((0, 0), 16), ((0, 0), 23)).map(By::step), Some(1));
+        filled.note([(((0, 0), 16), origin(2))].into_iter());
+        assert_eq!(filled.last_in(((0, 0), 16), ((0, 0), 23)).map(By::step), Some(2));
         // What comes later leaves the largest as it is.
         (0..LAYER as u64).for_each(|n| all.note([(((0, 0), 8 * n), origin(n))].into_iter()));
         assert!(Arc::ptr_eq(&copy.old[0], &all.old[0]));

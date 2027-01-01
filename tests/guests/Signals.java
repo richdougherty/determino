@@ -18,10 +18,10 @@ public class Signals {
         synchronized (done) {
             while (!seen[0]) done.wait();
         }
-        for (String name : new String[] {"KILL", "SEGV", "NONE"}) {
+        for (String name : new String[] {"KILL", "SEGV", "NONE", "PWR", "STKFLT", "INFO", "EMT", "IOT", "CLD"}) {
             try {
                 Signal.handle(new Signal(name), s -> { });
-                System.out.println(name + "?");
+                System.out.println(name + " " + new Signal(name).getNumber());
             } catch (IllegalArgumentException e) {
                 System.out.println(e.getMessage());
             }

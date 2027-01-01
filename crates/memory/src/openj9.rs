@@ -110,13 +110,13 @@ impl OpenJ9 {
             Order::AcquireRelease if self.is_compiled() => {
                 OnPower { before: Some(Barrier::Light), ..OnPower::default() }
             }
-            _ => OnPower { before: Some(Barrier::Light), stands: false, after: true },
+            _ => OnPower { before: Some(Barrier::Light), stands: false, after: Some(Barrier::Full) },
         }
     }
 
     /// `lwsync`, a pair in a loop, `sync`: see [`OpenJ9::leaves_a_failed_swap_bare`].
     pub fn swap_on_power(self) -> OnPower {
-        OnPower { before: Some(Barrier::Light), stands: false, after: true }
+        OnPower { before: Some(Barrier::Light), stands: false, after: Some(Barrier::Full) }
     }
 
     /// The fence of loads is an `isync` alone, which is nothing; each of stores is an `lwsync`, and so is the end of a

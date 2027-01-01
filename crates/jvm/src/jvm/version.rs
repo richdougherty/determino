@@ -60,6 +60,8 @@ pub struct Release {
     pub(crate) tells_only_the_systems_error: bool,
     /// Of a program that can't start: `error=2, No such file or directory`.
     pub(crate) tells_a_failed_start_in_short: bool,
+    /// `Math.abs` of a `double` or a `float` compares with zero, so that a NaN keeps its sign; else it clears the bit.
+    pub(crate) compares_for_abs: bool,
     /// Reflection says how many arguments there were, and how many there should be.
     pub(crate) counts_wrong_arguments: bool,
     /// An agent's `Instrumentation` is told whether the agent came late, and the JVM warns of one that does.
@@ -178,6 +180,8 @@ pub struct Release {
     pub(crate) snapshots_have_times: bool,
     /// `--finalization` is an option.
     pub(crate) has_finalization_option: bool,
+    /// A class file that is too new for HotSpot is refused with the version of Java that runs.
+    pub(crate) says_which_java_is_too_old: bool,
     /// Which of the calls about files that not all of the POSIX systems have the JDK's native code finds on Linux, by its bits.
     pub(crate) file_calls: i64,
     /// Semeru's class library of this version is known here.
@@ -201,6 +205,7 @@ const JDK_17: Release = Release {
     names_only_the_field: true,
     tells_only_the_systems_error: true,
     tells_a_failed_start_in_short: true,
+    compares_for_abs: true,
     counts_wrong_arguments: false,
     tells_of_late_agents: false,
     has_println_of_version: true,
@@ -255,6 +260,7 @@ const JDK_17: Release = Release {
     initializers_return_nothing: true,
     looks_at_all_names: false,
     has_finalization_option: false,
+    says_which_java_is_too_old: false,
     snapshots_have_times: false,
     snapshots_leave_out_released: false,
     file_calls: 62,
@@ -284,6 +290,7 @@ const JDK_21: Release = Release {
     names_only_the_field: false,
     tells_only_the_systems_error: false,
     tells_a_failed_start_in_short: false,
+    compares_for_abs: false,
     counts_wrong_arguments: true,
     tells_of_late_agents: true,
     has_println_of_version: false,
@@ -338,6 +345,7 @@ const JDK_25: Release = Release {
 /// Held against a build of 28, and for that one. What changed on the way isn't told apart.
 const JDK_26: Release = Release {
     from: 26,
+    says_which_java_is_too_old: true,
     tells_of_class_in_descriptor: false,
     names: newer::name_in_25,
     intrinsics: newer::intrinsic_in_25,

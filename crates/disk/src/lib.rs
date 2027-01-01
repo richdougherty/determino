@@ -11,8 +11,9 @@
 //!   and nothing in it;
 //! - **btrfs**: see `disk/btrfs.rs`.
 //!
-//! The rules were read from Linux 6.12 and
-//! seen on 6.18. Simple: one user owns all, there is room unless a script says how much (`disk/room.rs`), a page goes to the disk whole unless a script [tears](Disk::tear) it, and times aren't journalled by themselves.
+//! The rules were read from Linux 6.12 and seen on 6.18. Simple: one user owns all, there is room unless a script says how much
+//! (`disk/room.rs`), a page goes to the disk whole unless a script [tears](Disk::tear) it, and ext4's journal has no times by themselves:
+//! they are safe with a new size, or when the file is synced.
 //!
 //! It knows nothing of processes and of who has what open. An inner part of
 //! [determino](https://github.com/richdougherty/determino), without promises about its interface.
@@ -284,7 +285,15 @@ impl Disk {
         }
     }
 
-    /// Whoever sets a machine up puts files there, with the directories above. They are safe.
+    /// This is safe, as whoever drives put it there. What else waits still does, but for what goes with a sync of this.
+    pub fn is_put(&mut self, n: Node) {
+        match self.has_unsafe() {
+            true => self.full_sync(n),
+            false => self.settle(),
+        }
+    }
+
+    /// Whoever drives puts files there, with the directories above. They are safe.
     pub fn put(&mut self, path: &str, bytes: Vec<u8>) -> Result<(), Error> {
         let path = &self.without_links(path, true)?.into_owned();
         let (above, last) = path.trim_end_matches('/').rsplit_once('/').unwrap_or(("", path));
@@ -300,7 +309,7 @@ impl Disk {
         let f = there.unwrap_or_else(|| self.make((d, last), false, 0o644, BEGINNING));
         self.resize(f, 0, BEGINNING);
         self.write(f, 0, &bytes, BEGINNING);
-        self.settle();
+        self.is_put(f);
         Ok(())
     }
 
@@ -308,25 +317,28 @@ impl Disk {
     pub fn put_directory(&mut self, path: &str) -> Result<(), Error> {
         let d = self.folder(path)?;
         self.directory(d).ok_or("ENOTDIR")?;
-        self.settle();
+        self.is_put(d);
         Ok(())
     }
 
-    /// What is in a directory is gone, and these files are there instead, all safe: a power failure may have left them. By
-    /// their paths; none is a directory.
-    pub fn replace(&mut self, directory: &str, files: BTreeMap<String, Option<Vec<u8>>>) -> Result<(), Error> {
+    /// Everything in a directory is gone. Gives what has lost a name here: [`Disk::release_inode`] is for those that nobody has open.
+    pub fn clear(&mut self, directory: &str) -> Result<Vec<Node>, Error> {
         let within = format!("{}/", self.without_links(directory, true)?.trim_end_matches('/'));
         let mut gone: Vec<_> =
             paths(&self.nodes).into_iter().filter(|(path, _)| path.starts_with(&within) && path != "/").collect();
         // What is in a directory goes before the directory.
         gone.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
-        for (path, n) in gone {
+        for (path, n) in &gone {
             let (above, name) = path.rsplit_once('/').expect("it begins with one");
             let above = self.folder(above)?;
-            self.unlink((above, name), self.directory(n).is_some(), BEGINNING)?;
-            self.release_inode(n);
+            self.unlink((above, name), self.directory(*n).is_some(), BEGINNING)?;
         }
-        self.settle();
+        Ok(gone.into_iter().map(|(_, n)| n).collect())
+    }
+
+    /// A directory with these files, by their paths; none is a directory.
+    pub fn fill(&mut self, directory: &str, files: BTreeMap<String, Option<Vec<u8>>>) -> Result<(), Error> {
+        self.put_directory(directory)?;
         for (path, bytes) in files {
             match bytes {
                 Some(bytes) => self.put(&path, bytes)?,
@@ -334,6 +346,17 @@ impl Disk {
             }
         }
         Ok(())
+    }
+
+    /// When it was changed, as a program says it.
+    pub fn set_time(&mut self, n: Node, at: i64) {
+        self.nodes.get_mut(&n).expect("it is there").changed = at;
+        if let Some(b) = &mut self.btrfs {
+            b.time_changed(n);
+        }
+        if let Some(a) = &mut self.apfs {
+            a.changed();
+        }
     }
 
     /// A path that leads to it.
@@ -542,13 +565,14 @@ impl Disk {
         }
         let Some(e) = &mut self.ext4 else { return };
         let k = e.kept.entry(n).or_default();
+        // Also if it was empty before.
+        k.cut |= size == 0;
         if size < was {
             // Pages past the end go; of the last one that has a place the end is cleared, there too.
             let keep = size.div_ceil(e.page) as u32;
             k.pages.retain(|p, _| *p < keep);
             k.placed.retain(|p| *p < keep);
             k.lost.retain(|p| *p < keep);
-            k.cut |= size == 0;
             if !size.is_multiple_of(e.page) && k.placed.contains(&(keep - 1)) {
                 k.pages.insert(keep - 1, Page::Written);
             }
@@ -654,8 +678,8 @@ impl Disk {
         Ok(old)
     }
 
-    /// The last who had it open for writing has closed it.
-    pub fn close_write(&mut self, n: Node) {
+    /// Somebody who had it open has closed it, whether for writing or not.
+    pub fn sends_if_cut(&mut self, n: Node) {
         if self.ext4.as_mut().and_then(|e| e.kept.get_mut(&n)).is_some_and(|k| std::mem::take(&mut k.cut)) {
             self.step_action(BackgroundOp::Send(n));
         }

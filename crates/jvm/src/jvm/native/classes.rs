@@ -6,7 +6,7 @@ use crate::jvm::modules::Told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::reflect::Told as OfMember;
 use crate::jvm::native::*;
-use crate::jvm::{About, Do, Element, Flavour, If, Ins, Jvm, Ref, Ty};
+use crate::jvm::{About, Do, Element, Flavour, If, Ins, Jvm, PoolKind, Ref, Ty};
 use crate::memory::hotspot::Stays;
 use Ins::*;
 
@@ -64,15 +64,15 @@ impl Jvm {
                 "java/lang/Class",
                 "forName0(Ljava/lang/String;ZLjava/lang/ClassLoader;Ljava/lang/Class;)Ljava/lang/Class;",
             ) => {
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
+                let hears = self.hearing();
                 let missing = "java/lang/ClassNotFoundException";
                 let (new, init) = (
                     self.refer(Ref::New(missing.into())),
                     self.refer(call(SPECIAL, missing, "<init>(Ljava/lang/String;)V")),
                 );
                 let mut code = Code::new(&[Local(2), LoaderNumber, If(self::If::Eq, label(2))]);
-                code.add(&[Local(0), intern, Local(2), LoadedBy(true), SetLocal(4), Goto(label(3))]).mark(2);
-                code.add(&[Local(0), intern, ClassForName, SetLocal(4), Local(4), If(self::If::Eq, label(3))]);
+                code.add(&[Local(0), hears, Local(2), LoadedBy(true), SetLocal(4), Goto(label(3))]).mark(2);
+                code.add(&[Local(0), hears, ClassForName, SetLocal(4), Local(4), If(self::If::Eq, label(3))]);
                 code.add(&[Local(2), Local(4), Modules(Told::Finds), If(self::If::Ne, label(3))]);
                 code.add(&[Const(0), SetLocal(4)]).mark(3).add(&[Local(4)]);
                 code.add(&[If(self::If::Ne, label(0)), Local(2), If(self::If::Ne, label(4))]);
@@ -85,7 +85,7 @@ impl Jvm {
                 // A loader was asked for the class of what the array holds.
                 let part = self.refer(call(VIRTUAL, "java/lang/String", "substring(II)Ljava/lang/String;"));
                 let length = self.refer(call(VIRTUAL, "java/lang/String", "length()I"));
-                code.mark(4).add(&[Local(0), intern, ElementFrom, SetLocal(5)]);
+                code.mark(4).add(&[Local(0), hears, ElementFrom, SetLocal(5)]);
                 code.add(&[Local(5), Const(-2), IfTwo(self::If::Eq, label(8))]);
                 code.add(&[Local(5), If(self::If::Lt, label(7)), Local(5), If(self::If::Eq, label(5)), Goto(label(9))]);
                 code.mark(8).add(&[
@@ -141,8 +141,8 @@ impl Jvm {
                 code
             }
             ("java/lang/ClassLoader", "findBootstrapClass(Ljava/lang/String;)Ljava/lang/Class;") => {
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                let mut code = Code::new(&[Local(0), intern, ClassForName, SetLocal(1), Local(1)]);
+                let hears = self.hearing();
+                let mut code = Code::new(&[Local(0), hears, ClassForName, SetLocal(1), Local(1)]);
                 code.add(&[If(self::If::Eq, label(0)), Const(0), Local(1), Modules(Told::Finds)]);
                 code.add(&[If(self::If::Ne, label(0)), Const(0), SetLocal(1)]);
                 code.mark(0).add(&[Local(1), ReturnValue]).end()
@@ -150,8 +150,8 @@ impl Jvm {
             // The JVM finds the classes for the JDK's own loaders. Those that a program makes define theirs, which stops.
             // The JVM has the JDK's classes from the start: none is defined by a loader.
             ("jdk/internal/loader/BuiltinClassLoader", m) if m.starts_with("findClassInModuleOrNull(") => {
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                let mut code = Code::new(&[Local(2), intern, ClassForName, SetLocal(3), Local(3)]);
+                let hears = self.hearing();
+                let mut code = Code::new(&[Local(2), hears, ClassForName, SetLocal(3), Local(3)]);
                 if self.has_module_path() {
                     // Not the JDK's: it is a module of the program's, and the JDK's code reads and defines it.
                     let define = "defineClass(Ljava/lang/String;Ljdk/internal/loader/BuiltinClassLoader$LoadedModule;)Ljava/lang/Class;";
@@ -164,8 +164,8 @@ impl Jvm {
             ("jdk/internal/loader/BuiltinClassLoader", "loadClassOrNull(Ljava/lang/String;Z)Ljava/lang/Class;")
                 if !self.java_loads =>
             {
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                let mut code = Code::new(&[Local(1), intern, ClassForName, SetLocal(3), Local(3)]);
+                let hears = self.hearing();
+                let mut code = Code::new(&[Local(1), hears, ClassForName, SetLocal(3), Local(3)]);
                 // An array's class isn't found so.
                 code.add(&[If(self::If::Eq, label(0)), Local(3), IsArray, If(self::If::Ne, label(1))]);
                 code.add(&[Local(0), Local(3), Modules(Told::Finds), If(self::If::Ne, label(0))]).mark(1);
@@ -272,9 +272,13 @@ impl Jvm {
                 vec![self.refer(Ref::New(pool.into())), Dup(1, 0), init, Dup(1, 0), Local(0), of, ReturnValue]
             }
             ("jdk/internal/reflect/ConstantPool", m) => {
-                let back = match m.split_once('(')?.0 {
-                    "getUTF8At0" | "getIntAt0" | "getFloatAt0" => vec![ReturnValue],
-                    "getLongAt0" | "getDoubleAt0" => vec![Const(0), ReturnWide],
+                let (one, two) = (vec![ReturnValue], vec![Const(0), ReturnWide]);
+                let (back, asked) = match m.split_once('(')?.0 {
+                    "getUTF8At0" => (one, PoolKind::Text),
+                    "getIntAt0" => (one, PoolKind::Int),
+                    "getFloatAt0" => (one, PoolKind::Float),
+                    "getLongAt0" => (two, PoolKind::Long),
+                    "getDoubleAt0" => (two, PoolKind::Double),
                     _ => return None,
                 };
                 // From 26 on it isn't given its own field any more.
@@ -282,7 +286,7 @@ impl Jvm {
                     true => vec![Local(1), Local(2)],
                     false => vec![Local(0), self.get(class, "constantPoolOop", "Ljava/lang/Object;"), Local(1)],
                 };
-                [&of[..], &[ConstantAt], &back].concat()
+                [&of[..], &[ConstantAt(asked)], &back].concat()
             }
             ("java/lang/reflect/Array", "newArray(Ljava/lang/Class;I)Ljava/lang/Object;") => {
                 let void = self.mirror_of("V");

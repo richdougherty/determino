@@ -233,7 +233,10 @@ impl Jvm {
             return done;
         }
         if VERIFIES.contains(&text) {
-            self.choices.verifies = text != VERIFIES[0] && (self.choices.verifies || text == VERIFIES[1]);
+            // OpenJ9 takes them, and does nothing about them.
+            if self.flavour == Flavour::HotSpot {
+                self.choices.verifies = text != VERIFIES[0] && (self.choices.verifies || text == VERIFIES[1]);
+            }
             self.given.push(text.into());
             return Ok(());
         }
@@ -698,21 +701,21 @@ impl Jvm {
     }
 
     pub(crate) fn modules_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let hears = self.hearing();
         Some(match (class, method.split('(').next()?) {
             (MODULE, "defineModule0") => {
                 let (name, loader) =
                     (self.get(MODULE, "name", TEXT), self.get(MODULE, "loader", "Ljava/lang/ClassLoader;"));
                 let mut code = Code::new(&[]);
                 for (i, l) in [(2, label(0)), (3, label(1))] {
-                    code.add(&[Local(i), If(Is::Eq, l), Local(i), intern, SetLocal(i)]);
+                    code.add(&[Local(i), If(Is::Eq, l), Local(i), hears, SetLocal(i)]);
                     code.mark(i as u32 - 2);
                 }
-                code.add(&[Local(0), Local(1), Local(0), name, intern, Local(2), Local(3), Local(0), loader]);
+                code.add(&[Local(0), Local(1), Local(0), name, hears, Local(2), Local(3), Local(0), loader]);
                 code.add(&[Modules(Told::Defined), Const(0), SetLocal(5)]).mark(2);
                 code.add(&[Local(5), Local(4), Length, IfTwo(Is::Ge, label(3)), Local(0), Local(4)]);
                 code.add(&[Local(5), GetElement(Element::Reference)]);
-                code.add(&[self.refer(Ref::Cast("java/lang/String".into())), intern]);
+                code.add(&[self.refer(Ref::Cast("java/lang/String".into())), hears]);
                 code.add(&[Modules(Told::Has), Inc(5, 1), Goto(label(2))]).mark(3).add(&[Return]).end()
             }
             (MODULE, "addReads0") => {
@@ -723,17 +726,17 @@ impl Jvm {
             }
             (MODULE, "addExports0") => {
                 let loader = self.get(MODULE, "loader", "Ljava/lang/ClassLoader;");
-                vec![Local(0), Local(1), intern, Local(2), Local(2), loader, Modules(Told::Exports), Return]
+                vec![Local(0), Local(1), hears, Local(2), Local(2), loader, Modules(Told::Exports), Return]
             }
-            (MODULE, "addExportsToAll0") => vec![Local(0), Local(1), intern, Modules(Told::ExportsToAll), Return],
+            (MODULE, "addExportsToAll0") => vec![Local(0), Local(1), hears, Modules(Told::ExportsToAll), Return],
             (MODULE, "addExportsToAllUnnamed0") => {
-                vec![Local(0), Local(1), intern, Modules(Told::ExportsToAllUnnamed), Return]
+                vec![Local(0), Local(1), hears, Modules(Told::ExportsToAllUnnamed), Return]
             }
             ("jdk/internal/loader/BootLoader", "setBootLoaderUnnamedModule0") => {
                 vec![Local(0), Modules(Told::Unnamed), Return]
             }
             ("jdk/internal/loader/BootLoader", "getSystemPackageLocation") => {
-                vec![Local(0), intern, Modules(Told::Location), ReturnValue]
+                vec![Local(0), hears, Modules(Told::Location), ReturnValue]
             }
             ("jdk/internal/loader/BootLoader", "getSystemPackageNames") => {
                 let split = self.refer(call(VIRTUAL, "java/lang/String", &format!("split({TEXT})[{TEXT}")));

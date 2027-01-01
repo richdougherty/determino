@@ -213,7 +213,8 @@ On `disk="ext4"`, the step `refuse 0/12/3` makes the drive fail to write page 3 
 - `write` and `close` report nothing. The next `force` or `sync` throws ("Input/output error" or `SyncFailedException`), and the one after it succeeds even though the page is not on disk: the kernel does not retry.
 - Everyone who had the file open at the time is told once. Anyone who opens it later is told only if nobody was before.
 - Programs continue reading what they wrote. After a power failure, an overwritten page has its old contents; a new page is all zeros, and the file keeps its new size.
-- A refused new page stays lost: if it is written again, the next `force` succeeds, but the disk still returns zeros for it. On real Linux, that ended when the page left memory or the file was truncated before it; here only truncation or a restart ends it.
+- A refused new page stays lost: rewriting it lets the next `force` succeed, but the disk still returns zeros for it. This persists until the file is truncated before that page, the page is evicted, or the machine restarts.
+- Under memory pressure, a real kernel evicts the page from its page cache. Subsequent reads then see what is on the drive: the old contents, or zeros for a new page. The step `evict 0/12/3` triggers this. A program that reads back its write after a failed `force` can therefore see the new data initially and lose it later.
 
 ## A bit that flips on the drive
 

@@ -2123,7 +2123,10 @@ and private members too. `variables` provides more.
 
 This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
 If they changed anything, a returned object belongs to that copy. Raises `ValueError` if the expression is wrong, throws
-an exception, or waits for another thread. Not supported: assignments, lambdas, and `new int[3]`.
+an exception, or waits for another thread.
+
+The expression is compiled by the Eclipse compiler for Java: see `determino.use_expression_compiler`. The name of a
+variable alone needs no compiler.
 
 **`is_at(*points)`**
 
