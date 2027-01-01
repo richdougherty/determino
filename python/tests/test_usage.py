@@ -54,16 +54,6 @@ class UsageTest(unittest.TestCase):
                 world.machine(number)
         self.assertEqual(len(world.machines), 1)
 
-    def test_an_old_name_is_answered_with_the_new_one(self):
-        world, machine = support.world("Buffers")
-        for of, old, new in ((world, "same_as", "state_equals"), (machine, "settle", "flush_stores"), (machine.main, "alone", "run_alone"),
-                             (machine.views, "on_its_way", None), (world, "alone", None)):
-            with self.assertRaises(AttributeError) as raised:
-                getattr(of, old)
-            self.assertEqual("it is named" in str(raised.exception), new is not None)
-            self.assertIn(f"'{new}'" if new else old, str(raised.exception))
-        self.assertFalse(hasattr(world, "settle"))
-
     def test_a_wrong_name_is_answered_with_a_public_one(self):
         world, _ = support.world("Buffers")
         for wrong, suggested in (("histroy", "history"), ("require_history", "history"), ("zzzz", None)):

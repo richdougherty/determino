@@ -70,13 +70,13 @@ public class Pair {
 }
 ```
 
-`compile_variants` lists the code variants a method can become if C2 chooses freely for the choices you name, and `compile` applies a chosen variant:
+`code_variants` lists the code variants a method can become if C2 chooses freely for the choices you name, and `compile` applies a chosen variant:
 
 ```python
 world = determino.World()
 jvm = world.java("classes", "Pair")
 writer = jvm.begin("writer")
-print(jvm.compile_variants("Pair.write", "next"))          # "next": which of two goes first
+print(jvm.code_variants("Pair.write", "next"))          # "next": which of two goes first
 jvm.compile("Pair.write", next=1)
 writer.until("store Pair.b").step()
 print(jvm.static_field("Pair.a"), jvm.static_field("Pair.b"))
@@ -136,8 +136,8 @@ HotSpot also copies arrays with vector instructions. `jvm.intrinsic("java.lang.S
 
 - Run a method once before you compile it. As on a real JVM, code it has never reached stays in the interpreter.
 - Call `print(jvm.code("Pair.write"))` to see a method's instructions before and after compilation.
-- Print what `compile` returns to see each choice there was. `determino.CHOICES` has their names, and [compiler](../reference/emulated/compiler.md) explains what they are.
+- Print what `compile` returns to see each choice there was. `determino.COMPILE_CHOICES` has their names, and [compiler](../reference/emulated/compiler.md) explains what they are.
 
-The JavaScript library has the same calls: `machine.compile(method, {next: 1})`, `compileQuickly`, `compileVariants`, `discard`, and `thread.compileLoop()`. `World.compileChoices` lists the choices.
+The JavaScript library has the same calls: `machine.compile(method, {next: 1})`, `compileC1`, `codeVariants`, `discardCode`, and `thread.compileLoop()`. `World.compileChoices` lists the choices.
 
 Not everything C2 does is here. A fault that does not appear with these choices may still appear on a real JVM.

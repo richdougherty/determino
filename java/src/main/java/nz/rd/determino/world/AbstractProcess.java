@@ -121,16 +121,16 @@ abstract class AbstractProcess {
     }
 
     /**
-     * HotSpot's quick compiler C1 compiles a method. Calls from now on run that compiled code. It preserves the order
+     * C1, HotSpot's quick compiler, compiles a method. Calls from now on run that compiled code. It preserves the order
      * of loads and stores and leaves no choices. However, a load can read what the thread itself previously stored in
      * that field, even if an intervening volatile load shows that another thread stored a newer value (JDK-8391181).
      */
-    public void compileQuickly(String method) {
+    public void compileC1(String method) {
         world.ask("compile quickly", id, method);
     }
 
     /** Discards the method's compiled code. Threads in it leave it at their next poll or return. */
-    public void discard(String method) {
+    public void discardCode(String method) {
         if (!world.truth("discard", id, method)) {
             throw new IllegalStateException("no compiled code for " + method);
         }

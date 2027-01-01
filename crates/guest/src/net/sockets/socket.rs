@@ -17,6 +17,9 @@ pub mod options {
     pub const RECEIVES: u32 = 1 << 16 | 8;
     pub const URGENT_INLINE: u32 = 1 << 16 | 10;
     pub const LINGER: u32 = 1 << 16 | 13;
+    /// How long a call waits for what it receives, and until it has sent: in milliseconds, 0 for as long as it takes.
+    pub const RECEIVE_TIME: u32 = 1 << 16 | 20;
+    pub const SEND_TIME: u32 = 1 << 16 | 21;
     /// The address of the machine's that datagrams to a group go out by.
     pub const GROUPS_BY: u32 = 32;
     /// How many routers may hand them on; 0: they stay on the machine.
@@ -257,6 +260,8 @@ impl Socket {
             // How it lingers, whether it keeps asking, reads urgent bytes, addresses, broadcasts, which queue it came from.
             (1, 13) => -1,
             (1, 2 | 6 | 9 | 10 | 15 | 56) => 0,
+            // How long a receive and a send wait, in milliseconds.
+            (1, 20 | 21) if system == System::Linux => 0,
             // Of IP: the kind of service, hops and loops of a group, whether it may be cut.
             (0, 1) => 0,
             (0, 33 | 34) => 1,

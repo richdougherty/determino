@@ -394,14 +394,6 @@ class Replay(unittest.TestCase):
         world.run(hold=["time"])
         self.assertEqual(mine.read(), b"welcome\none\ntwo\nthree\n")
 
-    def test_the_names_before_0_109(self):
-        server = determino.Replayed(determino.World(), 7000, self.RECORDING, determino.lines)
-        with self.assertRaisesRegex(AttributeError, "it is named 'exchange_containing' since 0.109"):
-            server.turn_asking("login")
-        server.keep_back_from = 2
-        self.assertEqual((server.hold_from, server.keep_back_from), (2, 2))
-        self.assertIs(determino.kept, determino.cached)
-
     def test_the_script_lets_the_answers_of_later_turns_go_one_by_one(self):
         world = determino.World()
         server = determino.Replayed(world, 7000, self.RECORDING, determino.lines)

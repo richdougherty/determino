@@ -18,12 +18,12 @@ class Compiler(unittest.TestCase):
         compiled = jvm.compile("Moves$Waits.a", loop=lambda what: asked.append(what) or 1)
         self.assertEqual([(about, taken) for about, taken, _, _ in compiled.choices if about == "loop"], [("loop", 1)])
         self.assertEqual(asked, [what for about, _, _, what in compiled.choices if about == "loop"])
-        self.assertIn(compiled.number, jvm.compile_variants("Moves$Waits.a", "loop"))
+        self.assertIn(compiled.number, jvm.code_variants("Moves$Waits.a", "loop"))
         self.assertIn(f"compiled from 0 with {compiled.number}", jvm.code("Moves$Waits.a"))
         self.assertIn("loop 1 of", repr(compiled))
         # The thread was in the method already, so it is in the interpreter still.
         self.assertIn("loop", [choice[0] for choice in a.compile_loop().choices])
-        jvm.discard("Moves$Waits.a")
+        jvm.discard_code("Moves$Waits.a")
         w.run()
         self.assertEqual(jvm.status, 0)
 
@@ -75,7 +75,7 @@ class Compiler(unittest.TestCase):
     def test_the_quick_compiler_can_give_a_thread_its_own_old_value(self):
         w, jvm = world("Quick")
         jvm.main.until("new Thread")
-        jvm.compile_quickly("Quick.one")
+        jvm.compile_c1("Quick.one")
         self.assertIn("compiled from 0 quickly", jvm.code("Quick.one"))
         jvm.main.until("store Quick.w")
         jvm.thread("Thread-0").run_alone()
@@ -88,7 +88,7 @@ class Compiler(unittest.TestCase):
         w, jvm = world("Quick", quirks={"c1-keeps-own-stores": False})
         self.assertFalse(jvm.quirks["c1-keeps-own-stores"])
         jvm.main.until("new Thread")
-        jvm.compile_quickly("Quick.one")
+        jvm.compile_c1("Quick.one")
         jvm.main.until("store Quick.w")
         jvm.thread("Thread-0").run_alone()
         w.run()

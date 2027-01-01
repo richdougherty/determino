@@ -1310,10 +1310,10 @@ public class WorldTest {
             List<String> made = a.compileLoop("loop=1", "loop:nowhere=0");
             same(true, made.get(1).startsWith("loop 1 of "));
             same(true, jvm.code("Moves$Waits.a").contains("compiled from 0 with " + made.get(0)));
-            jvm.discard("Moves$Waits.a");
-            fails(IllegalStateException.class, () -> jvm.discard("Moves$Waits.a"));
+            jvm.discardCode("Moves$Waits.a");
+            fails(IllegalStateException.class, () -> jvm.discardCode("Moves$Waits.a"));
             fails(IllegalArgumentException.class, () -> jvm.compile("Moves$Waits.a", "loops=1"));
-            jvm.compileQuickly("Moves$Waits.a");
+            jvm.compileC1("Moves$Waits.a");
             same(true, jvm.code("Moves$Waits.a").contains("compiled from 0 quickly"));
             jvm.compile("Moves$Waits.b");
             w.run().go();

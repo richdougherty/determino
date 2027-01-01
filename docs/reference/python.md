@@ -1090,15 +1090,15 @@ Compiles a method with HotSpot's C2, specified as `Main.run` or `Main.run(I)V` w
 that code, whose loads and stores may be fewer and in another order. As on a real JVM, paths the method has never
 reached are left to the interpreter rather than compiled, so run it once beforehand.
 
-`ways` controls compilation choices by the names in `determino.CHOICES`: `branch=1` takes way 1 of every such choice,
+`ways` controls compilation choices by the names in `determino.COMPILE_CHOICES`: `branch=1` takes way 1 of every such choice,
 or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
 `receiver="DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; add
 `" or a call"` to the name to keep a call for objects of other classes.
 The result reports all choices made and a compilation number that reproduces the same code.
 
-**`compile_quickly(method)`**
+**`compile_c1(method)`**
 
-Compiles a method with HotSpot's C1 quick compiler; subsequent calls run that code. It preserves the order of loads and
+Compiles a method with C1, HotSpot's quick compiler; subsequent calls run that code. It preserves the order of loads and
 stores and leaves no choices. However, a load can return a value the thread itself previously stored to that field,
 even if an intervening volatile load shows that another thread stored something newer (JDK-8391181).
 
@@ -1110,12 +1110,12 @@ The instructions of the method, each with its number in the class file, which th
 
 Human-readable instructions for the method and all compiled versions of it.
 
-**`compile_variants(method, *about, max_variants=1000)`**
+**`code_variants(method, *about, max_variants=1000)`**
 
 Compilation numbers of all distinct code variants C2 can produce when choosing freely in these matters and using
-defaults in others. `determino.CHOICES` has their names. An error if there are more than `max_variants`.
+defaults in others. `determino.COMPILE_CHOICES` has their names. An error if there are more than `max_variants`.
 
-**`discard(method)`**
+**`discard_code(method)`**
 
 Discards the method's compiled code; threads running it leave it at their next poll or return.
 
@@ -1416,7 +1416,7 @@ The working directory of the process.
 
 The environment variables that the process was started with.
 
-And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `virtual_threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views(limit=None, *, include_jdk=True)`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_quickly(method)`, `disassemble(method)`, `code(method)`, `compile_variants(method, *about, max_variants=1000)`, `discard(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `virtual_threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views(limit=None, *, include_jdk=True)`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_c1(method)`, `disassemble(method)`, `code(method)`, `code_variants(method, *about, max_variants=1000)`, `discard_code(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -1787,10 +1787,6 @@ What went over each connection, for a person to read.
 
 The number of the first exchange in which the recorded client sent these words (bytes or a string), for
 `hold_from`: `database.hold_from = database.exchange_containing("SELECT 1")`.
-
-**`keep_back_from`**
-
-The name of `hold_from` before 0.109.
 
 ## NativeLibrary
 
@@ -2908,28 +2904,6 @@ array has none.
 
 See [points and steps](points-and-steps.md).
 
-**`kept(make, *of)`**
-
-Return the world produced by `make(*of)`. On the first call, `make(*of)` builds the world; after that, `cached` reads
-it from this computer's disk, including in other processes.
-
-    def ready(library):
-        world = determino.World()
-        world.java(f"build/{library}", "Server")
-        world.run(until="says ready")
-        return world
-
-    world = determino.cached(ready, "jetty")
-
-The world is rebuilt when any of its inputs change: determino, the JDK, the files given to `World.java` and
-`Machine.java`, the function's own code, and `of`. **Anything else it uses must be in `of`**: other functions' code, an
-external variable, or the contents of a file it reads itself. They count by their `repr`.
-
-A world read back from disk is in the same state as when it was saved. Its threads and machines are in
-`world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_CACHE,
-where only you can read them because they hold everything the program had in memory. Setting DETERMINO_CACHE to "off"
-keeps nothing.
-
 **`begins(name='')`**
 
 The very beginning of a thread with this name, or of any thread.
@@ -3029,6 +3003,28 @@ A step whose description, as returned by `Thread.next_step`, contains these word
 
 ## Other functions
 
+**`cached(make, *of)`**
+
+Return the world produced by `make(*of)`. On the first call, `make(*of)` builds the world; after that, `cached` reads
+it from this computer's disk, including in other processes.
+
+    def ready(library):
+        world = determino.World()
+        world.java(f"build/{library}", "Server")
+        world.run(until="says ready")
+        return world
+
+    world = determino.cached(ready, "jetty")
+
+The world is rebuilt when any of its inputs change: determino, the JDK, the files given to `World.java` and
+`Machine.java`, the function's own code, and `of`. **Anything else it uses must be in `of`**: other functions' code, an
+external variable, or the contents of a file it reads itself. They count by their `repr`.
+
+A world read back from disk is in the same state as when it was saved. Its threads and machines are in
+`world.machines`; what `make` had in variables is gone. The files are stored in a cache folder, or in DETERMINO_CACHE,
+where only you can read them because they hold everything the program had in memory. Setting DETERMINO_CACHE to "off"
+keeps nothing.
+
 **`debug(world, source=None)`**
 
 Opens the debugger on a world that a script has built, at the moment where the script stands: with its machines,
@@ -3060,6 +3056,6 @@ A thread is gone: `world.run(until={thread: determino.ENDS})`.
 
 ## Names
 
-**`CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`, `recursion`.
+**`COMPILE_CHOICES`**, for `Machine.compile`: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`, `recursion`.
 
 **`COMPONENTS`**, for `Machine.look`: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `native`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links`.

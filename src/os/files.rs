@@ -36,6 +36,11 @@ impl Machine {
                 let base = match from {
                     0 => 0,
                     1 => o.at as i64,
+                    // Ext4 keeps the names in the order of their hashes, and where a directory ends is past the last one.
+                    _ if to == 0 && self.disk.ends_by_hash(place) => {
+                        o.at = i64::MAX as u64;
+                        return Ok(Answer::Word(i64::MAX));
+                    }
                     _ => self.disk.bytes(place)?.len() as i64,
                 };
                 let to = base.checked_add(to).and_then(|n| u64::try_from(n).ok());
@@ -933,5 +938,21 @@ impl Machine {
                 process.memory.kernel_stores(None, from, &vec![0; (to - from) as usize]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_a_directory_ends_is_past_all_hashes_on_ext4() {
+        let mut m = crate::drive::empty_machine("m0");
+        m.add_scripted("p", vec![]);
+        m.disk.folder("/d").unwrap();
+        let open = Request::Open { path: Bytes::Own(b"/d".to_vec()), flags: 0, mode: 0 };
+        let Ok(Answer::Word(fd)) = m.file(0, 0, open, None) else { panic!("it doesn't open") };
+        let end = Request::Seek { fd: fd as u32, to: 0, from: 2 };
+        assert_eq!(m.file(0, 0, end, None), Ok(Answer::Word(i64::MAX)));
     }
 }

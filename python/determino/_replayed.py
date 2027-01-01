@@ -88,15 +88,6 @@ class Replayed(Server):
         words = words.encode() if isinstance(words, str) else words
         return next(number for number, asked in enumerate(self.asked) if words in asked)
 
-    @property
-    def keep_back_from(self) -> Optional[int]:
-        """The name of `hold_from` before 0.109."""
-        return self.hold_from
-
-    @keep_back_from.setter
-    def keep_back_from(self, exchange: Optional[int]) -> None:
-        self.hold_from = exchange
-
     def _connected(self, connection: Connection) -> None:
         self.at[connection.number] = [0, 0]
         self._say(connection)

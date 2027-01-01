@@ -473,12 +473,20 @@ impl Disk {
 
     /// The longest file that the file system has: ext4's 2^32 blocks but one.
     pub fn longest(&self) -> u64 {
-        let is_ext4 = self.system == System::Linux && self.btrfs.is_none();
-        if is_ext4 {
+        if self.is_like_ext4() {
             u32::MAX as u64 * 4096
         } else {
             i64::MAX as u64
         }
+    }
+
+    fn is_like_ext4(&self) -> bool {
+        self.system == System::Linux && self.btrfs.is_none()
+    }
+
+    /// A directory whose end, as a seek tells it, isn't its size.
+    pub fn ends_by_hash(&self, place: &Place) -> bool {
+        matches!(place, Place::Node(n) if self.is_like_ext4() && self.directory(*n).is_some())
     }
 
     pub fn write(&mut self, n: Node, at: usize, bytes: &[u8], now: i64) {
