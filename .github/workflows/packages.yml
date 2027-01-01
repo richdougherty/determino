@@ -95,7 +95,7 @@ jobs:
       - run: npm install -g typescript@6.0.2 && sh js/pack.sh js/licences && mkdir out && cp js/target/*.tar.gz out/
       - name: The compiler of Java expressions
         run: |
-          curl -sSfL --retry 8 --retry-all-errors -o ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+          sh scripts/from_maven.sh org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar 3f3b20eb897228435ed74d7f15de7a2ca637af3156a46e1000a61230bde70562 ecj.jar
           echo "DETERMINO_ECJ=$(pwd -W 2>/dev/null || pwd)/ecj.jar" >> "$GITHUB_ENV"
       - run: node --test js/test/test.mjs js/test/package.test.mjs
       - uses: actions/upload-artifact@v4
@@ -176,7 +176,7 @@ jobs:
         run: echo go | python -m determino ../tests/guests/classes Hello | tee said && grep -q 'Hello' said
       - name: The compiler of Java expressions
         run: |
-          curl -sSfL --retry 8 --retry-all-errors -o ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+          sh scripts/from_maven.sh org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar 3f3b20eb897228435ed74d7f15de7a2ca637af3156a46e1000a61230bde70562 ecj.jar
           echo "DETERMINO_ECJ=$(pwd -W 2>/dev/null || pwd)/ecj.jar" >> "$GITHUB_ENV"
       - run: sh java/test.sh packages/determino.jar
       - uses: actions/download-artifact@v5
