@@ -236,7 +236,7 @@ class Adapter:
         files = files if isinstance(files, str) else os.pathsep.join(files)
         main, setup = asked.get("mainClass", ""), asked.get("worldFile")
         names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
-                 "seed": "seed", "processors": "processors", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",
+                 "seed": "seed", "processors": "processors", "user": "user", "working_directory": "workingDirectory", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",
                  "quirks": "quirks", "class_path": "classPathWithin", "ipv6": "ipv6"}
         given = {ours: asked[theirs] for ours, theirs in names.items() if asked.get(theirs) is not None}
         for words in ("arguments", "options"):

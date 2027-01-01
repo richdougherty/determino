@@ -8,7 +8,7 @@ import java.nio.file.StandardOpenOption;
 
 /** Two threads with one file, one of them in the middle of a read or a write while the other goes on. */
 public class Midway {
-    static final Path FILE = Path.of("/shared.txt");
+    static final Path FILE = Path.of("shared.txt");
 
     interface Does {
         String it() throws IOException;

@@ -76,7 +76,7 @@ public class OrderedOutside {
                 return;
             }
             case "mapped" -> {
-                try (FileChannel c = FileChannel.open(Path.of("/flag"), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+                try (FileChannel c = FileChannel.open(Path.of("flag"), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
                     MappedByteBuffer b = c.map(FileChannel.MapMode.READ_WRITE, 0, 8);
                     Field address = java.nio.Buffer.class.getDeclaredField("address");
                     at = U.getLong(b, U.objectFieldOffset(address));

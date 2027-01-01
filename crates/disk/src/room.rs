@@ -105,8 +105,9 @@ impl Disk {
     }
 
     /// How many of these bytes there is room for.
-    pub fn available_bytes(&self, n: Node, at: usize, count: usize) -> Result<usize, Error> {
-        self.allows((at as u64).saturating_add(count as u64))?;
+    pub fn available_bytes(&self, n: Node, at: u64, count: usize) -> Result<usize, Error> {
+        self.allows(at.saturating_add(count as u64))?;
+        let at = at as usize;
         let (Some(room), Some(File { what: FileKind::File(b), .. })) = (&self.room, self.nodes.get(&n)) else {
             return Ok(count);
         };
@@ -177,10 +178,10 @@ mod tests {
         let left = |d: &Disk| d.room.as_ref().unwrap().left;
         let a = d.make((ROOT, "b"), false, 0o644, 0);
         // From the middle of a page: the first two pages have room, and the hole before them takes none.
-        assert_eq!(d.available_bytes(a, 5 * PAGE + 10, 4 * PAGE), Ok(3 * PAGE - 10));
+        assert_eq!(d.available_bytes(a, (5 * PAGE + 10) as u64, 4 * PAGE), Ok(3 * PAGE - 10));
         d.write(a, 5 * PAGE + 10, &vec![1; 2 * PAGE], 0);
         assert_eq!(
-            (left(&d), d.available_bytes(a, 0, 1), d.available_bytes(a, 5 * PAGE, 3 * PAGE)),
+            (left(&d), d.available_bytes(a, 0, 1), d.available_bytes(a, (5 * PAGE) as u64, 3 * PAGE)),
             (0, Err("ENOSPC"), Ok(3 * PAGE))
         );
         // Cut in the middle, and longer again: what is new is a hole.
@@ -204,7 +205,10 @@ mod tests {
             assert_eq!(d.available_bytes(a, 0, 4 * PAGE), Err("ENOSPC"));
             assert_eq!(d.available_bytes(a, 0, 3 * PAGE), Ok(3 * PAGE));
             // A byte far behind the end, and only the size.
-            assert_eq!((d.available_bytes(a, 9 * PAGE, 1).is_ok(), d.fits_size(a, 9 * PAGE)), (long_fits, long_fits));
+            assert_eq!(
+                (d.available_bytes(a, (9 * PAGE) as u64, 1).is_ok(), d.fits_size(a, 9 * PAGE)),
+                (long_fits, long_fits)
+            );
             d.resize(a, 2 * PAGE, 0);
             assert_eq!(d.space().0, if long_fits { 3 } else { 1 });
             // The bytes that a longer file got have their room on Windows already.

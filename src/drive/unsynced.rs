@@ -176,7 +176,7 @@ mod tests {
         let found = h.unsynced_outputs().unwrap();
         let shown: Vec<_> =
             found.iter().map(|f| (&*f.path, f.does, &*f.written_at, &*f.to, &*f.sent_at, f.times)).collect();
-        assert_eq!(shown, [("/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2)]);
+        assert_eq!(shown, [("/app/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2)]);
         assert!(found[0].thread == "main" && found[0].written.step < found[0].sent.step);
         let mut a = h.analyze(&Wanted { unsynced_outputs: true, ..Wanted::default() }).unwrap();
         a.advance(u64::MAX).unwrap();

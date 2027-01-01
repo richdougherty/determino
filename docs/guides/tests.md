@@ -1187,11 +1187,11 @@ public class Report {
     }
 
     public static void main(String[] args) throws IOException {
-        try (Writer out = new FileWriter("/first")) {
+        try (Writer out = new FileWriter("first")) {
             out.write("Sales\n");
         }
-        new File("/second").createNewFile();
-        System.out.println(title("/first") + ", " + title("/second"));
+        new File("second").createNewFile();
+        System.out.println(title("first") + ", " + title("second"));
     }
 }
 ```
@@ -1207,7 +1207,7 @@ for file in world.leaked_files():
 ```
 
 ```text
-file /second, opened by main at Report.title:5, step 1
+file /app/second, opened by main at Report.title:5, step 1
 Report.title:5
 Report.main:19
 ```

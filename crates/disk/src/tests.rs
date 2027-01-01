@@ -213,6 +213,69 @@ fn an_attribute_after_a_failure_is_as_safe_as_a_mode_and_goes_along_with_a_copy(
     }
 }
 
+#[test]
+fn a_new_owner_can_be_lost_in_a_failure_and_a_new_file_has_its_own_from_the_first() {
+    let (one, two) = (Owner { user: 1, group: 10 }, Owner { user: 2, group: 20 });
+    let old: [(&str, &[u8]); 1] = [("/a", &[1])];
+    for mut d in [disk(&old), on_btrfs(&old), on_apfs(&old)] {
+        assert!(!serde_json::to_string(&d).unwrap().contains("owner"), "root's files say nothing of it");
+        let a = at(&d, "/a").unwrap();
+        let after_power = |d: &Disk, path: &str| {
+            let mut dark = d.clone();
+            dark.power_fail();
+            at(&dark, path).map(|n| dark.nodes[&n].owner)
+        };
+        d.set_owner(a, one);
+        assert_eq!((d.nodes[&a].owner, after_power(&d, "/a")), (one, Some(Owner::ROOT)));
+        d.full_sync(a);
+        assert_eq!(after_power(&d, "/a"), Some(one));
+        d.user = two;
+        d.make((ROOT, "b"), false, 0o644, 0);
+        d.copy(a, (ROOT, "c"), 0);
+        d.user = Owner::ROOT;
+        d.copy(a, (ROOT, "d"), 0);
+        let mut seen = BTreeSet::new();
+        loop {
+            seen.extend(["/b", "/c", "/d"].map(|p| (p, after_power(&d, p).map(|o| (o.user, o.group)))));
+            let Some(o) = d.pending_actions().first().copied() else { break };
+            d.step_action(o);
+        }
+        let all = [("/b", (2, 20)), ("/c", (2, 20)), ("/d", (1, 10))];
+        let expected = all.iter().flat_map(|(p, o)| [(*p, None), (*p, Some(*o))]).collect();
+        assert_eq!(seen, expected);
+    }
+}
+
+/// The first that fits counts, though the next would let them: as in Linux's `acl_permission_check`.
+#[test]
+fn the_bits_are_the_owners_or_the_groups_or_those_of_others() {
+    let mut d = Disk { user: Owner::first(System::Linux), ..Disk::default() };
+    let n = d.make((ROOT, "a"), false, 0, 0);
+    for (owner, group, mode, may) in
+        [(1000, 0, 0o400, 4), (1000, 1000, 0o077, 0), (0, 1000, 0o640, 4), (0, 1000, 0o707, 0), (0, 0, 0o771, 1)]
+    {
+        d.set_owner(n, Owner { user: owner, group });
+        d.set_mode(n, mode);
+        assert_eq!([4, 2, 1].into_iter().filter(|w| d.lets(n, *w)).sum::<u32>(), may, "{owner}, {group}, {mode:o}");
+    }
+    // Root runs what anybody may, and reads and writes all.
+    d.user = Owner::ROOT;
+    d.set_mode(n, 0o001);
+    assert!(d.lets(n, 7));
+    d.set_mode(n, 0);
+    assert!(d.lets(n, 6) && !d.lets(n, 1));
+}
+
+#[test]
+fn a_new_file_on_a_mac_is_of_its_directorys_group() {
+    let mut d = on_apfs(&[]);
+    d.system = System::Mac;
+    d.set_owner(ROOT, Owner { user: 0, group: 80 });
+    d.user = Owner { user: 501, group: 20 };
+    let n = d.make((ROOT, "b"), false, 0o644, 0);
+    assert_eq!(d.nodes[&n].owner, Owner { user: 501, group: 80 });
+}
+
 /// As measured on a real ext4 with inodes of 256 bytes and blocks of 4096.
 #[test]
 fn ext4_has_room_for_so_many_bytes_of_attributes() {
@@ -610,6 +673,14 @@ fn a_file_on_btrfs_after_a_failure_can_have_noughts_where_a_page_had_not_arrived
     are(got, &["-", "[]", "[123]"]);
     let got = after_power(on_btrfs(&[]), &[&new("/a"), &write("/a", 0, &[1, 1, 1, 1, 2])], &["/a"]);
     are(got, &["-", "[]", "[11110]", "[00002]", "[11112]"]);
+}
+
+/// Seen on a real one: a commit tells of the new length, and the page with its cleared end arrives later. ext4 has it arrive first.
+#[test]
+fn what_was_cut_off_within_a_page_on_btrfs_can_be_there_after_a_failure_if_the_file_grew_again() {
+    let calls: [&dyn Fn(&mut Disk); 2] = [&resize("/a", 1), &resize("/a", 7)];
+    let got = after_power(on_btrfs(&[("/a", &[1; 7])]), &calls, &["/a"]);
+    are(got, &["[1111111]", "[1]", "[1111000]", "[1000000]"]);
 }
 
 #[test]

@@ -789,6 +789,12 @@ fn c2_has_one_barrier_for_two_volatile_stores_and_a_load_between_can_come_before
     assert!(both_read_nothing("LoadBetweenVolatiles", "x86", &[("c2-first-fence", false)]));
 }
 
+/// Entering a monitor has a locked instruction too, but the compiled code of HotSpot 21 and 25 keeps the barrier ahead.
+#[test]
+fn c2_keeps_the_barrier_of_a_volatile_store_ahead_of_a_monitor() {
+    assert!(!both_read_nothing("LoadBeforeMonitor", "x86", &[("c2-first-fence", false)]));
+}
+
 /// JDK-8394913. On x86 the store before has a barrier of its own.
 #[test]
 fn c2_leaves_out_a_volatile_load_that_nobody_uses_and_what_comes_after_it_can_be_too_early_on_arm() {
@@ -1147,7 +1153,8 @@ fn what_c1_makes_gives_one_thread_what_the_interpreter_does() {
 
 /// Two loads of one place are one in C1's code, whatever other loads, branches, new objects and casts are between them, or
 /// methods with a `try`. A handler, and what comes after one that goes on, takes only what was loaded in a block ahead of the
-/// one that throws; a `try` begins no block. HotSpot 21 and 25 were seen to do all of this. A volatile load, a store of the same field, a monitor or a call keeps them two.
+/// one that throws; a `try` begins no block. HotSpot 21 and 25 were seen to do all of this. A volatile load, a store of the same field, a monitor or a call
+/// keeps them two, and a lambda that has something of the method's, which a native method makes.
 #[test]
 fn c1_makes_one_of_two_loads_unless_something_stands_between() {
     let given = |name: &str| {
@@ -1158,12 +1165,22 @@ fn c1_makes_one_of_two_loads_unless_something_stands_between() {
         compile_quickly(&mut w, &format!("{name}.b()I"), 0);
         (by_interpreter, outcomes(w))
     };
-    for name in ["Plain", "Between", "Statics", "Elements", "HandlerLater", "ByMethods", "ByTry", "AfterTryLater"] {
+    for name in [
+        "Plain",
+        "Between",
+        "Statics",
+        "Elements",
+        "HandlerLater",
+        "ByMethods",
+        "ByTry",
+        "AfterTryLater",
+        "CapturesNothing",
+    ] {
         let (by_interpreter, by_c1) = given(name);
         assert!(by_interpreter.contains("0,1") && by_interpreter.contains("0,11"), "{name}: {by_interpreter:?}");
         assert_eq!(by_c1.iter().collect::<Vec<_>>(), ["0,0", "0,10", "0,101", "0,111"], "{name}");
     }
-    for name in ["Volatile", "Same", "Locks", "Calls", "Handler", "AfterTry"] {
+    for name in ["Volatile", "Same", "Locks", "Calls", "Handler", "AfterTry", "Captures"] {
         let (by_interpreter, by_c1) = given(name);
         assert_eq!(by_c1, by_interpreter, "{name}");
     }
@@ -1536,6 +1553,8 @@ fn what_is_behind_a_constant_method_handle_is_compiled_where_it_is_called() {
         }
         assert_eq!(given("ByAnyHandle").iter().collect::<Vec<_>>(), in_order, "{jvm}");
         assert!(!given("ByVolatileGetter").contains("0,10 10"), "{jvm}");
+        // C2 trusts the final fields of a record.
+        assert!(given("ByRecord").contains("0,10 11") || jvm == "openj9");
     }
 }
 

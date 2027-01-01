@@ -37,4 +37,4 @@ Some details:
 - **Debuggers can attach sequentially.** When a debugger disconnects, the program continues running and another debugger can attach to the same port. Connections that do not start with the protocol handshake are closed.
 - **A method entry** is also reported when a loop jumps back to the first instruction of the method.
 
-Not supported: frames of a virtual thread that no thread carries. The debugger is notified of this and reports it.
+Frames of an unmounted virtual thread are not supported; the debugger is notified and reports this. After a garbage collection, an object ID may refer to a different object.

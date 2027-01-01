@@ -280,6 +280,8 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
         bits: of("bits").map(number).transpose()?,
         ipv6: of("ipv6") == Some("true"),
         processors: of("processors").map(number).transpose()?,
+        user: of("user").map(number).transpose()?,
+        working_directory: of("working_directory").map(Into::into),
         options: all("option"),
         arguments: all("argument"),
         environment: all("environment"),
@@ -654,7 +656,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             }
             let Point::Next { deep, line, .. } = next.clone() else { unreachable!("it is that point") };
             let run =
-                Run { points: vec![(vec![t], next)], only: vec![t], time: 0, most: 100_000_000, ..Run::default() };
+                Run { points: vec![(vec![t], next)], only: vec![t], time: 0, most: 1_000_000_000, ..Run::default() };
             match w.run(&run)?.0 {
                 Ended::Native(_) => {
                     vec!["native".into(), deep.to_string(), line.map_or(String::new(), |l| l.to_string())]
@@ -733,7 +735,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         // Of each access: the value, the thread, its name, what it did, where, the step's number, what it loaded and what it
         // stored, each after a `=` or empty for nothing, and whether the load was stale.
         ("access log", places) => {
-            let places: Vec<Point> = places.iter().map(|p| Point::of_place(p)).collect();
+            let places = places.iter().map(|p| Point::of_place(p)).collect::<Result<Vec<_>, _>>().map_err(Stop)?;
             let text = |t: Option<String>| t.map_or(String::new(), |t| format!("={t}"));
             let words = |a: determino::drive::LoggedAccess| {
                 let (who, step) = (thread_id(a.origin.who), a.origin.step.to_string());
@@ -753,7 +755,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         }
         ("analyze", what) => {
             let (places, names): (Vec<&str>, Vec<&str>) = what.iter().partition(|w| w.starts_with("at "));
-            let places = places.iter().map(|w| Point::of_place(&w[3..])).collect();
+            let places = places.iter().map(|w| Point::of_place(&w[3..])).collect::<Result<_, _>>().map_err(Stop)?;
             let wanted = Wanted::of(&names, places).map_err(Stop)?;
             let analysis = w.analyze(&wanted)?;
             let number = MADE.fetch_add(1, Ordering::Relaxed);

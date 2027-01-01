@@ -63,7 +63,7 @@ public class Shop<G extends Comparable<G>> {
 
     static class Counted {
         private static int count = 1;
-        private int secret = 77;
+        private int secret = 77; int marks = 1;
         /** Java doesn't see it from the class below, where this is the shop's. */
         private String label = "of a counter";
 
@@ -77,7 +77,7 @@ public class Shop<G extends Comparable<G>> {
     }
 
     class Till extends Counted {
-        private long money = 1L << 40;
+        private long money = 1L << 40; int marks = 2;
         private String name = "till";
 
         class Drawer {

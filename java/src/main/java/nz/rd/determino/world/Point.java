@@ -158,6 +158,26 @@ public record Point(List<String> words) {
         return new Point(List.of("begins", name));
     }
 
+    /** Before {@code LockSupport.park} of the thread with this name, or of any thread if it is empty. Includes those of {@code java.util.concurrent}. */
+    public static Point parks(String name) {
+        return new Point(List.of("parks", name));
+    }
+
+    /** Before {@code LockSupport.unpark} of the thread with this name, or of any thread if it is empty. Includes those of {@code java.util.concurrent}. */
+    public static Point unparks(String name) {
+        return new Point(List.of("unparks", name));
+    }
+
+    /** Before {@code Thread.interrupt} of the thread with this name, or of any thread if it is empty. */
+    public static Point interrupts(String name) {
+        return new Point(List.of("interrupts", name));
+    }
+
+    /** Before {@code Thread.start} of the thread with this name, or of any thread if it is empty. */
+    public static Point starts(String name) {
+        return new Point(List.of("starts", name));
+    }
+
     /** A machine has just written this text to its console on this run. For one machine, see {@link Machine#outputs}. */
     public static Point outputs(String text) {
         return new Point(List.of("says", "", text));

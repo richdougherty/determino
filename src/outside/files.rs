@@ -4,7 +4,7 @@
 
 use super::posix::{DirOp, FileTarget, Number, Posix, Stat};
 use super::real::bytes_of;
-use crate::disk::{plain, Error, Node, Place};
+use crate::disk::{plain, About, Error, Node, Owner, Place};
 use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request, Stop};
 use crate::memory::mapped::PAGE;
 use crate::net::sockets::{happens, Watched};
@@ -47,12 +47,11 @@ pub(super) struct Files {
 }
 
 fn stat(m: Stat) -> Answer {
-    Answer::Words(
-        vec![m.mode as i64, m.file.1 as i64, m.names as i64, m.size as i64, m.changed]
-            .into_iter()
-            .chain([m.file.0 as i64, m.user as i64, m.group as i64])
-            .collect(),
-    )
+    Answer::About(About {
+        words: vec![m.mode as i64, m.file.1 as i64, m.names as i64, m.size as i64, m.changed],
+        owner: Owner { user: m.user, group: m.group },
+        device: m.file.0 as i64,
+    })
 }
 
 fn is_of_the_jdk(path: &[u8]) -> bool {
@@ -206,6 +205,7 @@ impl Files {
             | Request::Resize { fd, .. }
             | Request::Changed { fd, .. }
             | Request::Mode { fd, .. }
+            | Request::Owner { fd, .. }
             | Request::Attribute { fd, .. }
             | Request::PathOf { fd }
             | Request::LinkOf { fd }
@@ -260,6 +260,7 @@ impl Files {
             Request::Resize { size, .. } => done(os.resize(n, *size)),
             Request::Changed { at, .. } => done(os.set_time(FileTarget::Open(n), *at)),
             Request::Mode { mode, .. } => done(os.set_mode(FileTarget::Open(n), *mode)),
+            Request::Owner { user, group, .. } => done(os.set_owner(FileTarget::Open(n), *user, *group)),
             // None are there, and none can be made.
             Request::Attribute { call: AttributeCall::Names { most: 0 }, .. } => Ok(Answer::Word(0)),
             Request::Attribute { call: AttributeCall::Names { .. }, .. } => Ok(Answer::Bytes(vec![])),
@@ -388,6 +389,10 @@ fn about_path(machine: &Machine, os: &mut dyn Posix, who: (u32, u32), path: &[u8
         // The JDK then copies it by itself.
         PathCall::Clone(_) => return Err("EOPNOTSUPP"),
         PathCall::Mode(mode) => return os.set_mode(FileTarget::Path(path), *mode).map(|()| Answer::Done),
+        PathCall::Owner { user, group, itself } => {
+            let of = if *itself { FileTarget::Itself(path) } else { FileTarget::Path(path) };
+            return os.set_owner(of, *user, *group).map(|()| Answer::Done);
+        }
         PathCall::Time { itself: true, .. } => return Err("EOPNOTSUPP"),
         PathCall::Time { at, .. } => return os.set_time(FileTarget::Path(path), *at).map(|()| Answer::Done),
         PathCall::May(what) => return os.may(path, *what).map(|()| Answer::Done),

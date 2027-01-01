@@ -1,0 +1,4 @@
+nothing there: 0 0
+full: 0 true
+java.nio.channels.AsynchronousCloseException
+java.nio.channels.ClosedByInterruptException

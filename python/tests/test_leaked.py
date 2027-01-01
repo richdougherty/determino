@@ -34,14 +34,14 @@ class Leaked(unittest.TestCase):
         world.history = True
         world.java(CLASSES, "LeftOpen", arguments=["leaks"])
         world.run(until="LeftOpen.leakyAsk")
-        self.assertRegex("\n".join(map(str, world.leaked_files())), r"^file /empty, opened by main at LeftOpen\.leaky:30, step \d+$")
+        self.assertRegex("\n".join(map(str, world.leaked_files())), r"^file /app/empty, opened by main at LeftOpen\.leaky:30, step \d+$")
         world.run()
         found = world.leaked_files()
         self.assertEqual([(f.kind, re.sub(r"(127.0.0.1:)\d+ ->", r"\1PORT ->", f.name), f.opened.location, f.has_ended) for f in found], [
-            ("file", "/empty", "LeftOpen.leaky:30", True),
+            ("file", "/app/empty", "LeftOpen.leaky:30", True),
             ("socket", "127.0.0.1:PORT -> 127.0.0.1:7000", "LeftOpen.leakyAsk:47", True)])
         self.assertEqual((found[0].stack[0], found[0].stack[-1]), ("java.io.FileInputStream.open0", "LeftOpen.main:21"))
-        self.assertIn("/log", [f.name for f in world.leaked_files(include_reachable=True)])
+        self.assertIn("/app/log", [f.name for f in world.leaked_files(include_reachable=True)])
         # The JDK keeps a socket of its own open, except on Windows.
         self.assertEqual(any(f.is_jdk for f in world.leaked_files(include_reachable=True, include_jdk=True)), not is_for_windows())
         analysis = world.analyze(leaked_files=True)
@@ -93,8 +93,8 @@ class Leaked(unittest.TestCase):
 
         world = ran("unsynced")
         [early] = world.unsynced_outputs()
-        self.assertEqual((early.path, early.write.op, early.destination, early.times), ("/orders", "write", "console", 2))
-        self.assertRegex(str(early), r"^main writes to console at SaysSaved\.main:31 \(2 times\), step \d+, while its write of /orders at ")
+        self.assertEqual((early.path, early.write.op, early.destination, early.times), ("/app/orders", "write", "console", 2))
+        self.assertRegex(str(early), r"^main writes to console at SaysSaved\.main:31 \(2 times\), step \d+, while its write of /app/orders at ")
         analysis = world.analyze(unsynced_outputs=True)
         analysis.advance()
         self.assertEqual(analysis.world.unsynced_outputs(), [early])

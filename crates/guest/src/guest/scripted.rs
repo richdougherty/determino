@@ -357,7 +357,7 @@ impl Thread {
             }
             (Call::Accept { .. }, Answer::Words(w)) => CallResult::Open(w[0] as u32),
             (Call::Connect { fd, .. }, _) => CallResult::Open(*fd),
-            (Call::Size { .. }, Answer::Words(w)) => CallResult::Number(w[3]),
+            (Call::Size { .. }, Answer::About(a)) => CallResult::Number(a.words[3]),
             (Call::Write { .. } | Call::SendTo { .. } | Call::Seek { .. }, Answer::Word(n)) => CallResult::Number(*n),
             (_, Answer::From(from, _, b)) => CallResult::Datagram(*from, b.clone()),
             (_, Answer::Bytes(b)) => CallResult::Bytes(b.clone()),

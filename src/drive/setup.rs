@@ -104,7 +104,11 @@ fn machine_with_files(
     m.disk.put("/etc/resolv.conf", b"nameserver 127.0.0.53\n".to_vec())?;
     let class_path = &wildcards(&m.disk, class_path);
     let version = jdk.version().ok_or("JDK is missing java.lang.Object")?;
-    machine_for(jdk, memory, jvm_for(main, class_path, version), m)
+    let mut jvm = jvm_for(main, class_path, version);
+    // Among its own files, where its user may make some.
+    m.disk.folder("/app")?;
+    jvm.directory = "/app".into();
+    machine_for(jdk, memory, jvm, m)
 }
 
 /// Of a JDK's file `release`, whose lines are as `JAVA_VERSION="21.0.9"`: without the list of its modules.
@@ -131,6 +135,7 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     jvm.is_semeru = is_semeru;
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.set_system(system);
+    jvm.directory = m.disk.absolute(&jvm.directory);
     m.disk.jdk = Some(jdk);
     jvm.architecture = memory.architecture(Width::Bits64).into();
     jvm.system = system;
@@ -171,6 +176,10 @@ pub struct Settings {
     pub bits: Option<u32>,
     pub ipv6: bool,
     pub processors: Option<u32>,
+    /// The number of the user whose the processes are.
+    pub user: Option<u32>,
+    /// From where relative paths are meant. It is made if it isn't there.
+    pub working_directory: Option<String>,
     /// Those of `java`.
     pub options: Vec<String>,
     pub arguments: Vec<String>,
@@ -219,6 +228,12 @@ impl Settings {
         m.set_environment(&self.environment);
         if let Some(n) = self.processors {
             m.set_processors(n);
+        }
+        if let Some(n) = self.user {
+            m.set_user(n);
+        }
+        if let Some(path) = &self.working_directory {
+            m.set_working_directory(path)?;
         }
         self.options.iter().try_for_each(|o| m.add_option(o))?;
         self.quirks.iter().try_for_each(|(name, on)| m.set_quirk(name, *on))

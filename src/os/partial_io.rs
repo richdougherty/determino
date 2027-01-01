@@ -87,7 +87,7 @@ impl Machine {
         let end = at + n;
         if let Request::Write { bytes, .. } = &r {
             let grows = end > size && !end.is_multiple_of(self.disk.page());
-            if grows || self.disk.available_bytes(h.node, at as usize, n as usize) != Ok(n as usize) {
+            if grows || self.disk.available_bytes(h.node, at, n as usize) != Ok(n as usize) {
                 return Ok(false);
             }
             let bytes = self.processes[p as usize].bytes(t, bytes);
@@ -145,6 +145,7 @@ impl Machine {
             Request::Write { fd, .. }
             | Request::Resize { fd, .. }
             | Request::Mode { fd, .. }
+            | Request::Owner { fd, .. }
             | Request::CopyStreams { fd, .. }
             | Request::Changed { fd, .. }
             | Request::Attribute { fd, call: AttributeCall::Set { .. } | AttributeCall::Remove { .. } } => {
@@ -155,7 +156,7 @@ impl Machine {
                 PathCall::Rename(to) => [path(at, true), path(to, true)],
                 PathCall::Remove { .. } | PathCall::Link(_) => [path(at, true), None],
                 PathCall::Mode(_) => [path(at, false), None],
-                PathCall::Time { itself, .. } => [path(at, *itself), None],
+                PathCall::Time { itself, .. } | PathCall::Owner { itself, .. } => [path(at, *itself), None],
                 _ => [None, None],
             },
             _ => [None, None],

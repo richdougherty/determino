@@ -14,7 +14,7 @@ def saved(world):
     """What the program says, and whether the report is whole."""
     world.run()
     jvm, = world.machines
-    return "saved" in jvm.console, len(jvm.read_file("/data/report") or b"") == 6000
+    return "saved" in jvm.console, len(jvm.read_file("/app/data/report") or b"") == 6000
 
 
 def is_linux():
@@ -32,7 +32,7 @@ class FailedSyscalls(unittest.TestCase):
         before = w.where()
         found = w.each_failed_syscall(saved, "EIO" if is_linux() else "ENOSPC")
         self.assertEqual([(c.number, c.call, plain(c.path), c.size) for c in found.calls],
-                         [(1, "make directory", "/data", 0), (2, "create", "/data/report", 0), (3, "write", "/data/report", 6000), (4, "sync", "/data/report", 0)])
+                         [(1, "make directory", "/app/data", 0), (2, "create", "/app/data/report", 0), (3, "write", "/app/data/report", 6000), (4, "sync", "/app/data/report", 0)])
         self.assertEqual(found.baseline, (True, True))
         self.assertIn((3, (False, False)), [(r.call.number, r.outcome) for r in found.different])
         # `Files.createDirectories` tries once more after an error.
@@ -66,7 +66,7 @@ class FailedSyscalls(unittest.TestCase):
         def changing(world):
             count.append(1)
             if len(count) > 1:
-                world.machines[0].write_file("/data/report", b"old")
+                world.machines[0].write_file("/app/data/report", b"old")
             return saved(world)
         count = []
         w, jvm = world("Reports")
@@ -91,10 +91,10 @@ class FailedSyscalls(unittest.TestCase):
 
     def test_a_run_stops_before_a_change_of_a_file(self):
         w, jvm = world("Reports")
-        main = w.run_to("changes file /data/r")
-        self.assertEqual((main.file_syscall.call, plain(main.file_syscall.path)), ("create", "/data/report"))
+        main = w.run_to("changes file /app/data/r")
+        self.assertEqual((main.file_syscall.call, plain(main.file_syscall.path)), ("create", "/app/data/report"))
         main = w.run(until=determino.changes_file(), next_hit=True).thread
-        self.assertEqual(plain(str(main.file_syscall)), f"call 1, write 6000 bytes /data/report at {main.file_syscall.location}")
+        self.assertEqual(plain(str(main.file_syscall)), f"call 1, write 6000 bytes /app/data/report at {main.file_syscall.location}")
         self.assertIsNone(w.run(until="changes file /other").thread)
         self.assertEqual([typed(as_point(p)) for p in ("changes file", "changes file /a b")], ["changes file", "changes file /a b"])
         points = ["changes file", "changes file /data", "reads socket"]

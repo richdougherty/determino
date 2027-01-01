@@ -9,6 +9,7 @@ use crate::jvm::image::{Image, Jdk as _};
 use crate::memory::Memory;
 use crate::os::Machine;
 use determino_base::clock::parse_time;
+use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -207,6 +208,73 @@ impl<'a> Fields<'a> {
     }
 }
 
+/// Reads JSON in which no object has a key twice: the library would keep the last, and say nothing of the other.
+fn json(text: &str) -> Result<Value, String> {
+    struct Once(Value);
+
+    impl<'de> Deserialize<'de> for Once {
+        fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Once, D::Error> {
+            from.deserialize_any(Reads).map(Once)
+        }
+    }
+
+    struct Reads;
+
+    impl<'de> Visitor<'de> for Reads {
+        type Value = Value;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("JSON")
+        }
+
+        fn visit_bool<E>(self, v: bool) -> Result<Value, E> {
+            Ok(v.into())
+        }
+
+        fn visit_i64<E>(self, v: i64) -> Result<Value, E> {
+            Ok(v.into())
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<Value, E> {
+            Ok(v.into())
+        }
+
+        fn visit_f64<E>(self, v: f64) -> Result<Value, E> {
+            Ok(v.into())
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Value, E> {
+            Ok(v.into())
+        }
+
+        fn visit_unit<E>(self) -> Result<Value, E> {
+            Ok(Value::Null)
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut of: A) -> Result<Value, A::Error> {
+            let mut all = vec![];
+            while let Some(Once(v)) = of.next_element()? {
+                all.push(v);
+            }
+            Ok(all.into())
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut of: A) -> Result<Value, A::Error> {
+            let mut all = Map::new();
+            while let Some(key) = of.next_key::<String>()? {
+                if all.contains_key(&key) {
+                    return Err(Error::custom(format!("the key {key:?} is there twice")));
+                }
+                let Once(v) = of.next_value()?;
+                all.insert(key, v);
+            }
+            Ok(all.into())
+        }
+    }
+
+    serde_json::from_str::<Once>(text).map(|o| o.0).map_err(|e| e.to_string())
+}
+
 /// What the whole file is called.
 const TOP: &str = "the file";
 
@@ -224,7 +292,7 @@ impl WorldFile {
     pub fn read(path: &Path, over: &str) -> Result<WorldFile, String> {
         let said = |why: String| format!("{}: {why}", path.display());
         let text = std::fs::read_to_string(path).map_err(|e| said(e.to_string()))?;
-        let json = serde_json::from_str(&text).map_err(|e| said(e.to_string()))?;
+        let json = json(&text).map_err(said)?;
         let over = serde_json::from_str(over).map_err(|e| e.to_string())?;
         let mut file =
             WorldFile::of(&json, &Files::Below(path.parent().unwrap_or(Path::new(""))), &over).map_err(said)?;
@@ -234,7 +302,6 @@ impl WorldFile {
 
     /// The same of a file's text, with what its paths lead to, each by its path from there.
     pub fn of_text(text: &str, files: &BTreeMap<String, Vec<u8>>, over: &str) -> Result<WorldFile, String> {
-        let json = |text: &str| serde_json::from_str::<Value>(text).map_err(|e| e.to_string());
         let over = json(over)?.as_object().cloned().unwrap_or_default();
         let files = files.iter().map(|(p, b)| (plain(p).to_string_lossy().into(), b.clone())).collect();
         WorldFile::of(&json(text)?, &Files::Given(&files), &over)
@@ -269,6 +336,7 @@ impl WorldFile {
             main: String::new(),
             class_path: vec![],
         };
+        let given: Vec<u64> = machines.iter().filter_map(|m| m.get("seed")?.as_u64()).collect();
         for (n, machine) in machines.iter().enumerate() {
             let at = format!("machines[{n}]");
             let mut all = Fields::new(&at, machine)?.of.clone();
@@ -282,6 +350,11 @@ impl WorldFile {
                 return Err(format!("{at}.name: another machine is called {}", machine.name));
             }
             file.machines.push(machine);
+        }
+        // So that no two machines have the same. The first has that of a machine made by hand, which is none.
+        for (n, machine) in file.machines.iter_mut().enumerate().skip(1) {
+            let free = || (n as u64..).step_by(machines.len()).find(|seed| !given.contains(seed));
+            machine.settings.seed = machine.settings.seed.or_else(free);
         }
         Ok(file)
     }
@@ -324,8 +397,7 @@ impl WorldFile {
                 .map(|t| parse_time(&t))
                 .transpose()
                 .map_err(|e| format!("{}: {e}", m.path("start_time")))?,
-            // So that no two machines have the same.
-            seed: m.number("seed")?.or((number > 0).then_some(number as u64)),
+            seed: m.number("seed")?,
             stack: m.small("stack")?.unwrap_or(0),
             heap: m.number("heap")?.unwrap_or(0),
             collects: m.truth("gc")?,
@@ -333,6 +405,8 @@ impl WorldFile {
             bits: m.small("bits")?,
             ipv6: m.truth("ipv6")?.unwrap_or(false),
             processors: m.small("processors")?,
+            user: m.small("user")?,
+            working_directory: m.text("working_directory")?,
             options: m.texts("options")?,
             arguments: m.texts("arguments")?,
             environment: environment.into_iter().map(|(name, value)| format!("{name}={value}")).collect(),
@@ -482,6 +556,27 @@ mod tests {
         ] {
             assert_eq!(refused(file), said);
         }
+    }
+
+    #[test]
+    fn a_key_that_is_there_twice_is_refused() {
+        let said =
+            WorldFile::of_text("{\"format\": 1, \"machines\": [{\"heap\": 1, \"heap\": 2}]}", &BTreeMap::new(), "{}");
+        assert_eq!(said.unwrap_err(), "the key \"heap\" is there twice at line 1 column 45");
+    }
+
+    #[test]
+    fn no_two_machines_have_the_same_seed_unless_the_file_says_so() {
+        let one = |seed: Value| json!({"main": "Main", "class_path": ["guests/classes"], "seed": seed});
+        let here = &Files::Below(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests")));
+        let seeds = |all: [Value; 3]| {
+            let file = json!({"format": 1, "machines": all.map(one)});
+            let file = WorldFile::of(&file, here, &Map::new()).unwrap();
+            file.machines.iter().map(|m| m.settings.seed).collect::<Vec<_>>()
+        };
+        assert_eq!(seeds([json!(null), json!(null), json!(null)]), [None, Some(1), Some(2)]);
+        assert_eq!(seeds([json!(1), json!(null), json!(null)]), [Some(1), Some(4), Some(2)]);
+        assert_eq!(seeds([json!(7), json!(7), json!(null)]), [Some(7), Some(7), Some(2)]);
     }
 
     #[test]

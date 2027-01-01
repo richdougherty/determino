@@ -161,7 +161,8 @@ class Races(unittest.TestCase):
         w.detect_races()
         w.run()
         found = {u.name.split("@")[0]: u for u in w.lost_updates()}
-        names = ["Updates.apart", "Updates.apartInLock", "Updates.volatiles", "java.util.concurrent.atomic.AtomicInteger"]
+        # Updates$Handed isn't among them: nobody else had it before its constructor was over.
+        names = ["Updates$Early", "Updates.apart", "Updates.apartInLock", "Updates.volatiles", "java.util.concurrent.atomic.AtomicInteger"]
         self.assertEqual(sorted(k for k in found), names, "\n".join(map(str, found.values())))
         update = found["Updates.apart"]
         self.assertEqual((update.load.op, update.store.op, update.other.op), ("load", "store", "store"))

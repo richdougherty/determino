@@ -1,0 +1,23 @@
+root false
+folder: own/own
+link itself: own/own
+to myself: own/own
+-1: own/own
+group 1234: java.nio.file.FileSystemException: /tmp/whose/f: Operation not permitted
+still: own/own
+user 4321: java.nio.file.FileSystemException: /tmp/whose/f: Operation not permitted
+still: own/own
+names: true true
+by the link: java.nio.file.FileSystemException: /tmp/whose/link: Operation not permitted
+the link itself: java.nio.file.FileSystemException: /tmp/whose/link: Operation not permitted
+still: own/own own/own
+a copy: own/own
+a plain copy: own/own
+moved: own/own
+a second name: own/own
+a folder's: java.nio.file.FileSystemException: /tmp/whose: Operation not permitted
+null's: true
+give null: done
+one who isn't there: java.nio.file.attribute.UserPrincipalNotFoundException
+root: root
+nowhere: java.nio.file.NoSuchFileException: /tmp/whose/none

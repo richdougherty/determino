@@ -16,6 +16,10 @@ pub mod options {
     pub const SENDS: u32 = 1 << 16 | 7;
     pub const RECEIVES: u32 = 1 << 16 | 8;
     pub const URGENT_INLINE: u32 = 1 << 16 | 10;
+    /// An idle connection asks now and then whether the other end is there; after how many seconds, and how many between two.
+    pub const KEEPS_ALIVE: u32 = 1 << 16 | 9;
+    pub const ASKS_AFTER: u32 = 6 << 16 | 4;
+    pub const ASKS_EVERY: u32 = 6 << 16 | 5;
     pub const LINGER: u32 = 1 << 16 | 13;
     /// How long a call waits for what it receives, and until it has sent: in milliseconds, 0 for as long as it takes.
     pub const RECEIVE_TIME: u32 = 1 << 16 | 20;
@@ -287,6 +291,19 @@ impl Socket {
             (6, 12) if is_stream => 1,
             _ => return None,
         })
+    }
+
+    /// It asks for itself whether the other end is there: after so many nanoseconds without a word, and how long it then
+    /// waits for an answer to any of its questions.
+    pub fn keeps_alive(&self, system: System) -> Option<(i64, i64)> {
+        let is_on = self.kind == Kind::Stream && self.options.get(&options::KEEPS_ALIVE).is_some_and(|v| *v != 0);
+        let is_idle = self.state == State::Connected && self.way.is_answered();
+        if !is_on || !is_idle {
+            return None;
+        }
+        let [after, every, times] = [options::ASKS_AFTER, options::ASKS_EVERY, options::ASKED]
+            .map(|o| i64::from(self.option(o, system).unwrap_or(0)));
+        Some((after * 1_000_000_000, every * times * 1_000_000_000))
     }
 
     /// An option is set, to what the system makes of it.

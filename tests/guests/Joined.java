@@ -228,4 +228,17 @@ public class Joined {
         void run(Shapes.Shape one) throws Exception { most = 13; one.b(); one.a(); most = 0; run(); }
         public static void main(String[] args) throws Exception { new WaitsIn9().run(new WaitsIn9()); }
     }
+
+    /** With a lambda that has something of the method's, and one that has nothing. */
+    static final class Captures extends Stores {
+        static Runnable kept;
+        int b() { int i = x, j = y; kept = () -> second = j; return 10 * j + x + 100 * i; }
+        public static void main(String[] args) throws Exception { new Captures().run(new Captures()); }
+    }
+
+    static final class CapturesNothing extends Stores {
+        static Runnable kept;
+        int b() { int i = x, j = y; kept = () -> second = 1; return 10 * j + x + 100 * i; }
+        public static void main(String[] args) throws Exception { new CapturesNothing().run(new CapturesNothing()); }
+    }
 }

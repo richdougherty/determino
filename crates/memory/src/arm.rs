@@ -861,6 +861,11 @@ impl Arm {
         self.cores.len() as u32
     }
 
+    /// Whether hardly any numbers are left for stores.
+    pub fn is_spent(&self) -> bool {
+        self.now > OPEN - (1 << 20)
+    }
+
     pub fn several(&self) -> bool {
         self.several
     }

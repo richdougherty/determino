@@ -3,6 +3,7 @@
 
 use crate::disk::system::{number_of, System, CLOSED, ERRORS};
 use crate::disk::windows::{self, Layout};
+use crate::disk::Owner;
 use crate::guest::calls::flags;
 use crate::guest::calls::{Launch, SignalAction};
 use crate::guest::{
@@ -139,6 +140,12 @@ pub enum Sys {
     TimeOf,
     /// Number, the mode's bits.
     ModeOf,
+    /// Path, user, group: whose it is from now on. -1: as it was.
+    Owner {
+        itself: bool,
+    },
+    /// The same by its number.
+    OwnerOf,
     /// Number, name, address, how many bytes there: how many it has.
     Attribute,
     /// The same: sets it to these.
@@ -353,14 +360,30 @@ pub(crate) enum Left {
 }
 
 impl Jvm {
-    /// Simple: a machine has root and the user, and with a disk of its own both have the number 0.
+    /// Of the user, or the group, whose the process is.
+    pub(crate) fn own_number(&self, group: bool) -> u32 {
+        let (of, number) = if group { ("group_id", self.user.group) } else { ("user_id", self.user.user) };
+        self.here.get(of).and_then(|n| n.parse().ok()).unwrap_or(number)
+    }
+
+    /// Of the same. Simple: a machine has root and one user.
+    pub(crate) fn name_of_user(&self, group: bool) -> String {
+        let (of, number) = if group { ("group_name", self.user.group) } else { ("user_name", self.user.user) };
+        let name = match (number, self.system) {
+            (0, System::Mac) if group => "wheel",
+            (20, System::Mac) if group => "staff",
+            (0, System::Linux | System::Mac) => "root",
+            _ => "user",
+        };
+        self.here.get(of).cloned().unwrap_or(name.into())
+    }
+
     fn number_of_user(&self, name: &[u8], group: bool) -> Result<i64, Stop> {
         let of = if group { "group" } else { "user" };
-        let own = self.here.get(&format!("{of}_name")).map_or("user", |n| n);
-        let number = self.here.get(&format!("{of}_id")).and_then(|n| n.parse::<u32>().ok());
+        let own = self.name_of_user(group);
         match name {
             b"root" => Ok(0),
-            name if name == own.as_bytes() => Ok(number.unwrap_or(0) as i32 as i64),
+            name if name == own.as_bytes() => Ok(self.own_number(group) as i32 as i64),
             _ if self.is_in_the_real_world() => stop(format!("the number of another {of} by its name")),
             _ => Ok(-1),
         }
@@ -383,6 +406,7 @@ impl Sys {
             Sys::Attribute | Sys::SetAttribute => 4,
             Sys::AttributeNames => 3,
             Sys::RemoveAttribute | Sys::CopyStreams => 2,
+            Sys::Owner { .. } | Sys::OwnerOf => 3,
             Sys::Create => 5,
             Sys::Move => 3,
             Sys::Attributes { .. } | Sys::NextFound => 2,
@@ -442,6 +466,7 @@ impl Sys {
                 | Resize
                 | TimeOf
                 | ModeOf
+                | OwnerOf
                 | CopyStreams
                 | Attribute
                 | SetAttribute
@@ -493,6 +518,7 @@ impl Sys {
         let at = |yes: bool| yes.then(|| o[4] as u64);
         let of = |call| -> Result<Request, Trouble> { Ok(Request::Path { path: path(0)?, call }) };
         let fd = o.first().map_or(0, |n| *n as u32);
+        let whose = |i: usize| (o[i] as i32 != -1).then_some(o[i] as u32);
         let net = |call| Ok(Request::Net { fd, call });
         let address = |i: usize| {
             let ip = Ip::of_numbers(&o[i..i + 4]).expect("four numbers");
@@ -555,6 +581,8 @@ impl Sys {
             Sys::Resize => Request::Resize { fd, size: o[1] as u64 },
             Sys::TimeOf => Request::Changed { fd, at: o[1] },
             Sys::ModeOf => Request::Mode { fd, mode: o[1] as u32 },
+            Sys::OwnerOf => Request::Owner { fd, user: whose(1), group: whose(2) },
+            Sys::Owner { itself } => return of(PathCall::Owner { user: whose(1), group: whose(2), itself }),
             Sys::Attribute => Request::Attribute { fd, call: AttributeCall::Get { name: path(1)?, most: o[3] as u32 } },
             Sys::SetAttribute => {
                 let value = Bytes::At { from: o[2] as u64, count: o[3] as u32 };
@@ -830,14 +858,17 @@ impl Sys {
                 slots.push(0);
                 return Ok(Left::Store(o[1] as u64, windows::link_data(&String::from_utf8_lossy(&b))));
             }
-            (Sys::AttributesOf | Sys::AttributesItself, Answer::Words(w)) => {
-                slots.push(windows::attributes(w[0]) as i64)
+            (Sys::AttributesOf | Sys::AttributesItself, Answer::About(a)) => {
+                slots.push(windows::attributes(a.words[0]) as i64)
             }
-            (Sys::Stat { .. } | Sys::StatItself | Sys::Space, Answer::Words(mut w)) => {
-                if jvm.is_in_the_real_world() && self != Sys::Space {
-                    // The JDK's own files have no device and nobody that they belong to.
-                    w.resize(8, 0);
-                }
+            (Sys::Stat { .. } | Sys::StatItself, Answer::About(a)) => {
+                let Owner { user, group } = a.owner;
+                // Its numbers are ints to the JDK.
+                slots.extend([group as i32 as i64, user as i32 as i64, a.device]);
+                slots.extend(a.words.into_iter().rev());
+                slots.push(0);
+            }
+            (Sys::Space, Answer::Words(w)) => {
                 slots.extend(w.into_iter().rev());
                 slots.push(0);
             }
@@ -864,10 +895,10 @@ impl Sys {
                 jvm.listings.remove(&o[0]);
                 slots.push(0);
             }
-            (Sys::Attributes { path }, Answer::Words(w)) => {
+            (Sys::Attributes { path }, Answer::About(a)) => {
                 slots.push(0);
                 let layout = if path { Layout::ByPath } else { Layout::ByHandle };
-                return Ok(Left::Store(o[1] as u64, windows::laid_out(&w, layout)));
+                return Ok(Left::Store(o[1] as u64, windows::laid_out(&a.words, layout)));
             }
             (Sys::NamesLeft, _) => slots.push(jvm.listings.get(&o[0]).map_or(0, |l| l.len() as i64)),
             (Sys::NextName, _) => match jvm.listings.get_mut(&o[0]).and_then(|l| l.pop()) {

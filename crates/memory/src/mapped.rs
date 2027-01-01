@@ -128,7 +128,7 @@ impl Space {
     fn of_file(&self, at: u64) -> &[u8] {
         let Some((n, from)) = self.place(at) else { return &[] };
         let file = self.files.get(n).and_then(Option::as_ref);
-        file.and_then(|f| f.bytes().get(from as usize..)).unwrap_or(&[])
+        file.and_then(|f| f.bytes().get(usize::try_from(from).ok()?..)).unwrap_or(&[])
     }
 
     #[inline]

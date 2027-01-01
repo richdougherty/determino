@@ -63,8 +63,7 @@ impl Jvm {
             ("jdk/internal/misc/VM", "getuid()J" | "geteuid()J" | "getgid()J" | "getegid()J")
                 if !self.system.is_windows() =>
             {
-                let of = if method.ends_with("uid()J") { "user_id" } else { "group_id" };
-                let number = self.here.get(of).and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+                let number = self.own_number(!method.ends_with("uid()J"));
                 vec![Const(number.into()), Const(0), ReturnWide]
             }
             ("java/lang/System", "identityHashCode(Ljava/lang/Object;)I") => self.hash_of_any(),
@@ -156,6 +155,9 @@ impl Jvm {
                 if !(self.system.is_windows() && directory == "/") {
                     all.insert("user_dir", &directory);
                 }
+                let (name, home) = (self.name_of_user(false), self.home.clone());
+                all.insert("user_name", &name);
+                all.insert("user_home", &home);
                 let locales = self.locales();
                 if let Some([shown, of_letters]) = &locales {
                     for (kind, l) in [("display", shown), ("format", of_letters)] {

@@ -216,7 +216,7 @@ class Served(unittest.TestCase):
         determino.Server(world, 7000)
         world.java(support.CLASSES, "Ticks")
         began = time.process_time()
-        ended = world.run()
+        ended = world.run(max_steps=100_000_000)
         self.assertEqual(ended.reason, "limit")
         self.assertLess(time.process_time() - began, 30)
 

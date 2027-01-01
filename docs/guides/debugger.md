@@ -191,7 +191,6 @@ Names resolve as they do at that point in the program: local variables, members 
 - Private members of any class are accessible. If normal Java resolution finds another member with the same name, that member takes precedence.
 - When Java rejects an expression based on a variable's declared type (such as `Object` or `T`), determino uses the runtime class of the object stored in that variable.
 - Classes outside the current package and not already used by the current class require a fully qualified name, except for common packages such as `java.util`.
-- `super.method()` is not supported.
 - Local variable names are available only if the class was compiled with debug info (`javac -g`). Otherwise, only method parameters are accessible, as `arg0`, `arg1`, and so on.
 - `javac` omits `this` from lambdas that do not use any enclosing instance member, and may omit the enclosing reference from inner classes that do not use any outer member. Referencing one produces `Cannot make a static reference to the non-static field` or `has no reference to the object around it`.
 

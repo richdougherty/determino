@@ -763,6 +763,52 @@ fn what_arrives_without_an_answer_still_takes_up_room() {
     w.must_step(Step::GiveUp(1, ours)).unwrap();
 }
 
+/// Nobody tells an idle end that the other machine has lost its power, or that it can't be reached: it has to ask.
+#[test]
+fn only_who_keeps_a_connection_alive_learns_that_the_other_end_is_gone() {
+    use determino::net::sockets::options::{ASKED, ASKS_AFTER, ASKS_EVERY, KEEPS_ALIVE};
+    let idle = |keeps: bool| {
+        let (mut w, _, (fd, ours)) = connected(System::Linux);
+        if keeps {
+            let all = [(KEEPS_ALIVE, 1), (ASKS_AFTER, 60), (ASKS_EVERY, 10), (ASKED, 3)];
+            w.machines[1].sockets.sockets.get_mut(&ours).unwrap().options.extend(all);
+        }
+        goes_by(&mut w, 1, HOUR);
+        assert!(!w.step(Step::GiveUp(1, ours)).unwrap());
+        (w, fd, ours)
+    };
+    let reads = |w: &mut World, fd: u32| does(w, 1, "read", &[&fd.to_string(), "9", ""]);
+
+    let (mut w, fd, ours) = idle(true);
+    w.must_step(Step::Power(0)).unwrap();
+    goes_by(&mut w, 1, 59);
+    assert!(!w.step(Step::GiveUp(1, ours)).unwrap());
+    goes_by(&mut w, 1, 1);
+    w.must_step(Step::GiveUp(1, ours)).unwrap();
+    assert!(!w.step(Step::GiveUp(1, ours)).unwrap());
+    w.must_step(Step::Reset(1, ours)).unwrap();
+    assert_eq!(reads(&mut w, fd), Some(CallResult::Error("ECONNRESET".into())));
+
+    let (mut w, fd, ours) = idle(true);
+    w.must_step(Step::Cut(0, 1)).unwrap();
+    goes_by(&mut w, 1, 89);
+    assert!(!w.step(Step::GiveUp(1, ours)).unwrap());
+    let mut whole = w.clone();
+    whole.must_step(Step::Mend(0, 1)).unwrap();
+    goes_by(&mut whole, 1, HOUR);
+    assert!(!whole.step(Step::GiveUp(1, ours)).unwrap());
+    goes_by(&mut w, 1, 1);
+    w.must_step(Step::GiveUp(1, ours)).unwrap();
+    assert_eq!(reads(&mut w, fd), Some(CallResult::Error("ETIMEDOUT".into())));
+
+    for lost in [Step::Power(0), Step::Cut(0, 1)] {
+        let (mut w, _, ours) = idle(false);
+        w.must_step(lost).unwrap();
+        goes_by(&mut w, 1, 24 * HOUR);
+        assert!(!w.step(Step::GiveUp(1, ours)).unwrap());
+    }
+}
+
 /// A listener has room for only so many that are on their way.
 #[test]
 fn a_connection_whose_other_end_lost_its_power_before_it_was_there_goes() {

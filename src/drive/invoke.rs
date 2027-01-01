@@ -59,7 +59,7 @@ const THREW: u16 = u16::MAX;
 /// So many steps a call goes on by itself. It may spin for another thread.
 const ALONE: u64 = 2_000_000;
 /// And with the others. They may never rest, though the call waits for ever.
-const WITH_ALL: u64 = 100_000_000;
+const WITH_ALL: u64 = 1_000_000_000;
 
 impl World {
     /// Calls it. The second value: whether other threads went on.

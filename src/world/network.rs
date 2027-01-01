@@ -221,9 +221,11 @@ impl World {
         for (m, other) in [(a, b), (b, a)] {
             let machine = &mut self.machines[m as usize];
             let now = machine.clocks.read(&machine.counter, Clock::Monotonic);
+            let system = machine.system;
             let is_theirs = |s: &Socket| {
                 let is_connected = s.kind == Kind::Stream && s.state != State::Connecting;
-                is_connected && s.peer.is_some_and(|p| p.0 == other) && !s.way.is_answered()
+                let waits = !s.way.is_answered() || (!is_answered && s.keeps_alive(system).is_some());
+                is_connected && s.peer.is_some_and(|p| p.0 == other) && waits
             };
             let all: Vec<u32> = machine.sockets.sockets.iter().filter(|s| is_theirs(s.1)).map(|s| *s.0).collect();
             for s in all {
@@ -273,12 +275,40 @@ impl World {
             let is_gone = !self.machines[to as usize].sockets.sockets.contains_key(&other);
             return if is_gone || self.is_apart(m, to) { until(time) } else { None };
         }
+        if let Some((after, answers)) = socket.keeps_alive(machine.system) {
+            // Simple: it counts from when the other end got out of reach, which is the latest that the question comes.
+            return match socket.peer {
+                Some((to, _)) if self.is_apart(m, to) => until(after.saturating_add(answers)),
+                Some(_) if self.is_forgotten(socket) => until(after),
+                _ => None,
+            };
+        }
         let (to, _) = socket.peer.filter(|_| !socket.way.is_answered() && !socket.way.reset)?;
         // Who has no room for more answers all the same.
         if self.is_apart(m, to) {
             until(REPEATS)
         } else {
             None
+        }
+    }
+
+    /// The machine of the other end has lost its power since, and knows nothing of the connection. Nobody told this one.
+    fn is_forgotten(&self, socket: &Socket) -> bool {
+        let is_gone = |(to, other): (u32, u32)| !self.machines[to as usize].sockets.sockets.contains_key(&other);
+        !socket.end && !socket.refused && socket.peer.is_some_and(is_gone)
+    }
+
+    /// That machine has just lost its power: who asks whether it is there counts from now.
+    pub(crate) fn is_out_of_reach(&mut self, lost: u32) {
+        for m in (0..self.machines.len() as u32).filter(|m| *m != lost && !self.is_apart(*m, lost)).collect::<Vec<_>>()
+        {
+            let machine = &mut self.machines[m as usize];
+            let now = machine.clocks.read(&machine.counter, Clock::Monotonic);
+            for s in machine.sockets.sockets.values_mut() {
+                if s.peer.is_some_and(|p| p.0 == lost) && s.keeps_alive(machine.system).is_some() {
+                    s.since = now;
+                }
+            }
         }
     }
 
@@ -423,11 +453,26 @@ impl World {
         true
     }
 
+    /// What it does when its patience ends is to ask, and the other machine, which has forgotten it, answers with a reset.
+    pub(crate) fn asks_in_vain(&self, m: u32, s: u32) -> bool {
+        let Some(machine) = self.machines.get(m as usize) else { return false };
+        machine.sockets.sockets.get(&s).is_some_and(|socket| {
+            let is_near = socket.peer.is_some_and(|p| !self.is_apart(m, p.0));
+            is_near && self.is_forgotten(socket) && socket.keeps_alive(machine.system).is_some()
+        })
+    }
+
     pub(crate) fn gives_up(&mut self, m: u32, s: u32) -> bool {
         let Some(d) = self.patience(m, s) else { return false };
-        let machine = &mut self.machines[m as usize];
+        let machine = &self.machines[m as usize];
         if !machine.clocks.reached(&machine.counter, d) {
             return false;
+        }
+        let asks = self.asks_in_vain(m, s);
+        let machine = &mut self.machines[m as usize];
+        if asks {
+            machine.sockets.at(s).refused = true;
+            return true;
         }
         machine.sockets.fail_timeout(s, "ETIMEDOUT");
         machine.notice();

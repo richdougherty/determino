@@ -1719,6 +1719,8 @@ def main(args: list[str]) -> int:
     add_machine_options(p)
     p.add_argument("--option", action="append", default=[], help="JVM option, e.g. --option=-Dname=value")
     p.add_argument("--processors", type=int)
+    p.add_argument("--user", type=int, help="number of the user that programs run as (0 is root)")
+    p.add_argument("--working-directory", metavar="PATH", help="directory that programs start in (/app without it)")
     p.add_argument("--bits", type=int, help="word size in bits (use 32 for a 32-bit processor)")
     p.add_argument("--ipv6", action="store_true", help="enable IPv6 on the emulated machine")
     p.add_argument("--quirk", action="append", default=[], metavar="NAME[:off]",
@@ -1751,7 +1753,8 @@ def main(args: list[str]) -> int:
     print_any_letter()
     quirks = {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}
     if a.serve is not None:
-        given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "bits": a.bits,
+        given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "user": a.user,
+                 "workingDirectory": a.working_directory, "bits": a.bits,
                  "gc": True if a.gc else None, "quirks": quirks, "classPathWithin": a.class_path, "ipv6": a.ipv6 or None,
                  "observe": not a.no_observe}
         launch = dict(mainClass=a.main, classPath=a.files or ".", sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
@@ -1765,7 +1768,7 @@ def main(args: list[str]) -> int:
             world = World()
             a.memory, a.jvm = a.memory or (None if a.world else "plain"), a.jvm or (None if a.world else "hotspot")
             options = {"class_path": a.class_path, "memory": a.memory, "jdk": a.jdk, "options": a.option, "arguments": a.arguments,
-                       "seed": a.seed, "processors": a.processors, "bits": a.bits, "jvm": a.jvm, "ipv6": a.ipv6,
+                       "seed": a.seed, "processors": a.processors, "user": a.user, "working_directory": a.working_directory, "bits": a.bits, "jvm": a.jvm, "ipv6": a.ipv6,
                        "gc": True if a.gc else None, "quirks": quirks}
             usual = {"memory": "plain", "jvm": "hotspot"}
             if a.world:

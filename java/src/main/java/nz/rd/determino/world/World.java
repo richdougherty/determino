@@ -1648,7 +1648,7 @@ public final class World implements AutoCloseable {
         private String only = "";
         /** As text; {@code -}: the world's own. */
         private String policy = "-";
-        private long maxSteps = 100_000_000;
+        private long maxSteps = 1_000_000_000;
         /** In nanoseconds. */
         private long time = Long.MAX_VALUE;
         private boolean usesUpTime;

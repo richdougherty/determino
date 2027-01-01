@@ -30,8 +30,8 @@ from ._machine import Machine
 from ._native_library import JavaException, NativeCall, NativeLibrary
 from ._native_memory import NativeAccessError, NativeBlock, NativeSite
 from ._network import Datagram, Flow, InFlight, NetworkSummary, Sockets, SocketState
-from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, dead_local, frees_memory, instruction, line, method, place, reads_socket, returns, stack_depth, outputs, text,
-                      throws, uses_memory, writes_socket)
+from ._points import (ENDS, Point, allocates_memory, begins, blocks, changes_file, creates, dead_local, frees_memory, instruction, interrupts, line, method, parks, place, reads_socket, returns, stack_depth, starts, outputs, text,
+                      throws, unparks, uses_memory, writes_socket)
 from ._process import Clearable, Process
 from ._profile import Profile, Steps
 from ._dropped import DroppedReplies, DroppedReply, Reply
@@ -190,6 +190,10 @@ __all__ = [
     "address",
     "allocates_memory",
     "begins",
+    "parks",
+    "unparks",
+    "interrupts",
+    "starts",
     "blocks",
     "changes_file",
     "class_name",

@@ -4,8 +4,8 @@ use super::compiled::{Extends, METHOD, RESULT};
 use super::program::Program;
 use super::stubs::{Opens, Stub, INTERFACE, PRIVATE, PROTECTED, PUBLIC, STATIC};
 use super::types;
-use crate::jvm::classfile::{ClassFile, Const};
-use crate::jvm::link::descriptor_of;
+use crate::jvm::classfile::{ClassFile, Const, Member};
+use crate::jvm::link::{descriptor_of, ABSTRACT};
 use crate::jvm::loaders::plain;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -135,6 +135,24 @@ impl Scope {
         Scope { around, this, variables: vec![], parameters, above, names }
     }
 
+    /// The class above the thread's own, if `super` has this method there: one with code, of it or of whatever is above it.
+    pub fn above(&self, program: &Program, method: &str, descriptor: &str) -> Option<String> {
+        let above = plain(&self.around.last()?.file.super_name);
+        let (mut next, mut seen) = (vec![above.clone()], BTreeSet::new());
+        while let Some(name) = next.pop() {
+            let Some(file) = program.file(&name).filter(|_| seen.insert(name.clone())) else { continue };
+            let is =
+                |m: &&Member| m.name == method && m.descriptor == descriptor && m.flags & (PRIVATE | ABSTRACT) == 0;
+            if file.methods.iter().any(|m| is(&m)) {
+                return Some(above);
+            }
+            next.extend(
+                [&file.super_name].into_iter().chain(&file.interfaces).filter(|n| !n.is_empty()).map(|n| plain(n)),
+            );
+        }
+        None
+    }
+
     /// What the source has instead of these classes. `name`: of the outermost, with its package.
     pub fn extends(&self, name: &str) -> Vec<Extends> {
         let mut own = name.to_string();
@@ -242,6 +260,18 @@ impl Scope {
             let implicit = *word == "getClass"
                 && !text[..*at].trim_end().ends_with('.')
                 && text[at + word.len()..].split_whitespace().collect::<String>().starts_with("()");
+            // A method of `super` is found when the expression is compiled. A field is that of the same object as the class above has it.
+            let rest = text[at + word.len()..].trim_start();
+            let is_field = *word == "super"
+                && rest.starts_with('.')
+                && words.get(i + 1).is_some_and(|(n, w)| !text[n + w.len()..].trim_start().starts_with('('));
+            if is_field && !text[..*at].trim_end().ends_with('.') {
+                let above = program.named(&plain(&self.around[innermost].file.super_name));
+                out += &text[done..*at];
+                out += &format!("(({above}) (Object) this)");
+                done = at + word.len();
+                continue;
+            }
             if *word != "this" && !implicit {
                 continue;
             }

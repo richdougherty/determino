@@ -1,3 +1,4 @@
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -49,6 +50,40 @@ public class Updates {
         }
     }
 
+    /** Who gets it stores after its constructor did, whoever that was. */
+    static class Handed {
+        volatile int left;
+
+        Handed() {
+            left = 3;
+        }
+    }
+
+    /** The other thread gets this one while the constructor is still on its way. */
+    static class Early {
+        volatile int left;
+
+        Early() {
+            early = this;
+            isEarly.countDown();
+            awaits(isRead);
+            left = 3;
+        }
+    }
+
+    static void awaits(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static Early early;
+    static final CountDownLatch isEarly = new CountDownLatch(1), isRead = new CountDownLatch(1);
+    static Handed handed;
+    static final CountDownLatch isHanded = new CountDownLatch(1);
+
     static synchronized int getAfterJoin() {
         return afterJoin;
     }
@@ -62,8 +97,19 @@ public class Updates {
         Thread a = new Thread(() -> {
             both();
             setAfterJoin(getAfterJoin() + 1);
+            handed = new Handed();
+            isHanded.countDown();
+            new Early();
         }, "a");
-        Thread b = new Thread(Updates::both, "b");
+        Thread b = new Thread(() -> {
+            both();
+            awaits(isHanded);
+            handed.left--;
+            awaits(isEarly);
+            int was = early.left;
+            isRead.countDown();
+            early.left = was - 1;
+        }, "b");
         a.start();
         b.start();
         a.join();

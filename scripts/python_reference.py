@@ -94,7 +94,7 @@ CLASSES = [
     "Instruction",
     "NativeMemoryError",
 ]
-POINTS = ["begins", "outputs", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "dead_local", "stack_depth", "allocates_memory", "frees_memory", "uses_memory", "blocks", "line", "instruction", "place", "creates", "text"]
+POINTS = ["begins", "parks", "unparks", "interrupts", "starts", "outputs", "method", "returns", "throws", "reads_socket", "writes_socket", "changes_file", "dead_local", "stack_depth", "allocates_memory", "frees_memory", "uses_memory", "blocks", "line", "instruction", "place", "creates", "text"]
 OF_OBJECTS = ["class_name", "address", "fields"]
 
 

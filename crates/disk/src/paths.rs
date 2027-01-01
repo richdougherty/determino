@@ -118,7 +118,7 @@ impl Disk {
     pub fn asked_of(&self, place: &Place) -> Result<Asked, Error> {
         match place {
             Place::Device(_) if self.system.is_windows() => Err("EINVAL"),
-            place => Ok(Asked::Words(self.stat(place))),
+            place => Ok(Asked::About(self.about(place))),
         }
     }
 
@@ -245,7 +245,7 @@ impl Disk {
 
     /// Whether the mode of this directory lets a path go through it.
     pub(super) fn is_way(&self, d: Node) -> bool {
-        self.system.is_windows() || self.nodes[&d].mode & 0o100 > 0
+        self.system.is_windows() || self.lets(d, 1)
     }
 
     pub fn is_link(&self, n: Node) -> bool {

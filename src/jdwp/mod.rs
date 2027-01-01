@@ -392,7 +392,10 @@ impl Debugger {
                     threads.push(t);
                     step = Some((t, size, depth));
                 }
-                11 => this = Some(data.long()?),
+                11 => {
+                    let id = data.long()?;
+                    this = Some(self.made(id)?);
+                }
                 13 => {}
                 _ => return Err(NOT_HERE),
             }

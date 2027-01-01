@@ -32,7 +32,7 @@ pub use open::{Call, Open, Thing};
 pub use process::{Body, Process, Program, Thread};
 
 use crate::disk::system::System;
-use crate::disk::{Disk, Error, Place};
+use crate::disk::{Disk, Error, Owner, Place};
 use crate::guest::calls::SignalAction;
 use crate::guest::scripted::{self, Scripted};
 use crate::guest::{stop, Answer, MonitorActor, Request, Stop};
@@ -162,7 +162,7 @@ impl Machine {
     }
 
     pub fn new(name: &str) -> Machine {
-        Machine {
+        let mut m = Machine {
             name: name.into(),
             system: System::Linux,
             counter: Counter::default(),
@@ -191,7 +191,9 @@ impl Machine {
             goes_through: BTreeSet::new(),
             stored: Vec::new(),
             let_go: Vec::new(),
-        }
+        };
+        m.is_for(Owner::first(m.system));
+        m
     }
 
     /// Before it has a process: which system it has. What there is on its disk stays.
@@ -202,6 +204,7 @@ impl Machine {
         }
         self.sockets.next_port = system.ports().0;
         (self.rules().begins)(self);
+        self.is_for(Owner::first(system));
     }
 
     /// The faults that its system and this release of the JDK have, as [25, 0, 5, 1].
@@ -285,6 +288,40 @@ impl Machine {
     pub fn set_ipv6(&mut self) {
         self.sockets.ipv6 = true;
         self.jvms().for_each(|j| j.ipv6 = true);
+    }
+
+    /// Its processes are of the user with this number. Before the first step.
+    pub fn set_user(&mut self, number: u32) {
+        self.is_for(Owner::numbered(self.system, number));
+    }
+
+    /// From where its programs mean relative paths: an absolute one, whose directory is made for their user if it isn't there.
+    /// Before the first step.
+    pub fn set_working_directory(&mut self, path: &str) -> Result<(), String> {
+        let is_absolute = if self.system.is_windows() { path.get(1..3) == Some(":\\") } else { path.starts_with('/') };
+        if !is_absolute {
+            return Err(format!("the working directory {path} isn't an absolute path"));
+        }
+        let wrong = |e: &str| format!("the working directory {path}: {e}");
+        let here = self.disk.here(path).map_err(wrong)?;
+        if self.disk.find(&here).is_err() {
+            let n = self.disk.folder(&here).map_err(wrong)?;
+            self.disk.set_owner(n, self.disk.user);
+            self.disk.settle();
+        }
+        if matches!(self.disk.find(&here), Ok(crate::disk::Place::Node(n)) if self.disk.directory(n).is_none()) {
+            return Err(wrong("ENOTDIR"));
+        }
+        let told = self.disk.absolute(&here);
+        self.jvms().for_each(|j| j.directory = told.clone());
+        self.processes.iter_mut().for_each(|p| p.directory = told.clone());
+        Ok(())
+    }
+
+    fn is_for(&mut self, user: Owner) {
+        self.disk.is_for(user);
+        let home = self.disk.home();
+        self.jvms().for_each(|j| (j.user, j.home) = (user, home.into()));
     }
 
     /// When the machine's JVMs collect. Before the first step, too.
@@ -428,7 +465,15 @@ impl Machine {
     }
 
     /// The same once, not when the machine is switched on again.
-    pub(crate) fn with_process(&mut self, memory: Memory, program: Program) -> usize {
+    pub(crate) fn with_process(&mut self, memory: Memory, mut program: Program) -> usize {
+        if let Program::Jvm(j) = &mut program {
+            j.user = self.disk.user;
+            j.home = self.disk.home().into();
+        }
+        let directory = match &program {
+            Program::Jvm(j) => j.directory.clone(),
+            _ => "/".into(),
+        };
         let console = self.opened(Machine::console_opened());
         let mut p = Process {
             memory,
@@ -439,7 +484,7 @@ impl Machine {
             delays: BTreeMap::new(),
             ended: None,
             parent: None,
-            directory: "/".into(),
+            directory,
             heeds: BTreeMap::new(),
             output: Vec::new(),
             since: self.clocks.read(&self.counter, Clock::Real),
@@ -807,6 +852,14 @@ impl Machine {
                 }
                 _ => true,
             },
+            // These too; but what waits in a store buffer goes to memory as the other is halted.
+            Request::Look { thread, .. }
+            | Request::ThrowInto { thread, .. }
+            | Request::Suspend { thread, on: true }
+                if *thread != t && !p.memory.has_store_buffers() =>
+            {
+                p.jvm_thread(*thread).is_none() || p.memory.at_rest(*thread)
+            }
             Request::Collect | Request::Room(_) => p.stands_still(),
             Request::NewVersions => p.all_stop(),
             Request::TakeList(at) => p.memory.at(*at, 4) != 0,
@@ -925,6 +978,9 @@ impl Machine {
             return Err(self.processes[p as usize].uses_no_mapping(t, &r));
         }
         self.processes[p as usize].looks_at_native(t, &r)?;
+        if matches!(r, Request::Store { .. } | Request::Swap(_)) && self.processes[p as usize].memory.is_spent() {
+            return Err(Stop("more stores than this memory can keep in order: `x86` and `plain` have no limit".into()));
+        }
         let process = &mut self.processes[p as usize];
         // The thread stays where it is.
         let instruction = if process.memory.sends_barriers() { r.instruction() } else { None };
@@ -1021,7 +1077,7 @@ impl Machine {
                 if process.rules().stops_interrupt {
                     process.is_interrupted_by(t, thread);
                 }
-                process.memory.synchronize_threads(t, thread);
+                process.halts(t, thread);
                 Ok(Answer::Word(1))
             }
             Request::Suspend { thread, on } => {
@@ -1032,14 +1088,16 @@ impl Machine {
                     process.monitors.suspended.remove(&thread);
                 }
                 if changes && thread != t {
-                    process.memory.synchronize_threads(t, thread);
+                    process.halts(t, thread);
                 }
                 Ok(Answer::Done)
             }
-            Request::Look { thread, about } => Ok(Answer::Words(match process.jvm_thread(thread) {
-                Some((j, o)) => o.looked_at(j, about),
-                _ => vec![],
-            })),
+            Request::Look { thread, about } => {
+                let Some((j, o)) = process.jvm_thread(thread) else { return Ok(Answer::Words(vec![])) };
+                let told = o.looked_at(j, about);
+                process.halts(t, thread);
+                Ok(Answer::Words(told))
+            }
             Request::Report(about) => {
                 let told = process.reports(self.clocks.read(&self.counter, Clock::Monotonic), about);
                 for o in (0..process.threads.len() as u32).filter(|o| *o != t && about.stops_all()) {

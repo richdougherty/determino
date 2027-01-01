@@ -117,6 +117,14 @@ impl Process {
         self.memory.settle();
     }
 
+    /// The one has the other stand still for a moment, which does that by an atomic instruction.
+    pub fn halts(&mut self, one: u32, other: u32) {
+        while self.memory.has_store_buffers() && !self.memory.waiting(other).is_empty() {
+            self.drains(other);
+        }
+        self.memory.synchronize_threads(one, other);
+    }
+
     /// The oldest of what waits in the thread's buffer reaches memory: a store, or that it has left a monitor.
     pub fn drains(&mut self, t: u32) {
         if let Some(lock) = self.memory.drain(t) {

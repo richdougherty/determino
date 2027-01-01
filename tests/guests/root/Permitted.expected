@@ -1,0 +1,52 @@
+true
+owner: root
+reads root's: true
+asks: true true false
+asks as a File: true true false
+asks of /: true true true
+opens to append: done
+opens to write with io: done
+makes a file in /: done
+makes it with io: false
+deletes it: true
+makes a directory in /: done
+deletes that: true
+sets the time: done
+sets the mode: done
+sets the time of /tmp: done
+---rwxrwx: true true true
+---rwxrwx reads: text
+---rwxrwx writes: true
+r--------: true true false
+r-------- reads: text
+r-------- writes: true
+-w-------: true true false
+-w------- reads: text
+-w------- writes: true
+--x------: true true true
+--x------ reads: text
+--x------ writes: true
+---------: true true false
+--------- reads: text
+--------- writes: true
+r-x------ lists: true
+r-x------ streams: done
+r-x------ goes through: text
+r-x------ makes: done
+r-x------ deletes: true
+-wx------ lists: true
+-wx------ streams: done
+-wx------ goes through: text
+-wx------ makes: done
+-wx------ deletes: true
+rw------- lists: true
+rw------- streams: done
+rw------- goes through: text
+rw------- makes: done
+rw------- deletes: true
+--------- lists: true
+--------- streams: done
+--------- goes through: text
+--------- makes: done
+--------- deletes: true
+home: true

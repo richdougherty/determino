@@ -86,6 +86,14 @@ class Ends(unittest.TestCase):
         self.assertEqual(w.run(until={other: "Till.pay"}).steps, 0)
         self.assertEqual(w.run(until={other: "Till.pay"}, next_hit=True).reason, "idle")
 
+    def test_a_run_stops_where_a_thread_starts_or_interrupts_another_or_parks(self):
+        w, jvm = world("HandsOver", arguments=["park"])
+        for point in determino.starts("Thread-0"), "interrupts Thread-0":
+            self.assertEqual(w.copy().run_to(point).name, "main")
+        self.assertEqual(w.run(until=determino.unparks("main")).reason, "idle")
+        w, jvm = world("Parks", arguments=["park"])
+        self.assertEqual(w.run_to(determino.parks()).next_step.split()[0], "park")
+
     def test_points_are_given_to_threads_by_name_or_pattern_and_to_those_that_start_later(self):
         # Both threads come to this lock, `left-first` first; neither lives when the run begins.
         both = "CountDownLatch.countDown", "CountDownLatch.await"

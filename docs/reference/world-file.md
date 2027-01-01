@@ -75,7 +75,7 @@ Each machine has these keys. `main` and `class_path` are required, except that a
 | `class_path` | A list of directories and JAR files |
 | `files` | Files on the machine's disk, by their absolute path there: `{"text": "..."}` with the contents, or `{"path": "..."}` with a file to copy |
 | `jdk` | A version such as `"21"`, which `JAVA_HOME` must then have, or `{"path": "/opt/jdk-21"}`. Without it, the JDK of `JAVA_HOME` |
-| `memory`, `jvm`, `name`, `seed`, `stack`, `heap`, `gc`, `disk`, `pace`, `start_time`, `options`, `arguments`, `environment`, `processors`, `bits`, `ipv6`, `quirks` | Same as the parameters of [`world.java`](python.md), with the same defaults |
+| `memory`, `jvm`, `name`, `seed`, `stack`, `heap`, `gc`, `disk`, `pace`, `start_time`, `options`, `arguments`, `environment`, `user`, `working_directory`, `processors`, `bits`, `ipv6`, `quirks` | Same as the parameters of [`world.java`](python.md), with the same defaults |
 
 - Relative paths start at the directory of the file, not at the current directory, so a directory with its world file can be moved.
 - Nothing is ignored. An unknown key, a value of the wrong type, or a path that does not exist is an error that names the key: `unknown key machines[0].enviroment: did you mean environment?`

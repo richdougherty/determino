@@ -1,6 +1,6 @@
 //! The kernel's calls about what isn't a file: see [`crate::net::sockets`].
 
-use crate::disk::{Error, Place};
+use crate::disk::{About, Error, Place};
 use crate::guest::{Answer, Bytes, CreateKind, IoTarget, NetCall, PortCall, Request};
 use crate::memory::Key;
 use crate::net::sockets::{events, options, Address, Kind, Outcome, Sockets, State, Waits};
@@ -140,6 +140,7 @@ impl Machine {
             | Request::Resize { fd, .. }
             | Request::Changed { fd, .. }
             | Request::Mode { fd, .. }
+            | Request::Owner { fd, .. }
             | Request::CopyStreams { fd, .. }
             | Request::Attribute { fd, .. }
             | Request::PathOf { fd }
@@ -453,7 +454,7 @@ impl Machine {
                     Thing::Pipe { .. } => 0o010600,
                     _ => 0o600,
                 };
-                Ok(Ok(Answer::Words(vec![mode, open as i64, 1, 0, 0])))
+                Ok(Ok(Answer::About(About::of(vec![mode, open as i64, 1, 0, 0]))))
             }
             (Request::Net { call: NetCall::Waits(yes), .. }, _) => {
                 let o = self.open.get_mut(&open).expect("the same");

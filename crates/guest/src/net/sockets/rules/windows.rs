@@ -79,8 +79,10 @@ pub(super) const RULES: Rules = Rules {
         there.iter().map(|d| if d.1.is_empty() { EMPTY } else { d.1.len() }).sum::<usize>() < most
     },
 
-    option: |_, option| match option {
+    option: |s, option| match option {
         options::WINDOWS_CLASS => Some(0),
+        options::ASKS_EVERY if s.kind == super::Kind::Stream => Some(1),
+        options::ASKED if s.kind == super::Kind::Stream => Some(10),
         options::SENDS | options::RECEIVES => Some(KEEPS as i32),
         _ => None,
     },

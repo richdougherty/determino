@@ -300,10 +300,8 @@ impl Jvm {
                     let put = self.put(class, "st_ino", "J");
                     let mut code = Code::new(&[Local(1), number, Sys(Sys::Stat { path: false })]);
                     code.or(io, &[]).add(&[Pop(2), SetLocal(2), Local(0), Local(2), Const(0), put]);
-                    if self.is_in_the_real_world() {
-                        let put = self.put(class, "st_dev", "J");
-                        code.add(&[Pop(3), SetLocal(2), Local(0), Local(2), Const(0), put]);
-                    }
+                    let put = self.put(class, "st_dev", "J");
+                    code.add(&[Pop(3), SetLocal(2), Local(0), Local(2), Const(0), put]);
                     code.add(&[Return]).end()
                 }
                 // The same, told in an array: its disk, and its number there.
@@ -313,10 +311,8 @@ impl Jvm {
                     let mut code = Code::new(&[Local(0), number, Sys(Sys::Stat { path: false })]);
                     code.or(io, &[]).add(&[Pop(2), SetLocal(2), Local(1), Const(1), Local(2), Const(0)]);
                     code.add(&[PutElement(Element::Wide)]);
-                    if self.is_in_the_real_world() {
-                        code.add(&[Pop(3), SetLocal(2), Local(1), Const(0), Local(2), Const(0)]);
-                        code.add(&[PutElement(Element::Wide)]);
-                    }
+                    code.add(&[Pop(3), SetLocal(2), Local(1), Const(0), Local(2), Const(0)]);
+                    code.add(&[PutElement(Element::Wide)]);
                     code.add(&[Return]).end()
                 }
                 // To a file, from one, through memory of a size. Simple: nobody can call it off.
@@ -430,7 +426,7 @@ impl Jvm {
                 }
                 ("sun/nio/ch/NativeThread" | "sun/nio/fs/LinuxNativeDispatcher", "init()V") => vec![Return],
                 ("sun/nio/ch/NativeThread", "supportPendingSignals0()Z") => vec![Const(0), ReturnValue],
-                // IOStatus.UNSUPPORTED_CASE: it copies through a buffer then.
+                // Against its own declaration it throws an IOException, without the files' names: so on an ext4 without room.
                 ("sun/nio/fs/LinuxNativeDispatcher", "directCopy0(IIJ)I") => {
                     let throw = self.throw_io(IO_EXCEPTION);
                     copies(throw)
@@ -864,17 +860,19 @@ impl Jvm {
             }
             "getpwuid(I)[B" | "getgrgid(I)[B" => {
                 let bytes = self.bytes_of_text();
-                let of = if method.starts_with("getpw") { "user" } else { "group" };
-                let name = self.here.get(&format!("{of}_name")).cloned().unwrap_or("user".into());
+                let is_group = method.starts_with("getgr");
+                let name = self.name_of_user(is_group);
                 let name = self.refer(Ref::Text(name));
-                let number = self.here.get(&format!("{of}_id")).and_then(|n| n.parse::<u32>().ok());
-                // Simple: with a disk of its own whoever has this process has all files, and in the real world others go by
-                // their numbers.
-                let Some(number) = number.map(|n| n as i32 as i64) else { return Some(vec![name, bytes, ReturnValue]) };
+                // Simple: others than the process's and root go by their numbers.
+                let number = self.own_number(is_group) as i32 as i64;
                 let root = self.refer(Ref::Text("root".into()));
                 code.add(&[Local(0), Const(number), IfTwo(self::If::Ne, label(0)), name, bytes, ReturnValue]).mark(0);
                 code.add(&[Local(0), If(self::If::Ne, label(1)), root, bytes, ReturnValue]).mark(1);
-                code.add(&[Const(0), ReturnValue]).end()
+                // The JDK takes the number for a name then.
+                code.add(&[Const(-crate::disk::system::number_of("ENOENT"))])
+                    .or(throw, &[])
+                    .add(&[Const(0), ReturnValue])
+                    .end()
             }
             "strerror(I)[B" => {
                 let bytes = self.bytes_of_text();
@@ -912,13 +910,11 @@ impl Jvm {
             "unlink0(J)V" => return simple(&[Local(0), Sys(Sys::Remove { directory: false })]),
             "rmdir0(J)V" => return simple(&[Local(0), Sys(Sys::Remove { directory: true })]),
             "mkdir0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::MakeDirectory)]),
-            // Simple: all is of one user and one group, who are both 0, and stays so. -1: not to be changed.
-            "chown0(JII)V" | "lchown0(JII)V" | "fchown0(III)V" => {
-                let first = method.contains('J') as u16 + 1;
-                code.add(&[Local(first), If(self::If::Gt, label(0)), Local(first + 1), If(self::If::Gt, label(0))]);
-                code.add(&[Return]).mark(0).add(&[Const(-crate::disk::system::number_of("EPERM"))]).or(throw, &[]);
-                return Some(code.add(&[Return]).end());
+            "chown0(JII)V" | "lchown0(JII)V" => {
+                let itself = method.starts_with('l');
+                return simple(&[Local(0), Local(2), Local(3), Sys(Sys::Owner { itself })]);
             }
+            "fchown0(III)V" => return simple(&[Local(0), Local(1), Local(2), Sys(Sys::OwnerOf)]),
             "chmod0(JI)V" => return simple(&[Local(0), Local(2), Sys(Sys::Mode)]),
             "fchmod0(II)V" => return simple(&[Local(0), Local(1), Sys(Sys::ModeOf)]),
             // Microseconds; when it was read isn't kept.
@@ -1069,12 +1065,10 @@ impl Jvm {
                 code.push(self.put(ATTRIBUTES, &format!("st_{time}_{part}"), "J"));
             }
         }
-        if self.is_in_the_real_world() {
-            code.extend([Const(0), SetLocalWide(scratch)]);
-            code.extend([Local(object), LocalWide(scratch), self.put(ATTRIBUTES, "st_dev", "J")]);
-            for whose in ["st_uid", "st_gid"] {
-                code.extend([SetLocal(scratch), Local(object), Local(scratch), self.put(ATTRIBUTES, whose, "I")]);
-            }
+        code.extend([Const(0), SetLocalWide(scratch)]);
+        code.extend(wide(self, "st_dev"));
+        for whose in ["st_uid", "st_gid"] {
+            code.extend([SetLocal(scratch), Local(object), Local(scratch), self.put(ATTRIBUTES, whose, "I")]);
         }
         code
     }
@@ -1082,6 +1076,8 @@ impl Jvm {
     /// `FileChannel`'s: the descriptor object, an address, how many, and from where.
     pub(crate) fn channel(&mut self, method: &str) -> Option<Vec<Ins>> {
         let io = self.throw_io(IO_EXCEPTION);
+        // JDK 17 has pipes here too, which may have nothing now.
+        let status = self.outcome(io, false);
         let fd = [&[Local(0)][..], &self.descriptor_number()].concat();
         let mut code = Code::new(&fd);
         Some(match method {
@@ -1099,20 +1095,24 @@ impl Jvm {
                     code.add(&[Local(4)]);
                 }
                 // The end is -1.
-                code.add(&[Sys(Sys::Read { at })]).or(io, &[]).add(&[Dup(1, 0), If(self::If::Ne, label(0)), Local(3)]);
+                code.add(&[Sys(Sys::Read { at })]).add(&[status]).add(&[
+                    Dup(1, 0),
+                    If(self::If::Ne, label(0)),
+                    Local(3),
+                ]);
                 code.add(&[If(self::If::Eq, label(0)), Pop(1), Const(-1)]).mark(0).add(&[ReturnValue]).end()
             }
             "write0(Ljava/io/FileDescriptor;JI)I" => {
-                code.add(&[Const(0), Local(1), Local(3), Sys(Sys::Write { at: false })]).or(io, &[]);
+                code.add(&[Const(0), Local(1), Local(3), Sys(Sys::Write { at: false })]).add(&[status]);
                 code.add(&[ReturnValue]).end()
             }
             // Simple: all at once, as for one buffer.
             "writev0(Ljava/io/FileDescriptor;JI)J" => {
-                code.add(&[Local(1), Local(3), Sys(Sys::WriteParts)]).or(io, &[]).add(&[Const(0), ReturnWide]).end()
+                code.add(&[Local(1), Local(3), Sys(Sys::WriteParts)]).add(&[status]).add(&[Const(0), ReturnWide]).end()
             }
             // Nothing read is the end.
             "readv0(Ljava/io/FileDescriptor;JI)J" => {
-                code.add(&[Local(1), Local(3), Sys(Sys::ReadParts)]).or(io, &[]);
+                code.add(&[Local(1), Local(3), Sys(Sys::ReadParts)]).add(&[status]);
                 code.add(&[Dup(1, 0), If(self::If::Ne, label(0)), Pop(1), Const(-1)]).mark(0);
                 code.add(&[Const(0), ReturnWide]).end()
             }

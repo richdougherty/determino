@@ -50,7 +50,7 @@ class Reports(unittest.TestCase):
     def test_an_output_before_its_file_is_durable_has_both_writes(self):
         early, = self.kinds(ran("SaysSaved", arguments=["unsynced"], disk="ext4"), "unsynced-output")
         self.assertEqual([(a["location"], a.get("object")) for a in early["accesses"]], [("SaysSaved.save:15", None), ("SaysSaved.main:31", "console")])
-        self.assertEqual((early["subject"], early["count"], early["is_jdk"]), ("/orders", 2, False))
+        self.assertEqual((early["subject"], early["count"], early["is_jdk"]), ("/app/orders", 2, False))
 
     def test_a_missed_notification_has_a_wait_that_goes_on(self):
         for settings in ({}, {"arguments": ["direct"]}):

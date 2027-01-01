@@ -799,7 +799,7 @@ impl World {
                         for first in chance.into_iter().filter(|_| !l.is_chance) {
                             races.finds(process, of, at, first, a.clone(), true);
                         }
-                        races.updates.note((of, at), size, l.object, note);
+                        races.updates.note((of, at), size, l.object, note, || process.constructs(t, at));
                     }
                 }
                 if tells && !l.links {
@@ -1158,6 +1158,33 @@ mod tests {
         let word = races.words.get(&((0, 0), 64)).unwrap();
         assert!(matches!(&word.cells, Few::One(Cell { loads: Few::One(_), .. })));
         assert!(size_of::<Word>() <= 72 && super::super::lost_updates::VALUE <= 88);
+    }
+
+    /// A store in an object's constructor comes before all that others do with it, unless one of them had it by then. Who used an
+    /// earlier object at the same address doesn't count.
+    #[test]
+    fn a_store_of_a_constructor_isn_t_one_that_comes_between() {
+        let mut races = Races::default();
+        let access = |races: &mut Races, by: u32, place: u32, stores: bool| {
+            let who = (0, 0, by);
+            let thread = races.number(who);
+            let origin = Origin { who, step: u64::from(place), place: Some((1, place)), thread: 0 };
+            let a = Access { stores, loads: !stores, is_plain: false, ..races.call(origin, thread, None) };
+            races.shared.note(&a)
+        };
+        let stores = |races: &Races| races.updates.stores_of((0, 0), 800, 4);
+        let (made, read, set) =
+            (access(&mut races, 0, 1, true), access(&mut races, 1, 2, false), access(&mut races, 1, 3, true));
+        let at = ((0, 0), 800);
+        races.updates.note(at, 4, 1, made.clone(), || true);
+        races.updates.note(at, 4, 1, read.clone(), || false);
+        races.updates.note(at, 4, 1, set.clone(), || false);
+        assert_eq!(stores(&races), 1);
+        races.updates.note(at, 4, 2, made.clone(), || true);
+        assert_eq!(stores(&races), 0, "another object at the same address");
+        races.updates.note(at, 4, 2, read, || false);
+        races.updates.note(at, 4, 2, made, || true);
+        assert_eq!(stores(&races), 1, "another thread had it by then");
     }
 
     /// What is kept of a value goes with its object, and not with what was at another address.

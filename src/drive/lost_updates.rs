@@ -54,7 +54,8 @@ fn is_before(a: &Access, b: &Access) -> bool {
 }
 
 impl Updates {
-    pub(super) fn note(&mut self, at: At, size: u8, object: i64, a: Note) {
+    /// `constructs`: whether the thread is in the constructor of the object that the value is in.
+    pub(super) fn note(&mut self, at: At, size: u8, object: i64, a: Note, constructs: impl Fn() -> bool) {
         // A value that is neither volatile nor under a lock races, if anything.
         if a.is_plain && a.held.is_empty() || a.initializes.is_some() {
             return;
@@ -79,8 +80,18 @@ impl Updates {
                 }
             }
         }
+        // Others have the object only after that, unless one of them has been there already.
+        let others = value.stores.iter().chain(value.loaded.iter()).any(|o| o.thread != a.thread);
+        if !others && constructs() {
+            return;
+        }
         let place = by(&a);
         value.stores.replace(a, |s| by(s) == place);
+    }
+
+    #[cfg(test)]
+    pub(super) fn stores_of(&self, of: (u32, u32), at: u64, size: u8) -> usize {
+        self.0.get(&((of, at), size)).map_or(0, |v| v.stores.len())
     }
 
     /// Drops the values of objects that are gone, but for those that have an update to tell of.

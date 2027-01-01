@@ -182,6 +182,8 @@ fn settings(of: &JsValue) -> Result<Settings> {
         bits: whole("bits")?.map(|n| n as u32),
         ipv6: truth(of, "ipv6")?.unwrap_or(false),
         processors: whole("processors")?.map(|n| n as u32),
+        user: whole("user")?.map(|n| n as u32),
+        working_directory: text(of, "workingDirectory")?,
         options: texts(of, "options")?,
         arguments: texts(of, "arguments")?,
         environment: environment(of).unwrap_or_default(),
@@ -319,7 +321,7 @@ impl World {
             only: threads(of, "only")?,
             points,
             policy: self.0.chosen_policy(text(of, "policy")?.as_deref()).map_err(|e| JsError::new(&e))?,
-            most: number(of, "maxSteps")?.map_or(100_000_000, |n| n as u64),
+            most: number(of, "maxSteps")?.map_or(1_000_000_000, |n| n as u64),
             time: number(of, "seconds")?.map_or(u64::MAX, |s| (s * 1e9) as u64),
             since: numbers(of, "since")?.into_iter().map(|n| n as u64).collect(),
             drift: numbers(of, "drift")?.into_iter().map(|n| n as i64).collect(),
@@ -640,7 +642,7 @@ impl World {
         let Some(next) = self.0.next_line(t, how.parse().map_err(|e: String| wrong(e))?, without) else {
             return Ok(false);
         };
-        let run = Run { points: vec![(vec![t], next)], only: vec![t], time: 0, most: 100_000_000, ..Run::default() };
+        let run = Run { points: vec![(vec![t], next)], only: vec![t], time: 0, most: 1_000_000_000, ..Run::default() };
         Ok(matches!(self.0.run(&run).map_err(stopped)?.0, Ended::At(..)))
     }
 
@@ -965,8 +967,8 @@ impl World {
 
     /// The history up to now, to be done again in parts, with the races, the stale loads, or the accesses to these places noted.
     pub fn analyze(&mut self, names: Vec<String>, places: Vec<String>) -> Result<Analysis> {
-        let wanted =
-            Wanted::of(&names, places.iter().map(|p| Point::of_place(p)).collect()).map_err(|e| JsError::new(&e))?;
+        let places = places.iter().map(|p| Point::of_place(p)).collect::<std::result::Result<_, String>>();
+        let wanted = places.and_then(|p| Wanted::of(&names, p)).map_err(|e| JsError::new(&e))?;
         self.0.analyze(&wanted).map(Analysis).map_err(stopped)
     }
 
@@ -1045,7 +1047,8 @@ impl World {
     /// loaded, stored, isStale}]`. `loaded` and `stored` are text, or null; a stale load gave another value than the last store's.
     #[wasm_bindgen(js_name = accessLog)]
     pub fn access_log(&mut self, places: Vec<String>) -> Result<JsValue> {
-        let places: Vec<Point> = places.iter().map(|p| Point::of_place(p)).collect();
+        let places = places.iter().map(|p| Point::of_place(p)).collect::<std::result::Result<Vec<_>, String>>();
+        let places = places.map_err(|e| JsError::new(&e))?;
         let text = |t: Option<String>| t.map_or(JsValue::NULL, |t| t.into());
         Ok(list(self.0.access_log(&places).map_err(stopped)?.into_iter().map(|a| {
             object([

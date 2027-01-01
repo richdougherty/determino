@@ -305,6 +305,7 @@ impl Posix for Tape {
         waits_to_lock(file: Number, from: u64, count: u64, shared: bool) -> Number;
         stat(of: FileTarget) -> Result<Stat, Error>;
         set_mode(of: FileTarget, mode: u32) -> Result<(), Error>;
+        set_owner(of: FileTarget, user: Option<u32>, group: Option<u32>) -> Result<(), Error>;
         set_time(of: FileTarget, at: i64) -> Result<(), Error>;
         list(path: &[u8]) -> Result<Vec<String>, Error>;
         does(path: &[u8], what: &DirOp) -> Result<(), Error>;

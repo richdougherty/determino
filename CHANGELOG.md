@@ -1,5 +1,27 @@
 # Changes
 
+## 0.127.0, 1 January 2027
+
+- **Step limit:** `run` and similar calls now stop after 1 billion steps by default (about half a minute), up from 100 million. A JUnit run of three small tests takes 116 million steps.
+- **World files:** Duplicate keys in an object are now an error; previously, the last key won. A machine without a `seed` no longer inherits a `seed` set on another machine in the file.
+- **WebAssembly:** Reading a file at an offset of 4 GB or more now detects end of file; previously, the upper bits of the offset were lost, and writes there modified the wrong location. Files over 1 GiB stop the run with a message.
+- **Keepalive:** `SO_KEEPALIVE` now takes effect. If the peer loses power or becomes unreachable, an idle connection with this option ends with a reset or timeout after the system or socket keepalive intervals (`TCP_KEEPIDLE`, `TCP_KEEPINTERVAL`, `TCP_KEEPCOUNT`). Without `SO_KEEPALIVE`, a reader waits indefinitely.
+- **Pipes on JDK 17:** On a non-blocking `Pipe`, reading when empty or writing when full now returns 0. Closing or interrupting a blocked read now throws the JDK's own exceptions. Previously, both cases threw an `IOException` with the kernel's message.
+- **Compiled code:** On x86, the barrier after a volatile store is no longer removed before a subsequent monitor entry, matching HotSpot 21 and 25, so a plain load between them cannot move before the store. C2 now also treats final fields of records and atomic field updaters as constants when the enclosing object is constant.
+- **Compiled code:** C1 now compiles methods that create capturing lambdas. Creating one counts as a call, matching HotSpot 21 and 25, so C1 reloads fields after it.
+- **Halted threads:** When a thread requests another thread's stack trace, stops it, or suspends it, it now sees all of that thread's earlier stores. Previously, those stores could still sit in a store buffer on x86 or be in flight on ARM and POWER.
+- **Large runs on ARM and POWER:** A run with more stores than the memory model can number now stops with an error that says so.
+- **Points:** Every point now has a text form that parses back to the same point. New forms: `"place Till.balance"` (any step at a field), `"text write fd 4"`, `"machine 1 outputs ready"`, `"source com/acme/Till.java:12"`, and [quoted text](docs/reference/points-and-steps.md) where leading or trailing spaces matter.
+- **Points:** `"parks"`, `"unparks worker"`, `"interrupts worker"`, and `"starts worker"` match before a thread parks, or before it unparks, interrupts, or starts another thread.
+- **Access logs (Java, JavaScript):** An unknown access kind, such as `"stores Till.balance"`, is now an error, matching Python. Previously, it produced an empty log.
+- **Java expressions:** `super.method()` is now supported. `super.field` now reads the superclass's field when a subclass declares a field with the same name; previously, it read the subclass's field.
+- **JDWP:** Requesting a class's `Class` object from a debugger no longer allocates it on the program's heap.
+- **Users:** Programs now run as an unprivileged user (UID 1000, or 501 on macOS) instead of a privileged user. File permissions apply to owner, group, and others, as on a real system. Use the `user` setting to choose another UID (`user=0` is root).
+- **Creating files in `/`:** Because `/` belongs to root, creating a file or directory there (for example, `Files.createDirectory(Path.of("/data"))`) now fails with "Permission denied" (`EACCES`, or `AccessDeniedException` in Java). Use a relative path, create the directory from the script before the program starts, set `working_directory`, or run as root with `user=0`.
+- **File owners:** Every file now stores an owner and a group alongside its permissions. `Files.setOwner` and the `posix` and `unix` attributes update them where the kernel allows; previously, every change failed.
+- **Files:** Programs now start in `/app` (`C:\app` on Windows), where the program's files live, instead of `/`. Relative paths such as `data/log` now resolve to `/app/data/log`. Use `working_directory` to select another starting directory. The home directory is `/home/user`.
+- **Lost updates:** A constructor store is no longer reported as coming between another thread's load and store unless that thread already had the object.
+
 ## 0.126.0, 1 January 2027
 
 - **Java expressions** in watches, breakpoint conditions, and scripts are now [compiled by a real Java compiler](docs/guides/debugger.md#evaluate-a-java-expression) and run as bytecode. All Java expression forms work, including lambdas, generic methods, arrays, `switch`, and anonymous classes. Names, overloads, and conversions resolve as they do in the program, and expressions can access private members of other classes.

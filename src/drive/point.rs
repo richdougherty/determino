@@ -39,6 +39,8 @@ pub enum Point {
     New(String),
     /// Before the very first step of a thread with this name; or of any thread, if it is empty.
     Begins(String),
+    /// Before a step of a thread that is about a thread: one with this name, or any, if it is empty.
+    Thread(ThreadStep, String),
     /// The thread is gone, on this run if the point isn't for certain threads.
     Ends,
     /// A thread has just written to its machine's console, and in what that says since the run began is this text. Of the machine
@@ -83,6 +85,32 @@ pub enum Point {
     AnyLine(Vec<String>),
     /// Wherever it stands.
     Any,
+}
+
+/// What a [`Point::Thread`] is before.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ThreadStep {
+    Parks,
+    Unparks,
+    Interrupts,
+    Starts,
+}
+
+impl ThreadStep {
+    const ALL: [(&str, ThreadStep); 4] = [
+        ("parks", ThreadStep::Parks),
+        ("unparks", ThreadStep::Unparks),
+        ("interrupts", ThreadStep::Interrupts),
+        ("starts", ThreadStep::Starts),
+    ];
+
+    fn of(word: &str) -> Option<ThreadStep> {
+        ThreadStep::ALL.iter().find(|(w, _)| *w == word).map(|(_, step)| *step)
+    }
+
+    fn word(self) -> &'static str {
+        ThreadStep::ALL.iter().find(|(_, step)| *step == self).expect("all are there").0
+    }
 }
 
 /// How far a [`Point::Next`] goes.
@@ -234,10 +262,137 @@ fn starts_a_word(rest: &str) -> bool {
 const KINDS: [&str; 12] =
     ["try again", "try lock", "changes", "unlock", "notify", "again", "store", "woken", "load", "lock", "swap", "wait"];
 
+/// Words as they are, or in quotes where the text around them would take something from them.
+fn quoted(words: &str) -> String {
+    let is_plain =
+        words == words.trim() && !words.is_empty() && !words.starts_with('"') && !words.contains(char::is_control);
+    if is_plain {
+        return words.into();
+    }
+    let mut all = String::from('"');
+    for c in words.chars() {
+        match c {
+            '"' | '\\' => all.extend(['\\', c]),
+            '\n' => all.push_str("\\n"),
+            '\r' => all.push_str("\\r"),
+            '\t' => all.push_str("\\t"),
+            c => all.push(c),
+        }
+    }
+    all + "\""
+}
+
+/// The other way round. Words that only begin with a quote are as they are.
+fn unquoted(words: &str) -> Result<String, String> {
+    let Some(within) = words.strip_prefix('"').and_then(|w| w.strip_suffix('"')) else { return Ok(words.into()) };
+    let (mut all, mut rest) = (String::new(), within.chars());
+    while let Some(c) = rest.next() {
+        all.push(match c {
+            '\\' => match rest.next() {
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some(c @ ('"' | '\\')) => c,
+                _ => return Err(format!("{words}: expected \\n, \\r, \\t, \\\" or \\\\ after a backslash")),
+            },
+            '"' => return Err(format!("{words}: a quote within quotes is written \\\"")),
+            c => c,
+        });
+    }
+    Ok(all)
+}
+
+/// `over from line 12 at depth 3, not in java.*`, what comes after `step`, in the words that [`Point::parse`] takes.
+fn step_words(text: &str) -> Option<Vec<String>> {
+    let (text, without) = text.split_once(", not in ").unwrap_or((text, ""));
+    let (goes, rest) = text.split_once(' ')?;
+    let goes = match goes {
+        "over" => "next",
+        "into" | "out" => goes,
+        _ => return None,
+    };
+    let (line, deep) = rest.strip_prefix("from line ").map_or(Some(("", rest)), |r| r.split_once(' '))?;
+    let all = [goes, deep.strip_prefix("at depth ")?, line];
+    let without = without.split(',').map(str::trim).filter(|w| !w.is_empty());
+    Some(all.into_iter().chain(without).map(String::from).collect())
+}
+
+impl std::fmt::Display for StepScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            StepScope::Into => "into",
+            StepScope::Over => "over",
+            StepScope::Out => "out",
+        })
+    }
+}
+
+/// As [`Point::read`] takes it.
+impl std::fmt::Display for Point {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let with = |f: &mut std::fmt::Formatter, word: &str, more: &str| match more {
+            "" => write!(f, "{word}"),
+            _ => write!(f, "{word} {more}"),
+        };
+        let number = |n: &Option<u64>| n.map(|n| n.to_string()).unwrap_or_default();
+        match self {
+            Point::Method(m) => write!(f, "{m}"),
+            Point::Line(m, n) => write!(f, "{m}:{n}"),
+            Point::Source(file, n) => write!(f, "source {file}:{n}"),
+            Point::Instruction(m, at) => write!(f, "{m}@{at}"),
+            Point::Place(name, kind) if kind.is_empty() => write!(f, "place {name}"),
+            Point::Place(name, kind) => write!(f, "{kind} {name}"),
+            Point::Text(t) => write!(f, "text {}", quoted(t)),
+            Point::New(class) => write!(f, "new {class}"),
+            Point::Begins(name) if name.is_empty() => write!(f, "begins"),
+            Point::Begins(name) => write!(f, "begins {}", quoted(name)),
+            Point::Thread(step, name) if name.is_empty() => write!(f, "{}", step.word()),
+            Point::Thread(step, name) => write!(f, "{} {}", step.word(), quoted(name)),
+            Point::Ends => write!(f, "ends"),
+            Point::Says(None, t) => write!(f, "outputs {}", quoted(t)),
+            Point::Says(Some(m), t) => write!(f, "machine {m} outputs {}", quoted(t)),
+            Point::Next { deep, line, goes, without } => {
+                write!(f, "step {goes} ")?;
+                if let Some(line) = line {
+                    write!(f, "from line {line} ")?;
+                }
+                write!(f, "at depth {deep}")?;
+                if without.is_empty() {
+                    return Ok(());
+                }
+                write!(f, ", not in {}", without.join(", "))
+            }
+            Point::Code((m, p), method, at) => write!(f, "process {m}/{p} method {method}@{at}"),
+            Point::Defines(classes) => with(f, "defines", &classes.join(", ")),
+            Point::Throws => write!(f, "throws"),
+            Point::Returns(m) => write!(f, "returns {m}"),
+            Point::CalledFrom(m, caller) => write!(f, "{m} from {caller}"),
+            Point::ThrowsOf(class) => write!(f, "throws {class}"),
+            Point::Socket { writes, port } => {
+                let port = port.map(|p| p.to_string()).unwrap_or_default();
+                with(f, if *writes { "writes socket" } else { "reads socket" }, &port)
+            }
+            Point::ChangesFile(path) if path.is_empty() => write!(f, "changes file"),
+            Point::ChangesFile(path) => write!(f, "changes file {}", quoted(path)),
+            Point::Blocks(class) if class.is_empty() => write!(f, "blocked"),
+            Point::Blocks(class) => write!(f, "blocked on {class}"),
+            Point::Allocates(n) => with(f, "allocates memory", &number(n)),
+            Point::Frees(n) => with(f, "frees memory", &number(n)),
+            Point::UsesMemory(n) => with(f, "uses memory", &number(n)),
+            Point::DeadLocal(class) => with(f, "dead local", class),
+            Point::Depth(n) => write!(f, "stack depth {n}"),
+            Point::AnyLine(without) if without.is_empty() => write!(f, "any line"),
+            Point::AnyLine(without) => write!(f, "any line not in {}", without.join(", ")),
+            Point::Any => write!(f, "anywhere"),
+        }
+    }
+}
+
 impl Point {
     /// What it is, then its words: `["line", "Main.run", "12"]`, `["place", "Main.x", "store"]`.
     pub fn parse(words: &[&str]) -> Result<Point, String> {
         let number = |n: &str| n.parse::<u16>().map_err(|_| format!("number out of range: {n}"));
+        let strings = |all: &[&str]| all.iter().map(|w| w.to_string()).collect();
         Ok(match *words {
             ["method", m] => Point::Method(m.into()),
             ["line", m, n] => Point::Line(m.into(), number(n)?),
@@ -274,29 +429,49 @@ impl Point {
             ["new", class] => Point::New(class.into()),
             ["text", t] => Point::Text(t.into()),
             ["begins", name] => Point::Begins(name.into()),
+            [word, name] if ThreadStep::of(word).is_some() => {
+                Point::Thread(ThreadStep::of(word).expect("just looked at"), name.into())
+            }
             ["ends"] => Point::Ends,
             ["says", "", t] => Point::Says(None, t.into()),
-            ["says", m, t] => Point::Says(Some(number(m)? as u32), t.into()),
-            ["next" | "into", deep, line] => {
-                let goes = if words[0] == "into" { StepScope::Into } else { StepScope::Over };
-                Point::Next { deep: number(deep)? as usize, line: Some(number(line)?), goes, without: vec![] }
+            ["says", m, t] => Point::Says(Some(m.parse().map_err(|_| format!("number out of range: {m}"))?), t.into()),
+            ["next" | "into" | "out", deep, line, ref without @ ..] => {
+                let goes = match words[0] {
+                    "next" => StepScope::Over,
+                    "into" => StepScope::Into,
+                    _ => StepScope::Out,
+                };
+                let line = if line.is_empty() { None } else { Some(number(line)?) };
+                Point::Next { deep: number(deep)? as usize, line, goes, without: strings(without) }
             }
+            ["code", process, method, at] => {
+                let (m, p) =
+                    process.split_once('/').ok_or_else(|| format!("{process}: expected a process, such as 0/1"))?;
+                let index = |n: &str| n.parse::<u32>().map_err(|_| format!("number out of range: {n}"));
+                Point::Code((index(m)?, index(p)?), index(method)?, number(at)?)
+            }
+            ["defines", ref classes @ ..] => Point::Defines(strings(classes)),
+            ["any", "line", ref without @ ..] => Point::AnyLine(strings(without)),
+            ["anywhere"] => Point::Any,
             _ => return Err(format!("invalid point syntax: {words:?}")),
         })
     }
 
     /// As a person writes it: `Till.pay`, `Till.pay(I)V`, `Till.pay:12` or `Till:12`, `Till.pay@16`, `Pool.close from Till.pay`,
-    /// `returns Till.pay`, `throws` or `throws IllegalStateException`, `new Node`, `begins NAME`, `ends`, `says WORDS`,
-    /// `reads socket 7000`, `writes socket`, `changes file /data/`, `blocked`, `blocked on Queue`, or a kind of step and its place: `store Till.balance`, `try lock Till`.
+    /// `returns Till.pay`, `throws` or `throws IllegalStateException`, `new Node`, `begins NAME`, `ends`, `parks`, `unparks NAME`,
+    /// `interrupts NAME`, `starts NAME`, `outputs WORDS`, `machine 1 outputs WORDS`, `text WORDS`,
+    /// `reads socket 7000`, `writes socket`, `changes file /data/`, `blocked`, `blocked on Queue`, or a kind of step and its place:
+    /// `store Till.balance`, `try lock Till`, and `place Till.balance` for any kind. Words that begin or end with a space are in quotes,
+    /// as in a Java string: `outputs "  ready"`. What [`Point`]'s `Display` writes is read as the same point.
     pub fn read(text: &str) -> Result<Point, String> {
         let words = Point::words_of(text)?;
         Point::parse(&words.iter().map(String::as_str).collect::<Vec<_>>())
     }
 
     /// An access to a field or an element: `Till.balance`, or only those of a kind: `store Till.balance`.
-    pub fn of_place(text: &str) -> Point {
+    pub fn of_place(text: &str) -> Result<Point, String> {
         let (kind, name) = text.trim().rsplit_once(' ').unwrap_or(("", text.trim()));
-        Point::Place(name.into(), kind.trim().into())
+        Point::parse(&["place", name, kind.trim()])
     }
 
     /// The same, in the words that [`Point::parse`] takes.
@@ -305,11 +480,17 @@ impl Point {
         let text = text.trim();
         let after = |word: &str| text.strip_prefix(word)?.strip_prefix(' ').map(str::trim);
         let is_number = |n: &&str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
-        if matches!(text, "ends" | "throws" | "blocks") {
+        let list = |t: &str| t.split(',').map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+        if matches!(text, "ends" | "throws" | "blocks" | "anywhere") {
             return words(&[text]);
         }
-        if text == "begins" {
-            return words(&["begins", ""]);
+        for word in std::iter::once("begins").chain(ThreadStep::ALL.iter().map(|(word, _)| *word)) {
+            if text == word {
+                return words(&[word, ""]);
+            }
+            if let Some(name) = after(word) {
+                return words(&[word, &unquoted(name)?]);
+            }
         }
         if text == "blocked" {
             return words(&["blocks"]);
@@ -317,16 +498,49 @@ impl Point {
         if let Some(class) = after("blocked").and_then(|t| t.strip_prefix("on")).filter(|p| starts_a_word(p)) {
             return words(&["blocks", class.trim()]);
         }
-        for kind in ["begins", "new", "returns", "throws", "blocks"] {
+        for kind in ["new", "returns", "throws", "blocks"] {
             if let Some(name) = after(kind) {
                 return words(&[kind, name]);
             }
         }
         if let Some(said) = after("outputs").or_else(|| after("says")) {
-            return words(&["says", "", said]);
+            return words(&["says", "", &unquoted(said)?]);
+        }
+        if let Some((machine, said)) = after("machine").and_then(|t| t.split_once(" outputs ")) {
+            return words(&["says", machine.trim(), &unquoted(said.trim())?]);
+        }
+        if let Some(part) = after("text") {
+            return words(&["text", &unquoted(part)?]);
+        }
+        if let Some((file, n)) = after("source").and_then(|t| t.rsplit_once(':')).filter(|(_, n)| is_number(n)) {
+            return words(&["source", file, n]);
+        }
+        if let Some(place) = after("place") {
+            return words(&["place", place, ""]);
+        }
+        if text == "defines" || after("defines").is_some() {
+            return Ok([vec!["defines".to_string()], list(&text["defines".len()..])].concat());
+        }
+        if let Some(rest) = after("any").and_then(|t| t.strip_prefix("line")).filter(|p| starts_a_word(p)) {
+            let without = match rest.trim() {
+                "" => vec![],
+                rest => list(
+                    rest.strip_prefix("not in ")
+                        .ok_or_else(|| format!("{text:?}: expected `any line not in` and classes"))?,
+                ),
+            };
+            return Ok([vec!["any".to_string(), "line".to_string()], without].concat());
+        }
+        if let Some(all) = after("step").and_then(step_words) {
+            return Ok(all);
+        }
+        if let Some((process, (method, at))) =
+            after("process").and_then(|t| t.split_once(" method ")).and_then(|(p, t)| Some((p, t.split_once('@')?)))
+        {
+            return words(&["code", process.trim(), method.trim(), at]);
         }
         if let Some(path) = after("changes").and_then(|t| t.strip_prefix("file")).filter(|p| starts_a_word(p)) {
-            return words(&["file", path.trim()]);
+            return words(&["file", &unquoted(path.trim())?]);
         }
         if let Some(class) = after("dead").and_then(|t| t.strip_prefix("local")).filter(|p| starts_a_word(p)) {
             return words(&["dead", "local", class.trim()]);
@@ -623,6 +837,18 @@ impl Point {
         Ok(match self {
             Point::Place(..) => Touch::of(process, who.2, &r).is_some_and(|touch| self.is_touched(process, &touch)),
             Point::Text(text) => world.describe(Step::Thread(who.0, who.1, who.2)).contains(text),
+            Point::Thread(step, name) => {
+                let other = |t: u32| world.thread_name((who.0, who.1, t));
+                let of = match (step, &r) {
+                    (ThreadStep::Parks, Request::Park(_)) => world.thread_name(who),
+                    (ThreadStep::Unparks, Request::Unpark(t)) | (ThreadStep::Interrupts, Request::Interrupt(t)) => {
+                        other(*t)
+                    }
+                    (ThreadStep::Starts, Request::Spawn(object)) => process.thread_object_name(*object),
+                    _ => return Ok(false),
+                };
+                name.is_empty() || of.as_ref() == Some(name)
+            }
             Point::Socket { writes, port } => {
                 let fd = match (&r, writes) {
                     (Request::Read { fd, .. } | Request::Scatter { fd, .. }, false) => *fd,
@@ -819,8 +1045,113 @@ pub(super) fn implements(jvm: &Jvm, m: &Method, wanted: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// Every kind has its number here, so that a new one doesn't get by.
+    fn kind(point: &Point) -> usize {
+        match point {
+            Point::Method(_) => 0,
+            Point::Line(..) => 1,
+            Point::Source(..) => 2,
+            Point::Instruction(..) => 3,
+            Point::Place(..) => 4,
+            Point::Text(_) => 5,
+            Point::New(_) => 6,
+            Point::Begins(_) => 7,
+            Point::Ends => 8,
+            Point::Says(..) => 9,
+            Point::Next { .. } => 10,
+            Point::Code(..) => 11,
+            Point::Defines(_) => 12,
+            Point::Throws => 13,
+            Point::Returns(_) => 14,
+            Point::CalledFrom(..) => 15,
+            Point::ThrowsOf(_) => 16,
+            Point::Socket { .. } => 17,
+            Point::ChangesFile(_) => 18,
+            Point::Blocks(_) => 19,
+            Point::Allocates(_) => 20,
+            Point::Frees(_) => 21,
+            Point::DeadLocal(_) => 22,
+            Point::Depth(_) => 23,
+            Point::UsesMemory(_) => 24,
+            Point::AnyLine(_) => 25,
+            Point::Any => 26,
+            Point::Thread(..) => 27,
+        }
+    }
+
+    #[test]
+    fn what_a_point_writes_is_read_as_the_same_point() {
+        let s = |t: &str| t.to_string();
+        let mut all = vec![
+            Point::Method(s("com.acme.Till.pay(I[Ljava/lang/String;)V")),
+            Point::Method(s("Node.<init>")),
+            Point::Line(s("Till.pay"), 65535),
+            Point::Source(s("com/acme/Till.java"), 12),
+            Point::Instruction(s("Till.pay"), 0),
+            Point::New(s("Node[]")),
+            Point::Ends,
+            Point::Code((1, 2), 70_000, 16),
+            Point::Throws,
+            Point::Returns(s("Till.pay")),
+            Point::CalledFrom(s("Pool.close"), s("Till.pay")),
+            Point::ThrowsOf(s("IllegalStateException")),
+            Point::Depth(500),
+            Point::Any,
+        ];
+        all.extend(KINDS.into_iter().chain([""]).map(|k| Point::Place(s("Till.balance"), s(k))));
+        let words = [
+            "ready",
+            "outputs from a b",
+            " two  words ",
+            "\"quoted\"",
+            "\"",
+            "a\nb\\n\t\"",
+            "4",
+            "on x",
+            "",
+            "any line",
+        ];
+        for t in words.map(s) {
+            all.extend(ThreadStep::ALL.map(|(_, step)| Point::Thread(step, t.clone())));
+            let more = [Point::Text(t.clone()), Point::Begins(t.clone()), Point::ChangesFile(t.clone())];
+            all.extend(more.into_iter().chain([Point::Says(None, t.clone()), Point::Says(Some(70_000), t)]));
+        }
+        for class in ["", "Till"].map(s) {
+            all.extend([Point::Blocks(class.clone()), Point::DeadLocal(class)]);
+        }
+        for n in [None, Some(0), Some(u64::MAX)] {
+            all.extend([Point::Allocates(n), Point::Frees(n), Point::UsesMemory(n)]);
+        }
+        for port in [None, Some(7000)] {
+            all.extend([true, false].map(|writes| Point::Socket { writes, port }));
+        }
+        for classes in [vec![], vec![s("java.*")], vec![s("java.*"), s("*.Main")]] {
+            all.extend([Point::Defines(classes.clone()), Point::AnyLine(classes.clone())]);
+            for goes in [StepScope::Into, StepScope::Over, StepScope::Out] {
+                let next = |line| Point::Next { deep: 3, line, goes, without: classes.clone() };
+                all.extend([next(None), next(Some(12))]);
+            }
+        }
+        for point in &all {
+            assert_eq!(Point::read(&point.to_string()).as_ref(), Ok(point), "{point}");
+        }
+        let kinds: std::collections::BTreeSet<usize> = all.iter().map(kind).collect();
+        assert!(kinds.into_iter().eq(0..28));
+        assert_eq!(Point::Says(Some(1), s(" a")).to_string(), "machine 1 outputs \" a\"");
+        let next =
+            Point::Next { deep: 3, line: Some(12), goes: StepScope::Over, without: vec![s("java.*"), s("sun.*")] };
+        assert_eq!(next.to_string(), "step over from line 12 at depth 3, not in java.*, sun.*");
+        for wrong in ["outputs \"a\" b\"", "text \"\\x\"", "any line in Till", "process 0 method 1@2", "step over at 3"]
+        {
+            assert!(Point::read(wrong).is_err(), "{wrong}");
+        }
+    }
+
     #[test]
     fn a_point_is_read_as_a_person_writes_it() {
+        assert_eq!(Point::of_place("store Till.balance"), Point::read("store Till.balance"));
+        assert_eq!(Point::of_place("Till.balance"), Point::read("place Till.balance"));
+        assert!(Point::of_place("stores Till.balance").is_err_and(|e| e.contains("unknown kind of step: \"stores\"")));
         let place = |p: &str, kind: &str| Point::Place(p.into(), kind.into());
         for (text, point) in [
             ("Till.pay", Point::Method("Till.pay".into())),
@@ -836,6 +1167,9 @@ mod tests {
             ("begins", Point::Begins("".into())),
             ("begins pool-1 worker", Point::Begins("pool-1 worker".into())),
             ("ends", Point::Ends),
+            ("parks", Point::Thread(ThreadStep::Parks, "".into())),
+            ("unparks pool-1 worker", Point::Thread(ThreadStep::Unparks, "pool-1 worker".into())),
+            ("starts \" x\"", Point::Thread(ThreadStep::Starts, " x".into())),
             ("says all paid", Point::Says(None, "all paid".into())),
             ("reads socket", Point::Socket { writes: false, port: None }),
             ("writes socket 7000", Point::Socket { writes: true, port: Some(7000) }),

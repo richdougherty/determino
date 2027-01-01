@@ -162,6 +162,7 @@ fn can_fail(r: &Request) -> bool {
         | Request::Write { .. }
         | Request::Seek { .. }
         | Request::Mode { .. }
+        | Request::Owner { .. }
         | Request::Changed { .. }
         | Request::Resize { .. }
         | Request::Sync { .. }

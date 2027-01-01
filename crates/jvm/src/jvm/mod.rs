@@ -47,6 +47,7 @@ pub mod verify;
 pub mod version;
 
 use crate::disk::system::System;
+use crate::disk::Owner;
 use crate::guest::Stop;
 use crate::jvm::choices::Choices;
 use crate::jvm::classfile::ClassFile;
@@ -163,6 +164,11 @@ pub struct Jvm {
     pub here: BTreeMap<String, String>,
     /// How many processors `Runtime` tells of. It is only what it says: whoever drives decides how many threads go on.
     pub processors: u32,
+    /// Where that one is at home.
+    pub home: String,
+    /// Whose its process is.
+    #[serde(default, skip_serializing_if = "Owner::is_root")]
+    pub user: Owner,
     /// The bytes of all objects but those that the last look for room found nobody can reach.
     pub used: u64,
     /// The most that it was, since the program last asked to begin anew.
@@ -585,6 +591,8 @@ impl Jvm {
             directory: "/".into(),
             here: BTreeMap::new(),
             processors: 4,
+            user: Owner::ROOT,
+            home: "/".into(),
             used: 0,
             most_used: 0,
             chosen_collector: None,
@@ -683,6 +691,8 @@ impl Jvm {
         self.native.checks = other.native.checks;
         self.ways = other.ways.clone();
         self.system = other.system;
+        self.directory = other.directory.clone();
+        (self.user, self.home) = (other.user, other.home.clone());
         (self.collects, self.processors) = (other.collects, other.processors);
         if other.width == Width::Bits32 {
             self.has_32_bits();

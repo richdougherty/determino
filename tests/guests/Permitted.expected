@@ -1,0 +1,52 @@
+false
+owner: root
+reads root's: true
+asks: true false false
+asks as a File: true false false
+asks of /: true false true
+opens to append: java.nio.file.AccessDeniedException: /etc/resolv.conf
+opens to write with io: java.io.FileNotFoundException: /etc/resolv.conf (Permission denied)
+makes a file in /: java.nio.file.AccessDeniedException: /permitted
+makes it with io: java.io.IOException: Permission denied
+deletes it: false
+makes a directory in /: java.nio.file.AccessDeniedException: /permitted
+deletes that: false
+sets the time: java.nio.file.FileSystemException: /etc/resolv.conf: Operation not permitted
+sets the mode: java.nio.file.FileSystemException: /etc/resolv.conf: Operation not permitted
+sets the time of /tmp: java.nio.file.FileSystemException: /tmp: Operation not permitted
+---rwxrwx: false false false
+---rwxrwx reads: java.nio.file.AccessDeniedException: /tmp/permitted/f
+---rwxrwx writes: java.nio.file.AccessDeniedException: /tmp/permitted/f
+r--------: true false false
+r-------- reads: text
+r-------- writes: java.nio.file.AccessDeniedException: /tmp/permitted/f
+-w-------: false true false
+-w------- reads: java.nio.file.AccessDeniedException: /tmp/permitted/f
+-w------- writes: true
+--x------: false false true
+--x------ reads: java.nio.file.AccessDeniedException: /tmp/permitted/f
+--x------ writes: java.nio.file.AccessDeniedException: /tmp/permitted/f
+---------: false false false
+--------- reads: java.nio.file.AccessDeniedException: /tmp/permitted/f
+--------- writes: java.nio.file.AccessDeniedException: /tmp/permitted/f
+r-x------ lists: true
+r-x------ streams: done
+r-x------ goes through: text
+r-x------ makes: java.nio.file.AccessDeniedException: /tmp/permitted/new
+r-x------ deletes: false
+-wx------ lists: false
+-wx------ streams: java.nio.file.AccessDeniedException: /tmp/permitted
+-wx------ goes through: text
+-wx------ makes: done
+-wx------ deletes: true
+rw------- lists: true
+rw------- streams: done
+rw------- goes through: java.nio.file.AccessDeniedException: /tmp/permitted/f
+rw------- makes: java.nio.file.AccessDeniedException: /tmp/permitted/new
+rw------- deletes: java.nio.file.AccessDeniedException: /tmp/permitted/new
+--------- lists: false
+--------- streams: java.nio.file.AccessDeniedException: /tmp/permitted
+--------- goes through: java.nio.file.AccessDeniedException: /tmp/permitted/f
+--------- makes: java.nio.file.AccessDeniedException: /tmp/permitted/new
+--------- deletes: java.nio.file.AccessDeniedException: /tmp/permitted/new
+home: true

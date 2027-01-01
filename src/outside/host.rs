@@ -14,9 +14,9 @@ use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, PipeWriter, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::{self, ffi::OsStrExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -543,6 +543,14 @@ impl Posix for Here {
             FileTarget::Path(p) => fs::set_permissions(path(p), mode),
             FileTarget::Itself(_) => return Err("EOPNOTSUPP"),
             FileTarget::Open(n) => self.file(n)?.set_permissions(mode),
+        })
+    }
+
+    fn set_owner(&mut self, of: FileTarget, user: Option<u32>, group: Option<u32>) -> Result<(), Error> {
+        told(match of {
+            FileTarget::Path(p) => unix::fs::chown(path(p), user, group),
+            FileTarget::Itself(p) => unix::fs::lchown(path(p), user, group),
+            FileTarget::Open(n) => unix::fs::fchown(self.file(n)?, user, group),
         })
     }
 

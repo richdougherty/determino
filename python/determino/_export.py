@@ -496,9 +496,9 @@ def java_setting(name: str, value: Any) -> str:
         return "".join(f".quirk({quoted(k)}, {java_value(v)})" for k, v in value.items())
     if name == "environment":
         return "".join(f".environment({quoted(k)}, {quoted(v)})" for k, v in value.items())
-    names = {"class_path": "classPath", "gc": "autoCollect"}
+    names = {"class_path": "classPath", "gc": "autoCollect", "working_directory": "workingDirectory"}
     # These take an int.
-    said = str(value) if name in ("bits", "processors", "stack") else java_value(value)
+    said = str(value) if name in ("bits", "processors", "stack", "user") else java_value(value)
     return f".{names.get(name, name)}({said})"
 
 

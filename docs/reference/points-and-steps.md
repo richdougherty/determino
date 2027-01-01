@@ -27,7 +27,7 @@ A **point** is a place where a thread stops before doing what is there. A **step
 | `"reads socket"`, `"writes socket 7000"` | before a thread reads from a TCP connection or writes to one: any connection, or one that has this port at either end. In Python also `reads_socket(7000)` and `writes_socket()` |
 | `"throws"`, `"throws IllegalStateException"` | a `throw` of any exception, or of one of that class or of a subclass. The exception is the last of `thread.calls[0].operands` |
 
-Other kinds of step at a place: `swap` (compare-and-set and other atomic updates), `try lock` (the first attempt to enter a monitor, without a second stop if the thread then has to wait), `woken`, `again`, `try again`. `determino.place("Till.balance")` without a kind matches any of them.
+Other step kinds at a place are `swap` (compare-and-set and other atomic updates), `try lock` (the first attempt to enter a monitor, with no second stop if the thread must then wait), `woken`, `again`, and `try again`. Both `"place Till.balance"` and `determino.place("Till.balance")` (without a kind) match any of them.
 
 And for a run of all:
 
@@ -35,9 +35,13 @@ And for a run of all:
 |---|---|
 | `"blocked"`, `"blocked on Till"` | a thread blocks and cannot continue on its own: it waits for a lock, a notification, another thread, a system call, or a time. With a class, only a wait for a monitor or a lock of that class, such as `ReentrantLock` |
 | `"begins worker"`, `"begins"` | the very beginning of a thread with that name, or of any thread |
+| `"parks"`, `"unparks worker"` | before `LockSupport.park`, or before `LockSupport.unpark` of the named thread (or any thread). Includes parks and unparks from `java.util.concurrent` |
+| `"starts worker"`, `"interrupts worker"` | before `Thread.start` or `Thread.interrupt` of the named thread (or any thread) |
 | `"ends"` | a thread has ended |
-| `"outputs ready"` | a machine has just written these words to its console; for one machine: `machine.outputs("ready")` |
-| `determino.text("write fd 4")` | a step whose description, `thread.next_step`, contains these words |
+| `"outputs ready"`, `"machine 1 outputs ready"` | after any machine, or the numbered machine, writes the given text to its console. Also `machine.outputs("ready")` |
+| `"text write fd 4"` | a step whose description (`thread.next_step`) contains the given text |
+
+Quote text using Java string escapes if it starts or ends with a space or contains a line break, for example `"outputs \"total:\\n\""`.
 
 Name classes with or without their package, and nested classes as `Outer$Inner`. Use a dictionary to give threads their own points: `world.run(until={ann: "Till.pay:6", bob: "ends"})`.
 

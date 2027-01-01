@@ -7,7 +7,7 @@ import java.util.Arrays;
 
 /** A page that is written over in place, with a count at its beginning and the same at its end. */
 public class Header {
-    static final Path FILE = Path.of("/header");
+    static final Path FILE = Path.of("header");
 
     static void write(FileChannel file, int count) throws Exception {
         byte[] page = new byte[4096];

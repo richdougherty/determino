@@ -58,6 +58,7 @@ fn begins(machine: &mut Machine) {
     machine.counter = Counter { cycles: 24_000_000, hertz: 24_000_000, ..machine.counter };
     machine.clocks.real_grain = 1_000;
     machine.disk.links_to_private();
-    machine.disk.folder(MAC_TEMPORARY).expect("nothing is there yet");
+    let temporary = machine.disk.folder(MAC_TEMPORARY).expect("nothing is there yet");
+    machine.disk.set_owner(temporary, machine.disk.user);
     machine.disk.settle();
 }

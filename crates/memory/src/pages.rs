@@ -140,10 +140,17 @@ impl Serialize for Pages {
     }
 }
 
+/// More than any process here has.
+const MOST_WRITTEN: u64 = 1 << 38;
+
 impl<'d> Deserialize<'d> for Pages {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Pages, D::Error> {
         let all = Written::<Vec<u8>>::deserialize(d)?;
-        let count = usize::try_from(all.bytes.div_ceil(SIZE as u64)).map_err(D::Error::custom)?;
+        // What a damaged file says isn't worth running out of memory for.
+        if all.bytes > MOST_WRITTEN {
+            return Err(D::Error::custom(format!("memory of {} bytes", all.bytes)));
+        }
+        let count = all.bytes.div_ceil(SIZE as u64) as usize;
         let mut pages = Pages { pages: vec![nought().clone(); count], len: all.bytes };
         for (n, bytes) in all.pages {
             let page = bytes.try_into().map(Arc::new).ok().filter(|_| n < count);
@@ -227,7 +234,7 @@ mod tests {
         let written = serde_json::to_string(&pages).unwrap();
         assert!(written.len() < 5 * 3 * SIZE, "pages of noughts are written: {} bytes", written.len());
         assert_eq!(serde_json::from_str::<Pages>(&written).unwrap(), pages);
-        for wrong in ["[1,2,3]", "[5000,[[2,[1]]]]", "[5000,[[0,[1]]]]"] {
+        for wrong in ["[1,2,3]", "[5000,[[2,[1]]]]", "[5000,[[0,[1]]]]", "[1152921504606846976,[]]"] {
             assert!(serde_json::from_str::<Pages>(wrong).is_err(), "{wrong}");
         }
     }

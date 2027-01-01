@@ -191,8 +191,13 @@ fn put(out: &mut Vec<u8>, attributes: &[(u16, Vec<u8>)]) {
 }
 
 /// The classes for the program's JVM, of those that the compiler made. `chain`: from the outermost. `name`: what the class with
-/// the method is to be called.
-pub(super) fn of(files: BTreeMap<String, Vec<u8>>, chain: &[Extends], name: &str) -> Read<Compiled> {
+/// the method is to be called. `above`: the class above the thread's own, if that has or inherits a method with this name and descriptor.
+pub(super) fn of(
+    files: BTreeMap<String, Vec<u8>>,
+    chain: &[Extends],
+    name: &str,
+    above: &dyn Fn(&str, &str) -> Option<String>,
+) -> Read<Compiled> {
     let innermost = chain.last().expect("there is the thread's own class");
     let (mut classes, mut gives) = (vec![], None);
     for (file, bytes) in &files {
@@ -206,6 +211,9 @@ pub(super) fn of(files: BTreeMap<String, Vec<u8>>, chain: &[Extends], name: &str
             becomes_static(&mut c, innermost, name)?;
         }
         names_the_real(&mut c, chain)?;
+        if is_last {
+            calls_the_one_above(&mut c, &innermost.real, above)?;
+        }
         c.keeps_only("BootstrapMethods");
         match is_last {
             true => classes.push(c.bytes()),
@@ -238,7 +246,6 @@ fn becomes_static(c: &mut Parts, innermost: &Extends, name: &str) -> Read<()> {
     let methods = std::mem::take(&mut c.methods);
     c.methods = methods.into_iter().filter(|m| c.text(m.name) != "<init>").collect();
     c.fields.retain(|f| f.flags & STATIC != 0);
-    refuses_super(c, &innermost.real)?;
     let named = |m: &Member| (c.text(m.name), c.text(m.descriptor));
     let fields: BTreeSet<_> = c.fields.iter().map(named).collect();
     let on_objects: BTreeMap<_, _> = c.methods.iter().map(|m| (named(m), m.flags & STATIC == 0)).collect();
@@ -298,14 +305,28 @@ fn named_by(c: &Parts, m: &Member, instruction: u8) -> Read<Vec<u16>> {
     Ok(all)
 }
 
-/// `super.close()` would be the thread's class's own method, and not that of the class above it.
-fn refuses_super(c: &Parts, real: &str) -> Read<()> {
-    for m in &c.methods {
-        for n in named_by(c, m, 0xb7)? {
-            let (class, name, _) = c.named(n);
-            if class == real && name != "<init>" {
-                return Err(format!("super.{name}() is not supported in an expression"));
+/// For the compiler `super.close()` is the method of the thread's class, as that is above the one of the source. It is to be the one
+/// above that.
+fn calls_the_one_above(c: &mut Parts, real: &str, above: &dyn Fn(&str, &str) -> Option<String>) -> Read<()> {
+    for i in 0..c.methods.len() {
+        let Some((place, size)) = code_of(c, &c.methods[i]) else { continue };
+        let mut at = 0;
+        while at < size {
+            let code = &c.methods[i].attributes[place].1[8..8 + size];
+            let next = at + length(code, at).ok_or("an instruction of the compiler's that isn't known")?;
+            if code[at] == 0xb7 {
+                let (class, name, descriptor) = c.named(two(code, at + 1));
+                if class == real && name != "<init>" {
+                    let of = above(&name, &descriptor);
+                    let of = of.ok_or_else(|| format!("super.{name}(): the class above has no such method"))?;
+                    // The same constant can be that of a call without `super`.
+                    let (of, method) = (c.adds_class(&of), c.adds_name(&name, &descriptor));
+                    let method = c.adds_pair(10, of, method);
+                    let code = &mut c.methods[i].attributes[place].1[8 + at..];
+                    code[1..3].copy_from_slice(&method.to_be_bytes());
+                }
             }
+            at = next;
         }
     }
     Ok(())

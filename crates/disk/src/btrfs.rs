@@ -16,7 +16,7 @@
 //! room, and the log is never given up for reasons of its own; a commit may come before an `fsync` anyway.
 
 use crate::attributes::Attributes;
-use crate::{File, FileKind, Node};
+use crate::{File, FileKind, Node, Owner};
 use determino_base::shared::Shared;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,6 +35,8 @@ struct Stored {
     names: Option<BTreeMap<String, Node>>,
     contents: Contents,
     mode: u32,
+    #[serde(default, skip_serializing_if = "Owner::is_root")]
+    owner: Owner,
     changed: i64,
     attributes: Attributes,
 }
@@ -255,6 +257,7 @@ impl Btrfs {
             names: names(nodes, n).cloned(),
             contents,
             mode: f.mode,
+            owner: f.owner,
             changed: f.changed,
             attributes: f.attributes.clone(),
         })
@@ -438,6 +441,7 @@ impl Btrfs {
                     what,
                     names: 1,
                     mode: s.mode,
+                    owner: s.owner,
                     changed: s.changed,
                     attributes: s.attributes.clone(),
                     streams: BTreeMap::new(),
