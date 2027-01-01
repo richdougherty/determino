@@ -68,7 +68,7 @@ shelf = ["# Software that runs", "", written.format("software.toml"), "",
          "A small program tells you little about a library as a whole, and no library's own test suite has been run in full yet. "
          "See [What works, and what is still to do](features.md) for the rest.", "",
          "The programs are in [tests/libraries](../tests/libraries/libraries.txt). `scripts/library_programs.py NAME` downloads what one of them needs, "
-         "runs it on a real JVM and in determino, and compares the output. The nightly workflow runs all of them on JDK 21 and 25 and on Semeru 21, "
+         "runs it on a real JVM and in determino, and compares the output. The nightly workflow runs all of them on JDK 21 and 25 and on Semeru 21 and 25, "
          "whose JVM is OpenJ9. On JDK 21 each program also runs twice in determino, which must print the same after the same number of steps.", "", "| | |", "|---|---|"]
 for title, items in libraries.items():
     names = [(f"**{name}**" if status == "steered" else name) + (f" {note}" if note else "") for name, status, note in items if status != "todo"]

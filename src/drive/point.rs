@@ -543,6 +543,13 @@ impl Point {
             let places = known.entry((who.0, who.1, method)).or_insert_with(|| self.within(jvm, method));
             let is_there = places.as_ref().is_some_and(|p| p.get(at as usize) == Some(&true));
             let Body::Jvm(thread) = &process.threads[who.2 as usize].body else { return Ok(false) };
+            // A debugger's: a synchronized method begins once it has its monitor.
+            let is_debuggers =
+                || matches!(self, Point::Code(..)) || matches!(self, Point::Method(m) if m.ends_with(".*"));
+            let has_begun = |f: &crate::jvm::thread::Frame| f.at != 0 || f.is_at_its_beginning();
+            if is_there && is_debuggers() && !thread.frames.last().is_some_and(has_begun) {
+                return Ok(false);
+            }
             return Ok(is_there && self.is_meant(jvm, thread));
         }
         if let Point::Begins(name) = self {
@@ -725,7 +732,12 @@ pub(super) fn is_method(method: &str, wanted: &str) -> bool {
     let class = told(class);
     let (c, n, d) = parted(wanted);
     let class = class.split(" of loader ").next().unwrap_or(&class);
-    is_class(class, &c.replace('/', ".")) && n == name && (d.is_empty() || d == descriptor)
+    let wanted = c.replace('/', ".");
+    // A debugger's: every method of the classes with such names.
+    if n == "*" {
+        return is_like(class, &wanted);
+    }
+    is_class(class, &wanted) && n == name && (d.is_empty() || d == descriptor)
 }
 
 impl Process {

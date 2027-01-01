@@ -21,6 +21,9 @@ pub(crate) struct Choices {
     pub(crate) contended_in_programs: bool,
     /// An object's class stands in the word that its monitor is in, and so its header has 8 bytes. HotSpot's.
     pub(crate) compact_headers: bool,
+    /// `-XX:+UseBiasedLocking` and `-XX:+UseHeavyMonitors`, of HotSpot up to 17.
+    pub(crate) biases_monitors: bool,
+    pub(crate) has_heavy_monitors: bool,
 }
 
 impl Choices {
@@ -33,6 +36,8 @@ impl Choices {
             verifies: true,
             contended_in_programs: false,
             compact_headers: flavour == Flavour::HotSpot && version.compact_headers == Some(true),
+            biases_monitors: false,
+            has_heavy_monitors: false,
         }
     }
 }

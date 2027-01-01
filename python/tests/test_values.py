@@ -35,6 +35,21 @@ class Values(unittest.TestCase):
         main.until("OneName.main")
         self.assertEqual((main.calls[0].class_name, main.calls[0].loader is None), ("OneName", False))
 
+    def test_of_an_array_only_what_is_asked_for_is_read(self):
+        w = determino.World()
+        jvm = w.java(CLASSES, "Vast", options=["-Xmx31g"])
+        w.run()
+        numbers, objects = jvm.static_field("Vast.numbers"), jvm.static_field("Vast.objects")
+        self.assertEqual((determino.class_name(numbers), len(numbers), len(objects)), ("long[]", 2_000_000_000, 2_000_000_000))
+        self.assertEqual((numbers[0], numbers[-1], numbers[-2:], numbers[:-3:-1]), (0, 42, [0, 42], [42, 0]))
+        self.assertEqual(next(iter(numbers)), 0)
+        for i in (2_000_000_000, -2_000_000_001):
+            with self.assertRaises(IndexError):
+                numbers[i]
+        last = jvm.static_field("Vast.LAST")
+        self.assertEqual(objects[-1], last)
+        self.assertEqual(jvm.references_to(last), ["Vast.LAST", f"java.lang.Object[]@{determino.address(objects)}[1999999999]"])
+
     def test_an_expression_is_evaluated_and_the_world_stays_as_it_is(self):
         w, jvm = world("Evaluates")
         w.run(until="Evaluates.here")

@@ -16,7 +16,7 @@ import time
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 from . import _state
-from ._pages import ELSEWHERE, LOOKS, MARKED
+from ._pages import ELSEWHERE, LOOKS, MARKED, REPORTS
 from .client import Client, Refusal
 
 if TYPE_CHECKING:
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 #: The pages in their order. The first ten have the keys 1 to 9 and 0.
 PAGES = ("SOURCE", "THREADS", "STEPS", "MEMORY", "HEAP", "COMPILER", "OS", "DISK", "NETWORK", "STATE", "CLASSES", "CLOCK",
-         "CONSOLE")
+         "CONSOLE", *REPORTS)
 #: What MEMORY shows besides, when the JDK's own is asked for.
 ALL_MEMORY = ("ALL VALUES IN MEMORY", "memory")
 #: A line of the heap's list of classes: objects, bytes and the class.
@@ -270,6 +270,9 @@ class Screen:
             return self.tree_rows()
         if self.page == "HEAP" and self.heap_of:
             return self.objects_rows()
+        if self.page in REPORTS:
+            found = self.client.request("worldPage", page=self.page, machine=self.machine)["sections"]
+            return [row for s in found for row in ((s["title"], "head"), *((f"  {line['text']}", "") for line in s["lines"]))]
         parts = LOOKS[self.page] + ((ALL_MEMORY,) if self.page == "MEMORY" and self.shows_jdk else ())
         asked = {"machine": self.machine, "components": [c for _, c in parts]}
         texts = self.client.request("worldLook", **asked)["texts"]

@@ -38,7 +38,9 @@ pub(crate) mod privileges;
 pub(crate) mod resolve;
 pub mod safepoints;
 pub(crate) mod slots;
+pub mod stops;
 pub mod thread;
+pub mod turned;
 pub mod vectors;
 pub(crate) mod verify;
 pub mod version;
@@ -173,6 +175,9 @@ pub struct Jvm {
     pub(crate) last_errors: BTreeMap<String, i64>,
     /// The JDK's threads that look after cleared references have begun, or are about to.
     pub(crate) collector_begun: bool,
+    /// The FileDescriptors that the JDK would have closed when nobody can come to them any more, and that aren't known to
+    /// its cleaner yet. See `Jvm::registers_files`.
+    pub(crate) unregistered_files: VecDeque<i64>,
     /// The number of the socket that `sun.nio.ch` puts in the place of one that is being closed.
     pub(crate) dead: u32,
     pub classes: Shared<Vec<Class>>,
@@ -572,6 +577,7 @@ impl Jvm {
             errors: crate::jvm::limits::ERRORS,
             last_errors: BTreeMap::new(),
             collector_begun: false,
+            unregistered_files: VecDeque::new(),
             dead: u32::MAX,
             classes: Shared::default(),
             class_names: Shared::default(),

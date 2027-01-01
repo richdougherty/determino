@@ -152,7 +152,7 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
 
 /// What can be said of a machine before its first step, beside its files and its main class. The command and both libraries
 /// give it so. Whatever isn't said stays as the machine was made.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Settings {
     /// `hotspot` or `openj9`.
     pub jvm: Option<String>,

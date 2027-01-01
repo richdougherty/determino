@@ -2,7 +2,7 @@
   "name": "determino",
   "displayName": "determino",
   "description": "Deterministic Java debugger: step backwards in time, and control threads, memory, disk, and network",
-  "version": "0.119.0",
+  "version": "0.120.0",
   "publisher": "determino",
   "license": "Apache-2.0",
   "repository": "https://github.com/richdougherty/determino",
@@ -133,6 +133,10 @@
                 "type": "boolean",
                 "default": false,
                 "description": "Keep the session open when the program ends, to step back from there"
+              },
+              "worldFile": {
+                "type": "string",
+                "description": "World file, such as world.json, with the main class, the class path and the machine's settings; attributes given here override it"
               },
               "session": {
                 "type": "string",

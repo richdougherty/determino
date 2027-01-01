@@ -925,6 +925,26 @@ impl Jvm {
         all.map(|(c, _)| c).filter(|c| !self.unloaded.contains(c)).collect()
     }
 
+    /// A debugger has other code for a class: it is the case once this thread says so. None: such a class never changes. Or why
+    /// not, if something else than code is another; or the class of what a JVM throws for such bytes.
+    pub fn takes_new_code(
+        &mut self,
+        t: u32,
+        class: u32,
+        bytes: Vec<u8>,
+    ) -> Option<Result<Option<&'static str>, &'static str>> {
+        self.can_change(class).then(|| match self.reads(t, class, 0, bytes, false) {
+            Ok(why) => Ok(why.map(|why| why.0)),
+            Err(Trouble::Throw(what, _)) => Err(what),
+            Err(_) => Err("java/lang/ClassFormatError"),
+        })
+    }
+
+    /// The method by which a thread says so. It stays at its second instruction.
+    pub fn begins_new_code(&mut self) -> u32 {
+        self.made_unnamed(crate::jvm::turned::DEBUGGERS_RETURN, 0, 0, vec![Agents(About::Changes), Goto(1)])
+    }
+
     /// Parses a class's new version, and looks whether it can take the old one's place. If not, it says why, and how
     /// often OpenJ9 writes its warning.
     fn reads(

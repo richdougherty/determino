@@ -56,12 +56,29 @@ public final class EmulatedObject {
         return (EmulatedObject) get(field);
     }
 
-    /** The elements of an array. */
-    public List<Object> elements() {
+    /** The number of elements of an array. */
+    public int length() {
         HeapEntry entry = process.heapEntry(address);
         if (entry.kind() != HeapEntry.Kind.ARRAY) {
             throw new IllegalArgumentException(this + " is not an array");
         }
+        return entry.length();
+    }
+
+    /** The elements of an array. */
+    public List<Object> elements() {
+        return elements(0, length());
+    }
+
+    /**
+     * The elements of an array from {@code start} up to {@code end}. An array can have more of them than there is room for
+     * here, if the program stored to few.
+     */
+    public List<Object> elements(int start, int end) {
+        if (start < 0 || end < start || end > length()) {
+            throw new IndexOutOfBoundsException("elements " + start + " to " + end + " of " + length());
+        }
+        HeapEntry entry = process.heapEntry(address, start, end);
         List<Object> all = new ArrayList<>();
         List<String> values = entry.values();
         for (int i = 0; i < values.size(); i += 2) {

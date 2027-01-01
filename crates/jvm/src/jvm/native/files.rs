@@ -283,6 +283,10 @@ impl Jvm {
                 self.stream(class, method)
             }
             "java/io/FileDescriptor" => self.descriptor(method),
+            "java/io/FileCleanable" if method == "cleanupClose0(IJ)V" => {
+                let io = self.throw_io(IO_EXCEPTION);
+                Some(Code::new(&[Local(0), Sys(Sys::Close)]).or(io, &[]).add(&[Return]).end())
+            }
             "java/io/UnixFileSystem" => self.file_system(method),
             "sun/nio/fs/UnixNativeDispatcher" => self.dispatcher(method),
             "sun/nio/fs/LinuxWatchService" => self.watch_service(method),

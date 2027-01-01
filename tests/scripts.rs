@@ -132,7 +132,9 @@ fn a_run_stops_at_a_line_and_shows_the_calls_there() {
     assert_eq!(ended, Ended::At(MAIN, 0));
     let calls = w.calls(MAIN);
     assert_eq!((&*calls[0].class, &*calls[0].method, calls[0].line), ("Buffers", "main", Some(16)));
-    let Some(HeapObject::Array(class, given)) = w.heap_object((0, 0), calls[0].locals[0]) else { panic!("{calls:?}") };
+    let Some(HeapObject::Array(class, _, given)) = w.heap_object((0, 0), calls[0].locals[0], 0..usize::MAX) else {
+        panic!("{calls:?}")
+    };
     assert_eq!((&*class, given.len()), ("java.lang.String[]", 0));
     assert_eq!(w.thread_name(MAIN).as_deref(), Some("main"));
     // The first thread that begins after that stands at its very beginning.

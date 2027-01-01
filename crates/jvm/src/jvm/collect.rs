@@ -15,7 +15,7 @@
 //! one's method, has the loader, and that has all its classes and what is in their static fields (`Homes`).
 
 use crate::jvm::heap::word_of;
-use crate::jvm::link::{call, STATICALLY, VIRTUAL};
+use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::safepoints::Safepoint;
@@ -585,6 +585,7 @@ impl Jvm {
         self.threads.retain(|at, _| is_there(at));
         self.kept_bytes.retain(|at, _| is_there(at));
         self.hidden_tops.retain(is_there);
+        self.unregistered_files.retain(is_there);
         // The first page has words of the JVM's own.
         let pages: Vec<(usize, usize)> = self.owners.pieces_of(0).filter(|(_, to)| *to > PIECE).collect();
         let pages = pages.into_iter().map(|(from, to)| (from.max(PIECE), to));
@@ -671,6 +672,29 @@ impl Jvm {
         Call(self.made(name, 0, 1, code.end()))
     }
 
+    /// Has the JDK's cleaner close the files that are open now, each once nobody can come to it: `FileCleanable.register` for
+    /// those that it was left out for.
+    fn registers_files(&mut self) -> Ins {
+        let name = "the registration of files with the JDK's cleaner";
+        if let Some(m) = self.method_names.get(name) {
+            return Call(*m);
+        }
+        const FILE: &str = "java/io/FileDescriptor";
+        const CLEANABLE: &str = "java/io/FileCleanable";
+        let [fd, handle] = [self.get(FILE, "fd", "I"), self.get(FILE, "handle", "J")];
+        let cleaner = call(STATICALLY, "jdk/internal/ref/CleanerFactory", "cleaner()Ljava/lang/ref/Cleaner;");
+        let init = call(SPECIAL, CLEANABLE, "<init>(Ljava/io/FileDescriptor;Ljava/lang/ref/Cleaner;IJ)V");
+        let register = call(VIRTUAL, FILE, "registerCleanup(Ljdk/internal/ref/PhantomCleanable;)V");
+        let [cleaner, init, register] = [cleaner, init, register].map(|m| self.refer(m));
+        let make = self.refer(Ref::New(CLEANABLE.into()));
+        let mut code = Code::new(&[]);
+        code.mark(0).add(&[NotedFile, SetLocal(0), Local(0), If(self::If::Ne, label(1)), Return]);
+        code.mark(1).add(&[Local(0), fd, Const(-1), IfTwo(self::If::Eq, label(0))]);
+        code.add(&[Local(0), make, Dup(1, 0), Local(0), cleaner, Local(0), fd, Local(0), handle, init, register]);
+        code.add(&[Goto(label(0))]);
+        Call(self.made(name, 0, 1, code.end()))
+    }
+
     pub(crate) fn collector_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         let list = |store: bool| {
             if store {
@@ -687,17 +711,22 @@ impl Jvm {
                 Collects::Always if self.is_semeru => vec![Collect, self.runs_finalizers(), Return],
                 Collects::Always => vec![Collect, Return],
                 Collects::Asked if self.is_semeru => {
-                    vec![self.collectors_threads(), Collect, self.runs_finalizers(), Return]
+                    vec![self.collectors_threads(), self.registers_files(), Collect, self.runs_finalizers(), Return]
                 }
-                Collects::Asked => vec![self.collectors_threads(), Collect, Return],
+                Collects::Asked => vec![self.collectors_threads(), self.registers_files(), Collect, Return],
             },
             // The first phase of the start would start those threads.
             ("java/lang/ref/Reference$1", "startThreads()V") if when != Collects::Always => vec![Return],
-            // Simple: a file that is let go of without being closed stays open.
-            (
-                "java/io/FileCleanable",
-                "register(Ljava/io/FileDescriptor;)V" | "unregister(Ljava/io/FileDescriptor;)V",
-            ) if when != Collects::Always => vec![Return],
+            // With the first one the JDK starts its cleaner's thread. Here it comes to know of them before a collection.
+            ("java/io/FileCleanable", "register(Ljava/io/FileDescriptor;)V") if when != Collects::Always => {
+                match when {
+                    Collects::Never => vec![Return],
+                    _ => Code::new(&[Local(0), If(self::If::Eq, label(0)), Local(0), NoteFile])
+                        .mark(0)
+                        .add(&[Return])
+                        .end(),
+                }
+            }
             ("java/lang/ref/Finalizer", "isFinalizationEnabled()Z") => {
                 vec![Const((when != Collects::Never && self.choices.finalization) as i64), ReturnValue]
             }
@@ -831,7 +860,7 @@ impl Thread {
             Some(First::Vector(v)) => v.then.map_or(0, |t| t.0),
             _ => 0,
         };
-        let own = [self.object, self.current, self.scoped, first, second];
+        let own = [self.object, self.current, self.scoped, self.stops, first, second];
         let entries = self.entries.iter().flat_map(|e| [e.continuation, e.scope]);
         let monitors = self.frames.iter().map(|f| f.monitor);
         own.into_iter().chain(entries).chain(monitors)

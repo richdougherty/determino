@@ -190,6 +190,10 @@ const RESTRICTS: [&str; 2] = ["-XX:-RestrictContended", "-XX:+RestrictContended"
 
 const COMPACT: [&str; 2] = ["-XX:-UseCompactObjectHeaders", "-XX:+UseCompactObjectHeaders"];
 
+/// Whether a monitor can be kept for the thread that takes it. And whether the interpreter asks the JVM for every monitor.
+const BIASES: [&str; 2] = ["-XX:-UseBiasedLocking", "-XX:+UseBiasedLocking"];
+const HEAVY: [&str; 2] = ["-XX:-UseHeavyMonitors", "-XX:+UseHeavyMonitors"];
+
 /// Is it one of them, one of assertions, one that says whether classes are verified or an intrinsic is on, or a system property, `-Dname=value`?
 pub fn is_option(text: &str) -> bool {
     text.starts_with("-D")
@@ -200,6 +204,8 @@ pub fn is_option(text: &str) -> bool {
         || text == PREVIEW
         || PLAIN.contains(&text)
         || COMPACT.contains(&text)
+        || BIASES.contains(&text)
+        || HEAVY.contains(&text)
         || RESTRICTS.contains(&text)
         || STRINGS.contains(&text)
         || FINALIZATION.contains(&text)
@@ -268,6 +274,9 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
+        if BIASES.contains(&text) || HEAVY.contains(&text) {
+            return self.option_of_monitors(text);
+        }
         if let Some(agent) = text.strip_prefix("-javaagent:") {
             self.has_agent(agent);
             self.given.push(text.into());
@@ -323,6 +332,29 @@ impl Jvm {
         self.options.push((format!("{property}.{n}"), text[begins.len()..].into()));
         self.given.push(text.into());
         Ok(())
+    }
+
+    /// On x86 the JVM takes a monitor by the same instruction as its interpreter does, so that one of the two changes nothing
+    /// but that no monitor is kept for a thread.
+    fn option_of_monitors(&mut self, text: &str) -> Result<(), String> {
+        if self.flavour != Flavour::HotSpot || !self.version.can_bias_monitors {
+            return Err(format!("not an option that this JVM has: {text}"));
+        }
+        let is_on = text == BIASES[1] || text == HEAVY[1];
+        if is_on && !matches!(self.architecture.as_str(), "amd64" | "i386") {
+            return Err(format!("not modelled but for x86: {text}"));
+        }
+        match BIASES.contains(&text) {
+            true => self.choices.biases_monitors = is_on,
+            false => self.choices.has_heavy_monitors = is_on,
+        }
+        self.given.push(text.into());
+        Ok(())
+    }
+
+    /// HotSpot's biased locking is on.
+    pub fn biases_monitors(&self) -> bool {
+        self.choices.biases_monitors && !self.choices.has_heavy_monitors
     }
 
     /// Its main class is one of a module, which is found on the class path that it had if no module path was said.

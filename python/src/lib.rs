@@ -9,6 +9,7 @@ use determino::drive::change::Given;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
+use determino::drive::world_file::WorldFile;
 use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
@@ -32,7 +33,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use pyo3::IntoPyObjectExt;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 // It has two base classes, which only one written in Python can have.
@@ -248,6 +249,28 @@ impl PyWorld {
             }
         })?;
         Ok(self.0.add(made))
+    }
+
+    /// Adds the machines of a file, and takes its policy. `over` is JSON, an object: settings that go before the file's. Answers the names
+    /// of those that did, the files that it read, and of the first machine the main class and the class path.
+    #[allow(clippy::type_complexity)]
+    fn add_from_file(
+        &mut self,
+        py: Python,
+        path: PathBuf,
+        over: &str,
+    ) -> PyResult<(Vec<String>, Vec<PathBuf>, String, Vec<PathBuf>)> {
+        let mut file = py.detach(|| WorldFile::read(&path, over)).map_err(wrong)?;
+        let (policy, overridden) = (std::mem::take(&mut file.policy), std::mem::take(&mut file.overridden));
+        let (inputs, main) = (std::mem::take(&mut file.inputs), std::mem::take(&mut file.main));
+        let class_path = std::mem::take(&mut file.class_path);
+        let jdks = |home: Option<&Path>| jdk(home.map(Path::to_path_buf)).map_err(|e| e.to_string());
+        let machines = py.detach(|| file.build(jdks)).map_err(|e| wrong(format!("{}: {e}", path.display())))?;
+        for m in machines {
+            self.0.add(m);
+        }
+        self.0.set_policy(policy);
+        Ok((overridden, inputs, main, class_path))
     }
 
     /// A machine with a JVM that has this computer's files, network, clock and terminal. Answers its number.
@@ -483,6 +506,12 @@ impl PyWorld {
             _ => h.step_back(who),
         })
         .map_err(stopped)
+    }
+
+    /// What a debugger shows of the whole history, as JSON: [`determino::drive::reports`].
+    fn report(&mut self, py: Python<'_>, name: &str, options: &str) -> PyResult<String> {
+        let h = &mut self.0;
+        py.detach(|| h.report(name, options)).map_err(stopped)
     }
 
     /// What was done since the history began, a line for each.
@@ -1078,20 +1107,30 @@ impl PyWorld {
         self.0.is_in(who, method)
     }
 
-    /// Text, array, object or class, its class, and what is in it. None: there is nothing at this reference.
-    fn thing(&self, py: Python, of: (u32, u32), reference: i64) -> PyResult<Option<(&'static str, String, Py<PyAny>)>> {
-        Ok(match self.0.heap_object(of, reference) {
+    /// Text, array, object or class, its class, and what is in it: of an array, the elements from one up to another. Then an
+    /// array's length. None: there is nothing at this reference.
+    #[pyo3(signature = (of, reference, start=0, end=0))]
+    #[allow(clippy::type_complexity)]
+    fn thing(
+        &self,
+        py: Python,
+        of: (u32, u32),
+        reference: i64,
+        start: usize,
+        end: usize,
+    ) -> PyResult<Option<(&'static str, String, Py<PyAny>, usize)>> {
+        Ok(match self.0.heap_object(of, reference, start..end) {
             None => None,
-            Some(HeapObject::Text(t)) => Some(("text", "java.lang.String".into(), t.into_py_any(py)?)),
-            Some(HeapObject::Class(name)) => Some(("class", "java.lang.Class".into(), name.into_py_any(py)?)),
-            Some(HeapObject::Array(class, all)) => {
+            Some(HeapObject::Text(t)) => Some(("text", "java.lang.String".into(), t.into_py_any(py)?, 0)),
+            Some(HeapObject::Class(name)) => Some(("class", "java.lang.Class".into(), name.into_py_any(py)?, 0)),
+            Some(HeapObject::Array(class, length, all)) => {
                 let all: Vec<PyValue> = all.into_iter().map(|v| to_python(py, v)).collect::<PyResult<_>>()?;
-                Some(("array", class, all.into_py_any(py)?))
+                Some(("array", class, all.into_py_any(py)?, length))
             }
             Some(HeapObject::Object(class, all)) => {
                 let one = |(name, v)| to_python(py, v).map(|v| (name, v));
                 let all: Vec<(String, PyValue)> = all.into_iter().map(one).collect::<PyResult<_>>()?;
-                Some(("object", class, all.into_py_any(py)?))
+                Some(("object", class, all.into_py_any(py)?, 0))
             }
         })
     }

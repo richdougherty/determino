@@ -54,9 +54,9 @@ class Keys(unittest.TestCase):
 
     def test_the_pages_names_fit_in_a_narrow_terminal(self):
         self.screen()
-        first = self.drawn(110, 24).splitlines()[0]
+        first = self.drawn(140, 24).splitlines()[0]
         self.assertNotIn("…", first)
-        self.assertIn(" 0 STATE CLASSES CLOCK CONSOLE ", first)
+        self.assertIn(" 0 STATE CLASSES CLOCK CONSOLE FINDINGS TIMELINE PROFILE ", first)
         # Narrower still, the pages without a key of their own are behind `tab`.
         self.assertRegex(self.drawn(100, 24).splitlines()[0], r" 0 STATE tab: more *$")
         self.after("tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab")
@@ -284,10 +284,13 @@ class Keys(unittest.TestCase):
         self.assertIn("java.lang.Object: initialized", self.after("0", "tab"))
         self.assertIn(" Hz", self.after("tab"))
         self.assertIn("LOG", self.after("tab"))
+        self.assertIn("none found in this run", self.after("tab"))
+        self.assertRegex(self.after("tab"), r"main +#")
+        self.assertRegex(self.after("tab"), r"ALL THREADS: [\d,]+ steps")
         self.assertRegex(self.after("tab"), r"▶  29 +opened\+\+;.*")
-        self.assertIn("CONSOLE  machine 0 m0", self.after("shift tab"))
+        self.assertIn("PROFILE  machine 0 m0", self.after("shift tab"))
         self.assertIn("1-9, 0  pages SOURCE to STATE", self.after("?"))
-        self.assertIn("CONSOLE  machine 0 m0", self.after("?"))
+        self.assertIn("PROFILE  machine 0 m0", self.after("?"))
 
     def test_the_program_is_stepped_from_any_page(self):
         self.screen()

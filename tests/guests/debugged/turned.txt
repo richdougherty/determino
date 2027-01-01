@@ -1,0 +1,12 @@
+part 1old
+asks 4
+locked 35
+block free: true
+outer 21
+asks 99
+locked 1099511627776
+early free: true
+caught thrown at 2 true
+woken, false
+old end now part 11new
+new end now part 21new 11

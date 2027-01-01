@@ -467,7 +467,7 @@ fn programs_print_on_a_semeru_17_what_they_print_on_a_real_one() {
     let jdk = Image::of(Path::new(&home)).unwrap();
     let guests = Path::new("tests/guests/earlier");
     let same = ["Formats", "Hello", "Kept", "Lambdas", "Locks", "Paths", "States", "StrictSums", "Zips"];
-    let own = ["Naps", "Owners", "Reflects", "Vars"].map(|main| (main, guests.join("on-openj9")));
+    let own = ["Naps", "Owners", "Reflects", "Stops", "Vars"].map(|main| (main, guests.join("on-openj9")));
     for (main, at) in same.map(|main| (main, guests.to_path_buf())).into_iter().chain(own) {
         let mut w = World::default();
         w.add(started(new_on(jdk.clone(), "tests/guests/earlier/classes", main, &[])).unwrap());

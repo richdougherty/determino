@@ -80,8 +80,8 @@ Mails | com.icegreen:greenmail:2.1.2 org.slf4j:slf4j-nop:2.0.16
 MapDbs | org.mapdb:mapdb:3.1.0
 Micrometer | io.micrometer:micrometer-core:1.14.2
 Mockito | org.mockito:mockito-core:4.11.0
-Mockito5 | org.mockito:mockito-core:5.14.2
-MockSubclass | org.mockito:mockito-core:5.14.2
+Mockito5 | org.mockito:mockito-core:5.20.0
+MockSubclass | org.mockito:mockito-core:5.20.0
 Moshis | com.squareup.moshi:moshi:1.15.2
 Mutinies | io.smallrye.reactive:mutiny:2.7.0
 Mvel | org.mvel:mvel2:2.5.2.Final

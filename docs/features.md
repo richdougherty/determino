@@ -18,7 +18,7 @@
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
-| [Scripting and execution control](#scripting-and-execution-control) | 11 |  | 1 |  |  |
+| [Scripting and execution control](#scripting-and-execution-control) | 13 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 26 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 16 | 3 | 2 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
@@ -237,7 +237,9 @@ Actions available from a script or the [debugger](guides/debugger.md). See [test
 | ✅ | Inspecting threads, locals, objects, memory, locks, and disks |  |
 | ✅ | Simulating external state: input, scripted programs, clocks, and networks |  |
 | ✅ | Snapshotting and restoring a world in memory or on disk |  |
+| ✅ | World files: a program and its machine as JSON | for scripts and the [debugger](reference/world-file.md) |
 | ✅ | Stepping back one command | using the debugger's `undo` command |
+| ✅ | Reports of a run as JSON: findings, timeline, profile | [the fields](reference/reports.md) |
 | ✅ | Run policies: thread order, quantum, priorities, late network data | [for a run or a world](guides/run-policy.md) |
 | ✅ | Legal but unusual runs: random thread order, late stores and packets, short reads | [chaos](guides/chaos.md), from a seed |
 | ✅ | Per-thread memory views | `visibility`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views) |

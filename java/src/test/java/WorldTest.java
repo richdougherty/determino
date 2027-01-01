@@ -1024,6 +1024,18 @@ public class WorldTest {
         }
     }
 
+    static void ofAnArrayOnlyWhatIsAskedForIsRead() {
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Vast").options("-Xmx31g").start();
+            w.run().go();
+            EmulatedObject numbers = (EmulatedObject) jvm.staticField("Vast.numbers");
+            same("long[]", numbers.className());
+            same(2_000_000_000, numbers.length());
+            same(List.of(0L, 42L), numbers.elements(1_999_999_998, 2_000_000_000));
+            fails(IndexOutOfBoundsException.class, () -> numbers.elements(1_999_999_999, 2_000_000_001));
+        }
+    }
+
     static void callsLeadToObjects() {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Buffers").start();
@@ -1104,6 +1116,23 @@ public class WorldTest {
             same("", other.policy().toString());
             fails(IllegalArgumentException.class, () -> w.setPolicy(new Policy().network("slow")));
         }
+    }
+
+    static void aWorldFromAFile() throws IOException {
+        Path file = Files.createTempFile("world", ".json");
+        String classes = Path.of(GUESTS).toAbsolutePath().toString().replace("\\", "\\\\");
+        Files.writeString(file, "{\"format\": 1, \"policy\": \"quantum=50\", \"machines\": [{\"main\": \"Turns\", \"class_path\": [\"" + classes
+            + "\"], \"files\": {\"/a\": {\"text\": \"1\"}}}]}");
+        try (World w = World.fromFile(file); World again = World.fromFile(file, Map.of("main", "Nowhere \"\n", "options", List.of("-Da=b")))) {
+            same("quantum=50", w.policy().toString());
+            w.run().policy(new Policy()).go();
+            same("aaabbbccc", w.machines().get(0).console());
+            again.run().go();
+            same(true, again.machines().get(0).console().contains("Nowhere \""));
+        }
+        fails(IllegalArgumentException.class, () -> World.fromFile(file, Map.of("memry", "x86")));
+        fails(IllegalArgumentException.class, () -> World.fromFile(file, Map.of("seed", 1.5)));
+        Files.delete(file);
     }
 
     static void aParkEndsForNoReason() {
@@ -1881,6 +1910,9 @@ public class WorldTest {
             w.recordHistory(true);
             w.java(GUESTS, "Lending").start();
             w.run().go();
+            String report = w.report("findings", "{\"kinds\": [\"unpaired-call\"], \"calls\": [[\"Lending$Shelf.borrow\", \"Lending$Shelf.giveBack\"]]}");
+            same(2, report.split("\"unpaired-call\"", -1).length - 1);
+            same(true, w.report("timeline").contains("\"RUNNING\""));
             List<UnpairedCall> found = w.unpairedCalls("Lending$Shelf.borrow", "Lending$Shelf.giveBack");
             same(List.of(false, true), found.stream().map(UnpairedCall::isRelease).toList());
             same(List.of("reader", "main"), found.stream().map(c -> c.call().threadName()).toList());

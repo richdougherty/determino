@@ -104,6 +104,17 @@ fn ahead(jvm: &Jvm, frames: &[Frame], slots: &[i64]) -> i64 {
     }
 }
 
+/// Where a frame that isn't the innermost stands: at its call. HotSpot's interpreter has gone past the `monitorenter` of a
+/// monitor that it waits for, and neither its compilers' code nor OpenJ9 has.
+fn stands(jvm: &Jvm, frames: &[Frame], i: usize) -> u32 {
+    let (f, at) = (&frames[i], frames[i].at.saturating_sub(1));
+    let is_past = jvm.flavour == crate::jvm::Flavour::HotSpot
+        && frames.get(i + 1).is_some_and(|f| f.method == jvm.blocked)
+        && jvm.methods[f.method as usize].code.get(at as usize) == Some(&Ins::Enter)
+        && !jvm.compiled.contains_key(&f.method);
+    at + is_past as u32
+}
+
 /// See `Thread::told`. Whether the innermost frame stands before what it does.
 fn told<'a>(
     jvm: &'a Jvm,
@@ -113,11 +124,11 @@ fn told<'a>(
     to: usize,
 ) -> impl DoubleEndedIterator<Item = (Option<u32>, (u32, u32))> + 'a {
     // A frame's next instruction comes after its call; but the innermost stands before what it does.
-    let stands = if is_before { frames.len() } else { 0 };
-    let at = move |(i, f): (usize, &Frame)| match i + 1 == stands {
+    let before = if is_before { frames.len() } else { 0 };
+    let at = move |(i, f): (usize, &Frame)| match i + 1 == before {
         true => vec![(Some(i as u32), (f.method, f.at))],
         false => {
-            let all = jvm.frames_in(f.method, f.at.saturating_sub(1)).enumerate();
+            let all = jvm.frames_in(f.method, stands(jvm, frames, i)).enumerate();
             all.map(|(n, of)| ((n == 0).then_some(i as u32), of)).collect()
         }
     };
@@ -264,6 +275,14 @@ impl Thread {
     /// The object whose monitor it enters or waits on: it is in one of the JVM's methods for that. Null if there is none.
     pub fn monitor_ahead(&self, jvm: &Jvm) -> i64 {
         ahead(jvm, &self.frames, &self.slots)
+    }
+
+    /// Where this frame stands for who looks at the thread. The innermost stands before what it does, unless that has begun.
+    pub fn stands(&self, jvm: &Jvm, frame: usize) -> u32 {
+        match frame + 1 == self.frames.len() && self.first.is_none() {
+            true => self.frames[frame].at,
+            false => stands(jvm, &self.frames, frame),
+        }
     }
 
     /// The frame of the synchronized method that it waits to enter, and the object with the monitor.
@@ -490,7 +509,7 @@ impl Jvm {
     /// A continuation's that has yielded. None are left of one that hasn't begun or is done.
     pub(crate) fn walk_of(&self, chunk: i64, all: bool) -> Walk {
         let frames = self.frozen.get(&chunk).map_or(&[][..], |f| &f.frames);
-        let told = frames.iter().flat_map(|f| self.frames_in(f.method, f.at.saturating_sub(1)));
+        let told = (0..frames.len()).flat_map(|i| self.frames_in(frames[i].method, stands(self, frames, i)));
         Walk { left: told.filter(|f| self.is_told(f.0, all) || all && self.is_lambdas(f.0)).collect(), all }
     }
 

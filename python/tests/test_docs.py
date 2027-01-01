@@ -80,6 +80,8 @@ class Samples(unittest.TestCase):
                 if not JUNIT:
                     self.skipTest("no JUNIT_CONSOLE")
                 shutil.copy(JUNIT, pathlib.Path(at, "junit-platform-console-standalone.jar"))
+            if page.name == "world-file.md":
+                pathlib.Path(at, "world.json").write_text(next(body for words, body in blocks if words == "json"), encoding="utf-8")
             if page.name == "debugger.md":  # Its program is the tutorial's.
                 java(BLOCK.findall((ROOT / "docs" / "tutorial.md").read_text(encoding="utf-8")), pathlib.Path(at))
             java(blocks, pathlib.Path(at))

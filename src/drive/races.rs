@@ -251,6 +251,14 @@ impl Races {
         Races { is_of_locks: true, ..Races::default() }
     }
 
+    pub(super) fn looks_for_races(&self) -> bool {
+        !self.is_of_locks
+    }
+
+    pub(super) fn looks_through_locks(&self) -> bool {
+        self.through_locks.is_some()
+    }
+
     pub(super) fn number_of(&self, who: Who) -> Option<usize> {
         self.numbers.get(&who).copied()
     }

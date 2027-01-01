@@ -1,0 +1,46 @@
+runner: java.lang.ThreadDeath
+runner leaves
+TERMINATED false
+sleeper: java.lang.ThreadDeath
+sleeper leaves
+TERMINATED false
+has the lock: true
+waiter: java.lang.ThreadDeath
+waiter leaves
+TERMINATED false
+timed waiter: java.lang.ThreadDeath
+timed waiter leaves
+TERMINATED false
+parked: java.lang.ThreadDeath
+parked leaves
+TERMINATED false
+joiner: java.lang.ThreadDeath
+joiner leaves
+TERMINATED false
+BLOCKED
+blocked: java.lang.ThreadDeath
+blocked leaves
+TERMINATED false
+quiet TERMINATED
+self: java.lang.ThreadDeath
+self leaves
+first
+twice: java.lang.ThreadDeath
+twice leaves
+moves: true
+moves: false RUNNABLE true
+moves: true
+alive: true
+counter goes on
+counter leaves
+true
+told goes on
+told leaves
+true RUNNABLE
+itself goes on
+itself leaves
+both: java.lang.ThreadDeath
+both leaves
+true TIMED_WAITING
+sleeps on goes on
+sleeps on leaves

@@ -228,7 +228,7 @@ impl Jvm {
 
         let run = match self.is_semeru {
             true => self.runs_semeru(),
-            false => self.refer(call(VIRTUAL, THREAD, "run()V")),
+            false => self.runs_if_it_may("stillborn"),
         };
         let code = vec![Local(0), run, Goto(7), SetLocal(1), Local(0), Local(1), uncaught, Local(0), Call(end), Return];
         let m = self.made("the JVM's call of a thread", 1, 2, code);

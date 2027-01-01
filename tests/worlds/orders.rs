@@ -332,16 +332,7 @@ fn shape_gives_on(memory: &str, version: u32, name: &str, expected: &[&str]) {
         21 => two_threads(&main, memory_),
         17 => match machine_17_on(memory_, &main) {
             Some(m) => {
-                let mut w = World { machines: vec![m], ..World::default() };
-                // Two of the JDK's are first, and the main thread waits for one of them.
-                while w.machines[0].processes[0].threads.len() < 5 {
-                    if !w.run_until(MAIN, "spawn").unwrap() {
-                        w.run_thread(A).unwrap();
-                        w.run_thread(B).unwrap();
-                    } else {
-                        w.must_step(step(MAIN)).unwrap();
-                    }
-                }
+                let mut w = two_threads_on_17(m);
                 // Else the memory keeps all that the three stored at the start.
                 w.must_step(Step::Settle(0)).unwrap();
                 w

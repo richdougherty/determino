@@ -426,6 +426,20 @@ public final class World implements AutoCloseable {
     }
 
     /**
+     * Returns what a debugger shows of the whole history as JSON, which is the same in each language: {@code findings}, {@code timeline}
+     * or {@code profile}. {@code docs/reference/reports.md} has the fields. The history is replayed once, and the world stays as it is.
+     * Findings can also come from {@link Analysis#world}.
+     */
+    public String report(String name) {
+        return report(name, "{}");
+    }
+
+    /** The same with options, as JSON: {@code {"kinds": ["data-race"]}}. */
+    public String report(String name, String options) {
+        return ask("report", name, options).get(0);
+    }
+
+    /**
      * Returns when each thread ran since the history began, and what state it was in otherwise. Printed, it is a chart with one line
      * for each thread. The world needs a history ({@link #recordHistory} before the first run), which is replayed; the world stays as
      * it is. In a long history, the time at which another thread changed a state is rounded, by at most 1/5000 of its steps.
@@ -1475,6 +1489,47 @@ public final class World implements AutoCloseable {
 
     public static World load(Path file) {
         return new World(Native.answer(0, "load", file.toAbsolutePath().toString()));
+    }
+
+    /**
+     * The world that a file describes: machines with their class paths, options, environment and files, as JSON. Paths in it are
+     * relative to the file. Its format is in {@code docs/reference/world-file.md}:
+     *
+     * <pre>{@code
+     * {"format": 1, "machines": [{"main": "Main", "class_path": ["classes"], "memory": "arm"}]}
+     * }</pre>
+     */
+    public static World fromFile(Path file) {
+        return fromFile(file, Map.of());
+    }
+
+    /**
+     * The same, with settings that override those of the file's only machine, by the names that the file has for them, such as
+     * {@code Map.of("memory", "x86")}. A value is a {@code String}, {@code Boolean}, {@code Integer}, {@code Long}, {@code List} or
+     * {@code Map}, as in the file.
+     */
+    public static World fromFile(Path file, Map<String, ?> settings) {
+        return new World(Native.answer(0, "fromFile", file.toAbsolutePath().toString(), json(settings)));
+    }
+
+    private static String json(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            return map.entrySet().stream().map(e -> json(String.valueOf(e.getKey())) + ":" + json(e.getValue())).collect(Collectors.joining(",", "{", "}"));
+        }
+        if (value instanceof List<?> list) {
+            return list.stream().map(World::json).collect(Collectors.joining(",", "[", "]"));
+        }
+        if (value instanceof Boolean || value instanceof Integer || value instanceof Long) {
+            return value.toString();
+        }
+        if (!(value instanceof CharSequence || value instanceof Path)) {
+            throw new IllegalArgumentException("no value of a world file: " + value);
+        }
+        StringBuilder text = new StringBuilder("\"");
+        for (char c : value.toString().toCharArray()) {
+            text.append(c < ' ' || c == '"' || c == '\\' ? String.format("\\u%04x", (int) c) : String.valueOf(c));
+        }
+        return text.append('"').toString();
     }
 
     /**

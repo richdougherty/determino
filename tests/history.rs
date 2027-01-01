@@ -378,6 +378,8 @@ fn a_timeline_has_each_threads_turns_and_what_it_waited_for() {
     h.back_by(5).unwrap();
     let here = h.world().clone();
     let lanes = h.timeline().unwrap();
+    let report: serde_json::Value = serde_json::from_str(&h.report("timeline", "{}").unwrap()).unwrap();
+    assert_eq!(report["threads"].as_array().unwrap().len(), lanes.len());
     assert!(*h.world() == here && h.steps() == end - 5);
     assert_eq!((lanes[0].who, lanes[0].name.as_deref()), (MAIN, Some("main")));
     let main: Vec<_> = lanes[0].spans.iter().map(|s| s.did.name()).collect();

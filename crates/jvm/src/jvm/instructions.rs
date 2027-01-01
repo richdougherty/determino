@@ -478,6 +478,10 @@ pub enum Ins {
     },
     /// The same, of a Thread, a session that is being closed, and an error or null: see [`Request::LookInside`](crate::guest::Request::LookInside).
     LookInside,
+    /// Of a Thread and an error: the thread is to throw that. Whether it lives. See `jvm/stops.rs`.
+    ThrowInto,
+    /// A Thread stands still from now on, or may go on.
+    Suspend(bool),
     /// Of a call site whose target was set: compiled code that took the old one for a constant is thrown away. Whether
     /// there was any.
     Outdates,
@@ -586,6 +590,10 @@ pub enum Ins {
     Collect,
     /// Whether this is the first.
     CollectorBegins,
+    /// Takes a FileDescriptor down that is open.
+    NoteFile,
+    /// The next of those, which goes from the list, or null.
+    NotedFile,
     /// Goes back, unless the object in the first local has a finalizer.
     UnlessFinalized,
     /// The lock of the list of cleared references: takes it, or lets it go.

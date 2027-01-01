@@ -22,9 +22,17 @@ The port is on this computer and cannot be reached from other computers. The pro
 
 | | |
 |---|---|
-| Stops | Breakpoints, steps by line and by instruction, fields that are read or changed, exceptions, threads that begin and end, classes that are defined |
+| Stops | Breakpoints, steps by line and by instruction, fields that are read or changed, exceptions, threads that begin and end, classes that are defined, methods that are entered and left (with the returned value), threads that wait for a monitor and get it, `Object.wait` that begins and ends |
 | Conditions | A thread, an object, a class, class names to include or exclude, a count |
-| Inspect | Threads, groups, frames, locals, fields, arrays, monitors, classes, class loaders, methods, modules, all objects of a class, and all objects that refer to an object |
-| Change | Locals, fields, elements; calls of methods and constructors; new arrays and strings |
+| Inspect | Threads, groups, frames, locals, fields, arrays, monitors, classes, class loaders, methods, constant pools, modules, all objects of a class, and all objects that refer to an object |
+| Change | Locals, fields, elements; calls of methods and constructors; new arrays and strings; the code of a class (`redefine`) |
+| Control | Drop frames (`pop`), return early from a method, throw an exception into a thread (`kill`), interrupt a thread |
 
-Not supported: stops at method entry and exit or at monitors, `redefine`, `pop`, stopping or interrupting a thread, returning early, and frames of a virtual thread that no thread carries. The debugger is notified of this and reports it.
+Some details:
+
+- **Dropped frames** release their monitors, and the thread stands before the call again. Changes to fields and arrays stay.
+- **A method that returns early** releases its monitors and returns once the thread goes on.
+- **A redefined class** can have other code, but the same methods and fields. Calls that are under way continue in the old code.
+- **A method entry** is also reported when a loop jumps back to the first instruction of the method.
+
+Not supported: frames of a virtual thread that no thread carries. The debugger is notified of this and reports it.

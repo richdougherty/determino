@@ -65,6 +65,9 @@ pub struct Monitors {
     pub permits: BTreeSet<u32>,
     /// Threads that were interrupted and haven't taken note of it.
     pub interrupted: BTreeSet<u32>,
+    /// Threads that another has suspended.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub suspended: BTreeSet<u32>,
 }
 
 impl Monitors {
@@ -229,11 +232,7 @@ impl Process {
                 false
             }
             // Who has it reserved is halted first, and all that it did is done then.
-            Request::Lock(a) | Request::TryLock(a, MonitorActor::Code)
-                if self.is_reserved_for_another(t, *a).is_some_and(|o| !memory.at_rest(o)) =>
-            {
-                false
-            }
+            Request::Lock(a) | Request::TryLock(a, MonitorActor::Code) if self.has_to_halt_another(t, *a) => false,
             Request::Lock(a) | Request::TryLock(a, MonitorActor::Code)
                 if self.enters_by(t, *a) == Enters::AgainWithoutALock =>
             {
@@ -267,18 +266,19 @@ impl Process {
 
             // The rest are calls of the system: see [`Machine::ready`].
             _ if !memory.at_rest(t) => false,
+            Request::Wait { at, .. } | Request::Unbias(at) => !self.has_to_halt_another(t, *at),
             Request::Lock(a) => {
                 let who = self.owner(t);
                 m.is_held_by(*a, who) || is_free(a) && m.is_turn_of(*a, who, self.rules())
             }
             Request::Woken { until, heeds, .. } => {
                 let told = m.roused.contains(&t) || m.woken.contains_key(&self.owner(t));
-                told || (*heeds && m.interrupted.contains(&t)) || over(until)
+                told || (*heeds && self.hears(t)) || over(until)
             }
             Request::Again(a) => is_free(a) && m.is_turn_of(*a, self.owner(t), self.rules()),
             Request::TakeFreed => m.freed().next().is_some(),
             Request::Park(until) => {
-                let is_told = self.rules().interrupts_leave_no_permit && m.interrupted.contains(&t);
+                let is_told = self.rules().interrupts_leave_no_permit && self.hears(t);
                 is_told || m.permits.contains(&t) || m.roused.contains(&t) || over(until)
             }
             _ => true,
@@ -310,6 +310,9 @@ impl Process {
     fn enters_again_without_a_lock(&self, t: u32, a: u64) -> bool {
         use crate::jvm::flavour::Flavour;
         let Program::Jvm(j) = &self.program else { return false };
+        if self.is_biased() && self.lock_word(a) == (Word::Reserved { by: Some(t) }) {
+            return true;
+        }
         !self.monitors.waiting.contains_key(&a)
             && match j.flavour {
                 Flavour::HotSpot => j.version.lists_held_monitors,
@@ -506,13 +509,12 @@ impl Process {
                 self.memory.release_key(t, Key::Permit(o));
                 return Ok(Answer::Done);
             }
+            Request::Unbias(a) => {
+                self.is_cancelled(a);
+                return Ok(Answer::Done);
+            }
             Request::Interrupt(o) => {
-                self.monitors.interrupted.insert(o);
-                self.memory.release_key(t, Key::Interrupt(o));
-                if !self.rules().interrupts_leave_no_permit {
-                    self.monitors.permits.insert(o);
-                    self.memory.release_key(t, Key::Permit(o));
-                }
+                self.interrupts(t, o);
                 return Ok(Answer::Done);
             }
             Request::ClearInterrupt => {
@@ -597,6 +599,43 @@ impl Process {
         let wait: Vec<_> = all.iter().filter(waits).map(|t| Some(*t)).collect();
         let else_ = (wait.len() < all.len()).then_some(None);
         else_.into_iter().chain(wait).collect()
+    }
+
+    fn interrupts(&mut self, t: u32, o: u32) {
+        self.monitors.interrupted.insert(o);
+        self.memory.release_key(t, Key::Interrupt(o));
+        if !self.rules().interrupts_leave_no_permit {
+            self.monitors.permits.insert(o);
+            self.memory.release_key(t, Key::Permit(o));
+        }
+    }
+
+    /// The same as the JVM does it, with what the thread's object says of it.
+    pub(super) fn is_interrupted_by(&mut self, t: u32, o: u32) {
+        if let Some((_, thread)) = self.jvm_thread(o) {
+            let at = thread.object as u64 + self.interrupted_at();
+            let old = self.memory.latest_value(t, at, 1);
+            self.memory.swap(t, at, 1, old, 1);
+        }
+        self.interrupts(t, o);
+    }
+
+    /// Whether a wait, a park or a sleep of it ends: it was interrupted, or stopped.
+    pub(super) fn hears(&self, t: u32) -> bool {
+        self.monitors.interrupted.contains(&t) || self.jvm_thread(t).is_some_and(|(_, t)| t.is_stopped())
+    }
+
+    /// It was suspended, and doesn't go on from here. HotSpot's thread goes on in a native method, but enters no monitor.
+    pub(super) fn keeps_still(&self, t: u32, r: &Request) -> bool {
+        if !self.monitors.suspended.contains(&t) {
+            return false;
+        }
+        let Some((j, o)) = self.jvm_thread(t) else { return false };
+        use Request::{Again, Lock, TryAgain, TryLock};
+        let enters = matches!(r, Lock(_) | Again(_) | TryLock(..) | TryAgain { .. });
+        // The JVM stops no thread in code that it has in the place of a method.
+        let can = !o.frames.last().is_some_and(|f| j.is_in_own_code(f.method));
+        enters || can && (!self.rules().stops_interrupt || o.stands_in_java(j))
     }
 
     /// Who is woken by an interrupt has seen what the interrupting thread had: a mutex goes from one to the other.

@@ -56,9 +56,9 @@ pub(super) fn compared(ty: Ty, otherwise: i8, a: i64, b: i64) -> i64 {
 }
 
 /// What such an instruction makes of these slots.
-pub(crate) fn calculate(flavour: Flavour, ins: Ins, of: &[i64]) -> i64 {
+pub(crate) fn calculate(nans: Nans, ins: Ins, of: &[i64]) -> i64 {
     match ins {
-        Ins::Do(ty, what) => match calculated(flavour, ty, what, of[0], of[1 + ty.wide() as usize]) {
+        Ins::Do(ty, what) => match calculated(nans, ty, what, of[0], of[1 + ty.wide() as usize]) {
             Ok(v) => v,
             Err(_) => unreachable!("a division waits for its numbers"),
         },
@@ -83,7 +83,18 @@ pub(crate) fn calculate(flavour: Flavour, ins: Ins, of: &[i64]) -> i64 {
 }
 
 /// Which bits a result has that isn't a number. Java leaves that open, and processors differ, so it isn't left to the one
-/// that this runs on: they are those of each JVM's interpreter on x86-64, as a real one printed them (guest `Nans`).
+/// that this runs on: they are those of each JVM's interpreter on x86-64, as a real one printed them (guests `Nans` and
+/// `Remainders`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Nans {
+    /// HotSpot, with the processor's old instruction for a remainder.
+    #[default]
+    Remainder,
+    /// HotSpot up to 17, which asks the C library for a remainder.
+    LibrarysRemainder,
+    OpenJ9,
+}
+
 enum Nan {
     First,
     Second,
@@ -94,14 +105,17 @@ enum Nan {
     MadeWithoutSign,
 }
 
-fn not_a_number(flavour: Flavour, what: Do, first: bool, second: bool) -> Nan {
+/// Whether each operand is no number. `infinite`: whether the first is infinite.
+fn not_a_number(of: Nans, what: Do, first: bool, second: bool, infinite: bool) -> Nan {
     match (what, first, second) {
         // OpenJ9's code for a remainder gives the same for all, and the others take the first operand first.
-        (Do::Rem, ..) if flavour == Flavour::OpenJ9 => Nan::MadeWithoutSign,
-        (_, true, _) if flavour == Flavour::OpenJ9 => Nan::First,
+        (Do::Rem, ..) if of == Nans::OpenJ9 => Nan::MadeWithoutSign,
+        (_, true, _) if of == Nans::OpenJ9 => Nan::First,
         (_, false, false) => Nan::Made,
+        (Do::Rem, true, _) if of == Nans::LibrarysRemainder => Nan::First,
         (Do::Rem, true, false) => Nan::FirstWithoutSign,
         (Do::Rem, true, true) => Nan::SecondWithoutSign,
+        (Do::Rem, ..) if infinite && of == Nans::Remainder => Nan::SecondWithoutSign,
         (Do::Sub | Do::Div, true, _) => Nan::First,
         (_, _, true) => Nan::Second,
         _ => Nan::First,
@@ -112,7 +126,7 @@ fn not_a_number(flavour: Flavour, what: Do, first: bool, second: bool) -> Nan {
 #[derive(Debug)]
 pub(super) struct ByZero;
 
-pub(super) fn calculated(flavour: Flavour, ty: Ty, what: Do, a: i64, b: i64) -> Result<i64, ByZero> {
+pub(super) fn calculated(nans: Nans, ty: Ty, what: Do, a: i64, b: i64) -> Result<i64, ByZero> {
     let whole = matches!(ty, Ty::Int | Ty::Long);
     if whole && matches!(what, Do::Div | Do::Rem) && b == 0 {
         return Err(ByZero);
@@ -150,7 +164,7 @@ pub(super) fn calculated(flavour: Flavour, ty: Ty, what: Do, a: i64, b: i64) -> 
             if !v.is_nan() {
                 $to(v)
             } else {
-                $to($from(match not_a_number(flavour, what, x.is_nan(), y.is_nan()) {
+                $to($from(match not_a_number(nans, what, x.is_nan(), y.is_nan(), x.is_infinite()) {
                     Nan::First => a | $quiet,
                     Nan::Second => b | $quiet,
                     Nan::FirstWithoutSign => (a | $quiet) & !$sign,

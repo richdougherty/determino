@@ -81,6 +81,21 @@ pub fn two_threads_of(mut w: World) -> World {
     w
 }
 
+/// The same on 17, where they are the last of five: two of the JDK's are first, and the main thread waits for one of them.
+pub fn two_threads_on_17(m: determino::os::Machine) -> World {
+    let mut w = World { machines: vec![m], ..World::default() };
+    while w.machines[0].processes[0].threads.len() < 5 {
+        if !w.run_until(MAIN, "spawn").unwrap() {
+            w.step(Step::Settle(0)).unwrap();
+            w.run_thread(A).unwrap();
+            w.run_thread(B).unwrap();
+        } else {
+            w.must_step(step(MAIN)).unwrap();
+        }
+    }
+    w
+}
+
 /// `SEEDS=N` in the environment: N seeds more, for a longer run, from `FIRST` on if that is there. `settles`: every so many steps all stores are seen by all, and what was there before them no more.
 pub fn mixed_on(start: World, expected: &str, memory: &str, seeds: std::ops::Range<u64>, settles: Option<u64>) {
     let number = |name: &str| std::env::var(name).ok().map(|n| n.parse::<u64>().unwrap());

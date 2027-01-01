@@ -128,29 +128,29 @@ impl Alone<'_> {
                     let is_shift = matches!(what, Do::Shl | Do::Shr | Do::Ushr);
                     let second = if is_shift { 1 } else { 1 + ty.wide() as usize };
                     let from = slots.len().checked_sub(1 + ty.wide() as usize + second)?;
-                    let v = calculate(self.jvm.flavour, ins, &slots[from..]);
+                    let v = calculate(self.jvm.nans(), ins, &slots[from..]);
                     slots.truncate(from);
                     push(&mut slots, ty.wide(), v);
                 }
                 Neg(ty @ (Ty::Int | Ty::Long)) => {
                     let from = slots.len().checked_sub(1 + ty.wide() as usize)?;
-                    slots[from] = calculate(self.jvm.flavour, ins, &slots[from..]);
+                    slots[from] = calculate(self.jvm.nans(), ins, &slots[from..]);
                 }
                 Convert(from @ (Ty::Int | Ty::Long), to @ (Ty::Int | Ty::Long)) => {
                     let first = slots.len().checked_sub(1 + from.wide() as usize)?;
-                    let v = calculate(self.jvm.flavour, ins, &slots[first..]);
+                    let v = calculate(self.jvm.nans(), ins, &slots[first..]);
                     slots.truncate(first);
                     push(&mut slots, to.wide(), v);
                 }
                 Compare(Ty::Long, _) => {
                     let from = slots.len().checked_sub(4)?;
-                    let v = calculate(self.jvm.flavour, ins, &slots[from..]);
+                    let v = calculate(self.jvm.nans(), ins, &slots[from..]);
                     slots.truncate(from);
                     slots.push(v);
                 }
                 Narrow(_) => {
                     let v = slots.pop()?;
-                    slots.push(calculate(self.jvm.flavour, ins, &[v]));
+                    slots.push(calculate(self.jvm.nans(), ins, &[v]));
                 }
                 Ins::If(c, to) => {
                     if holds(c, slots.pop()?, 0) {

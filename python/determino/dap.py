@@ -22,10 +22,10 @@ from ._export import Made
 from ._points import typed
 from ._expressions import LITERAL, PLACE, Refused, Scope, follow
 from . import _reached
-from ._pages import LOOKS, sections
+from ._pages import LOOKS, REPORTS, report_sections, sections
 from ._picture import picture
 from ._sources import Sources
-from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, full_name, leaves, name_of, position
+from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, full_name, leaves, name_of, overrides, position
 
 #: What a client asks for that has no value.
 NO_VALUE = (NotModelled, Refused, ValueError, KeyError, IndexError, AttributeError, TypeError, OverflowError)
@@ -201,6 +201,21 @@ class Adapter:
     def on_launch(self, asked: dict) -> None:
         files = asked.get("classPath") or asked.get("files") or "."
         files = files if isinstance(files, str) else os.pathsep.join(files)
+        main, setup = asked.get("mainClass", ""), asked.get("worldFile")
+        names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
+                 "seed": "seed", "processors": "processors", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",
+                 "quirks": "quirks", "class_path": "classPathWithin", "ipv6": "ipv6"}
+        given = {ours: asked[theirs] for ours, theirs in names.items() if asked.get(theirs) is not None}
+        for words in ("arguments", "options"):
+            if isinstance(given.get(words), str):
+                given[words] = given[words].split()
+        if setup:
+            over = {**given, **({"main": main} if main else {})}
+            over.pop("class_path", None)
+            overridden, main, path = self.world._add_from_file(setup, over)
+            files, note = os.pathsep.join(path), overrides(setup, overridden)
+            if note:
+                self.print(note)
         roots = asked.get("sourcePaths") or [asked["cwd"] if "cwd" in asked else "."]
         self.sources = Sources(files, [*roots, *files.split(os.pathsep)])
         session = asked.get("session")
@@ -212,18 +227,13 @@ class Adapter:
             # Of a program that has ended nothing stands anywhere: to the last thing that one of its threads did.
             if not self.world.threads and not self.world.reverse_continue(Point("text", "")):
                 raise Failed("no threads remain in this session, and there is no history to step back through")
+        elif setup:
+            made = Made(setup, options=over, is_setup=True)
         else:
-            names = {"memory": "memory", "jdk": "jdk", "arguments": "args", "options": "vmArgs", "environment": "env",
-                     "seed": "seed", "processors": "processors", "bits": "bits", "jvm": "jvm", "gc": "gc", "disk": "disk",
-                     "quirks": "quirks", "class_path": "classPathWithin", "ipv6": "ipv6"}
-            given = {ours: asked[theirs] for ours, theirs in names.items() if asked.get(theirs) is not None}
-            for words in ("arguments", "options"):
-                if isinstance(given.get(words), str):
-                    given[words] = given[words].split()
-            self.world.java(files, asked.get("mainClass", ""), **given)
-            made = Made(files, asked.get("mainClass", ""), given)
+            self.world.java(files, main, **given)
+            made = Made(files, main, given)
         self.debugger = Debugger(self.world, None, self.print, made, observes=asked.get("observe") is not False)
-        self.main = asked.get("mainClass")
+        self.main = main or None
         self.stops_first, self.stops_last = bool(asked.get("stopOnEntry")), bool(asked.get("stopAtEnd"))
         self.number(self.world.threads[0])
         self.is_loaded = bool(session) or self.given is not None
@@ -903,12 +913,15 @@ class Adapter:
         changed it. Without `page`, only the names of the pages."""
         page = asked.get("page")
         if page is None:
-            return {"pages": list(LOOKS)}
+            return {"pages": [*LOOKS, *REPORTS]}
+        if page in REPORTS:
+            sections_of_it = report_sections(page, self.world) if self.debugger else [{"title": page, "lines": []}]
+            return {"pages": [*LOOKS, *REPORTS], "sections": sections_of_it}
         if page not in LOOKS:
-            raise Failed(f"there is no page {page!r}; the pages are {', '.join(LOOKS)}")
+            raise Failed(f"there is no page {page!r}; the pages are {', '.join([*LOOKS, *REPORTS])}")
         about = {"machine": asked.get("machine", 0), "components": [component for _, component in LOOKS[page]]}
         now, before = self.on_world_look(about)["texts"], self.on_world_look({**about, "before": True})["texts"]
-        return {"pages": list(LOOKS), "sections": sections(page, now, before)}
+        return {"pages": [*LOOKS, *REPORTS], "sections": sections(page, now, before)}
 
     def world_asked(self, asked: dict) -> Optional[World]:
         """The world, or with `before` the world as it was before the last move: None if nothing has moved yet. A client
@@ -921,6 +934,10 @@ class Adapter:
         """The world's own state at a path, so many levels deep."""
         world = self.world_asked(asked)
         return {"value": world and world.state(asked.get("path", ""), asked.get("depth", 1))}
+
+    def on_world_report(self, asked: dict) -> dict:
+        """A report of the whole history, as `World.report` has it. Long ones are replayed before this answers."""
+        return self.world.report(asked["name"], **asked.get("options", {}))
 
     def on_world_changes(self, asked: dict) -> dict:
         """What the last move changed, or with `name` what differs from the moment kept under that name: `rows` for a
