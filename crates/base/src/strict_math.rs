@@ -66,9 +66,11 @@ impl Function {
     }
 
     /// The second argument is of no account where there is one alone. Java leaves open which bits an answer has that isn't a
-    /// number: here an argument's, or those that x86-64 makes.
+    /// number: here an argument's, or those that x86-64 makes. Of two, `pow` keeps the first, and the others the second.
     pub fn of(self, x: f64, y: f64) -> f64 {
         let v = self.calculated(x, y);
+        let keeps_second = self.takes() == 2 && self != Function::Pow && y.is_nan();
+        let (x, y) = if keeps_second { (y, x) } else { (x, y) };
         match (v.is_nan(), x.is_nan(), self.takes() == 2 && y.is_nan()) {
             (false, ..) => v,
             (_, true, _) => f64::from_bits(x.to_bits() | 1 << 51),
@@ -100,6 +102,14 @@ impl Function {
             Function::Remainder => remainder(x, y),
         }
     }
+}
+
+/// Whether this thread's processor rounds to the nearest number and knows subnormal ones, as Java does and as all begin. A
+/// library can change that for its whole process.
+pub fn is_usual() -> bool {
+    let (one, little) = std::hint::black_box((1.0f64, f64::MIN_POSITIVE));
+    let subnormal = std::hint::black_box(little / 4.0);
+    one + little == one && one - little == one && subnormal.to_bits() != 0 && subnormal * 4.0 == little
 }
 
 /// The upper half of its bits: the sign, the exponent and the first 20 bits behind the point.

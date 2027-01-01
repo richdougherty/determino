@@ -62,7 +62,7 @@ struct Own<'a> {
 
 impl AtOnce for Own<'_> {
     #[inline]
-    fn loads(&self, at: u64, size: u8) -> Option<i64> {
+    fn loads(&self, _jvm: &Jvm, at: u64, size: u8) -> Option<i64> {
         if self.loads {
             self.memory.loaded_at_once(self.thread, at, size)
         } else {
@@ -71,7 +71,7 @@ impl AtOnce for Own<'_> {
     }
 
     #[inline]
-    fn stores(&mut self, at: u64, size: u8, value: i64) -> bool {
+    fn stores(&mut self, _jvm: &Jvm, at: u64, size: u8, value: i64) -> bool {
         self.stores && self.memory.stored_at_once(self.thread, at, size, value, self.room)
     }
 
@@ -81,6 +81,11 @@ impl AtOnce for Own<'_> {
 
     fn has_nothing_to_fence(&self) -> bool {
         self.stores && self.memory.has_nothing_to_fence(self.thread)
+    }
+
+    // Who notes stores notes new objects.
+    fn makes_objects(&self) -> bool {
+        self.stores
     }
 
     #[inline]
@@ -97,21 +102,20 @@ impl AtOnce for Own<'_> {
 /// ask, made every run a tenth slower.
 struct Asking<'a> {
     own: Own<'a>,
-    jvm: &'a Jvm,
     before: &'a IsOne<'a>,
 }
 
 impl AtOnce for Asking<'_> {
-    fn loads(&self, at: u64, size: u8) -> Option<i64> {
-        if (self.before)(self.jvm, at) {
+    fn loads(&self, jvm: &Jvm, at: u64, size: u8) -> Option<i64> {
+        if (self.before)(jvm, at) {
             None
         } else {
-            self.own.loads(at, size)
+            self.own.loads(jvm, at, size)
         }
     }
 
-    fn stores(&mut self, at: u64, size: u8, value: i64) -> bool {
-        !(self.before)(self.jvm, at) && self.own.stores(at, size, value)
+    fn stores(&mut self, jvm: &Jvm, at: u64, size: u8, value: i64) -> bool {
+        !(self.before)(jvm, at) && self.own.stores(jvm, at, size, value)
     }
 
     fn has_ordered_stores(&self) -> bool {
@@ -120,6 +124,10 @@ impl AtOnce for Asking<'_> {
 
     fn has_nothing_to_fence(&self) -> bool {
         self.own.has_nothing_to_fence()
+    }
+
+    fn makes_objects(&self) -> bool {
+        self.own.makes_objects()
     }
 
     fn enters(&mut self, jvm: &Jvm, method: u32) -> bool {
@@ -161,7 +169,7 @@ impl Machine {
             let (loads, stores) = (of.memory, of.memory && of.notes.is_none());
             let own = Own { memory: &mut *memory, thread: t, loads, stores, room: of.room, through: &mut *of.through };
             n += match of.before {
-                Some(before) => body.moves(jvm, of.most - n, Asking { own, jvm, before }),
+                Some(before) => body.moves(jvm, of.most - n, Asking { own, before }),
                 None => body.moves(jvm, of.most - n, own),
             };
             let place = match body.frames.last() {
@@ -277,21 +285,36 @@ mod tests {
     /// The elements of a copy are moved all at once in the inner loop: it is the same run as one that does each step by itself.
     #[test]
     fn a_copy_of_many_elements_at_once_is_the_same_as_step_by_step() {
+        let m = is_the_same_step_by_step("MovesWithin", Point::Method("java.lang.System.arraycopy".into()), 60);
+        assert_eq!(m, include_str!("../../tests/guests/MovesWithin.expected"));
+    }
+
+    /// A volatile load, Unsafe's loads and stores, and the steps of intrinsics that load or store one element after the other.
+    #[test]
+    fn a_threads_inner_loop_goes_on_past_ordered_loads_and_the_rows_of_intrinsics() {
+        for line in [15, 16, 17, 18] {
+            // In the third round, all is loaded and resolved.
+            let steps = inner_steps("plain", "OrderedLoop", &[line, 19, line, 19, line], &mut |_, _| true);
+            println!("{line}: {steps}");
+            assert_eq!(steps, 5000, "{line}");
+        }
+        let said = is_the_same_step_by_step("OrderedLoop", Point::Line("OrderedLoop".into(), 19), 300);
+        assert_eq!(said, include_str!("../../tests/guests/OrderedLoop.expected"));
+    }
+
+    /// From this point on, so many stretches of an odd number of steps give the same world as their steps by themselves, and what the program prints in
+    /// the end.
+    fn is_the_same_step_by_step(program: &str, from: Point, stretches: usize) -> String {
         let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
         let begun = || {
             let mut w = World::default();
-            let m = java_machine("m0", Memory::plain(), &classes, "MovesWithin").unwrap();
-            w.add(started(m).unwrap());
-            w.run(&Run {
-                points: vec![(vec![], Point::Method("java.lang.System.arraycopy".into()))],
-                ..Run::default()
-            })
-            .unwrap();
+            w.add(started(java_machine("m0", Memory::plain(), &classes, program).unwrap()).unwrap());
+            w.run(&Run { points: vec![(vec![], from.clone())], ..Run::default() }).unwrap();
             w
         };
         let (mut one, mut many) = (begun(), begun());
         // An odd number, so that a stretch ends between a load and its store too.
-        for _ in 0..60 {
+        for _ in 0..stretches {
             let (_, steps) = many.run(&Run { most: 53, ..Run::default() }).unwrap();
             for _ in 0..steps {
                 one.step(Step::Thread(0, 0, 0)).unwrap();
@@ -299,7 +322,7 @@ mod tests {
             assert!(one == many);
         }
         many.run(&Run::default()).unwrap();
-        assert_eq!(many.console(0), include_str!("../../tests/guests/MovesWithin.expected"));
+        many.console(0)
     }
 
     /// So many bytes take twice as many steps, and would take half a minute one by one.
@@ -307,18 +330,21 @@ mod tests {
     fn the_steps_of_a_long_copy_are_done_at_once() {
         struct Counts<'a>(Own<'a>, &'a mut u64);
         impl AtOnce for Counts<'_> {
-            fn loads(&self, at: u64, size: u8) -> Option<i64> {
-                self.0.loads(at, size)
+            fn loads(&self, jvm: &Jvm, at: u64, size: u8) -> Option<i64> {
+                self.0.loads(jvm, at, size)
             }
-            fn stores(&mut self, at: u64, size: u8, value: i64) -> bool {
+            fn stores(&mut self, jvm: &Jvm, at: u64, size: u8, value: i64) -> bool {
                 *self.1 += 1;
-                self.0.stores(at, size, value)
+                self.0.stores(jvm, at, size, value)
             }
             fn has_ordered_stores(&self) -> bool {
                 self.0.has_ordered_stores()
             }
             fn has_nothing_to_fence(&self) -> bool {
                 self.0.has_nothing_to_fence()
+            }
+            fn makes_objects(&self) -> bool {
+                self.0.makes_objects()
             }
             fn enters(&mut self, jvm: &Jvm, method: u32) -> bool {
                 self.0.enters(jvm, method)
@@ -335,7 +361,9 @@ mod tests {
             w.step(Step::Thread(0, 0, 0)).unwrap();
         }
         let process = &mut w.machines[0].processes[0];
-        let (Program::Jvm(jvm), Body::Jvm(body)) = (&process.program, &mut process.threads[0].body) else { panic!() };
+        let (Program::Jvm(jvm), Body::Jvm(body)) = (&mut process.program, &mut process.threads[0].body) else {
+            panic!()
+        };
         let own = Own {
             memory: &mut process.memory,
             thread: 0,
@@ -382,7 +410,9 @@ mod tests {
             w.step(Step::Thread(0, 0, 0)).unwrap();
         }
         let process = &mut w.machines[0].processes[0];
-        let (Program::Jvm(jvm), Body::Jvm(body)) = (&process.program, &mut process.threads[0].body) else { panic!() };
+        let (Program::Jvm(jvm), Body::Jvm(body)) = (&mut process.program, &mut process.threads[0].body) else {
+            panic!()
+        };
         let own = Own { memory: &mut process.memory, thread: 0, loads: true, stores: true, room: usize::MAX, through };
         body.moves(jvm, 5000, own)
     }

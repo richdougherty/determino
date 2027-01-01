@@ -119,6 +119,7 @@ impl Profile {
     /// All that was seen, each of the same calls once, the most steps first.
     pub fn steps(&self) -> Vec<Steps> {
         let mut all: BTreeMap<(&str, &'static str, Vec<&str>), u64> = BTreeMap::new();
+        #[allow(clippy::iter_over_hash_type)] // `all` is sorted
         for ((who, kind, methods), n) in &self.seen {
             let calls = methods.iter().map(|m| self.names[&(who.0, who.1, *m)].as_str()).collect();
             *all.entry((&self.threads[who], kind, calls)).or_default() += n * self.every;

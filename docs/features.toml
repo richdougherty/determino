@@ -115,6 +115,8 @@ about = "JVM implementations whose behaviour is emulated where Java leaves it op
 "Custom class loaders" = "done"
 "Reflection, method handles, VarHandle, proxies" = "done"
 "Helpful NullPointerException messages" = "done"
+"Cross-platform deterministic floating point" = "done: every operation produces bit-identical results wherever determino runs"
+"Floating point that matches the emulated processor" = "part: basic arithmetic is exact; the lowest bits of `Math.sin`, `exp`, `pow` and similar, and `NaN` bit patterns, [can differ](reference/limits.md#floating-point)"
 "Preview features (`--enable-preview`)" = "part: compared with a real JVM: on JDK 21, string templates, unnamed variables, structured concurrency, and scoped values; on JDK 25, structured concurrency, stable values, primitive types in patterns; on JDK 28, value classes in interpreted code"
 
 [areas."Threads"]

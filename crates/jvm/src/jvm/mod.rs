@@ -255,6 +255,7 @@ pub struct Jvm {
     /// The code that was compiled, by its number as a method. See `compiler/mod.rs`.
     pub compiled: BTreeMap<u32, Compiled>,
     /// Of those, which one is run: by the method and where it begins, 0 or a loop's first instruction.
+    #[serde(with = "crate::memory::pairs")]
     pub(crate) versions: BTreeMap<(u32, u32), u32>,
     /// The threads by their Thread objects, once they were started.
     pub(crate) threads: BTreeMap<i64, u32>,
@@ -351,6 +352,15 @@ pub struct Class {
 }
 
 impl Class {
+    /// What [`Ins::IsArray`], [`Ins::IsInterface`] and [`Ins::IsPrimitive`] ask.
+    pub(crate) fn is(&self, what: Ins) -> bool {
+        match what {
+            Ins::IsArray => self.element.is_some(),
+            Ins::IsInterface => self.flags & 0x200 != 0,
+            _ => self.above.is_none() && self.file.is_none(),
+        }
+    }
+
     /// Its name is found by nobody, and has a `/` where it is shown.
     pub fn is_hidden(&self) -> bool {
         self.file.as_ref().map_or(is_lambda(&self.name) && !self.name.starts_with('['), |f| f.hidden)

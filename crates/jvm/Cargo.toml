@@ -19,3 +19,6 @@ determino-disk.workspace = true
 determino-guest.workspace = true
 determino-memory.workspace = true
 serde.workspace = true
+
+[lints]
+workspace = true

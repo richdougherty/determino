@@ -1,8 +1,8 @@
 //! The JDK's class files, read where they are: `lib/modules` of a JDK on this computer; and with them the few files
 //! outside it that its classes read, `conf` and the time zones. A class is there under its own name, and any file of a
 //! module also as `modules/MODULE/NAME`. They are input, like a disk that never changes, so all copies of a world share
-//! them; a written world has the file's name and a check on it, not its contents, and reads back only where the same JDK
-//! is.
+//! them; a written world has the file's name and a check on it, not its contents, and reads back only on a
+//! computer with the same JDK: where it was, or as JAVA_HOME.
 //!
 //! The format is worked out from what the JDK's own reader does (libjimage): a header of seven numbers, two tables,
 //! the attributes of each resource, texts, then the resources. `jlink --compress` packs each with zlib, behind a header
@@ -43,9 +43,10 @@ static OPEN: Mutex<Vec<Image>> = Mutex::new(Vec::new());
 /// A class that only a JDK for Windows has.
 pub const WINDOWS: &str = "java/io/WinNTFileSystem.class";
 
+/// The same build of a JDK is the same wherever it is installed.
 impl PartialEq for Image {
     fn eq(&self, o: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &o.0) || self.0.name == o.0.name
+        Arc::ptr_eq(&self.0, &o.0) || self.0.name.check == o.0.name.check
     }
 }
 impl Eq for Image {}
@@ -65,11 +66,17 @@ impl From<Image> for Name {
 impl TryFrom<Name> for Image {
     type Error = String;
     fn try_from(n: Name) -> Result<Image, String> {
-        let i = Image::open(&n.path)?;
-        if i.0.name == n {
-            Ok(i)
-        } else {
-            Err(format!("{} isn't the file it was", n.path))
+        let is_it = |i: &Image| i.0.name.check == n.check;
+        // The same build may be installed elsewhere on this computer.
+        let is_open = || OPEN.lock().ok()?.iter().find(|i| is_it(i)).cloned();
+        let there = Image::open(&n.path);
+        let others = || is_open().or_else(|| Image::of_this_computer().ok().filter(is_it));
+        match there {
+            Ok(i) if is_it(&i) => Ok(i),
+            there => others().ok_or_else(|| {
+                let why = there.err().unwrap_or(format!("{} is another JDK", n.path));
+                format!("the saved state requires a JDK build that was not found ({why}): set JAVA_HOME to a matching JDK build")
+            }),
         }
     }
 }
@@ -230,9 +237,12 @@ impl Inner {
     }
 
     fn add(&mut self, path: &str, bytes: &[u8]) {
-        for b in path.bytes().chain(bytes.iter().copied()) {
-            self.name.check = (self.name.check ^ b as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23);
-        }
+        // The sum, as which comes first is nothing of the JDK's.
+        let one = path
+            .bytes()
+            .chain(bytes.iter().copied())
+            .fold(path.len() as u64, |all, b| (all ^ b as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23));
+        self.name.check = self.name.check.wrapping_add(one);
         self.files.insert(path.into(), (self.bytes.len(), bytes.len()));
         self.bytes.extend(bytes);
     }

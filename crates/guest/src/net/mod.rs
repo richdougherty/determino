@@ -56,9 +56,10 @@ pub struct Network {
     /// Links that are cut, from one machine to another: nothing gets through that way.
     pub cut: BTreeSet<(u32, u32)>,
     /// Links that take time, from one machine to another: how many nanoseconds. See [`latency`].
+    #[serde(with = "crate::memory::pairs")]
     pub latency: BTreeMap<(u32, u32), i64>,
     /// Links that carry only so many bytes in a second, from one machine to another.
-    #[serde(default)]
+    #[serde(default, with = "crate::memory::pairs")]
     pub bandwidth: BTreeMap<(u32, u32), Bandwidth>,
     /// The addresses of names, as a name server would give them: in this order, and none for one that it doesn't know. A
     /// machine always finds itself by its own name. Names that aren't here are those of machines.

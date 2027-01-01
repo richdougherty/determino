@@ -210,9 +210,14 @@ fn half(v: f32) -> u16 {
     }
     // Whole steps of its last bit: below the normal numbers always 2 to the power of -24.
     let exponent = ((bits >> 23 & 0xff) as i32 - 127).max(-14);
-    let steps = (a * 2f64.powi(10 - exponent)).round_ties_even() as u16;
+    let steps = (a * power_of_two(10 - exponent)).round_ties_even() as u16;
     // With a bit for the number in front of the point, which counts one into the exponent.
     sign | ((((exponent + 14) as u16) << 10) + steps)
+}
+
+/// 2 to the power of this, for a normal number: exact, as Rust does not promise of `powi`.
+fn power_of_two(exponent: i32) -> f64 {
+    f64::from_bits(((1023 + exponent) as u64) << 52)
 }
 
 impl Calculation {

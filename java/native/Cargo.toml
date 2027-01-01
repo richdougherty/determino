@@ -20,3 +20,6 @@ doctest = false
 determino = { path = "../.." }
 # MIT or Apache-2.0.
 jni = { version = "0.22", default-features = false }
+
+[lints]
+workspace = true

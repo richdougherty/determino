@@ -28,6 +28,13 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 - 32-bit Windows is not available.
 - On Windows, writing through a mapping does not update the file's timestamp.
 
+## Floating point
+
+determino produces bit-identical results on every host: `+`, `-`, `*`, `/`, `%`, `sqrt`, and `fma` are correctly rounded to IEEE 754, and determino computes all other functions itself. Real JVMs differ from each other in two places, where determino always gives one answer:
+
+- **The lowest bits of `Math.sin`, `cos`, `tan`, `log`, `log10`, `exp`, `pow`**, and on JDK 25 `tanh` and `cbrt`. HotSpot has its own code for these on each processor, whereas determino matches `StrictMath` to the last bit. For random inputs, HotSpot on x86-64 differed on 2% to 11% of inputs by up to 2 ULPs, and OpenJ9 21 matched determino. Printed results may therefore differ in their last digit from a real machine.
+- **The bit pattern of a `NaN` result**, which `doubleToRawLongBits` exposes. determino produces [x86-64 `NaN` bits](emulated/jvm.md#what-java-leaves-open) on every emulated processor.
+
 ## What a script cannot reproduce
 
 - On macOS and Windows, a read that sees half of what a single call writes to a file. This can happen on [Linux](emulated/files.md#in-the-middle-of-a-write).

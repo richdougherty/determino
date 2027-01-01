@@ -11,7 +11,7 @@
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 141 |  |  |  |  |
 | [JVMs](#jvms) | 1 | 1 | 3 |  |  |
-| [Language and bytecode](#language-and-bytecode) | 9 | 1 |  |  |  |
+| [Language and bytecode](#language-and-bytecode) | 10 | 2 |  |  |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
 | [JDK standard library](#jdk-standard-library) | 17 | 5 | 2 |  |  |
@@ -112,6 +112,8 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | ✅ | Custom class loaders |  |
 | ✅ | Reflection, method handles, VarHandle, proxies |  |
 | ✅ | Helpful NullPointerException messages |  |
+| ✅ | Cross-platform deterministic floating point | every operation produces bit-identical results wherever determino runs |
+| 🟡 | Floating point that matches the emulated processor | basic arithmetic is exact; the lowest bits of `Math.sin`, `exp`, `pow` and similar, and `NaN` bit patterns, [can differ](reference/limits.md#floating-point) |
 | 🟡 | Preview features (`--enable-preview`) | compared with a real JVM: on JDK 21, string templates, unnamed variables, structured concurrency, and scoped values; on JDK 25, structured concurrency, stable values, primitive types in patterns; on JDK 28, value classes in interpreted code |
 
 ## Threads

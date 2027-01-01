@@ -68,6 +68,19 @@ fn prints_what_a_real_one_does(main: &str, options: &[&str]) {
     }
 }
 
+/// What `sin(Infinity)`, `pow(NaN, NaN)` and the like give has the bits of a real JVM on x86-64, whatever computer this runs on.
+#[test]
+fn a_functions_result_that_isnt_a_number_has_the_bits_of_a_real_one() {
+    prints_what_a_real_one_does("NansOfFunctions", &[]);
+}
+
+/// Every operation on floats and doubles gives a real JVM's result to the last bit, on each computer that runs this test. Only `fma` and
+/// the remainder are the host's functions, and both are exact; the others that processors or C libraries differ in are our own.
+#[test]
+fn floating_point_is_the_same_to_the_last_bit_on_every_host() {
+    prints_what_a_real_one_does("FloatingPoint", &[]);
+}
+
 /// A real JVM's loader makes it before it defines the program's first class. Made at the first `new Thread`, it was thousands
 /// of steps of the program's own.
 #[test]
