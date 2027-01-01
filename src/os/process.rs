@@ -205,7 +205,7 @@ impl Process {
         let body = match &self.program {
             Program::Jvm(j) => {
                 let asks = argument.map_or(0, |a| self.stack_asked(j, a));
-                Body::Jvm(jvm::Thread::new(argument, asks, j.flavour))
+                Body::Jvm(jvm::Thread::new(argument, asks, j.nans()))
             }
             Program::Toy(_) => Body::Toy(toy::Thread::new(argument)),
             Program::Scripted(_) => Body::Scripted(scripted::Thread::default()),

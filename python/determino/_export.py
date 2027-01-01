@@ -22,11 +22,12 @@ class NotWritable(ValueError):
 
 
 class Made(NamedTuple):
-    """What a session began with: a program, or a saved world."""
+    """What a session began with: a program, a saved world, or the setup of one."""
     files: str
     main: str = ""
     options: Mapping[str, Any] = {}
     is_saved: bool = False
+    is_setup: bool = False
 
 
 class Until(NamedTuple):
@@ -333,6 +334,8 @@ class Python(Writer):
         else:
             options = "".join(f", {k}={python_value(v)}" for k, v in m.options.items())
             made = ["world = determino.World()", f"jvm = world.java({python_value(m.files)}, {python_value(m.main)}{options})"]
+            if m.is_setup:
+                made = [f"world = determino.World.from_file({python_value(m.files)}{options})", "jvm = world.machines[0]"]
         name = stem if stem.startswith("test_") else f"test_{stem}"
         body = "".join(f"    {line}\n" for line in [*made, *self.body])
         return f"import determino\n\n\ndef {name}():\n{body}"
@@ -435,6 +438,8 @@ class Java(Writer):
 
     def source(self, stem: str) -> str:
         m = self.made
+        if m.is_setup:
+            raise ValueError("a session from a world file can be exported as a Python test only")
         if m.is_saved:
             world = f"World.load(Path.of({quoted(m.files)}))"
             made = ["Machine jvm = world.machines().get(0);"]

@@ -178,6 +178,19 @@ pub enum Request {
         session: i64,
         error: i64,
     },
+    /// An object's identity hash is asked for, which has no place in an object whose monitor is kept for a thread: it isn't any
+    /// more. HotSpot's with `-XX:+UseBiasedLocking`.
+    Unbias(u64),
+    /// The thread is to throw this as soon as it is in Java code. A wait, a park or a sleep of it ends. Answers 1 if it lives.
+    ThrowInto {
+        thread: u32,
+        error: i64,
+    },
+    /// The thread does nothing from now on, or may go on. HotSpot's goes on in a native method, and stops behind it.
+    Suspend {
+        thread: u32,
+        on: bool,
+    },
     /// All threads stand still for a moment, or none if no trace is asked for, and it is told what they do and wait for:
     /// see `os/thread_info.rs`.
     Report(Report),
@@ -488,7 +501,10 @@ impl Request {
         matches!(
             self,
             Lock(_) | TryLock(..) | Unlock(..) | Wakes | Wait { .. } | Woken { .. } | Again(_) | TryAgain { .. }
-        ) || matches!(self, Notify { .. } | Park(_) | Unpark(_) | Interrupt(_) | ClearInterrupt | Holds(_) | TakeFreed)
+        ) || matches!(
+            self,
+            Notify { .. } | Park(_) | Unpark(_) | Interrupt(_) | Unbias(_) | ClearInterrupt | Holds(_) | TakeFreed
+        )
     }
 
     /// Not the thread's own work, its memory's or its locks'.
@@ -815,4 +831,6 @@ pub struct MonitorRules {
     pub looks_at_the_time_first: bool,
     /// OpenJ9: a thread that is interrupted doesn't park, but there is no permit for a later time when it isn't any more.
     pub interrupts_leave_no_permit: bool,
+    /// HotSpot: a thread that is stopped is interrupted too. And one that is suspended goes on in a native method.
+    pub stops_interrupt: bool,
 }

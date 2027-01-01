@@ -2,7 +2,7 @@
 //! and with which choices; nothing here waits for a method to get hot.
 
 use determino::compiler::graph::{About, Choice};
-use determino::drive::{java_machine, started, Who};
+use determino::drive::{java_machine, started, Run, Who};
 use determino::memory::Memory;
 use determino::os::Program;
 use determino::world::{Step, World};
@@ -1257,6 +1257,28 @@ fn c1_forgets_what_was_stored_at_calls_monitors_and_other_ways() {
         let id = w.jvm(0, 0).unwrap().compiled_of(of).next().unwrap().0;
         assert_eq!((count(&w, id, "GetField"), count(&w, id, "PutField")), (loads, stores), "{name}");
     }
+}
+
+/// HotSpot's interpreter has gone on to the next instruction, and its compilers' code has not. The lines are a real one's, with
+/// `-Xint` and with `-Xcomp`.
+#[test]
+fn a_thread_that_waits_for_a_monitor_stands_after_the_instruction_unless_it_is_compiled() {
+    let mut w = java("BlockedAt", "plain");
+    while w.console(0).lines().count() < 2 {
+        w.run(&Run { most: 1000, ..Run::default() }).unwrap();
+    }
+    let mut compiled = w.clone();
+    w.run(&Run::default()).unwrap();
+    assert_eq!(
+        w.console(0),
+        "BlockedAt.takes(BlockedAt.java:8)\nBlockedAt.whole(BlockedAt.java:12)\nBlockedAt.takes(BlockedAt.java:8)\n"
+    );
+    compile_quickly(&mut compiled, "BlockedAt.takes()V", 0);
+    compiled.run(&Run::default()).unwrap();
+    assert!(compiled.console(0).ends_with("BlockedAt.takes(BlockedAt.java:7)\n"), "{}", compiled.console(0));
+    let mut w = java_by("openj9", "BlockedAt", "plain");
+    w.run(&Run::default()).unwrap();
+    assert!(w.console(0).starts_with("BlockedAt.takes(BlockedAt.java:7)\n"), "{}", w.console(0));
 }
 
 /// All that has code by then, the JDK's too, and what they call is taken in where C1 does that.

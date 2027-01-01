@@ -9,6 +9,8 @@
 //!
 //! Simple: an object that compiled code makes begins as the counters say when it is made. OpenJ9's compiler takes them
 //! when it compiles the method.
+//!
+//! HotSpot up to 17 has the same as an option, `-XX:+UseBiasedLocking`, for objects of every class: see `Has::Biased`.
 
 use crate::jvm::flavour::Flavour;
 use crate::jvm::Jvm;
@@ -30,6 +32,11 @@ const RESERVED_RATIO: u32 = 1024;
 const CANCELLED_LEAST: u32 = 10;
 /// Above that, if there are more than so many reservations for each cancelled one.
 const LEARNING_RATIO: u32 = 256;
+
+/// HotSpot: at so many objects of a class that were taken from a thread, all of them are free again for the first that
+/// comes, and at the second number none is kept for a thread any more.
+const FREES_ALL: u16 = 20;
+const ENDS_ALL: u16 = 40;
 
 /// What an object's lock word says besides who holds the monitor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -96,6 +103,11 @@ pub struct Reservations {
 }
 
 impl Reservations {
+    /// How many objects of the class were taken from a thread.
+    fn taken(&self, class: u32) -> u16 {
+        self.counters.get(&class).map_or(0, |c| c.cancelled)
+    }
+
     pub(super) fn forgets(&mut self, was_collected: impl Fn(u64) -> bool) {
         self.words.retain(|at, _| !was_collected(*at));
     }
@@ -113,10 +125,15 @@ pub(super) enum Has {
     SomeClasses,
     /// Every object, by what was learnt.
     Learns,
+    /// HotSpot's biased locking on x86: every object but an array, until other threads have taken many of its class.
+    ///
+    /// Simple: that a class's count begins again if nothing was taken for 25 seconds isn't here.
+    Biased,
 }
 
 pub(super) fn has(jvm: &Jvm, memory: &Memory) -> Option<Has> {
     match () {
+        _ if jvm.biases_monitors() => Some(Has::Biased),
         _ if jvm.flavour != Flavour::OpenJ9 => None,
         _ if memory.power().is_some() => Some(Has::Learns),
         _ if memory.has_store_buffers() => Some(Has::SomeClasses),
@@ -130,12 +147,16 @@ impl Process {
         let Program::Jvm(j) = &self.program else { return Word::Flat };
         let Some(has) = has(j, &self.memory) else { return Word::Flat };
         let own = &self.monitors.reservations;
+        if has == Has::Biased && j.class_with_a_lock_word(a).is_some_and(|c| own.taken(c) >= ENDS_ALL) {
+            return Word::Flat;
+        }
         if let Some(w) = own.words.get(&a) {
             return *w;
         }
         // An array has no such word. Nor has what isn't an object: a mutex of the JVM's own.
         let Some(class) = j.class_with_a_lock_word(a) else { return Word::Flat };
         match has {
+            Has::Biased => Word::Reserved { by: None },
             Has::SomeClasses if j.is_one_of_the_boot_loaders(class, &ON_X86) => Word::Reserved { by: None },
             Has::SomeClasses => Word::Flat,
             Has::Learns => {
@@ -158,6 +179,41 @@ impl Process {
             let next = j.next_number();
             self.monitors.reservations.counters.entry(class).or_default().counts(is_reserved, next);
         }
+    }
+
+    /// Whether it takes a moment in which every thread stands still if this is taken from the thread that it is kept for.
+    fn ends_for_its_class(&self, a: u64) -> bool {
+        let Program::Jvm(j) = &self.program else { return false };
+        has(j, &self.memory) == Some(Has::Biased)
+            && matches!(self.lock_word(a), Word::Reserved { by: Some(_) })
+            && j.class_with_a_lock_word(a).is_some_and(|c| {
+                let taken = self.monitors.reservations.taken(c) + 1;
+                taken == FREES_ALL || taken == ENDS_ALL
+            })
+    }
+
+    /// HotSpot: it was kept for a thread and no longer is.
+    fn is_taken(&mut self, a: u64) {
+        let Program::Jvm(j) = &self.program else { return };
+        let Some(class) = j.class_with_a_lock_word(a) else { return };
+        let own = &mut self.monitors.reservations;
+        let counters = own.counters.entry(class).or_default();
+        counters.cancelled += 1;
+        if counters.cancelled == FREES_ALL {
+            // But those that are held are still the thread's.
+            let locks = &self.monitors.locks;
+            own.words.retain(|at, w| {
+                *w == Word::Flat || locks.contains_key(at) || j.class_with_a_lock_word(*at) != Some(class)
+            });
+        }
+    }
+
+    /// Whether another has to stand still before the thread can have the monitor, or ends what it is, and doesn't yet.
+    pub(super) fn has_to_halt_another(&self, t: u32, a: u64) -> bool {
+        if self.ends_for_its_class(a) {
+            return (0..self.threads.len() as u32).any(|o| o != t && !self.memory.at_rest(o));
+        }
+        self.is_reserved_for_another(t, a).is_some_and(|o| !self.memory.at_rest(o))
     }
 
     /// The thread enters it now: it is free, or the thread has it already.
@@ -184,6 +240,7 @@ impl Process {
     pub(super) fn is_cancelled(&mut self, a: u64) {
         match self.lock_word(a) {
             Word::Flat => return,
+            Word::Reserved { by: Some(_) } if self.is_biased() => self.is_taken(a),
             Word::Reserved { by: Some(by) } => {
                 let is_free = !self.monitors.locks.contains_key(&a);
                 self.memory.hands_over(by, a, is_free);
@@ -197,9 +254,16 @@ impl Process {
     /// A thread waits on it: the JVM makes more of it than a word in its object, and when that goes again the word is an
     /// ordinary one.
     pub(super) fn is_inflated(&mut self, a: u64) {
-        if self.lock_word(a) != Word::Flat {
+        if self.is_biased() {
+            self.is_cancelled(a);
+        } else if self.lock_word(a) != Word::Flat {
             self.set_lock_word(a, Word::Flat);
         }
+    }
+
+    /// Whether monitors are kept by HotSpot's rules.
+    pub(super) fn is_biased(&self) -> bool {
+        matches!(&self.program, Program::Jvm(j) if has(j, &self.memory) == Some(Has::Biased))
     }
 
     /// It is kept for a thread of the system. A virtual thread that has one and goes on at another carrier had to leave

@@ -1,7 +1,11 @@
 """The pages of a machine's components, which the terminal's screen and the World view in VS Code both have."""
 from __future__ import annotations
 
-from typing import Optional
+import collections
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from ._world import World
 
 #: What a page shows of the current machine: headings, and under each a component as `info` gives it.
 LOOKS = {
@@ -20,6 +24,54 @@ LOOKS = {
 ELSEWHERE = {"net": ("cut from ", "travelling: ")}
 #: The pages where a line that is not as it was before the last move is marked.
 MARKED = ("THREADS", "MEMORY", "HEAP", "OS", "DISK", "NETWORK", "CLOCK")
+
+#: The pages about the whole history. Each takes a replay of it.
+REPORTS = ("FINDINGS", "TIMELINE", "PROFILE")
+#: A page is asked for after each command. In a longer history than this it would hold up the next one for seconds.
+MOST_STEPS = 5_000_000
+#: So many methods are listed.
+METHODS = 40
+
+
+def report_sections(page: str, world: World, width: int = 80) -> list[dict]:
+    """The headings of a page of `REPORTS` with their lines, as `sections` has them."""
+    steps = world._native.steps_done()
+    if steps > MOST_STEPS:
+        commands = {"FINDINGS": "races, leaked-files, lock-order-inversions, missed-notifications and unsynced-outputs", "TIMELINE": "timeline", "PROFILE": "profile"}
+        found = [(page, [f"not shown after {steps:,} steps: replaying them takes a while", f"commands: {commands[page]}"])]
+    elif page == "FINDINGS":
+        found = findings_lines(world.report("findings")["findings"])
+    elif page == "TIMELINE":
+        found = [(page, str(world.timeline(width)).splitlines())]
+    else:
+        found = [profile_lines(group) for group in world.report("profile")["groups"]]
+    return [{"title": title, "lines": [{"text": line, "changed": False} for line in lines]} for title, lines in found]
+
+
+def findings_lines(findings: list[dict]) -> list[tuple[str, list[str]]]:
+    """A heading for each kind, with the program's own findings below it, and how many there are in the JDK."""
+    found: dict[str, list[str]] = {}
+    in_jdk = collections.Counter(f["kind"] for f in findings if f["is_jdk"])
+    for f in findings:
+        lines = found.setdefault(f["kind"], [])
+        if f["is_jdk"]:
+            continue
+        lines.append(f["subject"] + (f"  {f['count']} times" if f["count"] > 1 else ""))
+        for a in f["accesses"]:
+            what = " ".join(filter(None, (a["operation"], a.get("object"), a.get("value"))))
+            lines.append(f"  {a['thread_name']}: {what} at {a['location']}" + ("" if a["step"] is None else f", step {a['step']}"))
+    for kind, n in in_jdk.items():
+        found[kind].append(f"{n} in the JDK")
+    return [(kind.replace("-", " ").upper(), lines) for kind, lines in found.items()] or [("FINDINGS", ["none found in this run"])]
+
+
+def profile_lines(group: dict) -> tuple[str, list[str]]:
+    # The program's own first, and each part by the steps of the method itself.
+    title = f"{group['name'] or 'ALL THREADS'}: {group['steps']:,} steps"
+    def percent(n: int) -> str:
+        return f"{100 * n / max(group['steps'], 1):5.1f}%"
+    lines = [f"{percent(m['self'])}  {percent(m['total'])}  {m['method']}" for m in sorted(group["methods"], key=lambda m: m["is_jdk"])[:METHODS]]
+    return title, ["  self   total  method", *lines]
 
 
 def sections(page: str, now: list[str], before: Optional[list[Optional[str]]]) -> list[dict]:

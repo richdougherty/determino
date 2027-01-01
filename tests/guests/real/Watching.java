@@ -41,7 +41,8 @@ public class Watching {
 
         Files.createDirectory(one.resolve("folder"));
         told("made", "one/folder ENTRY_CREATE");
-        Files.writeString(one.resolve("old"), "longer than it was");
+        // One write, so one event: a second one could come as late as the next lines.
+        Files.writeString(one.resolve("old"), " and more", StandardOpenOption.APPEND);
         told("written", "one/old ENTRY_MODIFY");
         Files.move(one.resolve("old"), two.resolve("new"));
         told("moved", "one/old ENTRY_DELETE", "two/new ENTRY_CREATE");

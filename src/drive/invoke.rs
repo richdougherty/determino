@@ -53,7 +53,7 @@ pub(crate) enum NotInvoked {
 }
 
 /// Where the call has come to its end, by numbers that no class file's code has.
-const RETURNED: u16 = u16::MAX - 1;
+pub(super) const RETURNED: u16 = u16::MAX - 1;
 const THREW: u16 = u16::MAX;
 
 /// So many steps a call goes on by itself. It may spin for another thread.

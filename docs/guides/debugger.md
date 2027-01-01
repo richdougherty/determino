@@ -482,6 +482,7 @@ Installed with `pip`, the same command is `determino`: `determino --source src -
 
 - `-cp` (or `-classpath`) takes directories of classes and JAR files, separated by `:` (`;` on Windows). Everything after the main class is passed to the program as its arguments.
 - `--source` takes the directories of the source files. If a class is compiled with line numbers and without its source file name, the debugger looks for it under the name of its outermost class, `Till.java` for `Till$1`.
+- `--world FILE` starts the program of a [world file](../reference/world-file.md), a JSON file with the main class, class path, options, and files. Options given on the command line override it.
 - `--load FILE` opens a saved session instead of a program.
 - `--line` selects the line debugger. It also runs when input or output is not a terminal, and with `--commands FILE`.
 - `--no-observe` starts without [observing](#see-what-changed-and-who-changed-it). `:trace on` switches it on later.
@@ -502,6 +503,7 @@ Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
 | `9` | NETWORK | Each link between two machines, open or cut; datagrams on their way, and whether a cut link holds them; sockets and pipes |
 | `0` | STATE | The world's own state as a tree: every field of every part. `Enter` opens and closes a line. A field that an operating system or a JVM has under another name shows that name in brackets: `numbers (fd_table)` |
 | `Tab` | CLASSES, CLOCK, CONSOLE | Loaded classes; the machine's counter and clocks; console output and the log of commands |
+| `Tab` | FINDINGS, TIMELINE, PROFILE | Data races, leaked files, lock order inversions and the other findings of the run so far; when each thread ran; and the steps spent in each method. They replay the run, so after 5 million steps the page names the commands that do it on request |
 
 A part of a page that has nothing in it says `none`. Where the names of the pages do not fit the width of the terminal, the pages without a key of their own are left out of the top line, and `tab: more` stands for them.
 

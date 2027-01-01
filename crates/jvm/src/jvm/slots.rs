@@ -1,7 +1,7 @@
 //! A Java thread's locals and operands. Of each it can say which loads it was made from: a processor that lets loads
 //! act out of order still has to wait for those before it can use the value, as an address for one.
 
-use crate::jvm::{calculate, Element, Flavour, Ins};
+use crate::jvm::{calculate, Element, Ins, Nans};
 use crate::memory::arm::Known;
 use serde::{Deserialize, Serialize};
 use std::ops::Deref;
@@ -11,7 +11,7 @@ use std::ops::Deref;
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Slots {
     /// Whose arithmetic it is.
-    pub(super) flavour: Flavour,
+    pub(super) nans: Nans,
     values: Vec<i64>,
     /// Of each, when it was known. Those that are missing at the end were from the beginning.
     known: Vec<Known>,
@@ -42,8 +42,8 @@ impl Deref for Slots {
 }
 
 impl Slots {
-    pub fn new(flavour: Flavour) -> Slots {
-        Slots { flavour, ..Slots::default() }
+    pub fn new(nans: Nans) -> Slots {
+        Slots { nans, ..Slots::default() }
     }
 
     /// An instruction begins, with a number that it was given.
@@ -201,7 +201,7 @@ impl Slots {
             0
         } else {
             self.taken = of.iter().fold(Known::default(), |k, o| k.and(o.1));
-            calculate(self.flavour, ins, &of.iter().map(|o| o.0).collect::<Vec<_>>())
+            calculate(self.nans, ins, &of.iter().map(|o| o.0).collect::<Vec<_>>())
         };
         self.push(v);
         self.end();
@@ -227,7 +227,7 @@ impl Slots {
             0
         } else {
             self.taken = known;
-            calculate(self.flavour, ins, &numbers[..n])
+            calculate(self.nans, ins, &numbers[..n])
         };
         self.set(places[0], v);
     }
@@ -256,6 +256,6 @@ impl Slots {
         let m = self.made.remove(i);
         let known = m.of.iter().fold(Known::default(), |k, o| k.and(o.1));
         let of: Vec<_> = m.of.iter().map(|o| o.0).collect();
-        Some((m.number, calculate(self.flavour, m.ins, &of), known))
+        Some((m.number, calculate(self.nans, m.ins, &of), known))
     }
 }

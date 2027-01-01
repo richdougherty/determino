@@ -9,6 +9,7 @@ use crate::jvm::{Element, Field, Jvm, Kind};
 use crate::memory::Memory;
 use crate::os::{Body, Process};
 use crate::world::World;
+use std::ops::Range;
 
 /// An instruction of a method.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -51,8 +52,8 @@ pub struct Call {
 #[derive(Clone, PartialEq, Debug)]
 pub enum HeapObject {
     Text(String),
-    /// Its class and the values of its elements.
-    Array(String, Vec<Value>),
+    /// Its class, its length, and the values of the elements that were asked for.
+    Array(String, usize, Vec<Value>),
     /// Its class and its fields, those of the classes above it first.
     Object(String, Vec<(String, Value)>),
     /// A Class object, of the class of this name.
@@ -145,10 +146,11 @@ impl World {
         thread.frames.iter().any(|f| is_method(&jvm.methods[f.method as usize].name, method))
     }
 
-    /// What is at a reference, as memory has it: a store that waits in a thread isn't in it yet.
-    pub fn heap_object(&self, of: (u32, u32), reference: i64) -> Option<HeapObject> {
+    /// What is at a reference, as memory has it: a store that waits in a thread isn't in it yet. Of an array, these elements, as
+    /// far as it has them: there can be more than memory has room for, since pages that nobody stored to take none.
+    pub fn heap_object(&self, of: (u32, u32), reference: i64, elements: Range<usize>) -> Option<HeapObject> {
         let process = self.process_of(of)?;
-        process.jvm()?.thing(reference, &process.memory)
+        process.jvm()?.thing(reference, elements, &process.memory)
     }
 
     /// A static field, `Class.field`, as memory has it. None: there is no such class yet, or no such field.
@@ -184,23 +186,34 @@ impl World {
     pub fn references_to(&self, of: (u32, u32), object: i64, most: usize) -> Vec<u64> {
         let Some((process, jvm)) = self.process_of(of).and_then(|p| Some((p, p.jvm()?))) else { return vec![] };
         let size = Element::Reference.size() as u64;
-        let slots = |o: &crate::jvm::Object| -> Vec<u64> {
-            let c = &jvm.classes[o.class as usize];
-            let of = |fields: &[Field]| {
-                let references = fields.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference);
-                references.map(|f| o.at + f.at as u64).collect()
-            };
-            match o.kind {
-                Kind::Array(n) if c.each == Element::Reference => {
-                    (0..n as u64).map(|i| o.at + jvm.first(c.each) + i * size).collect()
-                }
-                Kind::Array(_) | Kind::Bytes(_) | Kind::Raw => vec![],
-                Kind::Statics => of(&c.statics),
-                _ => of(&c.fields),
-            }
-        };
         let has = |at: &u64| Element::Reference.loaded(process.memory.at(*at, Element::Reference.size())) == object;
-        jvm.objects.iter().flat_map(slots).filter(has).take(most).collect()
+        let mut found = vec![];
+        for o in jvm.objects.iter() {
+            if found.len() >= most {
+                break;
+            }
+            let c = &jvm.classes[o.class as usize];
+            let left = most - found.len();
+            let fields = match o.kind {
+                Kind::Array(n) if c.each == Element::Reference => {
+                    let first = o.at + jvm.first(c.each);
+                    // What nobody stored to has nulls, and a long array can be nearly all of that.
+                    let from = |at: u64| {
+                        let at = if object == 0 { at } else { process.memory.written(at)? / size * size };
+                        (at < first + n as u64 * size).then_some(at)
+                    };
+                    let slots = std::iter::successors(from(first), |at| from(at + size));
+                    found.extend(slots.filter(has).take(left));
+                    continue;
+                }
+                Kind::Array(_) | Kind::Bytes(_) | Kind::Raw => continue,
+                Kind::Statics => &c.statics,
+                _ => &c.fields,
+            };
+            let references = fields.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference);
+            found.extend(references.map(|f| o.at + f.at as u64).filter(has).take(left));
+        }
+        found
     }
 
     /// The same places by their names: `Till.first`, `Box@4096.value`, `Object[3]@4096[1]`.
@@ -249,7 +262,7 @@ impl Process {
     /// The name that a Thread object has.
     pub(crate) fn thread_object_name(&self, object: i64) -> Option<String> {
         let jvm = self.jvm()?;
-        match jvm.thing(object, &self.memory)? {
+        match jvm.thing(object, 0..0, &self.memory)? {
             HeapObject::Object(_, fields) => match fields.iter().find(|f| f.0 == "name")?.1 {
                 Value::Reference(name) => jvm.java_text(name, &self.memory),
                 _ => None,
@@ -326,7 +339,7 @@ pub(crate) trait Inspects {
     /// A class's source file, with the directories of its package.
     fn source(&self, class: u32) -> Option<String>;
     fn java_text(&self, reference: i64, memory: &Memory) -> Option<String>;
-    fn thing(&self, reference: i64, memory: &Memory) -> Option<HeapObject>;
+    fn thing(&self, reference: i64, elements: Range<usize>, memory: &Memory) -> Option<HeapObject>;
     /// A String's, by its bytes and how they are coded.
     fn characters(&self, fields: &[(String, Value)], memory: &Memory) -> Option<String>;
 }
@@ -340,13 +353,13 @@ impl Inspects for Jvm {
     }
 
     fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
-        match self.thing(reference, memory)? {
+        match self.thing(reference, 0..0, memory)? {
             HeapObject::Text(t) => Some(t),
             _ => None,
         }
     }
 
-    fn thing(&self, reference: i64, memory: &Memory) -> Option<HeapObject> {
+    fn thing(&self, reference: i64, elements: Range<usize>, memory: &Memory) -> Option<HeapObject> {
         let o = self.object(reference).ok().filter(|o| o.at == reference as u64)?;
         let class = &self.classes[o.class as usize];
         let element = |i: u32| {
@@ -357,7 +370,9 @@ impl Inspects for Jvm {
             Kind::Array(n) => {
                 let of = class.name.trim_start_matches('[');
                 let of = if class.name.starts_with("[[") { "" } else { of };
-                HeapObject::Array(named(&class.name), (0..*n).map(|i| read(class.each, of, element(i))).collect())
+                let (length, to) = (*n as usize, elements.end.min(*n as usize));
+                let values = (elements.start..to).map(|i| read(class.each, of, element(i as u32))).collect();
+                HeapObject::Array(named(&class.name), length, values)
             }
             Kind::Mirror(c) => HeapObject::Class(named(&self.classes[*c as usize].name)),
             Kind::Instance | Kind::Lambda(_) => {
@@ -376,7 +391,7 @@ impl Inspects for Jvm {
     fn characters(&self, fields: &[(String, Value)], memory: &Memory) -> Option<String> {
         let of = |name: &str| fields.iter().find(|f| f.0 == name).map(|f| f.1);
         let (Value::Reference(bytes), Value::Whole(coder)) = (of("value")?, of("coder")?) else { return None };
-        let HeapObject::Array(_, bytes) = self.thing(bytes, memory)? else { return None };
+        let HeapObject::Array(_, _, bytes) = self.thing(bytes, 0..usize::MAX, memory)? else { return None };
         let bytes: Vec<u8> = bytes.iter().map(|b| if let Value::Whole(b) = b { *b as u8 } else { 0 }).collect();
         Some(match coder {
             0 => bytes.iter().map(|b| *b as char).collect(),

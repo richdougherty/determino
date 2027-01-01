@@ -73,6 +73,7 @@ Supported events are `initialized`, `stopped`, `output`, `thread`, `breakpoint`,
 | `mainClass` | The main class |
 | `args`, `vmArgs`, `env` | Program arguments, JVM options, and environment variables |
 | `sourcePaths`, `cwd` | Source file directories. Defaults to `cwd` if `sourcePaths` is omitted |
+| `worldFile` | A [world file](world-file.md) with the main class, the class path and the machine's settings. The other attributes given override it |
 | `session` | A file written by `save FILE`, used instead of launching a program |
 | `stopOnEntry`, `stopAtEnd` | `stopOnEntry` stops at the start of `main`; `stopAtEnd` keeps the session stopped when the program ends so the client can go back |
 | `memory`, `jvm`, `jdk`, `seed`, `processors`, `bits`, `gc`, `disk`, `ipv6`, `quirks`, `classPathWithin` | Same as the options of [`World.java`](python.md) |
@@ -93,6 +94,7 @@ Requests that accept `before` take `before: true` to query the world as it was b
 | `worldLook` | `components`: a list of names, as for `info`; `machine`; `before` | `texts`: one text for each component |
 | `worldPage` | `page`: a name such as `DISK`; `machine` | `pages`: the names of all pages; `sections`: each heading with its `lines`, and whether the last move `changed` each line |
 | `worldState` | `path`, `depth`, `before` | `value`: the world's own state at the path, as for `state` |
+| `worldReport` | `name`: `findings`, `timeline`, or `profile`; `options` | A [report](reports.md) of the whole history, which is replayed for it |
 | `worldChanges` | `name`: a kept moment (optional); `all`: `true` to include JDK classes | `rows`: changes from the last move, or differences from the kept moment. Each row has `text` and `kind` (`head`, `memory`, `object`, `thread`, `console`, or `more`). Without `all`, values and objects of JDK classes are counted in a row of kind `more`. Rows of kind `memory` or `object` also have `machine`, `process`, and `address`. `back`: whether the last move went back. `steps`: how many steps it took |
 | `worldOrigin` | `machine`, `process`, `address`; `made`: `true` for who made the object | `shown`: the answer in words. `observed`: whether recording is on. `thread` and `step`, if known |
 | `worldMemory` | `machine`; `threadId`, optional; `before` | `parts`: program memory contents, each part with `heading` and `text`. The first part lists the static fields of non-JDK classes. The second lists the objects reachable from those static fields and the thread's locals, one line per field |

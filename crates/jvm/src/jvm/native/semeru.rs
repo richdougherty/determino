@@ -261,7 +261,7 @@ impl Jvm {
 
     /// The JVM's call of `Thread.run`, or for its own thread what that does.
     pub(super) fn runs_semeru(&mut self) -> Ins {
-        let run = self.refer(call(VIRTUAL, THREAD, "run()V"));
+        let run = self.runs_if_it_may("stopCalled");
         let finalizes = self.finalizes_semeru();
         let mut code = Code::new(&[Local(0), Semeru(Asks::IsFinalizer), If(self::If::Eq, label(0)), finalizes, Return]);
         let code = code.mark(0).add(&[Local(0), run, Return]).end();
@@ -724,6 +724,19 @@ impl Jvm {
             LOADER | "java/lang/VMAccess" => self.semeru_loader(method),
             INTERNALS | VM => self.semeru_internals(class, method),
             "jdk/internal/misc/Unsafe" => self.semeru_unsafe(class, method),
+            // Of 17. Its compiler is asked, and nothing that a program sees says what it made of that.
+            "java/lang/Compiler" => Some(match method.split_once('(')?.0 {
+                "compileClassImpl" | "compileClassesImpl" => vec![Const(1), ReturnValue],
+                "commandImpl" => {
+                    vec![
+                        Const(0),
+                        self.refer(call(STATICALLY, "java/lang/Integer", "valueOf(I)Ljava/lang/Integer;")),
+                        ReturnValue,
+                    ]
+                }
+                "enable" | "disable" => vec![Return],
+                _ => return None,
+            }),
             _ => self.semeru_bean(class, method).or_else(|| self.semeru_other(class, method)),
         }
     }
@@ -878,6 +891,14 @@ impl Jvm {
                 let mut code = Code::new(&[CurrentCarrier, self.get(THREAD, "interrupted", "Z")]);
                 code.add(&[ClearInterrupt, ReturnValue]).end()
             }
+            "stopImpl(Ljava/lang/Throwable;)V" => {
+                let mut code = Code::new(&[Local(0), CurrentCarrier, IfTwo(self::If::Ne, label(0)), Local(1), Throw]);
+                // It may stand still.
+                let wakes = [Local(0), Local(1), ThrowInto, Pop(1), Local(0), Suspend(false), Return];
+                code.mark(0).add(&wakes).end()
+            }
+            "suspendImpl()V" => vec![Local(0), Suspend(true), Return],
+            "resumeImpl()V" => vec![Local(0), Suspend(false), Return],
             "isInterruptedImpl()Z" => vec![Local(0), self.get(THREAD, "interrupted", "Z"), ReturnValue],
             // Whoever drives decides who goes on.
             "onSpinWait()V" => vec![Return],

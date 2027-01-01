@@ -117,8 +117,8 @@ fn only_an_arrays_elements_are_its_parts() {
     let (at, n) = w
         .objects_of((0, 0), "byte[]", 1000)
         .into_iter()
-        .find_map(|at| match w.heap_object((0, 0), at as i64) {
-            Some(HeapObject::Array(_, all)) if all.len() % 8 == 3 => Some((at, all.len() as u64)),
+        .find_map(|at| match w.heap_object((0, 0), at as i64, 0..usize::MAX) {
+            Some(HeapObject::Array(_, _, all)) if all.len() % 8 == 3 => Some((at, all.len() as u64)),
             _ => None,
         })
         .unwrap();

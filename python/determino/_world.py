@@ -469,6 +469,34 @@ class World(Renamed):
                                    ipv6, list(quirks.items()), start, jvm)
         return Machine(self, number)
 
+    @classmethod
+    def from_file(cls, path: str, **settings: Any) -> World:
+        """A world as a file describes it: machines with their class paths, options, environment and files, as JSON. The file's format
+        is in `docs/reference/world-file.md`:
+
+            {"format": 1, "machines": [{"main": "Main", "class_path": ["classes"], "memory": "arm"}]}
+
+        settings: parameters of `java`, and `main`, that override those of the file's only machine, such as `memory="x86"`.
+            `class_path` is a list. Paths here are relative to the current directory, those in the file to the file."""
+        world = cls()
+        world._add_from_file(path, settings)
+        return world
+
+    def _add_from_file(self, path: str, settings: Mapping[str, Any]) -> tuple[list[str], str, list[str]]:
+        """Answers which of the file's settings these took the place of, and the first machine's main class and class path."""
+        over = {name: value for name, value in settings.items() if value is not None}
+        for name in ("options", "arguments", "class_path"):
+            if name in over:
+                over[name] = strings(**{name: over[name]})
+        if "class_path" in over:
+            over["class_path"] = [os.path.abspath(p) for p in over["class_path"]]
+        if "jdk" in over:
+            over["jdk"] = {"path": os.path.abspath(over["jdk"])}
+        overridden, inputs, main, class_path = self._native.add_from_file(path, json.dumps(over))
+        for read in (*inputs, _cached.default_jdk()):
+            _cached.note_input(read)
+        return overridden, main, [str(p) for p in class_path]
+
     def real_java(self, class_path: str, main: str = "", *, memory: str = "plain", jdk: Optional[str] = None, jvm: str = "hotspot",
                   seed: Optional[int] = None, gc: Optional[bool] = None, pace: int = 100, options: Iterable[str] = (),
                   arguments: Iterable[str] = (), processors: Optional[int] = None) -> Machine:
@@ -1072,6 +1100,19 @@ class World(Renamed):
         groups = [exclusive_calls] if isinstance(exclusive_calls, str) else list(exclusive_calls)
         self._native.detect_races(on, [package] if isinstance(package, str) else list(package), on and include_potential,
                                   [[g] if isinstance(g, str) else list(g) for g in groups] if on else [])
+
+    def report(self, name: str, **options: Any) -> dict[str, Any]:
+        """Returns what a debugger shows of the whole history, as plain data (dictionaries, lists, numbers and strings) that can be written
+        as JSON. It is the same in each language, and [its fields are listed here](reports.md).
+
+            for finding in world.report("findings", kinds=["data-race", "lost-update"])["findings"]:
+                print(finding["kind"], finding["subject"], *(a["location"] for a in finding["accesses"]))
+
+        name: findings, timeline, or profile.
+        options: kinds (a list) and calls (pairs of methods) for findings; every for profile.
+
+        The history is replayed once, and the world stays as it is. Findings can also come from the world of an `analyze` in parts."""
+        return json.loads(self._native.report(name, json.dumps(options)))
 
     def access_log(self, *places: Union[Point, str]) -> list[LoggedAccess]:
         """Returns every load and store of a value since the history began, in order: which thread, at which line, what it loaded or

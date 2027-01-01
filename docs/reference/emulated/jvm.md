@@ -327,6 +327,8 @@ A JDK 17 for Linux runs as JDK 21 does. 112 programs that use [libraries](../../
 - Reflection generates a class for a method that is called more than 15 times.
 - Messages differ, for example `error=2, No such file or directory` for a program that cannot be started.
 - Lambda classes have a number, as in `Till$$Lambda$1/0x...`.
+- `Thread.stop`, `suspend`, and `resume` work. A thread in a wait, a sleep, or a park that is stopped throws the `ThreadDeath` where it would throw an `InterruptedException`. On HotSpot, a stopped thread is also interrupted, and a suspended thread finishes the native method that it is in. On OpenJ9, neither happens.
+- With `-XX:+UseBiasedLocking` on x86, a monitor is kept for the first thread that enters it. Later entries by this thread have no barrier, so a load after the `synchronized` block can come before a store ahead of it. When another thread enters, the first one is stopped for a moment and the monitor becomes an ordinary one. After 20 such monitors of one class, the other monitors of the class are free again for the first thread that comes, and after 40 none is kept.
 - Fewer methods are intrinsics. For example, `Integer.divideUnsigned` and `Double.isFinite` run as Java code, and `hasNegatives` stands in for `countPositives`.
 
 The sources of HotSpot 17 and 21 were compared. The barriers of the interpreter, C1, and C2 are the same on x86-64, AArch64, 32-bit ARM, POWER, and s390x, and so are monitors, object headers, and the collectors' barriers. `determino versions` lists the known differences between 17 and 21, 21 and 25, and 25 and 28.
@@ -335,9 +337,9 @@ What is known to differ from a real JDK 17:
 
 - C2's work on loops, inlining, and scheduling follows JDK 21. Only its barriers, locks, and loads were compared.
 - The [quirks](quirks.md) that begin with JDK 21 are off.
-- `%` of two numbers that are not a number can return different bits.
-- The options `-XX:+UseBiasedLocking` and `-XX:+UseHeavyMonitors` are not modelled.
-- `Thread.suspend`, `resume`, and `stop`, the old socket implementation (`jdk.net.usePlainSocketImpl`), and the incubating foreign-memory API stop the run with a message that names the missing method.
+- `-XX:+UseBiasedLocking` and `-XX:+UseHeavyMonitors` are modelled for x86 only. The number of monitors of a class that other threads took does not start again after 25 seconds.
+- Compiled code receives the exception of `Thread.stop` at its next call. Real compiled code also receives it in a loop without calls.
+- The old socket implementation (`jdk.net.usePlainSocketImpl`), and the incubating foreign-memory API stop the run with a message that names the missing method.
 - JDK 17 for macOS and Windows was not tried.
 
 ## References, finalizers and garbage collection
@@ -354,6 +356,7 @@ It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNe
 
 - Collection stops the program, like HotSpot's Serial collector: the step is available only when every thread's stores are in memory, and afterward all threads have seen everything stored before it.
 - Soft references remain unless `machine.collect(soft=True)` is used.
+- A file that the program opened and can no longer reach is closed after a collection, by the JDK's `Cleaner`. Without `gc=True`, the files that are open are registered with it as `System.gc()` begins, not as they are opened.
 - A program's class loader is collected with all its classes once no object, class, thread, or static field elsewhere leads to one of them. Hidden classes that are not strong are collected on their own. The test program `LoaderLeaks` tries 37 ways of holding a loader or letting it go, and prints what HotSpot 21 and 25 print; on OpenJ9, where an exception does not hold the classes in its stack trace, it prints what Semeru 21 prints.
 - `machine.gc_root_path(object)` lists [what keeps an object](../../guides/failures.md#find-what-keeps-a-class-loader).
 - A frame retains what is in its slots until the method ends or the slot is overwritten, matching HotSpot's interpreter. Compiled code drops references after their last use. `thread.clear_local(...)`, given one of `thread.dead_locals`, does that for a local that nothing reads anymore, regardless of how the method runs. `safepoint` of such a local says whether a real JVM could collect at this step: see [free memory while a method still uses it](../../guides/native-memory.md#free-memory-while-a-method-still-uses-it).

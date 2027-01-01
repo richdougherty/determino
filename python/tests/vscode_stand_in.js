@@ -180,6 +180,8 @@ async function main() {
   await button({ kind: "command", words: "tick 1" });
   await button({ kind: "page", page: "CLOCK", machine: 0 });
   assert.ok((await picture(p => p.page === "CLOCK")).sections[0].lines.some(l => l.changed));
+  await button({ kind: "page", page: "TIMELINE", machine: 0 });
+  assert.ok((await picture(p => p.page === "TIMELINE")).sections[0].lines.some(l => /main/.test(l.text)));
   // The user goes to another page while the contents of one are on their way: no page shows another's.
   posted.length = 0;
   let other;

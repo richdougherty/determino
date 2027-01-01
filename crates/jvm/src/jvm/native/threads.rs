@@ -64,6 +64,13 @@ impl Jvm {
                 code
             }
             (THREAD, "interrupt0()V") => vec![Local(0), Interrupt, Return],
+            (THREAD, "stop0(Ljava/lang/Object;)V") => {
+                let mut code = Code::new(&[Local(0), CurrentCarrier, IfTwo(self::If::Ne, label(0)), Local(1), Throw]);
+                code.mark(0).add(&[Local(0), Local(1), ThrowInto, If(self::If::Ne, label(1))]);
+                code.add(&[Local(0), Const(1), self.put(THREAD, "stillborn", "Z")]).mark(1).add(&[Return]).end()
+            }
+            (THREAD, "suspend0()V") => vec![Local(0), Suspend(true), Return],
+            (THREAD, "resume0()V") => vec![Local(0), Suspend(false), Return],
             (THREAD, "clearInterruptEvent()V") => vec![ClearInterrupt, Return],
             // Whoever drives decides who goes on.
             (THREAD, "yield0()V" | "setPriority0(I)V" | "setNativeName(Ljava/lang/String;)V") => vec![Return],
@@ -132,6 +139,19 @@ impl Jvm {
             Flavour::HotSpot => &[Counts { waits: false }],
             Flavour::OpenJ9 => &[Pop(1)],
         }
+    }
+
+    /// What runs a thread of this version: not one that was stopped before it started.
+    pub(super) fn runs_if_it_may(&mut self, asks: &str) -> Ins {
+        let run = self.refer(call(VIRTUAL, THREAD, "run()V"));
+        if !self.version.can_stop_threads {
+            return run;
+        }
+        let name = "the JVM's run of a thread that may have been stopped";
+        let asks = self.get(THREAD, asks, "Z");
+        let mut code = Code::new(&[Local(0), asks, If(self::If::Ne, label(0)), Local(0), run]);
+        let code = code.mark(0).add(&[Return]).end();
+        Call(self.made(name, 1, 1, code))
     }
 
     /// The current thread neither waits nor is blocked any more, and runs.

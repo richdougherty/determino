@@ -1,0 +1,89 @@
+# Reports
+
+`world.report(name)` returns what a debugger shows of a whole run as plain data, the same in Python, Java and JavaScript and for the request `worldReport` of [the debugger's protocol](debug-protocol.md). Use it to write another view, or to keep the result of a run as JSON.
+
+For this program:
+
+```java
+public class Till {
+    static int balance;
+
+    public static void main(String[] args) throws InterruptedException {
+        Thread other = new Thread(() -> balance += 1);
+        other.start();
+        balance += 2;
+        other.join();
+    }
+}
+```
+
+the findings of a run can be read like this:
+
+```python
+import determino
+
+world = determino.World()
+world.history = True
+world.java("classes", "Till")
+world.run()
+for finding in world.report("findings", kinds=["data-race"])["findings"]:
+    print(finding["subject"], [f'{a["operation"]} {a["location"]}' for a in finding["accesses"]])
+```
+
+```text
+Till.balance ['store Till.main:7', 'load Till.lambda$main$0:5']
+Till.balance ['store Till.main:7', 'store Till.lambda$main$0:5']
+```
+
+In JavaScript, `world.report("findings", { kinds: ["data-race"] })`. In Java, options and result are JSON text: `world.report("findings", "{\"kinds\": [\"data-race\"]}")`.
+
+The world needs a history, which is replayed once for each report. The world stays as it is. To show progress in a long run, [replay it in parts](../guides/tests.md#show-the-progress-of-a-long-analysis) and ask the world of the analysis for its `findings`.
+
+Threads are named by machine, process and number, as `0/0/1`. An unknown option is an error.
+
+## `findings`
+
+| Option | Meaning |
+|---|---|
+| `kinds` | Which kinds to look for. By default all but `unpaired-call`, or what the analysis has recorded |
+| `calls` | Pairs of methods for `unpaired-call`: `[["shop.Pool.acquire", "shop.Pool.release"]]` |
+
+The result is `{"findings": [...]}`, with those in the program's own code first, and then by step. Each has:
+
+| Field | Meaning |
+|---|---|
+| `kind` | See below |
+| `subject` | What it is about: `shop.Till@4096.balance`, a file, or the locks |
+| `count` | How often it was found at the same places in the code |
+| `is_jdk` | Whether all of its accesses are in the JDK's own code |
+| `accesses` | What the threads did, in the order of the steps unless the table below says otherwise |
+
+| Kind | Accesses |
+|---|---|
+| `data-race`, `potential-race`, `concurrent-calls` | The two that nothing orders. `potential-race` is for those that only a lock put in order in this run, and `concurrent-calls` for classes [marked as not thread-safe](../guides/tests.md) |
+| `lost-update` | A thread's load, its store, and the store of another thread that can come between them |
+| `stale-load` | The store, and the load that returned an older value |
+| `leaked-file` | The call that opened it |
+| `lock-order-inversion` | For each thread, the lock it held and the lock it then acquired |
+| `missed-notification` | The notification, and the wait that began too late |
+| `unsynced-output` | The change to the file, and the output |
+| `unpaired-call` | The call. For a second release, first the one before it |
+
+Each access has `thread`, `thread_name`, `operation` (`load`, `store`, `swap`, `call`, `open`, `lock`, `notify`, `signal`, `wait`, `write`, `acquire`, `release`, ...), `location` (`shop.Till.pay:12`, or `java.util.ArrayList.add:483 from shop.Till.pay:12`), and `step`, which is null for a wait that goes on. Where they apply, it also has `object` (the lock, the destination of the output, or for a leaked file its kind: `file`, `socket`, `selector` or `pipe`), `value`, and `stack`, the innermost call first, for a lock or an opened file.
+
+## `timeline`
+
+When each thread ran: `{"steps": 7726, "threads": [{"thread": "0/0/1", "name": "Ann", "spans": [{"start": 120, "end": 380, "state": "RUNNING"}]}]}`. The steps are those of the history. `state` is `RUNNING`, or what `Thread.getState` returns.
+
+## `profile`
+
+Where the steps went: `{"every": 1, "groups": [...]}`. Of every `every` steps one is looked at; the option of the same name sets it. By default it is 1 for a history of fewer than 200,000 steps, and 1009 for longer ones.
+
+The first group is for all threads. If there is more than one thread, a group for each name follows, the most steps first. Each group has:
+
+| Field | Meaning |
+|---|---|
+| `name` | The name of the thread, or null for all |
+| `steps` | How many steps it took. Steps of the network, the disk and the clock belong to no thread and are not counted |
+| `kinds` | The steps by kind: `own`, `load`, `store`, `swap`, `fence`, `lock`, or `system` |
+| `methods` | At most 200, the program's own before the JDK's if there are more, sorted by `self`. Each has `method`, `self` (its own steps), `total` (with those of the methods it called), and `is_jdk` |

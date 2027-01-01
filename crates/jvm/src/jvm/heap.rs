@@ -349,7 +349,11 @@ impl Jvm {
     pub(super) fn identity(&self, reference: i64) -> i64 {
         match self.number(reference) {
             0 => 0,
-            n if self.salt == 0 => n,
+            n if self.salt == 0 => match self.width {
+                Width::Bits32 => spread(n as u64, 25),
+                _ if self.flavour.hashes_can_be_below_zero => spread(n as u64, 32) as i32 as i64,
+                _ => spread(n as u64, 31),
+            },
             n if self.width == Width::Bits32 => (self.mixed(n as u64) as i64 & 0x1ff_ffff).max(1),
             n if self.flavour.hashes_can_be_below_zero => match self.mixed(n as u64) as i32 as i64 {
                 0 => 1,
@@ -725,4 +729,16 @@ impl Jvm {
             false => stop(format!("one access of {} bytes at {offset}, which isn't a multiple of that", e.size()))?,
         }
     }
+}
+
+/// Another number of so many bits for each, 0 only for 0. The low bits come from all of them: in a loop the numbers of its objects
+/// are evenly apart, and a program that waits for a hash that ends in 0000 could wait for ever.
+fn spread(n: u64, bits: u32) -> i64 {
+    let (all, half) = ((1 << bits) - 1, bits / 2);
+    let mut h = n & all;
+    for odd in [0x9e37_79b1, 0x85eb_ca77] {
+        h = h.wrapping_mul(odd) & all;
+        h ^= h >> half;
+    }
+    h.max(1) as i64
 }

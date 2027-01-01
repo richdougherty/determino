@@ -6,6 +6,7 @@
 //! [`EARLIER`], [`DIFFERENCES`] and [`NEXT`] list what is known to differ, with what is done about it.
 
 use crate::guest::MonitorRules;
+use crate::jvm::arithmetic::Nans;
 use crate::jvm::flavour::Flavour;
 use crate::jvm::native::{newer, older};
 use crate::quirks::Quirk;
@@ -30,6 +31,12 @@ pub struct Release {
     from: u16,
     /// A `Thread` holds itself what later versions have in its `FieldHolder`, and takes its priority from its maker.
     pub(crate) threads_hold_their_state: bool,
+    /// The remainder of floating numbers is the C library's.
+    pub(crate) asks_the_library_for_remainders: bool,
+    /// `UseBiasedLocking` and `UseHeavyMonitors` are options.
+    pub(crate) can_bias_monitors: bool,
+    /// `Thread.stop`, `suspend` and `resume` do what they say. One that is stopped before it starts never runs.
+    pub(crate) can_stop_threads: bool,
     /// `Thread.sleep` is native itself, and takes milliseconds.
     pub(crate) sleeps_in_milliseconds: bool,
     /// The mathematics of `StrictMath` are native.
@@ -180,6 +187,9 @@ pub struct Release {
 const JDK_17: Release = Release {
     from: 17,
     threads_hold_their_state: true,
+    asks_the_library_for_remainders: true,
+    can_bias_monitors: true,
+    can_stop_threads: true,
     sleeps_in_milliseconds: true,
     computes_strictly_outside_java: true,
     names: older::name_in_21,
@@ -261,6 +271,9 @@ const JDK_21: Release = Release {
     has_finalization_option: true,
     initializers_return_nothing: false,
     threads_hold_their_state: false,
+    asks_the_library_for_remainders: false,
+    can_bias_monitors: false,
+    can_stop_threads: false,
     sleeps_in_milliseconds: false,
     computes_strictly_outside_java: false,
     names: |_, _| None,
@@ -378,6 +391,14 @@ impl crate::jvm::Jvm {
         class.fields.iter().find(|f| f.name == "interrupted").map_or(0, |f| f.at as u64)
     }
 
+    pub fn nans(&self) -> Nans {
+        match self.flavour {
+            Flavour::OpenJ9 => Nans::OpenJ9,
+            Flavour::HotSpot if self.version.asks_the_library_for_remainders => Nans::LibrarysRemainder,
+            Flavour::HotSpot => Nans::Remainder,
+        }
+    }
+
     /// What its monitors do of their own.
     pub fn rules(&self) -> MonitorRules {
         MonitorRules {
@@ -388,6 +409,7 @@ impl crate::jvm::Jvm {
             notifies_in_two_steps: self.quirks.contains(&Quirk::InterruptTakesNotify),
             looks_at_the_time_first: self.flavour == Flavour::OpenJ9 || self.quirks.contains(&Quirk::WindowsParkUntil),
             interrupts_leave_no_permit: self.flavour == Flavour::OpenJ9,
+            stops_interrupt: self.flavour == Flavour::HotSpot,
         }
     }
 }
@@ -437,8 +459,14 @@ pub const EARLIER: &[Difference] = &[
         "Java code, or not there",
         "intrinsics",
     ),
-    row(No, "Thread.suspend, resume and stop", "native methods", "UnsupportedOperationException"),
-    row(No, "-XX:+UseBiasedLocking and -XX:+UseHeavyMonitors", "off, and can be switched on", "not there"),
+    row(Yes, "Thread.suspend, resume and stop", "native methods", "UnsupportedOperationException"),
+    row(
+        Yes,
+        "the bits of % with what isn't a number",
+        "the first such operand's",
+        "the second's, often without the sign",
+    ),
+    row(Yes, "-XX:+UseBiasedLocking and -XX:+UseHeavyMonitors", "off, and can be switched on", "not there"),
 ];
 
 /// From 21.0.13 to 25.0.5, in the order in which a program meets them.

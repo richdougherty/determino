@@ -2,7 +2,7 @@
 //! print is what a real one, 17.0.21, printed.
 
 use crate::support::*;
-use determino::drive::{java_machine_on, started};
+use determino::drive::{java_machine_on, started, Run};
 use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::world::{Step, World};
@@ -10,6 +10,66 @@ use std::path::Path;
 
 fn on_17(folder: &str, main: &str, options: &[&str], expected: &str) {
     on_17_within(None, folder, main, options, expected)
+}
+
+/// A thread that goes round waits for what comes with time: here time goes by then too.
+fn with_time(main: &str, expected: &str) {
+    let Some(m) = machine_of_17(main, Memory::plain(), None) else { return };
+    let mut w = World { machines: vec![m], ..World::default() };
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), expected, "{main}");
+}
+
+#[test]
+fn a_thread_on_17_can_be_stopped_and_suspended_wherever_it_stands() {
+    with_time("Stops", include_str!("../guests/earlier/Stops.expected"));
+}
+
+#[test]
+fn a_suspended_thread_on_17_whose_wait_is_over_doesnt_take_the_monitor() {
+    with_time("Suspended", include_str!("../guests/earlier/Suspended.expected"));
+}
+
+fn machine_of_17(main: &str, memory: Memory, option: Option<&str>) -> Option<determino::os::Machine> {
+    let home = std::env::var("JDK17").unwrap_or("/usr/lib/jvm/java-17-openjdk-amd64".into());
+    let Ok(jdk) = Image::of(Path::new(&home)) else {
+        eprintln!("not run: no JDK 17 at {home}");
+        return None;
+    };
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/earlier/classes");
+    let mut m = java_machine_on(jdk, "m17", memory, &classes, None, main).unwrap();
+    option.iter().for_each(|o| m.add_option(o).unwrap());
+    Some(started(m).unwrap())
+}
+
+/// A thread enters a monitor that is kept for it with no barrier: its store ahead of that can come after its load behind it.
+/// Not without the option, and not if an identity hash has the place in the object.
+#[test]
+fn on_17_a_monitor_can_be_kept_for_a_thread() {
+    let on = Some("-XX:+UseBiasedLocking");
+    for (main, option, is_kept) in [("Biased", on, true), ("Biased", None, false), ("Biased$Hashed", on, false)] {
+        let Some(m) = machine_of_17(main, Memory::x86(), option) else { return };
+        let mut w = two_threads_on_17(m);
+        let (a, b) = ((0, 0, 3), (0, 0, 4));
+        until(&mut w, a, ".y");
+        until(&mut w, b, ".x");
+        w.must_step(step(a)).unwrap();
+        w.must_step(step(b)).unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0).trim() == "0,0", is_kept, "{main} {option:?}: {}", w.console(0));
+    }
+}
+
+/// As `-Xlog:biasedlocking` of a real one says: each of the first 20 is taken from the thread by itself, and then all others of
+/// the class are free for the first that comes. That is no taking away, so later objects of the class are still kept.
+#[test]
+fn on_17_twenty_monitors_taken_from_a_thread_free_all_of_their_class() {
+    let Some(m) = machine_of_17("Biased$Many", Memory::x86(), Some("-XX:+UseBiasedLocking")) else { return };
+    let mut w = World { machines: vec![m], ..World::default() };
+    w.run_cooperative(u64::MAX).unwrap();
+    let locks = w.look("locks", 0).unwrap();
+    let kept = |t: u32| locks.lines().filter(|l| l.contains("Many@") && l.ends_with(&format!("thread {t}"))).count();
+    assert_eq!((kept(0), kept(3)), (1, 30), "{locks}");
 }
 
 /// With so many frames at most on a stack and so many bytes in the heap.
@@ -80,4 +140,5 @@ same! {
     references_are_cleared_when_a_program_on_17_asks_for_a_collection: "Cleared",
     the_frames_of_a_full_stack_on_17: "Framed",
     lambdas_have_a_number_in_their_name_on_17: "Numbered",
+    the_remainder_by_what_isnt_a_number_on_17: "Remainders",
 }

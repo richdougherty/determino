@@ -355,6 +355,15 @@ impl Machine {
             let has = |q: &Quirk| !q.is_the_systems() && flavour.can_have(*q) && q.is_from_the_start();
             j.quirks = QUIRKS.iter().map(|q| q.quirk).filter(has).collect();
         }
+        // The first thread of each is there already.
+        for p in &mut self.processes {
+            let Program::Jvm(j) = &p.program else { continue };
+            p.threads.iter_mut().for_each(|t| {
+                if let Body::Jvm(t) = &mut t.body {
+                    t.calculates_as(j);
+                }
+            });
+        }
         let memories = self.processes.iter_mut().map(|p| &mut p.memory).chain(self.starts.iter_mut().map(|s| &mut s.0));
         memories.for_each(|m| m.set_openj9(flavour == Flavour::OpenJ9));
         Ok(())
@@ -739,7 +748,7 @@ impl Machine {
         let p_number = p;
         let p = &self.processes[p as usize];
         let over = |d: &Option<Deadline>| d.is_some_and(|d| self.clocks.reached(&self.counter, d));
-        if self.is_held_up(p_number, t, r) || self.awaits.contains(&(p_number, t)) {
+        if p.keeps_still(t, r) || self.is_held_up(p_number, t, r) || self.awaits.contains(&(p_number, t)) {
             return false;
         }
         if p.delays.get(&t).is_some_and(|d| !over(&Some(*d))) && !self.is_typed_for(p_number, r) {
@@ -787,7 +796,7 @@ impl Machine {
             Request::Collect | Request::Room(_) => p.stands_still(),
             Request::NewVersions => p.all_stop(),
             Request::TakeList(at) => p.memory.at(*at, 4) != 0,
-            Request::Sleep(until) => p.monitors.interrupted.contains(&t) || over(&Some(*until)),
+            Request::Sleep(until) => p.hears(t) || over(&Some(*until)),
             Request::Lingers { socket, until } => {
                 let has_arrived =
                     !self.sockets.sockets.get(&(*socket as u32).wrapping_sub(1)).is_some_and(|s| s.orphan);
@@ -801,9 +810,7 @@ impl Machine {
             Request::Receive { port } => self.inbox.contains_key(port),
             Request::Attached { process, agent } => self.has_started(*process, *agent).is_some(),
             Request::WaitFor { process, .. } => self.has_waited(p_number, *process),
-            Request::Awaits { process, until } => {
-                p.monitors.interrupted.contains(&t) || self.has_waited(p_number, *process) || over(until)
-            }
+            Request::Awaits { process, until } => p.hears(t) || self.has_waited(p_number, *process) || over(until),
             Request::Read { fd, max, .. } if !p.calls.contains_key(&t) && self.is_console(p_number, *fd) => {
                 let is_there = match &self.terminal {
                     Some(t) => t.is_readable(self.typed.len(), *max as usize) || t.patience().is_some(),
@@ -822,6 +829,9 @@ impl Machine {
     /// How many ways there are to do the request now, the plainest first.
     pub fn ways(&self, p: u32, t: u32, r: &Request) -> usize {
         let memory = &self.processes[p as usize].memory;
+        if self.processes[p as usize].keeps_still(t, r) {
+            return 0;
+        }
         match r {
             Request::Load { at, size, order, base, address, .. } => {
                 memory.ways_to_load(t, *at, *size, *order, *base, *address)
@@ -845,7 +855,7 @@ impl Machine {
     pub fn can_put_off(&self, p: u32, t: u32, r: &Request) -> bool {
         let process = &self.processes[p as usize];
         let memory = &process.memory;
-        if !self.reaches(p, r) {
+        if !self.reaches(p, r) || process.keeps_still(t, r) {
             return false;
         }
         match r {
@@ -993,6 +1003,27 @@ impl Machine {
                 };
                 process.memory.synchronize_threads(t, thread);
                 Ok(Answer::Word(found as i64))
+            }
+            Request::ThrowInto { thread, error } => {
+                let Some((_, o)) = process.runs_mut(thread) else { return Ok(Answer::Word(0)) };
+                o.throws_soon(error);
+                if process.rules().stops_interrupt {
+                    process.is_interrupted_by(t, thread);
+                }
+                process.memory.synchronize_threads(t, thread);
+                Ok(Answer::Word(1))
+            }
+            Request::Suspend { thread, on } => {
+                let changes = process.runs_mut(thread).is_some();
+                if changes && on {
+                    process.monitors.suspended.insert(thread);
+                } else {
+                    process.monitors.suspended.remove(&thread);
+                }
+                if changes && thread != t {
+                    process.memory.synchronize_threads(t, thread);
+                }
+                Ok(Answer::Done)
             }
             Request::Look { thread, about } => Ok(Answer::Words(match process.jvm_thread(thread) {
                 Some((j, o)) => o.looked_at(j, about),

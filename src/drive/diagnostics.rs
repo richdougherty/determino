@@ -222,7 +222,7 @@ fn misses_field(jvms: &[&Jvm], wanted: &str) -> Option<String> {
 }
 
 /// `: did you mean pay?`, if a name is there that is like the wanted one.
-fn nearest(wanted: &str, all: impl Iterator<Item = String>) -> String {
+pub(super) fn nearest(wanted: &str, all: impl Iterator<Item = String>) -> String {
     let most = wanted.chars().count().div_ceil(4).min(4);
     let near = |name: String| Some((distance(wanted, &name, most)?, name));
     match all.filter_map(near).min() {

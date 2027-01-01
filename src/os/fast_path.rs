@@ -126,7 +126,7 @@ impl Machine {
         let memory = &mut process.memory;
         // A mixed memory is told after each step what the thread runs, but not while it doesn't matter.
         let is_told = memory.is_mixed() && !memory.is_in_order();
-        if process.monitors.wakes.contains_key(&t) || is_told {
+        if process.monitors.wakes.contains_key(&t) || process.monitors.suspended.contains(&t) || is_told {
             return Ok(0);
         }
         let Some(thread) = process.threads.get_mut(t as usize).filter(|t| !t.gone) else { return Ok(0) };

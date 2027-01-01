@@ -1615,6 +1615,11 @@ def java_way(p: argparse.ArgumentParser, args: list[str]) -> tuple[list[str], Op
     return args[:n], ("".join(args[n:n + 1]), args[n + 1:])
 
 
+def overrides(path: str, names: list[str]) -> str:
+    """For whoever wonders why a world isn't as its file says; empty if it is."""
+    return f"{path}: overridden by options: {', '.join(names)}" if names else ""
+
+
 def show(a: argparse.Namespace, address: Optional[tuple[str, int]] = None, **launch: object) -> int:
     """The screen: on the terminal, or with --print as text. With an address, of the debugger that listens there."""
     from determino import screen
@@ -1661,7 +1666,7 @@ def command() -> int:
 def main(args: list[str]) -> int:
     p = argparse.ArgumentParser(
         prog="determino", allow_abbrev=False,
-        usage="determino [OPTION...] -cp CLASSPATH MAIN [ARGUMENT...]\n       determino [OPTION...] --load FILE\n"
+        usage="determino [OPTION...] -cp CLASSPATH MAIN [ARGUMENT...]\n       determino [OPTION...] --world FILE\n       determino [OPTION...] --load FILE\n"
               "       determino --attach PORT",
         description="A debugger for a Java program and the machine it is on. On a terminal it is one screen with a page for "
                     "each part of the machine; with --line, or without a terminal, it reads commands line by line.")
@@ -1670,6 +1675,7 @@ def main(args: list[str]) -> int:
     p.add_argument("arguments", nargs="*", help="arguments passed to main; after -cp MAIN, all that follows")
     p.add_argument("-cp", "-classpath", dest="path", metavar="CLASSPATH",
                    help=f"directories of classes and JAR files, separated by `{os.pathsep}`, as for `java`")
+    p.add_argument("--world", metavar="FILE", help="a world file, such as world.json: the program and its machine as JSON; options given here override it")
     p.add_argument("--load", nargs="?", const=True, metavar="FILE", help="a world saved with `save FILE` or --save")
     p.add_argument("--class-path", help="comma-separated entries within the directory")
     add_machine_options(p)
@@ -1697,6 +1703,8 @@ def main(args: list[str]) -> int:
                    help="without a screen: listen on this local port for a debugger started with --attach, or for an "
                         "editor that speaks the Debug Adapter Protocol; 0 selects a free port")
     p.add_argument("--attach", metavar="[HOST:]PORT", help="connect the full-screen debugger to one started with --serve")
+    # So that an option that was given is told from one that wasn't.
+    p.set_defaults(memory=None, jvm=None)
     ours, java = java_way(p, args)
     a = p.parse_args(ours)
     if java is not None:
@@ -1709,8 +1717,10 @@ def main(args: list[str]) -> int:
         if a.load or a.files or a.serve is not None:
             p.error("--attach takes the program of the debugger that it attaches to: do not specify one here")
         return attach(a)
-    if not (a.load or a.files):
-        p.error("a class path (-cp) or a saved world (--load) is required")
+    if not (a.load or a.files or a.world):
+        p.error("a class path (-cp), a world file (--world) or a saved world (--load) is required")
+    if a.world and (a.load or a.files):
+        p.error("--world names the file that has the class path and the main class: do not specify --load or a class path as well")
     print_any_letter()
     quirks = {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}
     is_line = a.line or a.commands or a.jdb or a.listen is not None
@@ -1719,7 +1729,7 @@ def main(args: list[str]) -> int:
                  "gc": True if a.gc else None, "quirks": quirks, "classPathWithin": a.class_path, "ipv6": a.ipv6 or None,
                  "observe": not a.no_observe}
         launch = dict(mainClass=a.main, classPath=a.files or ".", sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
-                      session=a.load, **given)
+                      session=a.load, worldFile=a.world, **given)
         if a.serve is not None:
             return serve(a.serve, launch)
         return show(a, **launch)
@@ -1729,12 +1739,20 @@ def main(args: list[str]) -> int:
             made = _export.Made(a.load, is_saved=True)
         else:
             world = World()
+            a.memory, a.jvm = a.memory or (None if a.world else "plain"), a.jvm or (None if a.world else "hotspot")
             options = {"class_path": a.class_path, "memory": a.memory, "jdk": a.jdk, "options": a.option, "arguments": a.arguments,
                        "seed": a.seed, "processors": a.processors, "bits": a.bits, "jvm": a.jvm, "ipv6": a.ipv6,
                        "gc": True if a.gc else None, "quirks": quirks}
             usual = {"memory": "plain", "jvm": "hotspot"}
-            made = _export.Made(a.files, a.main, {k: v for k, v in options.items() if v and v != usual.get(k) or v == 0 and k == "seed"})
-            world.java(a.files, a.main, **made.options)
+            if a.world:
+                over = {k: v for k, v in options.items() if v or v == 0 and k == "seed"}
+                made = _export.Made(a.world, options=over, is_setup=True)
+                overridden, a.main, _ = world._add_from_file(a.world, over)
+                if overridden:
+                    print(overrides(a.world, overridden))
+            else:
+                made = _export.Made(a.files, a.main, {k: v for k, v in options.items() if v and v != usual.get(k) or v == 0 and k == "seed"})
+                world.java(a.files, a.main, **made.options)
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 2

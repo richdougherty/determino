@@ -136,6 +136,44 @@ pub struct ClassFile {
     pub bootstraps: Vec<(u16, Vec<u16>)>,
 }
 
+impl ClassFile {
+    /// Its constants as its bytes had them, without their number.
+    pub fn constant_pool(&self) -> Vec<u8> {
+        let mut out = vec![];
+        for c in self.consts.iter().skip(1) {
+            match c {
+                Const::Utf8(t) => {
+                    let mut bytes = vec![];
+                    for unit in units_of(t) {
+                        match unit {
+                            1..=0x7f => bytes.push(unit as u8),
+                            0 | 0x80..=0x7ff => bytes.extend([0xc0 | (unit >> 6) as u8, 0x80 | (unit & 0x3f) as u8]),
+                            _ => bytes.extend([
+                                0xe0 | (unit >> 12) as u8,
+                                0x80 | (unit >> 6 & 0x3f) as u8,
+                                0x80 | (unit & 0x3f) as u8,
+                            ]),
+                        }
+                    }
+                    out.push(1);
+                    out.extend((bytes.len() as u16).to_be_bytes());
+                    out.extend(bytes);
+                }
+                Const::Int(n) => (out.push(3), out.extend(n.to_be_bytes())).1,
+                Const::Float(n) => (out.push(4), out.extend(n.to_be_bytes())).1,
+                Const::Long(n) => (out.push(5), out.extend(n.to_be_bytes())).1,
+                Const::Double(n) => (out.push(6), out.extend(n.to_be_bytes())).1,
+                Const::Text(tag, n) => (out.push(*tag), out.extend(n.to_be_bytes())).1,
+                // A handle's first part has one byte.
+                Const::Pair(15, kind, n) => (out.extend([15, *kind as u8]), out.extend(n.to_be_bytes())).1,
+                Const::Pair(tag, a, b) => (out.push(*tag), out.extend(a.to_be_bytes()), out.extend(b.to_be_bytes())).2,
+                Const::Other(_) => {}
+            }
+        }
+        out
+    }
+}
+
 /// Before the number of a constant that a class or a String names, and that is no text.
 pub(crate) const NO_TEXT: &str = "a class file whose constant should be a text: ";
 

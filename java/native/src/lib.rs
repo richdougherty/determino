@@ -5,6 +5,7 @@ use determino::compiler::graph::{About, Choice};
 use determino::drive::change::Given;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
+use determino::drive::world_file::WorldFile;
 use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
 use determino::drive::{
     Analysis, Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value, Wanted,
@@ -403,9 +404,10 @@ fn thing(t: HeapObject) -> Vec<String> {
     match t {
         HeapObject::Text(t) => vec!["text".into(), "java.lang.String".into(), t],
         HeapObject::Class(name) => vec!["class".into(), "java.lang.Class".into(), name],
-        HeapObject::Array(class, all) => {
-            ["array".into(), class].into_iter().chain(all.into_iter().flat_map(value_words)).collect()
-        }
+        HeapObject::Array(class, length, all) => ["array".into(), class, length.to_string()]
+            .into_iter()
+            .chain(all.into_iter().flat_map(value_words))
+            .collect(),
         HeapObject::Object(class, all) => {
             let one = |(name, v)| {
                 let [kind, v] = value_words(v);
@@ -441,6 +443,17 @@ const NO_TERMINAL: &str = "the console is not a terminal: call setTerminal first
 fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure> {
     match (what, words) {
         ("new", _) => return Ok(keep(World::default().into())),
+        ("fromFile", [path, over]) => {
+            let mut file = WorldFile::read(path.as_ref(), over)?;
+            let policy = std::mem::take(&mut file.policy);
+            let home = |home: Option<&Path>| jdk(&home.map(|h| h.to_string_lossy()).unwrap_or_default());
+            let mut h: History = World::default().into();
+            for m in file.build(home).map_err(|e| format!("{path}: {e}"))? {
+                h.add(m);
+            }
+            h.set_policy(policy);
+            return Ok(keep(h));
+        }
         ("load", [path]) => return Ok(keep(History::load(path.as_ref())?)),
         ("components", _) => return Ok(COMPONENTS.iter().map(|c| c.to_string()).collect()),
         _ => (),
@@ -792,6 +805,7 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             };
             w.stale_loads()?.into_iter().flat_map(words).collect()
         }
+        ("report", [name, options]) => vec![w.report(name, options)?],
         // As text of this width, and then of each span the thread and its name, the steps, and the state.
         ("timeline", [width]) => {
             let lanes = w.timeline()?;
@@ -914,7 +928,10 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         ("virtual thread calls", [p, at]) => {
             w.virtual_thread_calls(of_process(w, p)?, number(at)?).into_iter().flat_map(call).collect()
         }
-        ("thing", [p, at]) => w.heap_object(of_process(w, p)?, number(at)?).map(thing).unwrap_or_default(),
+        ("thing", [p, at, start, end]) => {
+            let elements = number::<usize>(start)?..number(end)?;
+            w.heap_object(of_process(w, p)?, number(at)?, elements).map(thing).unwrap_or_default()
+        }
         ("static", [p, name]) => {
             w.static_field(of_process(w, p)?, name).map(|v| value_words(v).to_vec()).unwrap_or_default()
         }

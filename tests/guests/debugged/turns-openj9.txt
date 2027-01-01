@@ -1,0 +1,32 @@
+begin -> [VMStartEvent]
+class Part -> ClassPrepareEvent Turned$Part (suspends 2)
+a method -> MethodEntryEvent at Turned$Part.<init>()V:5@0 in main (suspends 2)
+a method -> MethodExitEvent <void value> at Turned$Part.<init>()V:6@9 in main (suspends 2)
+a method -> MethodEntryEvent at Turned$Part.says(Ljava/lang/String;)Ljava/lang/String;:7@0 in main (suspends 2)
+a method -> MethodExitEvent "part 1" at Turned$Part.says(Ljava/lang/String;)Ljava/lang/String;:7@10 in main (suspends 2)
+a method -> MethodEntryEvent at Turned$Part.kind()Ljava/lang/String;:8@0 in main (suspends 2)
+a method -> MethodExitEvent "old" at Turned$Part.kind()Ljava/lang/String;:8@2 in main (suspends 2)
+a method -> MethodEntryEvent at Turned.nothing()V:36@0 in main (suspends 2)
+a method -> MethodExitEvent <void value> at Turned.nothing()V:36@8 in main (suspends 2)
+a method's end -> MethodExitEvent 4 at Turned.asks(ILjava/lang/String;)I:19@15 in main (suspends 2)
+in nothing -> BreakpointEvent at Turned.nothing()V:36@0 in main (suspends 2)
+stop with no exception: ! InvalidTypeException
+stop: done
+a lock -> MonitorContendedEnterEvent a java.lang.Object at Turned.lambda$contends$1(Ljava/util/concurrent/CountDownLatch;)V:54@9 in worker (suspends 2)
+a lock -> MonitorContendedEnteredEvent a java.lang.Object at Turned.lambda$contends$1(Ljava/util/concurrent/CountDownLatch;)V:54@9 in worker (suspends 2)
+in rests -> BreakpointEvent at Turned.rests(Ljava/lang/String;)V:42@0 in main (suspends 2)
+a wait -> MonitorWaitEvent a java.lang.Object for 5 at java.lang.Object.waitImpl(JI)V:-1@-1 in main (suspends 2)
+a wait -> MonitorWaitedEvent a java.lang.Object, timed out true at java.lang.Object.waitImpl(JI)V:-1@-1 in main (suspends 2)
+a wait -> MonitorWaitEvent a java.lang.Object for 0 at java.lang.Object.waitImpl(JI)V:-1@-1 in waiter (suspends 2)
+a wait -> MonitorWaitedEvent a java.lang.Object, timed out false at java.lang.Object.waitImpl(JI)V:-1@-1 in waiter (suspends 2)
+in rests -> BreakpointEvent at Turned.rests(Ljava/lang/String;)V:42@0 in main (suspends 2)
+interrupt: done
+in rests -> BreakpointEvent at Turned.rests(Ljava/lang/String;)V:42@0 in main (suspends 2)
+no class: ClassFormatError class not in class file format
+another class: NoClassDefFoundError class names do not match
+a method more: UnsupportedOperationException add method not implemented
+other code: done
+frames: [Turned.rests(Ljava/lang/String;)V:42@0, Turned$Part.<obsolete>:-1@2, Turned.main([Ljava/lang/String;)V:100@204]
+obsolete: [false, true, false]
+in rests -> BreakpointEvent at Turned.rests(Ljava/lang/String;)V:42@0 in main (suspends 2)
+the end -> VMDeathEvent (suspends 0)

@@ -1,0 +1,13 @@
+notified: BLOCKED false
+another has the lock
+it goes on
+out of time: TIMED_WAITING false
+another has the lock
+it goes on
+interrupted: TIMED_WAITING true
+another has the lock
+java.lang.InterruptedException
+BLOCKED
+another has the lock
+it is in
+RUNNABLE

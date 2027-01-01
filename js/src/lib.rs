@@ -5,6 +5,7 @@ mod values;
 use determino::disk::PageState;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
+use determino::drive::world_file::WorldFile;
 use determino::drive::{
     empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Race, Run, Settings, StepScope,
     Told, Value, Wanted, Who,
@@ -230,6 +231,22 @@ impl World {
         Ok(bytes)
     }
 
+    #[wasm_bindgen(js_name = fromFile)]
+    pub fn from_file(text: &str, jdk: &Jdk, options: JsValue, over: &str) -> Result<World> {
+        let mut file = WorldFile::of_text(text, &files(&options, "files")?, over).map_err(wrong)?;
+        let policy = std::mem::take(&mut file.policy);
+        let given = |home: Option<&std::path::Path>| match home {
+            Some(_) => Err("a path of a JDK has no meaning here: say its version".into()),
+            None => Ok(jdk.0.clone()),
+        };
+        let mut h: History = Machines::default().into();
+        for m in file.build(given).map_err(wrong)? {
+            h.add(m);
+        }
+        h.set_policy(policy);
+        Ok(World(h))
+    }
+
     pub fn load(bytes: &[u8]) -> Result<World> {
         History::read(bytes, "these bytes").map(World).map_err(wrong)
     }
@@ -417,18 +434,22 @@ impl World {
         list(self.0.objects_of((m, p), class, most as usize).into_iter().map(|at| whole(at as i64)))
     }
 
-    /// What a reference leads to: `{kind, class, value}`, where the value is a text for a String or a Class, and a list of an
-    /// array's elements or an object's fields.
+    /// What a reference leads to: `{kind, class, value, length}`, where the value is a text for a String or a Class, and a list of an
+    /// object's fields or of an array's elements from `start` up to `end`.
     #[wasm_bindgen(js_name = objectAt)]
-    pub fn object_at(&self, m: u32, p: u32, reference: f64) -> JsValue {
-        let (kind, class, v) = match self.0.heap_object((m, p), reference as i64) {
+    pub fn object_at(&self, m: u32, p: u32, reference: f64, start: u32, end: u32) -> JsValue {
+        let mut length = 0;
+        let (kind, class, v) = match self.0.heap_object((m, p), reference as i64, start as usize..end as usize) {
             None => return JsValue::NULL,
             Some(HeapObject::Text(t)) => ("string", "java.lang.String".to_string(), t.into()),
             Some(HeapObject::Class(name)) => ("class", "java.lang.Class".to_string(), name.into()),
-            Some(HeapObject::Array(class, all)) => ("array", class, list(all.into_iter().map(value))),
+            Some(HeapObject::Array(class, of, all)) => {
+                length = of;
+                ("array", class, list(all.into_iter().map(value)))
+            }
             Some(HeapObject::Object(class, all)) => ("object", class, named(all)),
         };
-        object([("kind", kind.into()), ("class", class.into()), ("value", v)])
+        object([("kind", kind.into()), ("class", class.into()), ("value", v), ("length", (length as u32).into())])
     }
 
     /// The addresses of the fields and elements that have a reference to an object, at the most so many.
@@ -1264,6 +1285,11 @@ impl World {
                 ("steps", (s.steps as f64).into()),
             ])
         })))
+    }
+
+    /// What a debugger shows of the whole history. The options and the answer are JSON.
+    pub fn report(&mut self, name: &str, options: &str) -> Result<String> {
+        self.0.report(name, options).map_err(stopped)
     }
 
     /// What was done since the history began, a line for each.

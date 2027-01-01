@@ -769,3 +769,26 @@ fn a_page_that_is_written_in_place_can_be_half_old_and_half_new_after_a_power_cu
         assert_eq!(w.console(0).lines().last(), Some(found));
     }
 }
+
+/// The JDK's own cleaner closes them, after a collection that the program asks for.
+#[test]
+fn files_that_a_program_drops_are_closed_after_a_collection() {
+    let run_to = |w: &mut World, text: &str| {
+        while !w.console(0).contains(text) {
+            assert!(w.run_cooperative(1000).unwrap() > 0, "{}", w.console(0));
+        }
+        w.look("disk", 0).unwrap().lines().filter(|l| l.starts_with("open file")).count() - 1
+    };
+    let mut all = vec![java("Dropped", Memory::plain())];
+    if let Ok(semeru) = std::env::var("SEMERU21") {
+        let mut m = new_with(&semeru, Memory::plain(), "Dropped").unwrap();
+        m.set_jvm("openj9").unwrap();
+        all.push(World { machines: vec![determino::drive::started(m).unwrap()], ..World::default() });
+    }
+    for mut w in all {
+        assert_eq!(run_to(&mut w, "dropped"), 4);
+        assert_eq!(run_to(&mut w, "collected"), 1);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), "dropped\ncollected\nabcde\n");
+    }
+}

@@ -427,7 +427,12 @@ abstract class AbstractProcess {
     }
 
     HeapEntry heapEntry(long address) {
-        List<String> found = world.ask("thing", id, address);
+        return heapEntry(address, 0, 0);
+    }
+
+    /** Of an array, with its elements from {@code start} up to {@code end}. */
+    HeapEntry heapEntry(long address, int start, int end) {
+        List<String> found = world.ask("thing", id, address, start, end);
         if (found.isEmpty()) {
             throw new IllegalArgumentException("there is no object at " + address);
         }

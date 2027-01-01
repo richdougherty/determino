@@ -42,6 +42,19 @@ export class World {
     return new World(Native.load(bytes));
   }
 
+  /**
+   * The world that a world file describes, such as `{"format": 1, "machines": [{"main": "Till", "class_path": ["classes"]}]}`. See
+   * `docs/reference/world-file.md`. `files` has all that its paths lead to, each by its path from there: `{"classes/Till.class": bytes}`.
+   * `settings` override those of the file's only machine, by the file's names: `{ memory: "x86" }`.
+   * @param {string | object} file its text, or what is parsed from it
+   * @param {Jdk} jdk
+   * @param {Record<string, Uint8Array | string>} [files]
+   * @param {Record<string, any>} [settings]
+   */
+  static fromFile(file, jdk, files = {}, settings = {}) {
+    return new World(Native.fromFile(typeof file === "string" ? file : JSON.stringify(file), jdk, { files }, JSON.stringify(settings)));
+  }
+
   save() {
     return this.#native.save();
   }
@@ -589,6 +602,17 @@ export class World {
    */
   timeline() {
     return this.#native.timeline();
+  }
+
+  /**
+   * What a debugger shows of the whole history, as plain data that is the same in each language: "findings" (options `kinds`, and `calls`
+   * for pairs of methods), "timeline", or "profile" (option `every`). `docs/reference/reports.md` has the fields. The history is replayed
+   * once. Findings can also come from the world of an `analyze` in parts.
+   * @param {"findings" | "timeline" | "profile"} name
+   * @param {{kinds?: string[], calls?: [string, string][], every?: number}} [options]
+   */
+  report(name, options = {}) {
+    return JSON.parse(this.#native.report(name, JSON.stringify(options)));
   }
 
   /** The same as text: a chart with a line for each thread, `width` characters wide. */
@@ -1564,7 +1588,7 @@ export class Machine {
   valueOf(v) {
     if (v.kind !== "reference") return v.value;
     if (Number(v.value) === 0) return null;
-    const o = this.world.native.objectAt(this.number, this.processNumber, Number(v.value));
+    const o = this.world.native.objectAt(this.number, this.processNumber, Number(v.value), 0, 0);
     return o?.kind === "string" ? o.value : new JavaObject(this, Number(v.value));
   }
 
@@ -1573,7 +1597,7 @@ export class Machine {
   }
 }
 
-/** An object of the program's, as it is now: `className`, `fields` by their names, or `elements` of an array. */
+/** An object of the program's, as it is now: `className`, `fields` by their names, or `length` and `elements` of an array. */
 export class JavaObject {
   /** @type {Machine} */
   machine;
@@ -1583,8 +1607,8 @@ export class JavaObject {
     Object.assign(this, { machine, address });
   }
 
-  #read() {
-    const o = this.machine.world.native.objectAt(this.machine.number, this.machine.processNumber, this.address);
+  #read(start = 0, end = 0) {
+    const o = this.machine.world.native.objectAt(this.machine.number, this.machine.processNumber, this.address, start, end);
     if (!o) throw new Error(`no object is at ${this.address} any more`);
     return o;
   }
@@ -1598,13 +1622,26 @@ export class JavaObject {
     return o.kind === "object" ? Object.fromEntries(o.value.map((v) => [v.name, this.machine.valueOf(v)])) : {};
   }
 
+  /** How many elements an array has; 0 of an object that is none. */
+  get length() {
+    return this.#read().length;
+  }
+
   get elements() {
-    const o = this.#read();
+    return this.slice(0, this.length);
+  }
+
+  /**
+   * An array's elements from `start` up to `end`. An array can have more of them than there is room for here, if the program
+   * stored to few.
+   */
+  slice(start = 0, end = this.length) {
+    const o = this.#read(start, end);
     return o.kind === "array" ? o.value.map((v) => this.machine.valueOf(v)) : [];
   }
 
   get(part) {
-    return typeof part === "number" ? this.elements[part] : this.fields[part];
+    return typeof part === "number" ? this.slice(part, part + 1)[0] : this.fields[part];
   }
 
   toString() {

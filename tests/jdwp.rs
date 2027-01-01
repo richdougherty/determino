@@ -2,11 +2,12 @@
 //! debugger, which looks at the other world. No real socket, no real time, and the same session each time.
 //! What it says is held against what it said of a real JVM (`tests/guests/debugged`).
 
-use determino::drive::java_machine_with;
 use determino::drive::Run;
+use determino::drive::{java_machine_on, java_machine_with};
 use determino::guest::scripted::{Call, CallResult};
 use determino::jdwp::wire::{packet, GREETING};
 use determino::jdwp::Debugger;
+use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::net::ip::Ip;
 use determino::net::sockets::Address;
@@ -34,10 +35,16 @@ fn of(main: &str, memory: Memory) -> World {
 
 impl Session {
     fn begins(main: &str, memory: Memory) -> Session {
-        let mut program = of(main, memory);
+        Session::with(of(main, memory), "com.sun.tools.example.debug.tty.TTY", &["-attach".into(), PORT.to_string()])
+    }
+
+    /// The other world has this debugger of the program's first class.
+    fn with(mut program: World, debugger: &str, arguments: &[String]) -> Session {
         assert!(program.run_until_main((0, 0, 0), |_, _| {}).unwrap().0);
-        let mut jdb = of("com.sun.tools.example.debug.tty.TTY", Memory::plain());
-        jdb.machines[0].set_arguments(&["-attach".into(), PORT.to_string()]);
+        let mut jdb = of(debugger, Memory::plain());
+        jdb.machines[0].set_arguments(arguments);
+        // Where `Turn` has a class's other versions.
+        jdb.machines[0].add_option("-Dnew=/app/new").unwrap();
         let p = jdb.machines[0].add_scripted("debugged", vec![]);
         let mut call = |call| jdb.scripted_call(0, p, call).unwrap();
         let Some(CallResult::Open(fd)) = call(Call::Socket) else { panic!("no socket") };
@@ -203,4 +210,34 @@ fn an_object_that_a_debugger_keeps_is_not_collected() {
     s.types("cont");
     s.types("cont");
     assert_eq!(s.debugger.world.console(0), "there\ngone\n", "{}", s.said());
+}
+
+/// It enters and leaves methods, pops frames, returns early, throws into a thread, interrupts it, sees who waits for a monitor,
+/// and gives a class other code.
+#[test]
+fn a_debugger_turns_a_program_another_way_as_on_a_real_jvm() {
+    let s = Session::with(of("Turned", Memory::plain()), "Turn", &[PORT.to_string()]);
+    is_the_same(&s.said(), include_str!("guests/debugged/turns.txt"));
+    is_the_same(&s.debugger.world.console(0), include_str!("guests/debugged/turned.txt"));
+}
+
+/// Where OpenJ9 throws what a thread is stopped with, and the methods it waits in, are others. Not run without a Semeru 21.
+#[test]
+fn a_debugger_turns_a_program_another_way_as_on_a_real_semeru() {
+    let Ok(home) = std::env::var("SEMERU21") else { return eprintln!("not run: no SEMERU21") };
+    let jdk = Image::of(Path::new(&home)).unwrap();
+    let mut program = World::default();
+    let files = Path::new("tests/guests/debugged/files");
+    program.add(java_machine_on(jdk, "m0", Memory::plain(), files, Some("."), "Turned").unwrap());
+    program.machines[0].set_jvm("openj9").unwrap();
+    let s = Session::with(program, "Turn", &[PORT.to_string(), "some".into()]);
+    is_the_same(&s.said(), include_str!("guests/debugged/turns-openj9.txt"));
+    is_the_same(&s.debugger.world.console(0), include_str!("guests/debugged/turned-openj9.txt"));
+}
+
+fn is_the_same(said: &str, real: &str) {
+    for (said, real) in said.lines().zip(real.lines()) {
+        assert_eq!(said, real);
+    }
+    assert_eq!(said.lines().count(), real.lines().count(), "{said}");
 }

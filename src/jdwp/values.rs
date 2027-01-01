@@ -13,6 +13,7 @@ const STATIC: u16 = 8;
 const INTERFACE: u16 = 0x200;
 
 /// What there is of a frame: its method, the place in the class file's bytes, and which of the thread's frames it is.
+#[derive(Clone)]
 pub(super) struct Standing {
     pub(super) frame: usize,
     pub(super) method: u32,
@@ -126,12 +127,12 @@ impl Debugger {
     /// Its frames that a program has, the innermost first.
     pub(super) fn frames(&self, t: u32) -> Vec<Standing> {
         let (Some(thread), jvm) = (self.thread(t), self.jvm()) else { return vec![] };
-        let last = thread.frames.len().wrapping_sub(1);
         let mut all = vec![];
         let is_told = |m: u32| jvm.is_told(m, true) || is_of_a_lambda(&jvm.methods[m as usize]);
+        // Its own way back is none of the program's.
+        all.extend(self.returning(t).cloned());
         for (frame, f) in thread.frames.iter().enumerate().rev().filter(|f| is_told(f.1.method)) {
-            // The next instruction is the one after a call; but the innermost stands before what it does.
-            let at = if frame == last && thread.first.is_none() { f.at } else { f.at.saturating_sub(1) };
+            let at = thread.stands(jvm, frame);
             let at = jvm.methods[f.method as usize].bytecode.get(at as usize).copied().unwrap_or(0);
             all.push(Standing { frame, method: f.method, at });
         }
@@ -156,8 +157,13 @@ impl Debugger {
     }
 
     pub(super) fn place_told(&self, f: &Standing, out: &mut Out) {
-        let class = self.jvm().methods[f.method as usize].class;
-        out.byte(self.class_kind(class)).long(class as i64 + 1).long(f.method as i64 + 1).long(f.at as i64);
+        const NATIVE: u16 = 0x100;
+        let m = &self.jvm().methods[f.method as usize];
+        let at = if m.flags & NATIVE != 0 { -1 } else { f.at as i64 };
+        // An old version is of the class that it was one of, and has no number.
+        let now = self.class(m.class).now;
+        let (class, number) = now.map_or((m.class, f.method as i64 + 1), |now| (now, 0));
+        out.byte(self.class_kind(class)).long(class as i64 + 1).long(number).long(at);
     }
 
     pub(super) fn class_told(&self, t: u32, c: u32) -> Out {

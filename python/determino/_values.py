@@ -70,9 +70,10 @@ class Object:
         self._process, self._address = process, address
         self._read()
 
-    def _read(self) -> tuple[str, str, Any]:
-        """The kind of thing at the address now ("object", "array", or "class"), its class, and its contents."""
-        found = self._process._world._native.thing(self._process._id, self._address)
+    def _read(self, start: int = 0, end: int = 0) -> tuple[str, str, Any, int]:
+        """The kind of thing at the address now ("object", "array", or "class"), its class, its contents, and an array's length.
+        An array's contents are its elements from `start` up to `end`."""
+        found = self._process._world._native.thing(self._process._id, self._address, start, end)
         if found is None:
             raise ValueError(f"no object at {self._address}")
         return found
@@ -82,7 +83,7 @@ class Object:
         return self._read()[1]
 
     def _fields(self) -> dict[str, Any]:
-        kind, _, contents = self._read()
+        kind, _, contents, _ = self._read()
         return {name: self._process._from_native(v) for name, v in contents} if kind == "object" else {}
 
     def __getitem__(self, name: str) -> Any:
@@ -111,14 +112,28 @@ class Object:
 
 class Array(Object):
     def __len__(self) -> int:
-        return len(self._read()[2])
+        return self._read()[3]
 
     def __getitem__(self, i: Union[int, slice]) -> Any:  # type: ignore[override]
-        found = self._read()[2][i]
-        return [self._process._from_native(v) for v in found] if isinstance(i, slice) else self._process._from_native(found)
+        # Only what is asked for: an array can have far more elements than there is room for, if the program stored to few.
+        if isinstance(i, slice):
+            chosen = range(len(self))[i]
+            if not chosen:
+                return []
+            first = min(chosen[0], chosen[-1])
+            found = self._read(first, max(chosen[0], chosen[-1]) + 1)[2]
+            return [self._process._from_native(found[n - first]) for n in chosen]
+        length = len(self)
+        at = i + length if i < 0 else i
+        if not 0 <= at < length:
+            raise IndexError(f"index {i} out of range for length {length}")
+        return self._process._from_native(self._read(at, at + 1)[2][0])
 
     def __iter__(self) -> Iterator[Any]:
-        return iter(self[:])
+        at = 0
+        while part := self[at:at + 4096]:
+            yield from part
+            at += len(part)
 
 
 # Functions, because the attributes of an `Object` are its fields in Java, whatever their names.

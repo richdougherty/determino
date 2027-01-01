@@ -61,6 +61,16 @@ pub struct Thread {
     pub(crate) fails: bool,
     /// How much stack it has. See `jvm/limits.rs`.
     pub(crate) stack: Stack,
+    /// What another thread has it throw, or 0. See `jvm/stops.rs`.
+    #[serde(default, skip_serializing_if = "is_0")]
+    pub(crate) stops: i64,
+    /// It goes on from a place where it has looked for that already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) has_looked: bool,
+}
+
+fn is_0(n: &i64) -> bool {
+    *n == 0
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -295,11 +305,11 @@ const INTERPRETERS_OWN: [&str; 7] = [
 
 impl Thread {
     /// The first one runs main; another runs the Thread object that it is given.
-    pub fn new(argument: Option<i64>, stack: u64, flavour: Flavour) -> Thread {
+    pub fn new(argument: Option<i64>, stack: u64, nans: Nans) -> Thread {
         let object = argument.unwrap_or(0);
         Thread {
             frames: Vec::new(),
-            slots: Slots::new(flavour),
+            slots: Slots::new(nans),
             object,
             current: object,
             lends: false,
@@ -315,6 +325,8 @@ impl Thread {
             notice: None,
             fails: false,
             stack: Stack::asked(stack),
+            stops: 0,
+            has_looked: false,
         }
     }
 
@@ -332,6 +344,11 @@ impl Thread {
 
     pub fn has_begun(&self) -> bool {
         !self.begins
+    }
+
+    /// Its arithmetic is this JVM's.
+    pub fn calculates_as(&mut self, jvm: &Jvm) {
+        self.slots.nans = jvm.nans();
     }
 
     /// The JVM has started, and what comes next is of the main class: its loading, or its call.
@@ -476,6 +493,9 @@ impl Thread {
             return Ok(Request::Own);
         }
         let Some(f) = self.frames.last() else { return Ok(Request::Exit) };
+        if self.takes_a_stop(jvm) {
+            return Ok(Request::Own);
+        }
         match &self.first {
             None => {}
             Some(First::Volatile) => return Ok(Request::AfterVolatile),
@@ -724,6 +744,12 @@ impl Thread {
                 Some(t) => Request::Interrupt(*t),
             },
             Ins::ClearInterrupt => Request::ClearInterrupt,
+            Ins::IdentityHash if jvm.biases_monitors() && top(0) != 0 => Request::Unbias(jvm.object(top(0))?.at),
+            Ins::ThrowInto | Ins::Suspend(_) => match (jvm.threads.get(&top((ins == Ins::ThrowInto) as usize)), ins) {
+                (None, _) => Request::Own,
+                (Some(t), Ins::Suspend(on)) => Request::Suspend { thread: *t, on },
+                (Some(t), _) => Request::ThrowInto { thread: *t, error: top(0) },
+            },
             Ins::Look => match jvm.threads.get(&top(2)) {
                 None => Request::Own,
                 Some(t) => Request::Look { thread: *t, about: top(1) },
@@ -1059,11 +1085,11 @@ impl Thread {
         Ok(())
     }
 
-    fn of_two(&mut self, flavour: Flavour, ty: Ty, what: Do) -> Result<i64, ByZero> {
+    fn of_two(&mut self, ty: Ty, what: Do) -> Result<i64, ByZero> {
         let shift = matches!(what, Do::Shl | Do::Shr | Do::Ushr);
         let b = self.pop_of(if shift { Ty::Int } else { ty });
         let a = self.pop_of(ty);
-        calculated(flavour, ty, what, a, b)
+        calculated(self.slots.nans, ty, what, a, b)
     }
 
     /// The instructions that need nothing but the thread's slots and always go well. False: it is another one, and nothing has
@@ -1095,7 +1121,7 @@ impl Thread {
                 self.slots.set(base + i as usize, (v as i32).wrapping_add(by as i32) as i64);
             }
             Ins::Do(ty, what) if !matches!(what, Do::Div | Do::Rem) || self.top(ty.wide() as usize) != 0 => {
-                let v = self.of_two(jvm.flavour, ty, what).expect("only a division by 0 can fail");
+                let v = self.of_two(ty, what).expect("only a division by 0 can fail");
                 self.push_of(ty.wide(), v);
             }
             Ins::Neg(ty) => {
@@ -1378,6 +1404,10 @@ impl Thread {
     /// Does so many of those one after the other, and what else [`AtOnce`] lets it do, each as [`Thread::done`] does it by itself.
     /// How many it was: they end before any other instruction.
     pub fn moves(&mut self, jvm: &Jvm, most: u64, mut memory: impl AtOnce) -> u64 {
+        // Each step may be the one where it comes.
+        if self.is_stopped() {
+            return 0;
+        }
         let mut n = 0;
         while !self.begins && n < most && self.only_stores_the_next(jvm, &mut memory) {
             n += 1;
@@ -1517,7 +1547,7 @@ impl Thread {
                         self.slots.push(0);
                     } else {
                         self.slots.begin(known);
-                        self.slots.push(calculate(self.slots.flavour, half, &[value]));
+                        self.slots.push(calculate(self.slots.nans, half, &[value]));
                     }
                 }
                 begins(at, 0, address, false)
@@ -1678,7 +1708,7 @@ impl Thread {
             self.slots.end();
             if !self.calculates_later(Ins::Join) {
                 let (high, low) = (self.pop(), self.pop());
-                self.push_of(true, calculate(self.slots.flavour, Ins::Join, &[low, high]));
+                self.push_of(true, calculate(self.slots.nans, Ins::Join, &[low, high]));
             }
             self.slots.leave(!h.wide as usize);
         }
@@ -1713,6 +1743,15 @@ impl Thread {
             };
             return self.call(jvm, jvm.method_names[m]);
         }
+        if self.takes_a_stop(jvm) {
+            let error = std::mem::take(&mut self.stops);
+            self.found = None;
+            self.is_thrown_out(error);
+            return Ok(());
+        }
+        if self.stops != 0 {
+            self.has_looked = false;
+        }
         match self.first.take() {
             None => {}
             Some(First::Volatile | First::Say(..)) => return Ok(()),
@@ -1743,7 +1782,10 @@ impl Thread {
                 return Ok(());
             }
             Some(First::Load { classes, stage }) => return self.loaded(jvm, t, classes, stage, answer),
-            Some(First::Unwind(e)) => return self.unwind(jvm, e, &answer),
+            Some(First::Unwind(e)) => {
+                let e = self.throws_instead_of(jvm, e);
+                return self.unwind(jvm, e, &answer);
+            }
             Some(First::Halves(_)) if answer == Answer::Error("EFAULT".into()) => {
                 let stores = matches!(self.instruction(jvm), Ins::PutAt(..));
                 return Err(fault(jvm, stores));
@@ -1851,7 +1893,7 @@ impl Thread {
                 unreachable!("only_moves did it")
             }
             Ins::Do(ty, what) => {
-                let v = self.of_two(jvm.flavour, ty, what).map_err(|_| jvm.flavour.by_zero())?;
+                let v = self.of_two(ty, what).map_err(|_| jvm.flavour.by_zero())?;
                 self.push_of(ty.wide(), v);
             }
             Ins::Unless(check, to) => {
@@ -2272,6 +2314,11 @@ impl Thread {
                 self.drop(2);
                 self.push_of(true, answer.word()?);
             }
+            Ins::ThrowInto => {
+                self.drop(2);
+                self.slots.push(if let Answer::Word(alive) = answer { alive } else { 0 });
+            }
+            Ins::Suspend(_) => self.drop(1),
             Ins::LookInside => {
                 self.drop(3);
                 self.slots.push(if let Answer::Word(found) = answer { found } else { 0 });
@@ -2528,6 +2575,8 @@ impl Thread {
                 let c = jvm.class_of(self.pop())?;
                 self.slots.push(c.fields.len() as i64);
             }
+            Ins::NoteFile => jvm.unregistered_files.push_back(self.pop()),
+            Ins::NotedFile => self.slots.push(jvm.unregistered_files.pop_front().unwrap_or(0)),
             Ins::CollectorBegins => self.slots.push(!std::mem::replace(&mut jvm.collector_begun, true) as i64),
             Ins::RawWord => {
                 let c = jvm.class_names["java/lang/Object"];
@@ -3200,7 +3249,7 @@ impl Thread {
                 };
                 let y = if f.takes() == 2 { next() } else { 0 };
                 let x = next();
-                self.push_of(true, calculate(self.slots.flavour, ins, &[x, 0, y]));
+                self.push_of(true, calculate(self.slots.nans, ins, &[x, 0, y]));
             }
             Ins::High | Ins::Join | Ins::Split(..) | Ins::Together(..) => unreachable!("no code has it"),
             Ins::Stop(_) => unreachable!("stopped before it"),

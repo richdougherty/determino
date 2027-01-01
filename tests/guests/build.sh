@@ -38,6 +38,7 @@ java -Xmx64m -XX:MaxDirectMemorySize=2m -cp classes Heaps > Heaps.expected
 java -Xmx4g -XX:+UseG1GC -cp classes SoftLimit > SoftLimit.expected
 # Which operand's bits a result keeps is the interpreter's way on x86-64: compiled code can have them the other way round.
 java -Xint -cp classes Nans > Nans.expected
+java -Xint -cp classes Remainders > Remainders.expected
 java -Xint -Dstdout.encoding=UTF-8 -cp classes Odd > Odd.expected
 java -cp classes Sums > Sums.expected
 java -cp classes Scans > Scans.expected

@@ -64,6 +64,20 @@ impl Process {
         }
     }
 
+    /// A debugger has it throw this as soon as it can.
+    pub(crate) fn is_stopped_with(&mut self, t: u32, error: i64) {
+        let Some((_, thread)) = self.runs_mut(t) else { return };
+        thread.throws_after_this(error);
+        if self.rules().stops_interrupt {
+            self.is_interrupted_by(t, t);
+        }
+    }
+
+    /// A debugger interrupts it.
+    pub(crate) fn is_interrupted(&mut self, t: u32) {
+        self.is_interrupted_by(t, t);
+    }
+
     /// Of a JVM: how one of its intrinsics is done from the next call on; none: all of them.
     pub fn intrinsic(&mut self, which: Option<Intrinsic>, way: Way) -> bool {
         let Program::Jvm(j) = &mut self.program else { return false };

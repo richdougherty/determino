@@ -14,16 +14,6 @@ JDI = GUESTS / "debugged" / "jdi"
 #: What determino answers otherwise, by the beginning of the line: on purpose, or because it isn't there yet
 #: (docs/reference/debugging-protocol.md).
 DIFFERS = {
-    "capability canForceEarlyReturn": "false",
-    "capability canGetConstantPool": "false",
-    "capability canPopFrames": "false",
-    "capability canRedefineClasses": "false",
-    "capability canRequestMonitorEvents": "false",
-    "constant pool": "! UnsupportedOperationException",
-    "redefine": "! UnsupportedOperationException",
-    "pop": "! UnsupportedOperationException",
-    "method entry": "! UnsupportedOperationException",
-    "monitor contended": "! UnsupportedOperationException",
     # The JVM's own threads aren't there.
     "groups": "[system[main]]",
     "another thread": "false",

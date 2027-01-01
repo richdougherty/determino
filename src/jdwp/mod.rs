@@ -10,6 +10,7 @@
 mod answers;
 mod calls;
 pub mod connection;
+mod turns;
 mod values;
 pub mod wire;
 
@@ -20,6 +21,8 @@ use crate::jvm::{self, Jvm};
 use crate::os::{Body, Process, Program};
 use crate::world::World;
 use std::collections::{BTreeMap, BTreeSet};
+use turns::Met;
+use values::Standing;
 use wire::{told, Asked, In, Out, Refused, NOT_HERE, WRONG};
 
 /// The kinds of events, by the protocol's numbers.
@@ -29,6 +32,15 @@ const THROWS: u8 = 4;
 const THREAD_BEGINS: u8 = 6;
 const THREAD_ENDS: u8 = 7;
 const CLASS: u8 = 8;
+/// A method returns, without and with what it returns.
+const LEAVES: u8 = 41;
+const LEAVES_WITH: u8 = 42;
+/// A thread comes to a monitor that another has, and then gets it.
+const CONTENDS: u8 = 43;
+const CONTENDED: u8 = 44;
+/// It is about to wait, and has waited.
+const WAITS: u8 = 45;
+const WAITED: u8 = 46;
 const READS: u8 = 20;
 const WRITES: u8 = 21;
 const ENTERS: u8 = 40;
@@ -77,6 +89,12 @@ pub struct Debugger {
     known: u32,
     /// What each thread was last seen to throw.
     thrown: BTreeMap<u32, i64>,
+    /// Who waits for a monitor: which one, and where it stands.
+    contended: BTreeMap<u32, (i64, Standing)>,
+    /// Who is in a wait.
+    waits: BTreeSet<u32>,
+    /// Who returns early as soon as it goes on: the JVM's method for that, and where the thread stands for a debugger.
+    returning: BTreeMap<u32, (u32, Standing)>,
     /// How many of ours were sent.
     sent: u32,
     /// Who goes on where the debugger doesn't say it.
@@ -99,6 +117,9 @@ impl Debugger {
             left: false,
             known: 0,
             thrown: BTreeMap::new(),
+            contended: BTreeMap::new(),
+            waits: BTreeSet::new(),
+            returning: BTreeMap::new(),
             sent: 0,
             policy: Policy::default(),
         }
@@ -195,6 +216,9 @@ impl Debugger {
             let threads: Vec<Who> = w.threads.iter().map(who).collect();
             w.points.iter().map(move |p| (threads.clone(), p.clone()))
         });
+        // Each of these has come to something already, and the end of that is told of.
+        let met = self.contended.keys().chain(&self.waits).map(|t| (vec![who(t)], Point::Any));
+        let points = points.chain(met);
         let hold = self.held.iter().filter(|h| *h.1 > 0).map(|h| who(h.0)).collect();
         let past = self.past.iter().map(who).collect();
         Run { hold, points: points.collect(), most, past, policy: self.policy.clone(), ..Run::default() }
@@ -207,6 +231,7 @@ impl Debugger {
             return Ok(vec![]);
         }
         let t = who.2;
+        let met = self.meets(who)?;
         for i in 0..self.wishes.len() {
             let w = &self.wishes[i];
             if w.left == Some(0) || !(w.threads.is_empty() || w.threads.contains(&t)) {
@@ -219,6 +244,11 @@ impl Debugger {
                     && w.class.is_none_or(|above| self.jvm().is_a(c, above))
             };
             let about: Vec<Out> = match w.kind {
+                CONTENDS..=WAITED => {
+                    let is_it = |met: &&Met| met.kind == w.kind && of_class(met.class);
+                    let is_of = |met: &&Met| w.this.is_none_or(|o| o == met.this);
+                    met.iter().filter(is_it).filter(is_of).map(|met| self.met_told(t, met)).collect()
+                }
                 CLASS => self.new_classes(&of_class).into_iter().map(|c| self.class_told(t, c)).collect(),
                 // One that has ended stands nowhere.
                 _ => {
@@ -230,6 +260,7 @@ impl Debugger {
                     let told = match w.kind {
                         _ if !wanted => None,
                         THROWS => self.throw_told(w, t),
+                        ENTERS | LEAVES | LEAVES_WITH => self.call_told(w.kind, t),
                         _ => Some(self.event_told(w, t)),
                     };
                     told.into_iter().collect()
@@ -355,7 +386,17 @@ impl Debugger {
             THROWS => points.push(Point::Throws),
             BREAKPOINT | READS | WRITES if points.is_empty() => return Err(WRONG),
             BREAKPOINT | READS | WRITES => {}
-            ENTERS => return Err(NOT_HERE),
+            ENTERS | LEAVES | LEAVES_WITH => {
+                // `*`, or the classes that it is asked of.
+                let names = if of.is_empty() { vec!["*".to_string()] } else { of.clone() };
+                let of_each = |name: String| match kind {
+                    ENTERS => Point::Method(format!("{name}.*")),
+                    _ => Point::Returns(format!("{name}.*")),
+                };
+                points.extend(names.into_iter().map(of_each));
+            }
+            CONTENDS | CONTENDED => points.push(Point::Blocks(String::new())),
+            WAITS | WAITED => points.push(Point::Method(self.waiting_method().ok_or(NOT_HERE)?)),
             // Taken, and it never comes: see the page of the protocol.
             _ => {}
         }
@@ -371,8 +412,12 @@ impl Debugger {
         &self.world.machines[self.of.0 as usize].processes[self.of.1 as usize]
     }
 
+    fn process_mut(&mut self) -> &mut Process {
+        &mut self.world.machines[self.of.0 as usize].processes[self.of.1 as usize]
+    }
+
     fn jvm_mut(&mut self) -> &mut Jvm {
-        match &mut self.world.machines[self.of.0 as usize].processes[self.of.1 as usize].program {
+        match &mut self.process_mut().program {
             Program::Jvm(j) => j,
             _ => unreachable!("a debugger is of a JVM"),
         }

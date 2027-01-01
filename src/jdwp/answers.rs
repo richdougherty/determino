@@ -60,6 +60,7 @@ impl Debugger {
                 }
                 _ => Err(NOT_HERE),
             },
+            16 if what.1 == 4 => self.takes_back_calls(data),
             16 => self.of_a_frame(what.1, data),
             17 if what.1 == 1 => {
                 let id = data.long()?;
@@ -143,11 +144,12 @@ impl Debugger {
             // Objects stay where they are until a collection: nothing has to be kept or let go.
             14..=16 => {}
             17 => {
-                // All but redefining classes, popping frames, the languages of other sources, the events of monitors, the constant
-                // pool, and returning early.
-                let can = |n: usize| matches!(n, 1..=7 | 12..=14 | 16 | 18);
+                // All but adding methods to classes or changing them in other ways than their code, and the languages of other
+                // sources.
+                let can = |n: usize| matches!(n, 1..=8 | 11..=14 | 16..=18 | 20..=21);
                 (1..=32).for_each(|n| o.truth(can(n)).end());
             }
+            18 => self.changes_classes(data)?,
             19 => return Err(NOT_HERE),
             21 => {
                 let n = data.count()?;
@@ -248,6 +250,11 @@ impl Debugger {
                 all.into_iter().for_each(|x| self.object_told(x, &mut o));
             }
             17 => o.int(file.ok_or(ABSENT)?.version as i32).int(0).end(),
+            18 => {
+                let bytes = file.ok_or(ABSENT)?.constant_pool();
+                o.count(file.ok_or(ABSENT)?.consts.len()).count(bytes.len());
+                o.0.extend(bytes);
+            }
             19 => {
                 let named = self.jvm().module_told(c);
                 let loader = self.jvm().loader_told(c);
@@ -462,6 +469,13 @@ impl Debugger {
                 let ahead = self.thread(t).expect("it is there").monitor_ahead(self.jvm());
                 self.object_told(ahead, &mut o);
             }
+            10 => {
+                let error = data.long()?;
+                self.object_class(error)?;
+                self.process_mut().is_stopped_with(t, error);
+            }
+            11 => self.process_mut().is_interrupted(t),
+            14 => self.returns_early(t, data)?,
             12 => o.int(self.held.get(&t).copied().unwrap_or(0)).end(),
             15 => o.truth(self.thread(t).is_some_and(|t| t.current != t.object && t.current != 0)).end(),
             _ => return Err(NOT_HERE),

@@ -1,5 +1,19 @@
 # Changes
 
+## 0.120.0, 1 January 2027
+
+- **Reports:** `world.report(name)` in Python, Java and JavaScript, and `worldReport` in the debugger's protocol, give the findings of all analyses, the timeline or the profile of a run as [JSON with the same fields everywhere](docs/reference/reports.md). The terminal debugger and VS Code's World view show them on the new pages FINDINGS, TIMELINE and PROFILE.
+- **World files:** `determino --world world.json` and `World.from_file` (`fromFile` in Java and JavaScript) start from [a JSON file](docs/reference/world-file.md) with a program, its options, environment and files. VS Code's launch configuration takes it as `worldFile`.
+- **JDK 17:** `Thread.stop`, `suspend`, and `resume` [work](docs/reference/emulated/jvm.md#jdk-17) with HotSpot and OpenJ9. On x86, HotSpot 17 accepts `-XX:+UseBiasedLocking` and `-XX:+UseHeavyMonitors`. A new thread takes three more steps before its `run` method on JDK 17, so saved scripts with step numbers shift.
+- **Files that are never closed:** after `System.gc()`, the JDK's cleaner closes the files that a program can no longer reach, as on a real JVM. Before, they stayed open. The call takes more steps if files are open.
+- **Debugging protocol:** `jdb`, IntelliJ, and VS Code can [stop at method entry and exit and at monitors, drop frames, return early, redefine classes](docs/reference/debugging-protocol.md#what-is-supported), and throw into or interrupt a thread.
+- **Stack traces of blocked threads:** in interpreted code, a thread waiting to enter a `synchronized` block has the line of the block's first instruction, as on a real HotSpot.
+- **OpenJ9:** `Thread.stop` takes effect where a method begins, after a jump, or after a native method, as in OpenJ9's interpreter.
+- The nightly [library programs](docs/software.md) also run on Semeru 25.
+- `%` with an operand that is not a number gives the bits that a real JVM of the same version gives.
+- **Long arrays** can be looked at from scripts: only the elements that are asked for are read. Java has `EmulatedObject.length()` and `elements(start, end)`, JavaScript `length` and `slice(start, end)`, and Python's `len` and slices do so by themselves.
+- **Identity hashes** (`System.identityHashCode`, `Object.hashCode`, `Object.toString`) are spread over all their bits, as on a real JVM, and still the same in every run. They were 1, 2, 3 and so on, and a program that creates objects until a hash has certain low bits could loop forever.
+
 ## 0.119.0, 1 January 2027
 
 - **Run policies:** `world.run(policy=determino.Policy(quantum=100, network="delayed"))` sets [what a run does wherever the script doesn't decide](docs/guides/run-policy.md): thread order (round-robin or random), quantum, thread priorities, when network data arrives, or randomness in single parts. `world.policy` sets it for all runs of a world. Also in Java and JavaScript, as `policy` in the debugger, and as `determino-java --policy`.

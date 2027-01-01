@@ -329,6 +329,9 @@ class Editor(unittest.TestCase):
         self.assertIsNone(self.asks("worldState", path="outside", before=True)["value"])
         self.asks("next", threadId=self.at)
         self.assertEqual(self.stops()[2], 37)
+        timeline = self.asks("worldReport", name="timeline")
+        self.assertEqual(timeline["steps"], self.asks("worldThreads")["steps"])
+        self.assertEqual(self.asks("worldReport", name="findings", options={"kinds": ["data-race"]})["findings"], [])
         found = self.asks("worldChanges")
         self.assertEqual((found["back"], found["steps"] > 10), (False, True))
         kinds = [r["kind"] for r in found["rows"]]
@@ -468,7 +471,7 @@ class Editor(unittest.TestCase):
         self.assertGreater(len([r for r in requests if r.startswith("world")]), 10)
         self.assertEqual([r for r in requests if f"`{r}`" not in page], [])
         # And the page names no request of the debugger's own that there isn't.
-        self.assertEqual([r for r in set(re.findall(r"`(world[A-Z]\w*)`", page)) if r not in [*requests, "worldProgress"]], [])
+        self.assertEqual([r for r in set(re.findall(r"`(world[A-Z]\w*)`", page)) if r not in [*requests, "worldProgress", "worldFile"]], [])
 
     def test_a_source_file_of_the_program_is_given_as_text(self):
         self.begins([36])

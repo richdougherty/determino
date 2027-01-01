@@ -38,7 +38,7 @@ fn told(w: &mut World, who: Who, call: usize, text: &str) -> String {
             Value::Whole(n) => format!("{type_name} {n}"),
             Value::Float(f) => format!("{type_name} {f}"),
             Value::Reference(0) => type_name,
-            Value::Reference(r) => match w.heap_object((who.0, who.1), r) {
+            Value::Reference(r) => match w.heap_object((who.0, who.1), r, 0..usize::MAX) {
                 Some(HeapObject::Text(t)) => format!("{type_name} {t:?}"),
                 _ => type_name,
             },

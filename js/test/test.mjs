@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Turns"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -61,6 +61,16 @@ test("arrays of more than 4 GB, though this memory has no more itself", () => {
   const { world, machine } = start("Huge", { options: ["-Xmx31g"] });
   world.run();
   assert.equal(machine.console, fs.readFileSync(path.join(here, "../../tests/guests/Huge.expected"), "utf8"));
+});
+
+test("of an array, only what is asked for is read", () => {
+  const { world, machine } = start("Vast", { options: ["-Xmx31g"] });
+  world.run();
+  const numbers = machine.staticField("Vast.numbers"), objects = machine.staticField("Vast.objects"), last = machine.staticField("Vast.LAST");
+  assert.deepEqual([numbers.className, numbers.length, last.length], ["long[]", 2_000_000_000, 0]);
+  assert.deepEqual([numbers.get(1_999_999_999), numbers.slice(1_999_999_998)], [42, [0, 42]]);
+  assert.equal(objects.get(1_999_999_999).address, last.address);
+  assert.equal(world.native.referencesTo(0, 0, last.address, 10).length, 2);
 });
 
 test("a program asks the terminal, whose screen can be read", () => {
@@ -186,6 +196,20 @@ test("a policy for a run, and for a world", () => {
   assert.equal(other.policy, "");
   assert.throws(() => other.run({ policy: { network: "slow" } }), /network is immediate, delayed or random/);
   assert.throws(() => other.run({ policy: "quantum=5", chaos: 1 }), /specify either policy or chaos/);
+});
+
+test("a world from a file", () => {
+  const files = { "in.txt": "from outside", ...Object.fromEntries(Object.entries(classes).map(([name, bytes]) => [`classes/${name}`, bytes])) };
+  const file = { format: 1, policy: "quantum=50", machines: [{ main: "Turns", class_path: ["./classes"], files: { "/data/a": { path: "in.txt" } } }] };
+  const world = World.fromFile(JSON.stringify(file), jdk, files);
+  assert.equal(world.policy, "quantum=50");
+  assert.equal(Buffer.from(world.machines[0].readFile("/data/a")).toString(), "from outside");
+  world.run({ policy: { quantum: null } });
+  assert.equal(world.machines[0].console, "aaabbbccc");
+  assert.equal(World.fromFile(file, jdk, files, { memory: "arm" }).machines.length, 1);
+  assert.throws(() => World.fromFile(file, jdk, files, { memry: "arm" }), /unknown key machines\[0\]\.memry: did you mean memory\?/);
+  assert.throws(() => World.fromFile(file, jdk, {}), /class_path: classes does not exist/);
+  assert.throws(() => World.fromFile({ ...file, machines: [{ ...file.machines[0], jdk: { path: "/jdk" } }] }, jdk, files), /say its version/);
 });
 
 test("a server that the script plays", () => {
@@ -496,6 +520,20 @@ test("an analysis in parts has what the single calls have, whatever the world do
   assert.deepEqual([found.conflicts(), found.staleLoads(), found.accessLog(["Till.balance"])], all);
   assert.ok(all[0].races.length);
   analysis.free();
+});
+
+test("reports as plain data", () => {
+  const { world } = start("Till");
+  assert.throws(() => world.report("findings"), /history/);
+  world.history = true;
+  world.run();
+  const { findings } = world.report("findings", { kinds: ["data-race"] });
+  const { races } = world.conflicts();
+  assert.deepEqual(findings.map((f) => [f.subject, f.accesses.map((a) => a.step).sort()]), races.map((r) => [r.name, [r.first.step, r.second.step].sort()]));
+  assert.ok(findings.length && findings.every((f) => f.kind === "data-race" && !f.is_jdk));
+  assert.deepEqual(world.report("timeline").threads, world.timeline());
+  assert.ok(Math.abs(world.report("profile").groups[0].steps - world.report("timeline").steps) < 5);
+  assert.throws(() => world.report("findings", { kind: 1 }), /unknown field `kind`/);
 });
 
 test("output before the file is durable", () => {

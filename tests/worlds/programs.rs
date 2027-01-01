@@ -108,6 +108,18 @@ fn a_class_file_whose_flags_contradict_each_other_is_refused_as_by_hotspot() {
     on_25("ClassFlags", include_str!("../guests/ClassFlags.expected"));
 }
 
+/// Objects made in a loop are evenly apart, their hashes are not.
+#[test]
+fn a_program_soon_has_an_object_whose_hash_ends_as_it_needs() {
+    for seed in [0, 7] {
+        let mut w = from_the_start(CLASSES, "Slots", Memory::plain());
+        w.machines[0].set_seed(seed);
+        w = start(w);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), "always soon\n");
+    }
+}
+
 #[test]
 fn hashes_orders_and_random_bytes_are_the_same_for_a_seed_and_others_for_another() {
     let run = |seed| {
@@ -160,6 +172,13 @@ fn a_result_that_isnt_a_number_has_the_bits_that_a_real_jvm_gives_it_on_x86() {
     let mut w = java("Nans", Memory::plain());
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Nans.expected"));
+}
+
+#[test]
+fn the_remainder_by_what_isnt_a_number_has_the_bits_of_a_real_jvm() {
+    let mut w = java("Remainders", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/Remainders.expected"));
 }
 
 #[test]

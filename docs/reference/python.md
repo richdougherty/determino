@@ -472,6 +472,19 @@ world. The world takes the same steps as another, several times more slowly.
     field is volatile. A subclass's and an implementation's methods count as well. Methods in a tuple exclude one another:
     `("org.example.Ring.poll", "org.example.Ring.clear")`.
 
+**`report(name, **options)`**
+
+Returns what a debugger shows of the whole history, as plain data (dictionaries, lists, numbers and strings) that can be written
+as JSON. It is the same in each language, and [its fields are listed here](reports.md).
+
+    for finding in world.report("findings", kinds=["data-race", "lost-update"])["findings"]:
+        print(finding["kind"], finding["subject"], *(a["location"] for a in finding["accesses"]))
+
+- `name`: findings, timeline, or profile.
+- `options`: kinds (a list) and calls (pairs of methods) for findings; every for profile.
+
+The history is replayed once, and the world stays as it is. Findings can also come from the world of an `analyze` in parts.
+
 **`access_log(*places)`**
 
 Returns every load and store of a value since the history began, in order: which thread, at which line, what it loaded or
