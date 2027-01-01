@@ -58,20 +58,13 @@ from ._world import Access, Bookmark, Ended, Fault, LeakedFile, LockAcquisition,
 
 
 
-def debug(world: World, source: Optional[str] = None, *, line: bool = False) -> None:
+def debug(world: World, source: Optional[str] = None) -> None:
     """Opens the debugger on a world that a script has built, at the moment where the script stands: with its machines,
-    held threads, faults, and the servers that the script plays (`Server`). It opens the full-screen view, as
-    `python3 -m determino` does, or the line debugger where there is no terminal. Returns when the session ends.
+    held threads, faults, and the servers that the script plays (`Server`). Returns when the session ends.
 
-    source: the directory of the program's source files, to show lines.
-    line: opens the line debugger (`python3 -m determino --line`) even in a terminal."""
-    import sys
-    if line or not (sys.stdin.isatty() and sys.stdout.isatty()):
-        from .debugger import Debugger, interact
-        interact(Debugger(world, source))
-    else:
-        from .screen import run
-        run(world=world, **({"sourcePaths": [source]} if source else {}))
+    source: the directory of the program's source files, to show lines."""
+    from .debugger import Debugger, interact
+    interact(Debugger(world, source))
 
 
 __all__ = [

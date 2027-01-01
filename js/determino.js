@@ -15,6 +15,17 @@ const policyWords = (policy) => {
   ].join(" ");
 };
 
+/** The way in which the method of this class is inlined; 0, which leaves the call a call, if there is none. */
+const wayForClass = (name, what) => {
+  const ways = what.slice(what.lastIndexOf(": 1 ") + 2).split(", ").map((way) => [parseInt(way), way.slice(way.indexOf(" ") + 1)]);
+  // OpenJ9 always has a call for objects of other classes.
+  for (const wanted of [name, `${name} or a call`]) {
+    const found = ways.find(([, of]) => of === wanted || of.endsWith(`.${wanted}`));
+    if (found) return found[0];
+  }
+  return 0;
+};
+
 const PARTS = ["disk", "network", "time"];
 const isPattern = (name) => /[*?[]/.test(name);
 const list = (x) => (x === undefined || x === null ? [] : Array.isArray(x) || x instanceof Set ? [...x] : [x]);
@@ -229,6 +240,11 @@ export class World {
   /** Everything that can happen next: `{step, about}` each. */
   possibleSteps() {
     return this.#native.possibleSteps();
+  }
+
+  /** The names of what a compile can choose, for `machine.compile`. */
+  static get compileChoices() {
+    return Native.choices();
   }
 
   step(step) {
@@ -497,7 +513,8 @@ export class World {
    * `quantum=100 network=delayed`; set it to that or to an object: `world.policy = { quantum: 100, network: "delayed" }`.
    *
    * chaos: a seed: each part at its last value below, but those that are given beside it.
-   * threads: "round-robin", "random" or "random-quantum". quantum: the most steps of a turn; null: until the thread blocks.
+   * threads: "round-robin", "random", "random-priority" or "random-quantum". quantum: the most steps of a turn; null: until the thread
+   * blocks. With "random-priority", the average number of steps between two drops to the lowest priority.
    * priorities: numbers by name or pattern, `{ "pool-*": 2 }`: the highest that can run goes first; all others have 0.
    * memory: "per-round" or "random". network: "immediate", "delayed" or "random". disk: "on-idle" or "random".
    * transfers: "full" or "partial". wakeups: "normal" or "spurious". time: "on-idle" or "random". gc: "on-demand" or "random".
@@ -1623,15 +1640,92 @@ export class Machine {
   }
 
   /**
+   * Compiles a method with HotSpot's C2, named as `Main.run`, or `Main.run(I)V` when overloaded. Later calls run that code, whose loads and
+   * stores may be fewer and in another order. As on a real JVM, paths that the method has never reached are left to the interpreter,
+   * so run it once beforehand.
+   *
+   * Each option is a compilation choice by its name in `World.compileChoices`, and the way to take, or a function that gets the
+   * description of a choice and returns the way: `compile("Main.run", { branch: 1 })`. Other choices take way 0. `receiver:
+   * "DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; `"DirectByteBuffer or a call"`
+   * keeps a call for objects of other classes. `number` sets all choices at once, and compiles the same code again.
+   * @returns {{number: number | bigint, choices: {about: string, taken: number, of: number, what: string}[]}} the number, and all choices made
+   */
+  compile(method, options = {}) {
+    return this._compile(this.#method(method), 0, options);
+  }
+
+  /** @internal */
+  _compile(method, entry, { number, ...ways }) {
+    const { native } = this.world, named = Object.keys(ways), names = World.compileChoices;
+    for (const about of named) {
+      if (!names.includes(about)) throw new Error(`${JSON.stringify(about)} is not one of ${names.join(", ")}`);
+      if (typeof ways[about] === "string" && about !== "receiver") throw new Error(`${about} takes a number or a function: only receiver takes the name of a class`);
+    }
+    let isInlined = false;
+    const choose = (about, what) => {
+      const way = ways[about] ?? 0;
+      if (typeof way !== "string") return typeof way === "function" ? way(what) : way;
+      const found = wayForClass(way, what);
+      isInlined ||= found > 0;
+      return found;
+    };
+    if (number === undefined) {
+      number = native.numberFor(this.number, this.processNumber, method, entry, choose);
+      if (typeof ways.receiver === "string" && !isInlined) throw new Error(`no call here can have the method of ${ways.receiver} inlined: see the choices that compile returns`);
+    } else if (named.length) throw new Error("a number already sets all choices: omit the other options");
+    this.world.step(`compile ${this.number}/${this.processNumber}/${method}/${entry}/${number}`);
+    return native.compiled(this.number, this.processNumber, method);
+  }
+
+  /**
+   * Compiles a method with HotSpot's quick compiler, C1. It preserves the order of loads and stores and leaves no choices. However, a load can
+   * return a value that the thread itself stored to that field before, even if a volatile load in between shows that another thread stored
+   * something newer (JDK-8391181).
+   */
+  compileQuickly(method) {
+    this.world.step(`quick ${this.number}/${this.processNumber}/${this.#method(method)}/0`);
+  }
+
+  /**
+   * The numbers of all distinct code variants that C2 can produce when it chooses freely in these matters, by their names in
+   * `World.compileChoices`, and takes way 0 in others. An error if there are more than `maxVariants`.
+   * @param {string} method
+   * @param {string | string[]} about
+   */
+  compileVariants(method, about, { maxVariants = 1000 } = {}) {
+    const free = list(about), wrong = free.find((a) => !World.compileChoices.includes(a));
+    if (wrong !== undefined) throw new Error(`${JSON.stringify(wrong)} is not one of ${World.compileChoices.join(", ")}`);
+    return this.world.native.compileVariants(this.number, this.processNumber, this.#method(method), free, maxVariants);
+  }
+
+  /** Discards the method's compiled code. Threads that run it leave it at their next poll or return. */
+  discard(method) {
+    this.world.step(`discard ${this.number}/${this.processNumber}/${this.#method(method)}`);
+  }
+
+  /** The number of the one method of this name. */
+  #method(name) {
+    return this.#found(name)[0];
+  }
+
+  #found(name) {
+    if (typeof name !== "string") throw new TypeError(`expected the name of a method, such as "Main.run", not ${typeof name}`);
+    const found = this.world.native.methods(this.number, this.processNumber, name);
+    if (found.length !== 1) throw new Error(`there are ${found.length} methods matching ${name}${found.map(([, n]) => `\n  ${n}`).join("")}`);
+    return found[0];
+  }
+
+  /**
    * `{bytecodeIndex, codeIndex, line, text}` for each instruction of a method. `bytecodeIndex` is its number as `javap -c` has
    * it, that of the point `Main.run@16`: several can have the same one. `codeIndex` counts the engine's own.
    */
   disassemble(method) {
-    return this.world.native.disassemble(this.number, this.processNumber, method);
+    return this.world.native.disassemble(this.number, this.processNumber, this.#found(method)[1]);
   }
 
+  /** A method's instructions as text, and those of all compiled versions of it. */
   code(method) {
-    return this.world.native.code(this.number, this.processNumber, method);
+    return this.world.native.code(this.number, this.processNumber, this.#found(method)[1]);
   }
 
   #place(of, part) {
@@ -1768,6 +1862,18 @@ export class Thread {
 
   isAt(point) {
     return this.world.native.isAt(this.id, point);
+  }
+
+  /**
+   * Runs this thread alone until the loop that it is in begins again. HotSpot's C2 then compiles the loop and what follows it, and the thread
+   * switches to that code. The options are those of `machine.compile`.
+   */
+  compileLoop(options = {}) {
+    const loop = this.world.native.untilALoop(this.id);
+    if (!loop) throw new Error(`${this.id}: the thread left the method or blocked before the next loop iteration`);
+    const compiled = this.machine._compile(...loop, options);
+    this.world.step(`over ${this.id}`);
+    return compiled;
   }
 
   /** Its next step, or so many. */

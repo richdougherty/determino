@@ -39,7 +39,7 @@ The tests of the Python library are in `python/tests`, one file for each subject
 | `test_run`, `test_memory`, `test_values` | Runs and their points; loads, stores and the garbage collector; calls and objects. |
 | `test_compiler`, `test_profile`, `test_kept` | Compiled code, intrinsics and quirks; profiles; kept worlds. |
 | `test_disk`, `test_network`, `test_processes` | Files and power cuts; connections; several processes on a machine. |
-| `test_debugger`, `test_dap`, `test_screen` | The text debugger, the Debug Adapter Protocol server, and the screen. |
+| `test_debugger`, `test_dap` | The debugger and the Debug Adapter Protocol server. |
 | `test_java`, `test_real` | `determino-java --isolated`, and the same command with this computer's files and network. |
 | `test_examples`, `test_docs`, `test_stub` | `examples/`, the samples and links in the documentation, and the types of the native module. |
 

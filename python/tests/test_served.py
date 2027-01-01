@@ -117,18 +117,12 @@ class Served(unittest.TestCase):
         self.assertEqual(len(theirs.log), 1)
         self.assertEqual(other.connections[0].log, [("in", b"one"), ("out", b"only in the copy")])
 
-    def test_the_debugger_and_the_screen_open_on_the_program_and_name_the_server_as_played(self):
+    def test_the_debugger_names_the_server_as_played(self):
         from determino.debugger import Debugger
-        from determino.screen import printed
         world = determino.World()
         server = determino.Server(world, 7000)
         server.on_data = lambda connection, data: connection.send(b"here\n")
         world.java(support.CLASSES, "AsksLater", arguments=[server.machine.address, "7000"])
-        shown = printed("", 110, 22, world=world.copy())
-        self.assertIn("  0: server (played by the script)", shown)
-        self.assertIn("▶ 1: main", shown)
-        self.assertIn("Where the script stands", shown)
-        self.assertIn("answer: here", printed("c", 110, 22, world=world.copy()))
         said = []
         d = Debugger(world, None, said.append)
         d.command("threads")

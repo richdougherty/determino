@@ -74,6 +74,12 @@ calculations! {
     Log10 "_dlog10" "java/lang/Math.log10(D)D",
     Exp "_dexp" "java/lang/Math.exp(D)D",
     Pow "_dpow" "java/lang/Math.pow(DD)D",
+    StrictMaxInt "_max_strict" "java/lang/StrictMath.max(II)I",
+    StrictMinInt "_min_strict" "java/lang/StrictMath.min(II)I",
+    StrictMaxFloat "_maxF_strict" "java/lang/StrictMath.max(FF)F",
+    StrictMinFloat "_minF_strict" "java/lang/StrictMath.min(FF)F",
+    StrictMaxDouble "_maxD_strict" "java/lang/StrictMath.max(DD)D",
+    StrictMinDouble "_minD_strict" "java/lang/StrictMath.min(DD)D",
     Cbrt "_dcbrt" "java/lang/Math.cbrt(D)D",
     HalfToFloat "_float16ToFloat" "java/lang/Float.float16ToFloat(S)F",
     FloatToHalf "_floatToFloat16" "java/lang/Float.floatToFloat16(F)S",
@@ -235,13 +241,15 @@ impl Calculation {
             AbsLong => a.wrapping_abs(),
             AbsFloat => int(a as i32 & i32::MAX),
             AbsDouble => a & i64::MAX,
-            MaxInt | MaxLong => a.max(b),
-            MinInt | MinLong => a.min(b),
-            MaxFloat | MinFloat => {
+            MaxInt | MaxLong | StrictMaxInt => a.max(b),
+            MinInt | MinLong | StrictMinInt => a.min(b),
+            MaxFloat | MinFloat | StrictMaxFloat | StrictMinFloat => {
                 let both = [fl(a) as f64, fl(b) as f64];
-                one_of(a, b, both, self == MaxFloat, of_f(-0.0))
+                one_of(a, b, both, matches!(self, MaxFloat | StrictMaxFloat), of_f(-0.0))
             }
-            MaxDouble | MinDouble => one_of(a, b, [db(a), db(b)], self == MaxDouble, of_d(-0.0)),
+            MaxDouble | MinDouble | StrictMaxDouble | StrictMinDouble => {
+                one_of(a, b, [db(a), db(b)], matches!(self, MaxDouble | StrictMaxDouble), of_d(-0.0))
+            }
             AddInt | AddLong => fits(large + more, wide)?,
             SubtractInt | SubtractLong => fits(large - more, wide)?,
             MultiplyInt | MultiplyLong => fits(large * more, wide)?,

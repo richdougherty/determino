@@ -18,7 +18,10 @@ class Policy:
         world.policy = determino.Policy.chaos(7, threads="round-robin")  # for all runs of this world
 
     threads: `"round-robin"`, the first thread that can run, then the next, and so on; `"random"`, a random order with a fixed
-        quantum; or `"random-quantum"`, a random order with quanta of random length, which can starve a thread for long stretches.
+        quantum; `"random-priority"`, random priorities, where the runnable thread with the highest one runs, including
+        immediately when another thread wakes it, and at random points, a `quantum` apart on average, the running thread drops to
+        the lowest priority; or
+        `"random-quantum"`, a random order with quanta of random length, which can starve a thread for long stretches.
     quantum: maximum steps a thread runs before the next one is chosen. None: until it blocks. A thread that busy-waits never
         blocks, so such a run ends only by `until` or `max_steps`. Unused with `threads="random-quantum"`.
     priorities: a dict from thread names to numbers. The runnable thread with the highest priority runs first; `threads`

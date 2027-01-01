@@ -19,8 +19,8 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 13 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 26 | 1 | 4 |  |  |
-| [Debuggers](#debuggers) | 16 | 3 | 2 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 27 | 1 | 3 |  |  |
+| [Debuggers](#debuggers) | 15 | 3 | 1 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
 
 ## What comes next
@@ -37,7 +37,7 @@ In this order, as planned today.
 - [x] Stepping backwards from a script: by line, or to the last write of a field (0.17)
 - [x] VS Code integration via the Debug Adapter Protocol (0.18)
 - [x] Reverse-stepping buttons in VS Code, and per-thread memory views beside local variables (0.19)
-- [x] Full-screen terminal debugger (TUI) (0.20)
+- [x] Full-screen terminal debugger (TUI), removed in 0.122 (0.20)
 - [x] Saving and sharing debugging sessions (0.21)
 - [x] Memory limits like a real JVM's (0.22)
 - [x] Debugger commands for the disk, clock, network, and power (0.23)
@@ -278,7 +278,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Every sequence of some messages to a server | `client.each_exchange(messages, depth)`. [How](guides/played-server.md#try-every-sequence-of-some-messages) |
 | ✅ | One run for each place where a request can be split | `socket.each_split()`. [How](guides/played-server.md#split-a-request-at-every-byte) |
 | ✅ | Seeded random scheduling | one run for each seed, [alone](guides/run-policy.md) or with [other legal but unusual behaviour](guides/chaos.md) |
-| ⬜ | PCT: randomized scheduling with few thread switches |  |
+| ✅ | PCT: random thread priorities with random drops | one run for each seed, `Policy(threads="random-priority")`. [How](guides/run-policy.md#give-threads-random-priorities) |
 | ⬜ | Exploring thread orders at selected points |  |
 | ⬜ | Partial-order reduction |  |
 | ⬜ | Coverage-guided search |  |
@@ -295,19 +295,17 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Exporting a thread order to a real JVM | with breakpoints (JDI), or as a JUnit test with latches; `determino.Schedule`, in Python. [How](guides/export-schedule.md) |
 | 🟡 | Java Debug Wire Protocol (JDWP) | breakpoints, stepping, fields, exceptions, and calls. [More](reference/debugging-protocol.md) |
 | 🟡 | `determino-jdb`: jdb and determino commands | jdb commands only |
-| ✅ | Full-screen terminal view (TUI) | a page each for source, threads, steps, memory, heap, compiler, OS, disk, network, and the whole state as a tree; keys to step forwards and backwards, run to the cursor, and undo. [How](guides/debugger.md#full-screen-terminal-view) |
 | ✅ | Saying why a run stops: deadlock, end, time, or a wait that nothing ends | `stop-reason`, `World.rest()`, and `World.waits()`. [How](guides/debugger.md#see-why-a-run-stops) |
-| ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `last-write`, `allocation-site`, and `tag`; changed lines are highlighted in the full-screen view. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
+| ✅ | Seeing what a move changed, who stored a value, and where an object was made | `changes`, `last-write`, `allocation-site`, and `tag`. `World.changes_since()`, `World.last_writer()`, and `World.allocation_site()`. [How](guides/debugger.md#see-what-changed-and-who-changed-it) |
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
 | ✅ | Hold each thread that reaches a point while the others go on | `world.run(hold_at=...)`. [How](guides/tests.md#hold-each-thread-at-a-point) |
 | ✅ | Breakpoints on a thread blocking, and on a field's value changing | `break blocked` and `watch changes` |
 | 🟡 | Java expressions in watches, breakpoint conditions, and scripts | no assignments, lambdas, or `new int[3]`. [How](guides/debugger.md#evaluate-a-java-expression) |
-| ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, `heal`, and the FAULTS list of the full-screen view. `World.faults()`. [How](guides/debugger.md#inject-faults) |
-| ✅ | A documented protocol, and a view in another process than the debugger | `--serve` and `--attach`. [The requests](reference/debug-protocol.md) |
-| ⬜ | The pages of the full-screen view and its FAULTS list in the VS Code extension | the extension has the World view and the debug console |
+| ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, and `heal`. `World.faults()`. [How](guides/debugger.md#inject-faults) |
+| ✅ | A documented protocol, and a program kept for one client after another | `--serve`. [The requests](reference/debug-protocol.md) |
 | ✅ | Faults that take time: latency of a link, slow disk, slow system calls such as name lookups |  |
 | ✅ | Bandwidth of a link or a disk | `world.set_bandwidth(...)` and `machine.limit_disk_bandwidth(...)`. [Links](reference/emulated/network.md#delivery) and [disks](reference/emulated/files.md#time-on-the-disk) |
-| ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console, and a view of all threads and the memory each one sees, with buttons for what can happen next. [How](guides/vs-code.md) |
+| ✅ | VS Code and Debug Adapter Protocol editors | conditional, data, and exception breakpoints, stepping, reverse stepping, determino commands in the console. [How](guides/vs-code.md) |
 | ⬜ | IntelliJ |  |
 | ✅ | Saving and sharing sessions | with the full history for stepping back, and with bookmarks. The other computer needs the same version of determino. [How](guides/debugger.md#save-and-replay-a-session) |
 | ✅ | Recording runs with real files, network, and clock | includes stepping back through the run. [How](guides/java-command.md#save-a-run-to-inspect-afterwards) |

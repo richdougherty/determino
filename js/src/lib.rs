@@ -2,6 +2,7 @@
 
 mod values;
 
+use determino::compiler::graph::{About, Choice};
 use determino::disk::PageState;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
@@ -749,6 +750,69 @@ impl World {
         self.has(m)?;
         let disk = &mut self.0.machines[m as usize].disk;
         disk.put(path, bytes.to_vec()).map_err(|e| wrong(format!("{path}: {e:?}")))
+    }
+
+    /// The methods of this name, or of this name and descriptor: the number and the whole name of each.
+    pub fn methods(&self, m: u32, p: u32, name: &str) -> Result<Array> {
+        self.of(m, p)?;
+        Ok(self
+            .0
+            .methods_named((m, p), name)
+            .into_iter()
+            .map(|(n, name)| list([JsValue::from(n), name.into()]))
+            .collect())
+    }
+
+    /// The names of what a compile can choose.
+    pub fn choices() -> Vec<String> {
+        About::NAMED.iter().map(|a| a.0.to_string()).collect()
+    }
+
+    /// The number that takes these ways: `way` is asked at each choice with what it is about and at what.
+    #[wasm_bindgen(js_name = numberFor)]
+    pub fn number_for(&self, m: u32, p: u32, method: u32, at: u32, way: &js_sys::Function) -> Result<JsValue> {
+        let mut failed = None;
+        let ask = |c: &Choice| match way.call2(&JsValue::NULL, &c.about.to_string().into(), &(&c.what).into()) {
+            Ok(way) => way.as_f64().unwrap_or(0.0) as u32,
+            Err(e) => {
+                failed.get_or_insert(e);
+                0
+            }
+        };
+        let number = self.0.number_for((m, p), method, at, ask).map_err(stopped);
+        failed.map_or(number.map(|n| whole(n as i64)), Err)
+    }
+
+    /// The numbers of all code that this method becomes with these choices free, the others as usual.
+    #[wasm_bindgen(js_name = compileVariants)]
+    pub fn compile_variants(&self, m: u32, p: u32, method: u32, free: Vec<String>, most: f64) -> Result<Array> {
+        let free = |c: &Choice| free.iter().any(|f| c.about.to_string() == *f);
+        let all = self.0.compile_variants((m, p), method, 0, free, most as usize).map_err(stopped)?;
+        Ok(all.into_iter().map(|n| whole(n as i64)).collect())
+    }
+
+    /// What was compiled last of a method: its number and each choice.
+    pub fn compiled(&self, m: u32, p: u32, method: u32) -> Result<JsValue> {
+        self.of(m, p)?;
+        let choice = |c: &Choice| {
+            object([
+                ("about", c.about.to_string().into()),
+                ("taken", c.taken.into()),
+                ("of", c.of.into()),
+                ("what", (&c.what).into()),
+            ])
+        };
+        let last = self.0.jvm(m, p).and_then(|j| j.compiled_of(method).last().map(|c| c.1));
+        Ok(last.map_or(JsValue::NULL, |c| {
+            object([("number", whole(c.number as i64)), ("choices", list(c.choices.iter().map(choice)))])
+        }))
+    }
+
+    /// The thread alone until it stands where a loop of its method begins again: the method and the place, or null.
+    #[wasm_bindgen(js_name = untilALoop)]
+    pub fn until_a_loop(&mut self, thread: &str) -> Result<JsValue> {
+        let at = self.0.run_until_loop(who(thread)?).map_err(stopped)?;
+        Ok(at.map_or(JsValue::NULL, |(method, at)| list([JsValue::from(method), at.into()])))
     }
 
     /// A method's instructions, and those of all that was compiled of it.

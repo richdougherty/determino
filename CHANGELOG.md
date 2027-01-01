@@ -1,5 +1,17 @@
 # Changes
 
+## 0.122.0, 1 January 2027
+
+- **Speed:** `String.charAt` and `String.length` take a [step for each load](docs/reference/emulated/compiler.md#hotspots-intrinsics) of their Java code and none for the rest, as `String.equals` does: about 10 steps instead of 45. On `plain` memory the steps of a long `System.arraycopy` are done at once, and a short one takes less than half the time. Step numbers in existing scripts change.
+- `StrictMath.max` and `min` have intrinsics, except for `long`, as in HotSpot.
+- A run policy can give threads [random priorities](docs/guides/run-policy.md#give-threads-random-priorities): `Policy(threads="random-priority", seed=7)`. The runnable thread with the highest priority runs, including immediately when another thread wakes it, and at random points the running thread drops to the lowest priority. This is the method of probabilistic concurrency testing (PCT).
+- In methods compiled without debug information, such as the JDK's, a call lists `this` and the parameters as `arg0`, `arg1` and so on among its local variables, with their values.
+- **JavaScript:** `machine.compile`, `compileQuickly`, `compileVariants`, `discard` and `thread.compileLoop` [compile a method or loop](docs/guides/compiled-code.md), as in Python. `machine.code` and `disassemble` take a method's name without its descriptor when only one method has that name, and list the matching methods when several do.
+- The **full-screen terminal view** is removed, with the options `--attach`, `--print`, `--keys`, `--size`, `--frames`, `--screen`, and `--line`. `determino -cp classes Main` starts the command-line [debugger](docs/guides/debugger.md). 0.121.0 is the last version with the full-screen view and the World view.
+- **VS Code:** the World view and the commands to save and open a session are removed. Breakpoints, stepping forwards and backwards, per-thread memory, and the debug console stay. `save FILE` in the debug console writes a session, and `"session"` in `launch.json` [opens it](docs/guides/vs-code.md#save-and-share-a-session).
+- **Debug Adapter Protocol:** determino's own requests, which began with `world`, are removed. `evaluate` with the context `repl` accepts all debugger commands.
+- A client that attaches to `--serve` is stopped at the start of `main`, as documented, even without `stopOnEntry`.
+
 ## 0.121.0, 1 January 2027
 
 - **Terminal debugger:** breakpoints can have a [condition or a message](docs/guides/debugger.md#set-breakpoints): `break Till.pay:6 if amount > 100`, `break Till.pay:6 log {amount}`. They also work in VS Code's debug console.

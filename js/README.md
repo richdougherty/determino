@@ -47,6 +47,7 @@ The package includes TypeScript types. The API may still change. `determino.js` 
 | `machine.lastWriter(object, "field")`, `machine.allocationSite(object)` | who stored the value last, and who created the object, as `{thread, step, shown}` |
 | `machine.gcRootPath(object)` | what keeps an object from being collected, from a root to the object |
 | `machine.nativeBlocks`, `.nativeMemoryErrors`, `.checkNativeMemory({ onError })` | memory outside the heap: its blocks and where they were allocated, and wrong uses such as a use after free |
+| `machine.compile("Main.run", { branch: 1 })`, `.compileQuickly(method)`, `thread.compileLoop()` | compiles a method or loop as [HotSpot's C2 or C1](https://github.com/richdougherty/determino/blob/main/docs/guides/compiled-code.md) does; `compileVariants(method, about)` lists the code it can become |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
 | `world.timeline()` | when each thread ran, and the state it was in otherwise, over the history |
 | `world.profile()` | where the steps of the history went: `by("self")`, `by("total")`, `by("thread")`, `by("kind")`, and the `samples` with their calls |

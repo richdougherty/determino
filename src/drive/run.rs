@@ -371,6 +371,8 @@ pub(super) struct Runner<'t, 'p> {
     priorities: HashMap<Who, i32>,
     /// Who had the last turn, for a round that begins anew after each.
     last_to_go: Option<Who>,
+    /// With [`Threads::RandomPriority`]: those that go before the one whose turn it is, as soon as they can.
+    above: Vec<Who>,
     /// The threads that stand still for their name, and how many of each process's have been asked for it.
     held: Vec<Who>,
     asked: BTreeMap<(u32, u32), u32>,
@@ -434,6 +436,7 @@ impl<'t, 'p> Runner<'t, 'p> {
             chaos: Chaos::new(&run.policy, world),
             priorities: HashMap::new(),
             last_to_go: None,
+            above: vec![],
             calls: Calls::of(&run),
             run,
             is_on_its_way: false,
@@ -527,8 +530,11 @@ impl<'t, 'p> Runner<'t, 'p> {
             threads.retain(|who| !world.is_gone(*who));
             several = threads.len();
             let threads = self.order(world, threads);
-            let quantum = self.chaos.as_mut().map_or(run.policy.quantum, Chaos::turn);
-            for who in &threads {
+            let quantum = self.chaos.as_mut().map_or(run.policy.quantum, |c| c.turn(before));
+            for (i, who) in threads.iter().enumerate() {
+                if run.policy.threads == Threads::RandomPriority {
+                    self.above = threads[..i].to_vec();
+                }
                 if let Some(ended) = self.turn(world, *who, quantum, &mut served)? {
                     return Ok(Some(ended));
                 }
@@ -555,7 +561,7 @@ impl<'t, 'p> Runner<'t, 'p> {
             threads.rotate_left(next);
         }
         if let Some(chaos) = &mut self.chaos {
-            threads = chaos.order(threads, self.n);
+            threads = chaos.order(threads, self.n, self.last_to_go);
         }
         let all = &self.run.policy.priorities;
         if !all.is_empty() {
@@ -704,6 +710,7 @@ impl<'t, 'p> Runner<'t, 'p> {
                     continue;
                 }
             }
+            let asked = if run.policy.threads == Threads::RandomPriority { world.next_request(who)? } else { None };
             if !world.step(Step::Thread(who.0, who.1, who.2))? {
                 // One that waits for its own stores has them go to memory and goes on. If its turn ended here, the others
                 // would always look between a volatile store and its arrival, and a lock that is let go would seem held.
@@ -739,9 +746,23 @@ impl<'t, 'p> Runner<'t, 'p> {
             if world.process(who).memory.waiting(who.2).len() > ROOM {
                 self.n += world.step(Step::Drain(who.0, who.1, who.2))? as u64;
             }
+            if asked.is_some_and(|r| self.is_overtaken(world, &r)) {
+                break;
+            }
         }
         let at = if world.is_gone(who) { self.watch.stands(world, who)? } else { None };
         Ok(self.watch.ends(world, who, at, self.n))
+    }
+
+    /// Whether this, which the thread has just done, let one go that goes before it. Not looked for after its own loads and stores,
+    /// which [`Runner::goes_far`] does many of at once.
+    fn is_overtaken(&self, world: &World, done: &Request) -> bool {
+        match done {
+            Request::Own | Request::Load { .. } | Request::Loaded(_) | Request::Store { .. } => false,
+            // The new thread has no place yet.
+            Request::Spawn(_) => true,
+            _ => self.above.iter().any(|who| world.can_go(*who).unwrap_or(false)),
+        }
     }
 
     /// Many of a thread's steps in one go, as far as no point can be among them: how many. See [`Stretch`].

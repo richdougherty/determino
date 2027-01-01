@@ -2301,7 +2301,8 @@ One active call of a thread.
 
 **`raw_locals`**
 
-Local variables by name, where the class file includes them (javac -g). References are numbers here:
+Local variables by name, where the class file includes them (javac -g). In a method without them, such as the JDK's own,
+`this` and the parameters `arg0`, `arg1` and so on, with what is in their slots now. References are numbers here:
 `thread.process.object_at(number)` returns the referenced object.
 
 **`values`**
@@ -3028,14 +3029,12 @@ A step whose description, as returned by `Thread.next_step`, contains these word
 
 ## Other functions
 
-**`debug(world, source=None, *, line=False)`**
+**`debug(world, source=None)`**
 
 Opens the debugger on a world that a script has built, at the moment where the script stands: with its machines,
-held threads, faults, and the servers that the script plays (`Server`). It opens the full-screen view, as
-`python3 -m determino` does, or the line debugger where there is no terminal. Returns when the session ends.
+held threads, faults, and the servers that the script plays (`Server`). Returns when the session ends.
 
 - `source`: the directory of the program's source files, to show lines.
-- `line`: opens the line debugger (`python3 -m determino --line`) even in a terminal.
 
 **`lines(data)`**
 

@@ -124,6 +124,8 @@ fn a_sound_program_ends_as_ever_with_any_policy() {
         "threads=random seed=1",
         "threads=random quantum=100 network=delayed priority=main:-1 seed=2",
         "threads=random-quantum seed=3",
+        "threads=random-priority seed=13",
+        "threads=random-priority quantum=300 memory=random priority=pool-*:1 seed=14",
         "memory=random seed=4",
         "network=random seed=5",
         "disk=random seed=6",
@@ -163,6 +165,24 @@ fn a_policy_says_which_thread_goes_and_for_how_long() {
     assert!(two.ends_with("aaa") && two[..6].contains("bc") && two[..6].contains("cb"), "{two}");
     let some: BTreeSet<String> = (0..5).map(|seed| says(&format!("threads=random quantum=50 seed={seed}"))).collect();
     assert!(some.len() > 1, "{some:?}");
+}
+
+/// Each thread keeps its place in the order: the first goes whenever it can, also as soon as another wakes it.
+#[test]
+fn with_random_priorities_the_first_thread_goes_until_it_waits_or_becomes_the_last() {
+    let world = start(from_the_start(CLASSES, "Turns", Memory::plain()));
+    let says = |words: &str| {
+        let mut w = world.clone();
+        assert_eq!(w.run(&policy(words)).unwrap().0, Ended::Rests);
+        w.console(0)
+    };
+    // Without a change each says all it has to say at once, in every order.
+    let whole: BTreeSet<String> =
+        (0..40).map(|seed| says(&format!("threads=random-priority quantum=none seed={seed}"))).collect();
+    let orders = ["aaabbbccc", "aaacccbbb", "bbbaaaccc", "bbbcccaaa", "cccaaabbb", "cccbbbaaa"];
+    assert_eq!(whole.iter().map(String::as_str).collect::<Vec<_>>(), orders);
+    // One that becomes the last on the way is cut short.
+    assert!((0..10).any(|seed| !whole.contains(&says(&format!("threads=random-priority quantum=3000 seed={seed}")))));
 }
 
 /// Who asks for it again and again without waiting gets it in the end.

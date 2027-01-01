@@ -63,7 +63,7 @@ cccbbbaaa
 
 | Setting | Default | Other values |
 |---|---|---|
-| `threads` | `"round-robin"`: the first thread that can run, then the next, and so on | `"random"`: a random order with a fixed quantum<br>`"random-quantum"`: a random order with quanta of random length, which can starve a thread for long stretches |
+| `threads` | `"round-robin"`: the first thread that can run, then the next, and so on | `"random"`: a random order with a fixed quantum<br>`"random-priority"`: random priorities that change now and then; see [below](#give-threads-random-priorities)<br>`"random-quantum"`: a random order with quanta of random length, which can starve a thread for long stretches |
 | `quantum` | 10,000 steps, or fewer if the thread blocks | Any number of steps. `None`: until the thread blocks. A thread that busy-waits never blocks, so such a run ends only by `until` or `max_steps` |
 | `priorities` | All threads have priority 0 | A dict from names or patterns to numbers, such as `{"pool-*": 2, "main": -1}`. The runnable thread with the highest priority runs first; `threads` breaks ties among threads with equal priority |
 | `memory` | `"per-round"`: pending stores and loads complete after each round, in which every thread that can run has had a turn. At most 64 stores of a thread are pending | `"random"`: at random times, and out of order where the processor allows it |
@@ -79,9 +79,38 @@ With `network="delayed"` or with datagrams, a program that polls without receivi
 
 Every policy is legal: a correct program completes with a correct result under all of them. No policy causes an error such as a lost connection. To add those, see [failures](failures.md).
 
-Priorities are those of the run, not those of Java. `Thread.setPriority` has no effect on thread order in determino, and a real JVM does not guarantee any.
+Priorities are those of the run, not those of Java. `Thread.setPriority` has no effect on thread order in determino, and a real JVM makes no guarantees about thread order.
 
 [`Policy.chaos(7)`](chaos.md) sets each of these to its last value above, with seed 7. It makes legal choices only and causes no faults. `Policy.chaos(7, network="immediate")` overrides individual settings, and `world.run(chaos=7)` is shorthand for `world.run(policy=Policy.chaos(7))`.
+
+## Give threads random priorities
+
+With `threads="random"`, all threads advance at about the same pace. Some bugs need the opposite: one thread has to stop in the middle of an operation while another does a lot of work, or a thread that was just woken has to overtake the one that woke it. `threads="random-priority"` makes such orders common:
+
+- Each thread gets a random priority when it first takes part. The runnable thread with the highest priority always runs. When it blocks, the next one runs, and as soon as it is woken, it runs again.
+- At random points, the running thread drops to the lowest priority, wherever it is in its execution. `quantum` is the average number of steps between two drops. With `quantum=None`, there are none.
+
+With the program above:
+
+```python
+for seed in range(4):
+    print(seed, run(Policy(threads="random-priority", quantum=2000, seed=seed)))
+```
+
+With one build of JDK 21, this prints:
+
+```console
+0 bbacabacc
+1 abcabcbac
+2 abcabcacb
+3 abcacabcb
+```
+
+Each seed gives one run. A lower `quantum` interrupts more operations, and a higher one lets a thread get further ahead of the others. Because running threads repeatedly drop in priority, a thread that busy-waits does not keep the others from running, except with `quantum=None`.
+
+The method is known as probabilistic concurrency testing, or PCT ([Burckhardt, Kothari, Musuvathi and Nagarakatte, 2010](https://doi.org/10.1145/1736020.1736040)). The paper sets a fixed number of drops for a program whose length is known, which gives a lower bound for the chance that one run finds a bug. That bound doesn't apply here, because determino spaces the drops by an average distance instead.
+
+If you also specify `priorities`, those take precedence, and the random priorities break ties.
 
 ## As text, in Java, and in JavaScript
 
@@ -107,7 +136,7 @@ Some choices belong to the emulated machine, not to the run. They are always mad
 |---|---|---|
 | Latency and bandwidth between machines | None, unless set with [`world.set_latency`](../reference/python.md) and `world.set_bandwidth` | Vary |
 | Who gets a monitor that several threads wait for | On JDK 21, the first thread that tries after the release. On JDK 25, the longest-waiting thread is woken, though a running thread can still get the monitor first | Java promises no order |
-| Whom `Object.notify` wakes | The thread that has waited the longest | Java promises no order |
+| Which thread `Object.notify` wakes | The thread that has waited the longest | Java promises no order |
 | Identity hash codes, the order of `Set.of` and `Map.of`, the order of methods from reflection, random numbers from the system | Always the same. The `seed` of a machine changes them | Differ between runs or builds |
 | The order of files in a directory | Sorted by name, unless the machine has a `seed` | Depends on the file system |
 | Port numbers chosen by the system | Ascending | Mostly random |

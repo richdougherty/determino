@@ -7,6 +7,7 @@
 use super::policy::{Network, Threads};
 use super::*;
 use crate::jvm::collect::Collects;
+use std::collections::HashMap;
 
 /// A run of numbers that seem random: Steele, Lea and Flood's SplitMix.
 struct Dice(u64);
@@ -59,7 +60,11 @@ pub(super) struct Chaos {
     dice: Dice,
     /// This one has no turn, unless no other can go, until the run has so many steps.
     slow: Option<Who>,
+    /// With [`Threads::RandomPriority`]: until then each thread keeps its place in the order.
     until: u64,
+    /// Each thread's place with [`Threads::RandomPriority`], the highest first, and the lowest that one has.
+    ranks: HashMap<Who, i64>,
+    lowest: i64,
     /// From so many steps on, the next load, store or fence happens in another way than usual, if there is one.
     pub odd: u64,
 }
@@ -74,22 +79,31 @@ impl Chaos {
         let gone = threads.fold(0u64, |sum, t| sum.wrapping_add(t.cycles));
         let odd = if policy.memory.is_random() { 0 } else { u64::MAX };
         let dice = Dice(policy.seed ^ Dice(gone).next());
-        Some(Chaos { policy: policy.clone(), dice, slow: None, until: 0, odd })
+        Some(Chaos { policy: policy.clone(), dice, slow: None, until: 0, ranks: HashMap::new(), lowest: 0, odd })
     }
 
     /// For how many steps the next thread goes: mostly few, so that all lie close together; now and then very many.
-    pub fn turn(&mut self) -> u64 {
-        if self.policy.threads != Threads::RandomQuantum {
-            return self.policy.quantum;
+    pub fn turn(&mut self, n: u64) -> u64 {
+        match self.policy.threads {
+            Threads::RandomQuantum => {}
+            Threads::RandomPriority => return self.until - n,
+            _ => return self.policy.quantum,
         }
         let bits = if self.dice.one_in(32) { 17 } else { 12 };
         self.dice.any_size(bits)
     }
 
     /// Those that take part, in the order in which they are asked whether they can go.
-    pub fn order(&mut self, mut threads: Vec<Who>, n: u64) -> Vec<Who> {
-        if self.policy.threads == Threads::RoundRobin {
-            return threads;
+    /// `last`: who had the last turn.
+    pub fn order(&mut self, mut threads: Vec<Who>, n: u64, last: Option<Who>) -> Vec<Who> {
+        match self.policy.threads {
+            Threads::RoundRobin => return threads,
+            Threads::RandomPriority => {
+                self.rank(&threads, n, last);
+                threads.sort_by_key(|who| std::cmp::Reverse(self.ranks[who]));
+                return threads;
+            }
+            _ => {}
         }
         if n >= self.until && self.policy.threads == Threads::RandomQuantum {
             self.slow = if self.dice.one_in(2) { self.dice.one_of(&threads) } else { None };
@@ -98,6 +112,22 @@ impl Chaos {
         self.dice.shuffle(&mut threads);
         threads.sort_by_key(|who| Some(*who) == self.slow);
         threads
+    }
+
+    /// New threads get their places, anywhere among those that were never last, and if it is time the one that went becomes the last.
+    fn rank(&mut self, threads: &[Who], n: u64, last: Option<Who>) {
+        for who in threads {
+            let dice = &mut self.dice;
+            self.ranks.entry(*who).or_insert_with(|| (dice.next() >> 2) as i64);
+        }
+        if n >= self.until {
+            if let Some(last) = last {
+                self.lowest -= 1;
+                self.ranks.insert(last, self.lowest);
+            }
+            let quantum = self.policy.quantum;
+            self.until = if quantum == u64::MAX { quantum } else { n + 1 + self.dice.below(quantum.saturating_mul(2)) };
+        }
     }
 
     /// Another way to do what the thread stands before, or something that comes before it, if there is one and it is its turn.

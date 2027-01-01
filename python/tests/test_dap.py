@@ -4,13 +4,14 @@ import json
 import pathlib
 import queue
 import re
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
 
-from support import CLASSES, GUESTS, ROOT, environment
+from support import GUESTS, ROOT, environment
 
 import determino
 from determino.dap import Adapter, Wire
@@ -274,7 +275,7 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.stops(), ("step", "shop.Till.main", 38))
         self.assertIn("has advanced", self.refused("scopes", frameId=1000))
 
-    def test_what_is_asked_without_a_frame_is_about_the_thread_that_stopped_or_was_chosen(self):
+    def test_what_is_asked_without_a_frame_is_about_the_thread_that_stopped(self):
         self.begins([36])
         self.stops()
         self.asks("setFunctionBreakpoints", breakpoints=[{"name": "shop.Till.pay"}])
@@ -283,107 +284,17 @@ class Editor(unittest.TestCase):
             self.asks("continue", threadId=self.at)
         # No frame is named: the thread that stopped, which isn't the first one.
         self.assertIn("*0/0/1 other", self.asks("evaluate", expression="threads", context="repl")["result"])
-        there = {t["name"]: t["id"] for t in self.asks("threads")["threads"]}
-        self.asks("worldSelect", threadId=there["main"])
-        self.assertIn("*0/0/0 main", self.asks("evaluate", expression="threads", context="repl")["result"])
-        self.assertIn("*0/0/0 main", self.asks("worldCommand", words="threads")["result"])
         # A frame that is looked at chooses its thread.
         self.scope()
         self.assertEqual(self.asks("evaluate", expression="who", context="repl")["result"], '"other"')
-
-    def test_the_table_of_threads_and_the_steps_by_what_they_are_of(self):
-        self.asks("initialize", adapterID="determino")
-        self.asks("launch", mainClass="Embrace", classPath=str(CLASSES), stopOnEntry=True)
-        self.asks("configurationDone")
-        self.until("stopped")
-        [step] = self.asks("worldSteps")["steps"]
-        self.assertEqual((step["step"], step["thread"], step["name"]), ("0/0/0", "0/0/0", "main"))
-        self.asks("continue", threadId=1)
-        ended = self.until("stopped")
-        self.assertEqual(ended["text"], 'deadlock: 0/0/1 "left-first", 0/0/2 "right-first" are waiting for each other')
-        found = self.asks("worldThreads")
-        left, right = [t for t in found["threads"] if t["name"].endswith("-first")]
-        self.assertEqual(ended["threadId"], left["id"])
-        self.assertEqual((left["state"], left["owner"], left["ownerName"], left["canGo"], left["stores"], left["held"]),
-                         ("BLOCKED", right["who"], "right-first", False, 0, False))
-        self.assertRegex(left["on"], r"java.lang.Object@\d+")
-        self.assertRegex(left["at"], r"Embrace.lambda\$main\$1:\d+")
-        self.assertRegex(left["next"], r"lock java.lang.Object@\d+")
-        self.assertGreater(found["steps"], 1000)
-        # The thread that left `main` waits for the two to end: as a thread dump of a JVM lists it.
-        last = found["threads"][0]
-        self.assertEqual((last["who"], last["name"], last["state"], last["on"], last["at"], last["canGo"]),
-                         ("0/0/0", "DestroyJavaVM", "RUNNABLE", None, "the JVM's end", False))
-        self.assertEqual(self.asks("threads")["threads"][0]["name"], "DestroyJavaVM")
-        self.assertEqual(self.asks("worldThreads", before=True)["threads"][0]["name"], "main")
-        self.assertEqual(self.asks("worldSteps")["steps"], [])
-        self.asks("worldCommand", words="keep here")
-        self.assertEqual(self.asks("worldPlaces")["places"], [{"name": "here", "steps": found["steps"]}])
-
-    def test_what_the_last_move_changed_and_who_stored_it(self):
-        self.begins([36])
-        self.stops()
-        self.assertEqual(self.asks("worldChanges")["rows"], [{"text": "no command has changed anything yet", "kind": "more"}])
-        self.assertIsNone(self.asks("worldLook", components=["heap"], before=True)["texts"])
-        self.assertIsNone(self.asks("worldThreads", before=True)["threads"])
-        self.assertIsNone(self.asks("worldState", path="outside", before=True)["value"])
-        self.asks("next", threadId=self.at)
-        self.assertEqual(self.stops()[2], 37)
-        timeline = self.asks("worldReport", name="timeline")
-        self.assertEqual(timeline["steps"], self.asks("worldThreads")["steps"])
-        self.assertEqual(self.asks("worldReport", name="findings", options={"kinds": ["data-race"]})["findings"], [])
-        found = self.asks("worldChanges")
-        self.assertEqual((found["back"], found["steps"] > 10), (False, True))
-        kinds = [r["kind"] for r in found["rows"]]
-        self.assertEqual((kinds[:2], kinds[-2:]), (["head", "memory"], ["head", "thread"]))
-        balance = found["rows"][1]
-        self.assertRegex(balance["text"], r'^  shop\.Till@\d+\.balance = 103 \(was 3\)  by 0/0/0 "main" at shop\.Till\.pay:15, step \d+$')
-        where = {k: balance[k] for k in ("machine", "process", "address")}
-        origin = self.asks("worldOrigin", **where)
-        self.assertEqual((origin["thread"], origin["observed"]), ("0/0/0", True))
-        self.assertRegex(origin["shown"], rf'^stored by 0/0/0 "main" at shop\.Till\.pay:15, step {origin["step"]}$')
-        self.assertEqual(self.asks("worldOrigin", made=True, **where)["shown"], "allocated before tracing began")
-        # The world before the move can be looked at as the world itself.
-        before = self.asks("worldLook", components=["heap"], before=True)["texts"][0]
-        self.assertEqual(before, self.asks("worldLook", components=["heap"])["texts"][0])
-        memory = [self.asks("worldLook", components=["memory"], before=is_before)["texts"][0] for is_before in (True, False)]
-        self.assertEqual([re.findall(r"shop\.Till@\d+\.balance = (\d+)", text) for text in memory], [["3"], ["103"]])
-        self.assertLess(self.asks("worldState", path="outside", before=True)["value"][0], self.asks("worldThreads")["steps"])
-        self.assertEqual(len(self.asks("worldThreads", before=True)["threads"]), 2)
-        # Against a moment that was kept, and without observing.
-        self.asks("worldCommand", words="keep here")
-        self.assertEqual(self.asks("worldChanges", name="here")["rows"], [{"text": "nothing changed", "kind": "more"}])
-        self.assertIn("no snapshot named her; near matches: here", self.refused("worldChanges", name="her"))
-        self.asks("worldCommand", words="observe off")
-        self.assertEqual(self.asks("worldOrigin", **where), {"shown": "not recorded: `trace on` records from now on", "observed": False})
-
-    def test_the_faults_that_can_be_done_are_listed_and_one_is_done_by_a_command(self):
-        self.begins([36])
-        self.stops()
-        faults = self.asks("worldFaults")["faults"]
-        # A machine with Windows has no signal.
-        found = [(f["part"], f["step"]) for f in faults if not f["step"].startswith("signal ")]
-        self.assertEqual(found, [("process", "kill 0/0"), ("machine", "power 0")])
-        self.assertEqual([f["number"] for f in faults], list(range(1, len(faults) + 1)))
-        self.assertEqual(faults[-1]["about"], "power failure")
-        # The list alone moves nothing.
-        self.assertEqual(self.asks("worldCommand", words="faults")["changed"], False)
-        done = self.asks("worldCommand", words="faults power 0")
-        self.assertEqual((done["result"], done["changed"]), ("did: power 0 power failure", True))
-        self.until("stopped")
-        self.assertIn("cannot inject fault now", self.asks("worldCommand", words="faults lose 1")["result"])
-        self.until("stopped")
-        # The fault that was refused left already at the start of the session.
-        self.asks("worldCommand", words="back")
-        self.assertEqual(self.stops()[1:], ("shop.Till.main", 36))
 
     def test_a_step_that_is_refused_leaves_nothing_to_go_back_over(self):
         self.asks("initialize", adapterID="determino")
         self.until("initialized")
         self.asks("launch", mainClass="Embrace", classPath=str(DEBUGGED / "files"), stopOnEntry=True)
         self.asks("configurationDone")
-        at = self.until("stopped")["threadId"]
-        before = self.asks("worldThreads")["steps"]
+        before = self.stops()
+        at = self.at
         self.asks("continue", threadId=at)
         # Two threads wait for one another: neither has a step to do.
         waits = self.until("stopped")["threadId"]
@@ -391,9 +302,8 @@ class Editor(unittest.TestCase):
             refused = self.refused("next", threadId=waits, granularity="instruction")
             self.assertRegex(refused, r"\bthread 0/0/\d+ .{1,2}\w+.{1,2} cannot continue: next step is lock")
         # One move back is before the run, not before the steps that never were.
-        self.asks("worldCommand", words="back")
-        self.until("stopped")
-        self.assertEqual(self.asks("worldThreads")["steps"], before)
+        self.asks("evaluate", expression="back", context="repl")
+        self.assertEqual(self.stops()[1:], before[1:])
 
     def test_a_step_into_code_without_source_goes_on_to_the_programs_own(self):
         self.begins([17])
@@ -408,70 +318,12 @@ class Editor(unittest.TestCase):
             found = self.stops()
         self.assertTrue(found[1].startswith("java.util."), found)
 
-    def test_the_programs_own_memory_and_the_objects_of_a_class(self):
-        self.begins([36])
-        self.stops()
-        static, objects = self.asks("worldMemory")["parts"]
-        self.assertEqual((static["heading"], static["text"]), ("STATIC FIELDS  of the program's classes", "shop.Till.opened = 1"))
-        self.assertEqual(objects["heading"], "OBJECTS  that the locals of main and the static fields lead to")
-        self.assertRegex(objects["text"], r"\nshop\.Till@\d+\.names = java\.util\.ArrayList@\d+\nshop\.Till@\d+\.balance = 3\n")
-        self.assertRegex(objects["text"], r"\nint\[\]@\d+ = \[1, 2, 5\]")
-        # The thread that `other` names has only the JVM's bookkeeping in its fields.
-        self.assertNotIn("java.lang.Thread@", objects["text"].replace("= java.lang.Thread@", ""))
-        self.assertLess(objects["text"].count("\n"), 40)
-        self.assertEqual(self.asks("worldMemory", before=True)["parts"], None)
-        self.asks("next", threadId=self.at)
-        self.stops()
-        self.assertIn(".balance = 103\n", self.asks("worldMemory")["parts"][1]["text"])
-        self.assertIn(".balance = 3\n", self.asks("worldMemory", before=True)["parts"][1]["text"])
-        found = self.asks("worldObjects", className="shop.Till")
-        self.assertEqual((len(found["objects"]), found["more"]), (1, False))
-        till = found["objects"][0]
-        self.assertEqual(till["shown"], f"shop.Till@{till['address']}")
-        self.assertRegex(till["made"], r'^0/0/0 "main" at shop\.Till\.main:30, step \d+$')
-        lines = self.asks("worldObject", address=till["address"])["lines"]
-        self.assertRegex("\n".join(lines), r"^<shop\.Till@\d+>\n +names = <java\.util\.ArrayList@\d+>\n +balance = 103\n +coins = <int\[\]@\d+>$")
-        self.assertEqual(self.asks("worldObjects", className="shop.Nobody")["objects"], [])
-        self.assertEqual(len(self.asks("worldObjects", className="int[]")["objects"]) > 3, True)
-
-    def test_the_points_of_the_debuggers_commands_have_their_lines(self):
-        self.begins([36])
-        self.stops()
-        for words in ("break Till.pay", "break shop.Till:17", "watch shop.Till.opened"):
-            self.asks("worldCommand", words=words)
-        self.assertEqual(self.asks("worldBreakpoints")["breakpoints"], [
-            {"number": 0, "text": "Till.pay", "path": TILL, "line": 14}, {"number": 1, "text": "shop.Till:17", "path": TILL, "line": 17},
-            {"number": 2, "text": "store shop.Till.opened"}, {"number": 3, "text": "swap shop.Till.opened"}])
-
-    def test_a_program_that_goes_on_says_how_far_it_is(self):
-        self.asks("initialize", adapterID="determino")
-        self.until("initialized")
-        self.asks("launch", mainClass="Waits", classPath=str(DEBUGGED / "files"), args="spins")
-        self.asks("configurationDone")
-        first, second = self.until("worldProgress")["steps"], self.until("worldProgress")["steps"]
-        self.assertGreater(second, first)
-        self.asks("pause", threadId=self.asks("threads")["threads"][0]["id"])
-        self.assertEqual(self.until("stopped")["reason"], "pause")
-
-    def test_changes_leave_out_the_jdks_own_unless_all_are_asked_for(self):
-        self.begins([36])
-        self.stops()
-        self.asks("next", threadId=self.at)
-        self.stops()
-        rows = self.asks("worldChanges")["rows"]
-        self.assertEqual([r["kind"] for r in rows], ["head", "memory", "more", "head", "thread"])
-        self.assertIn("and 3 in the JDK's own classes", rows[2]["text"])
-        every = self.asks("worldChanges", all=True)["rows"]
-        self.assertEqual([r["kind"] for r in every], ["head", "memory", "memory", "memory", "memory", "head", "thread"])
-
     def test_every_request_is_on_the_page_of_the_protocol(self):
         page = (ROOT / "docs" / "reference" / "debug-protocol.md").read_text(encoding="utf-8")
         handlers = [name for name in vars(Adapter) if name.startswith("on_")]
         requests = [re.sub("_([a-z])", lambda m: m[1].upper(), name[3:]) for name in handlers]
-        self.assertGreater(len([r for r in requests if r.startswith("world")]), 10)
+        self.assertGreater(len(requests), 20)
         self.assertEqual([r for r in requests if f"`{r}`" not in page], [])
-        # And the page names no request of the debugger's own that there isn't.
-        self.assertEqual([r for r in set(re.findall(r"`(world[A-Z]\w*)`", page)) if r not in [*requests, "worldProgress", "worldFile"]], [])
 
     def test_a_source_file_of_the_program_is_given_as_text(self):
         self.begins([36])
@@ -505,7 +357,7 @@ class Editor(unittest.TestCase):
     def test_a_launch_can_leave_observing_off(self):
         self.begins([36], observe=False)
         self.stops()
-        self.assertEqual(self.asks("worldCommand", words="observe")["result"], "tracing is off")
+        self.assertEqual(self.asks("evaluate", expression="observe", context="repl")["result"], "tracing is off")
 
     def test_a_write_by_compare_and_set_stops_at_a_data_breakpoint_and_a_wrong_field_is_refused(self):
         self.begins()
@@ -578,50 +430,24 @@ class Editor(unittest.TestCase):
         threads = self.opened(fields["balance"]["variablesReference"])
         self.assertRegex(threads["main"]["value"], r"^0(; on its way: 0)?$")
 
-    def test_the_view_of_the_world_shows_and_does_what_can_happen(self):
-        self.asks("initialize", adapterID="determino")
-        self.asks("launch", mainClass="Buffers", classPath=str(GUESTS / "classes"), sourcePaths=[str(GUESTS)], memory="x86",
-                  stopOnEntry=True)
-        self.asks("configurationDone")
-        self.stops()
-        for who, words in (None, "begin Thread-0"), (None, "hold Thread-0"), (None, "begin Thread-1"), ("Thread-1", "until load Buffers.x"), \
-                (None, "free Thread-0"), ("Thread-0", "until load Buffers.y"):
-            of = {t["name"]: t["step"] for t in self.asks("worldPicture")["threads"]}
-            self.asks("worldCommand", words=words, thread=of.get(who))
-        # Both threads have stored theirs and stand before the load of the other's.
-        seen = self.asks("worldPicture", pinned=["Buffers.x", "Buffers.none"])
-        threads = {t["name"]: t for t in seen["threads"]}
-        places = {p["name"]: p for p in seen["places"]}
-        self.assertEqual([p["name"] for p in seen["places"]][:3], ["Buffers.x", "Buffers.none", "Buffers.y"])
-        self.assertIsNone(places["Buffers.none"]["memory"])
-        x, one = places["Buffers.x"], threads["Thread-0"]["step"]
-        self.assertEqual((x["memory"], x["differs"]), ("0", True))
-        self.assertEqual({t["thread"]: (t["loads"], t["stores"]) for t in x["threads"]}[one], (["1"], ["1"]))
-        [drain] = [s for s in seen["steps"] if s["about"].endswith("Buffers.x = 1")]
-        self.assertEqual((drain["part"], drain["step"]), ("memory", f"drain {one}"))
-        self.asks("worldCommand", words=f"do {drain['step']}")
-        now = {p["name"]: p for p in self.asks("worldPicture")["places"]}
-        self.assertEqual((now["Buffers.x"]["memory"], now["Buffers.x"]["differs"]), ("1", False))
-        self.asks("worldCommand", words="back")
-        self.asks("worldCommand", words=f"hold {one}")
-        again = self.asks("worldPicture")
-        self.assertEqual({t["name"]: t["state"] for t in again["threads"]}["Thread-0"], "held")
-        self.assertEqual({p["name"]: p for p in again["places"]}["Buffers.x"]["memory"], "0")
-        self.assertIn("unknown command", self.refused("worldCommand", words="nothing"))
-
-    def test_the_view_shows_where_a_thread_stands_in_the_programs_own_code(self):
-        self.asks("initialize", adapterID="determino")
-        self.asks("launch", mainClass="shop.Kitchen", classPath=str(DEBUGGED / "files"), sourcePaths=[str(DEBUGGED)], memory="arm",
-                  stopOnEntry=True)
-        self.asks("setFunctionBreakpoints", breakpoints=[{"name": "shop.Kitchen.cook"}])
-        self.asks("configurationDone")
-        self.stops()
-        self.asks("continue", threadId=self.at)
-        self.assertEqual(self.stops(), ("function breakpoint", "shop.Kitchen.cook", 14))
-        seen = self.asks("worldPicture")
-        at = {t["name"]: (pathlib.Path(t["path"] or "").name, t["line"]) for t in seen["threads"]}
-        self.assertEqual((at["main"], at["cook"]), (("Kitchen.java", 25), ("Kitchen.java", 14)))
-        self.assertEqual({re.sub("@.*[.]", " ", p["name"]) for p in seen["places"]}, {"shop.Kitchen plates", "shop.Kitchen bell"})
+    def test_clients_come_one_after_the_other_to_a_program_that_is_kept(self):
+        given = ["-cp", str(DEBUGGED / "files"), "--source", str(DEBUGGED), "shop.Till"]
+        with subprocess.Popen([sys.executable, "-m", "determino", "--serve", "0", *given], stdout=subprocess.PIPE, text=True,
+                              env=environment()) as served:
+            self.addCleanup(served.kill)
+            port = int(re.fullmatch(r"Listening at (\d+)\n", served.stdout.readline())[1])
+            for line, ends in ((29, False), (30, True)):
+                with socket.create_connection(("127.0.0.1", port)) as s, s.makefile("rb") as reader, s.makefile("wb") as writer:
+                    self.wire, self.seq, self.events = Wire(reader, writer), 0, []
+                    self.messages = iter(self.wire)
+                    self.asks("initialize", adapterID="determino")
+                    self.asks("attach")
+                    self.asks("configurationDone")
+                    self.assertEqual(self.stops()[1:], ("shop.Till.main", line))
+                    self.asks("next", threadId=self.at)
+                    self.assertEqual(self.stops()[2], line + 1)
+                    self.asks("disconnect", terminateDebuggee=ends)
+            self.assertEqual(served.wait(30), 0)
 
     def test_as_a_program(self):
         body = json.dumps({"seq": 1, "type": "request", "command": "initialize"}).encode()

@@ -93,7 +93,7 @@ class NativeMemory(unittest.TestCase):
         self.assertEqual({i.safepoint for i in main.dead_locals if "$Page" in i.method}, {"uncommon trap"})
         main.step().until(determino.dead_local("Unfenced$Page"))
         local, = [i for i in main.dead_locals if i.method.startswith("Unfenced$Page.inLoop")]
-        self.assertEqual((local.name, local.safepoint), (None, "loop back edge"))
+        self.assertEqual((local.name, local.safepoint), ("this", "loop back edge"))
         self.assertIn("safepoint: loop back edge", repr(local))
         address = local.object.address
         jvm.flush_stores()

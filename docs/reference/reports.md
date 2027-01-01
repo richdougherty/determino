@@ -1,6 +1,6 @@
 # Reports
 
-`world.report(name)` returns what a debugger shows of a whole run as plain data, the same in Python, Java and JavaScript and for the request `worldReport` of [the debugger's protocol](debug-protocol.md). Use it to write another view, or to keep the result of a run as JSON.
+`world.report(name)` returns what a debugger shows of a whole run as plain data, the same in Python, Java and JavaScript. Use it to write another view, or to keep the result of a run as JSON.
 
 For this program:
 

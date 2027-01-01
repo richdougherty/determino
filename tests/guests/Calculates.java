@@ -178,6 +178,12 @@ class Calculates {
         longs("high", Math::multiplyHigh);
         longs("unsigned high", Math::unsignedMultiplyHigh);
         doubles("sqrt", Math::sqrt);
+        ints("strict max", (a, b) -> StrictMath.max(a, b));
+        ints("strict min", (a, b) -> StrictMath.min(a, b));
+        floats("strict max float", (a, b) -> StrictMath.max(a, b));
+        floats("strict min float", (a, b) -> StrictMath.min(a, b));
+        doubles("strict max double", (a, b) -> StrictMath.max(a, b));
+        doubles("strict min double", (a, b) -> StrictMath.min(a, b));
         doubles("strict sqrt", StrictMath::sqrt);
         doubles("floor", Math::floor);
         doubles("ceil", Math::ceil);

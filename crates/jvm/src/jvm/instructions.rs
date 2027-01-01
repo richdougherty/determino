@@ -8,6 +8,7 @@ use crate::jvm::intrinsics::ciphers::Cipher;
 use crate::jvm::intrinsics::digests::Digest;
 use crate::jvm::intrinsics::numbers::Calculation;
 use crate::jvm::intrinsics::rows::Row;
+use crate::jvm::intrinsics::string_parts::StringPart;
 use crate::jvm::intrinsics::strings::SameText;
 use crate::jvm::intrinsics::text_copies::Text;
 use crate::jvm::native::sys::Sys;
@@ -382,6 +383,8 @@ pub enum Ins {
     Sum(Sum),
     Scan(Scan),
     SameText(SameText),
+    /// With the method in whose place it is.
+    StringPart(StringPart, u32),
     /// The method whose place this code has takes over from its beginning, by the JDK's Java code.
     InJava(u32),
     Text(Text),

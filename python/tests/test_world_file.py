@@ -76,8 +76,6 @@ class WorldFile(unittest.TestCase):
         text = (self.at / "again.py").read_text()
         self.assertIn(f'world = determino.World.from_file({json.dumps(str(path))}, memory="x86")\n    jvm = world.machines[0]\n', text)
         subprocess.run([sys.executable, "-c", "import again; again.test_again()"], check=True, cwd=self.at, env={**os.environ, "PYTHONPATH": PYTHON})
-        ran = self.debugger("--world", path, "--print", "--size", "100x30")
-        self.assertIn("Turns", ran.stdout, ran.stderr)
         self.assertEqual(self.debugger("--world", path, "-cp", "classes", "Turns").returncode, 2)
 
 

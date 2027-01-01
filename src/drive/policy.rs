@@ -44,6 +44,10 @@ pub enum Threads {
     Random,
     /// The same, but turns are of any length, mostly short, and now and then one thread has none for long.
     RandomQuantum,
+    /// The first of an order by chance, in which each thread keeps its place, goes whenever it can. At steps by chance, a quantum
+    /// apart on average, the one that goes becomes the last. Burckhardt, Kothari, Musuvathi and Nagarakatte's probabilistic
+    /// concurrency testing (2010), but for its fixed number of such steps.
+    RandomPriority,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -161,7 +165,8 @@ impl Policy {
                     "round-robin" | "default" => Threads::RoundRobin,
                     "random" => Threads::Random,
                     "random-quantum" => Threads::RandomQuantum,
-                    _ => return Err(wrong("round-robin, random or random-quantum")),
+                    "random-priority" => Threads::RandomPriority,
+                    _ => return Err(wrong("round-robin, random, random-quantum or random-priority")),
                 }
             }
             "network" => {
@@ -260,6 +265,7 @@ impl Threads {
             Threads::RoundRobin => "round-robin",
             Threads::Random => "random",
             Threads::RandomQuantum => "random-quantum",
+            Threads::RandomPriority => "random-priority",
         }
     }
 }
@@ -304,6 +310,7 @@ mod tests {
             ("chaos=7", "chaos=7"),
             ("chaos=7 threads=round-robin quantum=5", "chaos=7 threads=round-robin quantum=5"),
             ("seed=3 threads=random", "threads=random seed=3"),
+            ("seed=3 threads=random-priority quantum=none", "threads=random-priority quantum=none seed=3"),
             ("priority=my%20;pool-*:2 priority=*:-1", "priority=my%20;pool-*:2 priority=*:-1"),
             ("disk=random seed=9", "disk=random seed=9"),
             ("wakeups=spurious transfers=partial", "transfers=partial wakeups=spurious"),
