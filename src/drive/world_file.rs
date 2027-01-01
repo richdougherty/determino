@@ -8,6 +8,7 @@ use crate::drive::{java_machine_of, java_machine_on, started, Policy, Settings};
 use crate::jvm::image::{Image, Jdk as _};
 use crate::memory::Memory;
 use crate::os::Machine;
+use determino_base::clock::parse_time;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -318,6 +319,11 @@ impl WorldFile {
         let settings = Settings {
             jvm: m.text("jvm")?,
             pace: m.number("pace")?,
+            start_time: m
+                .text("start_time")?
+                .map(|t| parse_time(&t))
+                .transpose()
+                .map_err(|e| format!("{}: {e}", m.path("start_time")))?,
             // So that no two machines have the same.
             seed: m.number("seed")?.or((number > 0).then_some(number as u64)),
             stack: m.small("stack")?.unwrap_or(0),

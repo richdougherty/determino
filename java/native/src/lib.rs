@@ -6,9 +6,11 @@ use determino::drive::change::Given;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::world_file::WorldFile;
-use determino::drive::{empty_machine, java_machine_on, started, toy_machine, Java, Settings, Who, COMPONENTS};
 use determino::drive::{
-    Analysis, Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value, Wanted,
+    empty_machine, java_machine_on, started, toy_machine, Instruction, Java, Settings, Who, COMPONENTS,
+};
+use determino::drive::{
+    Analysis, Argument, Asked, Back, Due, Ended, FileSyscall, HeapObject, Pending, Point, Run, Told, Value, Wanted,
 };
 use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Stop;
@@ -16,6 +18,7 @@ use determino::jvm::image::Image;
 use determino::memory::Memory;
 use determino::net::ip::Ip;
 use determino::net::sockets::Address;
+use determino::os::clock::parse_time;
 use determino::world::{Step, World};
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObjectArray, JString};
@@ -267,6 +270,7 @@ fn java(w: &mut World, words: &[&str]) -> Result<Vec<String>, Failure> {
     let settings = Settings {
         jvm: of("jvm").map(String::from),
         pace: of("pace").map(number).transpose()?,
+        start_time: of("start_time").map(parse_time).transpose()?,
         // No two machines draw the same random numbers.
         seed: of("seed").map(number).transpose()?.or(Some(w.machines.len() as u64).filter(|n| *n > 0)),
         stack: number(of("stack").unwrap_or("0"))?,
@@ -314,7 +318,9 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
 }
 
 fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result<Vec<String>, Failure> {
-    let [hold, hold_named, only, policy, most, time, arrives, disk, past, fails, fault, points @ ..] = words else {
+    let [hold, hold_named, only, policy, most, time, since, drift, uses_up_time, arrives, disk, past, fails, fault, points @ ..] =
+        words
+    else {
         return Err("how to run".into());
     };
     let all = points_of(points)?;
@@ -330,6 +336,9 @@ fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result
         policy: w.chosen_policy(Some(*policy).filter(|p| *p != "-"))?,
         most: number(most)?,
         time,
+        since: since.split_whitespace().map(number).collect::<Result<_, _>>()?,
+        drift: drift.split_whitespace().map(number).collect::<Result<_, _>>()?,
+        uses_up_time: *uses_up_time == "true",
         arrives,
         disk,
         past: threads(past)?,
@@ -348,6 +357,7 @@ fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result
         Ended::Scripted(who) => ("scripted", thread_id(who), String::new()),
         // Nothing interrupts one from Java.
         Ended::Long | Ended::Interrupted => ("limit", String::new(), String::new()),
+        Ended::Time => ("time", String::new(), String::new()),
     };
     let spinning = if ended == Ended::Long { w.spinning(&run, &told) } else { vec![] };
     let calls: Vec<String> = std::mem::take(&mut told.calls).into_iter().flat_map(call_words).collect();
@@ -543,6 +553,23 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let cycles = counter.cycles_of(number(nanoseconds)?);
             truth(w.step(Step::Tick(m, cycles))?)
         }
+        // From now on the wall clock says this.
+        ("set wall clock", [m, time]) => {
+            let m: u32 = number(m)?;
+            w.machines.get(m as usize).ok_or("no such machine")?;
+            let by = parse_time(time)? - w.clock(m).wall_clock;
+            truth(w.step(Step::Set(m, by))?)
+        }
+        // Machine, nanoseconds, kind, thread, words: of each that waits for a clock.
+        ("pending", _) => {
+            let words = |p: Pending| {
+                let thread = if let Due::Thread(who) = p.due { thread_id(who) } else { String::new() };
+                let nanoseconds = w.nanoseconds(p.machine, p.cycles).to_string();
+                [p.machine.to_string(), nanoseconds, p.due.name().into(), thread, w.describe_pending(&p)]
+            };
+            w.pending()?.into_iter().flat_map(words).collect()
+        }
+        ("ticks to next", _) => w.ticks_to_next()?.iter().map(Step::to_string).collect(),
         ("describe", [s]) => vec![w.describe(step(s)?)],
         ("state", [path, depth]) => {
             vec![w.state(path, number(depth)?).map_err(Failure::Wrong)?.to_string()]
@@ -1032,6 +1059,16 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             w.must_step(step)?;
             vec![]
         }
+        ("uncompiled", [p, name]) => {
+            let p = of_process(w, p)?;
+            let method = method(w, p, name)?;
+            let last = w.jvm(p.0, p.1).and_then(|j| j.compiled_of(method).last().map(|c| c.1.entry));
+            let all = last.map(|entry| w.uncompiled(p, method, entry)).unwrap_or_default();
+            let place = |i: &Instruction| i.line.unwrap_or(i.bytecode_index);
+            all.iter()
+                .map(|u| format!("{}: {}:{} {}", u.reason, u.method, place(&u.instruction), u.instruction.text))
+                .collect()
+        }
         ("discard", [p, name]) => {
             let p = of_process(w, p)?;
             truth(w.step(Step::Discard(p.0, p.1, method(w, p, name)?))?)
@@ -1153,12 +1190,17 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
         // Between its calls it waits for what this watcher has to tell.
         ("waits on", [p, watcher]) => {
             let (m, p) = of_process(w, p)?;
-            w.scripted_waits(m, p, Some(number(watcher)?))?;
+            w.scripted_waits(m, p, Some(number(watcher)?), None)?;
+            vec![]
+        }
+        ("waits on", [p, watcher, nanoseconds]) => {
+            let (m, p) = of_process(w, p)?;
+            w.scripted_waits(m, p, Some(number(watcher)?), Some(number(nanoseconds)?))?;
             vec![]
         }
         ("waits on", [p]) => {
             let (m, p) = of_process(w, p)?;
-            w.scripted_waits(m, p, None)?;
+            w.scripted_waits(m, p, None, None)?;
             vec![]
         }
         // What woke it is taken, and it waits again. The answer begins with a word, since there can be no files.

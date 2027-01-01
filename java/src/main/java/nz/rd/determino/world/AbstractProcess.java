@@ -129,6 +129,16 @@ abstract class AbstractProcess {
         world.ask("compile quickly", id, method);
     }
 
+    /**
+     * Returns the instructions for which the method's last compiled code has no code, each as one line with the reason, the
+     * place, and the instruction. {@code unresolved}: the compiler does not know the class, field, or method
+     * that it names: C2 if it has not run yet, C1 if the class is not loaded. {@code branch never taken}: a {@code branch} choice said so. A thread that reaches one continues in the
+     * interpreter; C1's code first resolves what it names. Empty if the whole method is compiled.
+     */
+    public List<String> uncompiled(String method) {
+        return world.ask("uncompiled", id, method);
+    }
+
     /** Discards the method's compiled code. Threads in it leave it at their next poll or return. */
     public void discardCode(String method) {
         if (!world.truth("discard", id, method)) {

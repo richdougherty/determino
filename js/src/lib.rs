@@ -8,14 +8,15 @@ use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::world_file::WorldFile;
 use determino::drive::{
-    empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Race, Run, Settings, StepScope,
-    Told, Value, Wanted, Who,
+    empty_machine, java_machine_of, started, Access, Due, Ended, HeapObject, Java, Pending, Point, Race, Run, Settings,
+    StepScope, Told, Value, Wanted, Who,
 };
 use determino::guest::scripted;
 use determino::jvm::classfile::ClassFile;
 use determino::jvm::image::{Image, Jdk as _};
 use determino::memory::Memory;
 use determino::net::sockets::State;
+use determino::os::clock::parse_time;
 use determino::os::native_memory::{BlockShown, SiteShown};
 use determino::os::Process;
 use determino::world::{Step, World as Machines};
@@ -166,6 +167,7 @@ fn settings(of: &JsValue) -> Result<Settings> {
     Ok(Settings {
         jvm: text(of, "jvm")?,
         pace: whole("pace")?,
+        start_time: text(of, "startTime")?.map(|t| parse_time(&t)).transpose().map_err(wrong)?,
         seed: whole("seed")?,
         stack: whole("stack")?.unwrap_or(0) as u32,
         heap: whole("heap")?.unwrap_or(0),
@@ -313,6 +315,9 @@ impl World {
             policy: self.0.chosen_policy(text(of, "policy")?.as_deref()).map_err(|e| JsError::new(&e))?,
             most: number(of, "maxSteps")?.map_or(100_000_000, |n| n as u64),
             time: number(of, "seconds")?.map_or(u64::MAX, |s| (s * 1e9) as u64),
+            since: numbers(of, "since")?.into_iter().map(|n| n as u64).collect(),
+            drift: numbers(of, "drift")?.into_iter().map(|n| n as i64).collect(),
+            uses_up_time: truth(of, "usesUpTime")?.unwrap_or(false),
             arrives: !truth(of, "holdNetwork")?.unwrap_or(false),
             disk: !truth(of, "holdDisk")?.unwrap_or(false),
             past: threads(of, "past")?,
@@ -326,6 +331,7 @@ impl World {
             Ended::Rests => ("idle", None, None),
             Ended::Blocked => ("blocked", None, None),
             Ended::Long | Ended::Interrupted => ("limit", None, None),
+            Ended::Time => ("time", None, None),
             Ended::Scripted(who) => ("scripted", Some(who), None),
             Ended::Native(who) => ("native call", Some(who), None),
         };
@@ -351,6 +357,41 @@ impl World {
     pub fn possible_steps(&self) -> Result<JsValue> {
         let one = |s: Step| object([("step", s.to_string().into()), ("about", self.0.describe(s).into())]);
         Ok(list(self.0.can().map_err(stopped)?.into_iter().map(one)))
+    }
+
+    /// What waits for a clock, the next first: `[{machine, nanoseconds, kind, thread, about}]`.
+    pub fn pending(&self) -> Result<JsValue> {
+        let one = |p: Pending| {
+            object([
+                ("machine", p.machine.into()),
+                ("nanoseconds", (self.0.nanoseconds(p.machine, p.cycles) as f64).into()),
+                ("kind", p.due.name().into()),
+                ("thread", if let Due::Thread(who) = p.due { id(who) } else { JsValue::NULL }),
+                ("about", self.0.describe_pending(&p).into()),
+            ])
+        };
+        Ok(list(self.0.pending().map_err(stopped)?.into_iter().map(one)))
+    }
+
+    /// The steps that take all clocks to the first of these.
+    #[wasm_bindgen(js_name = ticksToNext)]
+    pub fn ticks_to_next(&self) -> Result<JsValue> {
+        Ok(list(self.0.ticks_to_next().map_err(stopped)?.into_iter().map(|s| JsValue::from(s.to_string()))))
+    }
+
+    /// So many nanoseconds go by on one machine.
+    pub fn tick(&mut self, m: u32, nanoseconds: f64) -> Result<bool> {
+        self.has(m)?;
+        let cycles = self.0.machines[m as usize].counter.cycles_of(nanoseconds as u64);
+        self.0.step(Step::Tick(m, cycles)).map_err(stopped)
+    }
+
+    /// The wall clock says this time from now on, as RFC 3339 writes it.
+    #[wasm_bindgen(js_name = setWallClock)]
+    pub fn set_wall_clock(&mut self, m: u32, time: &str) -> Result<()> {
+        self.has(m)?;
+        let by = parse_time(time).map_err(wrong)? - self.0.clock(m).wall_clock;
+        self.0.step(Step::Set(m, by)).map_err(stopped).map(|_| ())
     }
 
     /// One step, by its written form. False: it can't happen now.
@@ -715,11 +756,12 @@ impl World {
         Ok(result.map_or(JsValue::NULL, |t| worded(t.words())))
     }
 
-    /// Between its calls a scripted process waits for what this watch of its has to tell. A run ends as "scripted" then.
+    /// Between its calls a scripted process waits for what this watch of its has to tell, for so many nanoseconds at most. A
+    /// run ends as "scripted" then.
     #[wasm_bindgen(js_name = waitsOn)]
-    pub fn waits_on(&mut self, m: u32, p: u32, watch: Option<u32>) -> Result<()> {
+    pub fn waits_on(&mut self, m: u32, p: u32, watch: Option<u32>, nanoseconds: Option<f64>) -> Result<()> {
         self.of(m, p)?;
-        self.0.scripted_waits(m, p, watch).map_err(wrong)
+        self.0.scripted_waits(m, p, watch, nanoseconds.map(|n| n as u64)).map_err(wrong)
     }
 
     /// Takes what woke a scripted process from its wait, so that it waits again. False: nothing has.
@@ -791,7 +833,7 @@ impl World {
         Ok(all.into_iter().map(|n| whole(n as i64)).collect())
     }
 
-    /// What was compiled last of a method: its number and each choice.
+    /// What was compiled last of a method: its number, each choice, and what it has no code for.
     pub fn compiled(&self, m: u32, p: u32, method: u32) -> Result<JsValue> {
         self.of(m, p)?;
         let choice = |c: &Choice| {
@@ -804,7 +846,20 @@ impl World {
         };
         let last = self.0.jvm(m, p).and_then(|j| j.compiled_of(method).last().map(|c| c.1));
         Ok(last.map_or(JsValue::NULL, |c| {
-            object([("number", whole(c.number as i64)), ("choices", list(c.choices.iter().map(choice)))])
+            let left = self.0.uncompiled((m, p), method, c.entry).into_iter().map(|u| {
+                object([
+                    ("method", u.method.into()),
+                    ("bytecodeIndex", u.instruction.bytecode_index.into()),
+                    ("line", u.instruction.line.map_or(JsValue::NULL, JsValue::from)),
+                    ("text", u.instruction.text.into()),
+                    ("reason", u.reason.into()),
+                ])
+            });
+            object([
+                ("number", whole(c.number as i64)),
+                ("choices", list(c.choices.iter().map(choice))),
+                ("uncompiled", list(left)),
+            ])
         }))
     }
 

@@ -93,7 +93,7 @@ class Exports(unittest.TestCase):
                           "disk-latency 0.25", "type a \"b\" \\ é",
                           "settle", "set Hasty.plain = 3", "chaos 5", "hold disk", "delete 0", "go")
         for line in ('world.run(until="Hasty.main")',
-                     "jvm.advance_time(1.5)", "jvm.shift_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.limit_open_files(9)",
+                     "jvm.advance_clock(1.5)", "jvm.shift_wall_clock(-3.0)", "jvm.limit_disk_space(7)", "jvm.limit_disk_space(None)", "jvm.limit_open_files(9)",
                      "jvm.limit_open_files(None)", "jvm.set_disk_latency(0.25)", "jvm.flush_stores()",
                      'jvm.check_native_memory(on_error="report", reuse_addresses=True)',
                      'jvm.change("Hasty.plain", 3)', 'world.run(hold=["disk"], chaos=5)'):

@@ -3,6 +3,7 @@
 
 use crate::guest::calls::{events, flags, Address, Kind};
 use crate::guest::{Answer, Bytes, CreateKind, IoTarget, NetCall, PathCall, Request};
+use determino_base::clock::Deadline;
 use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,9 @@ pub struct Thread {
     /// Between two calls it waits for what this of its numbers, a watch, has to tell: as a server does that sleeps until
     /// one of its connections has something. None: between two calls it stands before nothing.
     pub waits: Option<u32>,
+    /// The wait ends then at the latest: it wakes, and the watch has told it nothing.
+    #[serde(default)]
+    pub until: Option<Deadline>,
     /// What the watch told it, number and events of each. It waits again once whoever drives has taken this.
     pub woken: Option<Vec<(u32, u32)>>,
 }
@@ -315,7 +319,7 @@ impl Thread {
             return Some(call.request());
         }
         let watch = self.waits.filter(|_| self.woken.is_none())?;
-        Some(Request::Watched { fd: watch, most: 64, until: None })
+        Some(Request::Watched { fd: watch, most: 64, until: self.until })
     }
 
     /// It was told to do something and that isn't done.
@@ -329,6 +333,7 @@ impl Thread {
             self.answer = Some(answer);
             return;
         }
+        self.until = None;
         self.woken = Some(match answer {
             Answer::Words(w) => w.chunks_exact(2).map(|c| (c[0] as u32, c[1] as u32)).collect(),
             // The watch is no more: it doesn't wait for it again.

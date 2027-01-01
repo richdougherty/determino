@@ -94,6 +94,8 @@ answer: here
 
 `connection.release(1)` sends only the first held answer. This lets a script deliver answers one at a time, or put a step of the program between two of them.
 
+To simulate a slow server, pass a delay in seconds to `send`: `connection.send(b"here\n", delay=0.5)`. The reply is sent once the server machine's clock advances by that amount; the server continues handling other requests in the meantime.
+
 ## Drop each reply in turn
 
 A server can carry out a request and lose the connection before its reply arrives. The program cannot tell this apart from a request that never arrived. If it tries again, the server may do the work twice.

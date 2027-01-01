@@ -157,6 +157,11 @@ public final class Machine extends AbstractProcess {
             return with("pace", nanoseconds);
         }
 
+        /** Sets what the wall clock says at first. If unset, it is 1 January 2026, 00:00 UTC, and never the real time. */
+        public Settings startTime(Instant time) {
+            return with("start_time", time);
+        }
+
         /** Starts the JVM, positioned before the main class. */
         public Machine start() {
             return make();
@@ -440,14 +445,28 @@ public final class Machine extends AbstractProcess {
         world.ask("put", number, path, new String(contents, StandardCharsets.ISO_8859_1));
     }
 
-    /** Advances time on this machine alone by the given duration. */
-    public void advanceTime(Duration time) {
-        world.ask("tick", number, Math.max(0, time.toNanos()));
+    /**
+     * Moves this machine's clocks forward, the monotonic clock and the wall clock. No thread runs and no other machine's clocks
+     * move. Everything that falls due in between is due at once, as after a pause of a virtual machine;
+     * {@link World#advanceTime} stops at each instead.
+     *
+     * @throws IllegalArgumentException if the time is negative: the monotonic clock never goes back
+     */
+    public void advanceClock(Duration time) {
+        if (time.isNegative()) {
+            throw new IllegalArgumentException("the monotonic clock never goes back; shiftWallClock moves the wall clock alone");
+        }
+        world.ask("tick", number, time.toNanos());
     }
 
-    /** Shifts the wall clock forward or backward by the given duration. */
-    public void shiftClock(Duration by) {
+    /** Moves the wall clock alone, forward or back. */
+    public void shiftWallClock(Duration by) {
         world.step("set " + number + "/" + by.toNanos());
+    }
+
+    /** Sets the wall clock to a time. */
+    public void setWallClock(Instant time) {
+        world.ask("set wall clock", number, time);
     }
 
     /** The machine's IPv4 address, for example {@code "10.0.0.1"}. */

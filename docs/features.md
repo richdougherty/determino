@@ -17,7 +17,7 @@
 | [JDK standard library](#jdk-standard-library) | 17 | 5 | 2 |  |  |
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
-| [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
+| [Network, clocks, and processes](#network-clocks-and-processes) | 10 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 13 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 27 | 1 | 3 |  |  |
 | [Debuggers](#debuggers) | 15 | 3 | 1 |  |  |
@@ -222,7 +222,8 @@ See [network](reference/emulated/network.md) and [time](reference/emulated/time.
 | ✅ | TCP resets, lingering closes, full buffers |  |
 | 🟡 | IPv6 | no multicast and no link-local addresses |
 | ✅ | Clock adjustments and skew between machines |  |
-| ✅ | Clock drift | up to a tenth apart, as Linux allows |
+| ✅ | Clock drift | a rate for each machine while time passes |
+| ✅ | Stepping from one pending event to the next | timeouts, sleeps, data in transit, and delayed replies, in the order they are due |
 | ✅ | Killed processes and scripted processes |  |
 | ✅ | Name resolution | machines find each other by name, and a script can give a name [other addresses](reference/emulated/network.md#names) |
 | ➖ | Running native executables directly | scripts simulate them instead, which covers testing needs |
@@ -241,7 +242,7 @@ Actions available from a script or the [debugger](guides/debugger.md). See [test
 | ✅ | Snapshotting and restoring a world in memory or on disk |  |
 | ✅ | World files: a program and its machine as JSON | for scripts and the [debugger](reference/world-file.md) |
 | ✅ | Stepping back one command | using the debugger's `undo` command |
-| ✅ | Reports of a run as JSON: findings, timeline, profile | [the fields](reference/reports.md) |
+| ✅ | Reports of a run as JSON: findings, timeline, profile, snapshot | [the fields](reference/reports.md) |
 | ✅ | Run policies: thread order, quantum, priorities, late network data | [for a run or a world](guides/run-policy.md) |
 | ✅ | Legal but unusual runs: random thread order, late stores and packets, short reads | [chaos](guides/chaos.md), from a seed |
 | ✅ | Per-thread memory views | `visibility`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views) |

@@ -59,7 +59,6 @@ pub(crate) struct Before {
     at: u64,
     size: u8,
     request: Request,
-    value: i64,
 }
 
 impl World {
@@ -89,8 +88,7 @@ impl World {
             place: process.accesses_in(who.2),
             thread: process.thread_object(who.2),
         };
-        let value = process.memory.latest_value(who.2, at, size);
-        Some(Before { origin, own: process.stands_in_own(who.2), at, size, request: r.clone(), value })
+        Some(Before { origin, own: process.stands_in_own(who.2), at, size, request: r.clone() })
     }
 
     /// After it was. None: the thread put its load off.
@@ -102,10 +100,10 @@ impl World {
         let is_same = |a: i64, b: i64| (a ^ b) & low == 0;
         let (loaded, stored) = match (&b.request, answer) {
             (Request::Load { .. }, Some(Answer::Read(v, _) | Answer::Word(v))) => (Some(*v), None),
+            (Request::Store { .. }, Some(Answer::Asleep)) => (None, None),
             (Request::Store { value, .. }, _) => (None, Some(*value)),
-            (Request::Swap(s), Some(_)) => {
-                let after = process.memory.latest_value(b.origin.who.2, b.at, b.size);
-                (None, Some(s.new).filter(|new| is_same(b.value, s.old) && is_same(after, *new)))
+            (Request::Swap(s), Some(Answer::Swapped(did))) => {
+                ((!did.stored).then_some(did.loaded), did.stored.then_some(s.new))
             }
             _ => (None, None),
         };

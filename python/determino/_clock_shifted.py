@@ -80,7 +80,7 @@ def each_clock_shift(world: World, sweep: Sweep, seconds: float, outcome: Callab
 
     def shifted(copy: World, thread: Thread, shown: object, number: int, name: Optional[str], _: Any) -> ClockShift:
         where = str(_of_the_program(thread))
-        thread.machine.shift_clock(seconds)
+        thread.machine.shift_wall_clock(seconds)
         return ClockShift(number, name, where, came_to(lambda: outcome(copy)), shown)
 
     baseline = came_to(lambda: outcome(world.copy()))

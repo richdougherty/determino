@@ -9,11 +9,14 @@ mod network;
 pub use crate::step::Step;
 
 use crate::disk::BackgroundOp;
-use crate::guest::{Answer, Request, Stop};
+use crate::guest::{stop, Answer, Request, Stop};
 use crate::net::Network;
+use crate::os::clock::Clock;
 use crate::os::Machine;
 use crate::outside::Outside;
+use crate::step::Carried;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
@@ -43,7 +46,7 @@ impl World {
 
     /// Everything that can happen next, always in the same order. But of the time that can go by only what the next
     /// thread that waits for it needs: [`World::step`] takes any other tick too. And it takes what comes from outside, at
-    /// any time, and isn't here: a clock that is set or slewed, a power failure, a
+    /// any time, and isn't here: a clock that is set, a power failure, a
     /// limit that is met, a read or write that is done in several goes. Nor is a collection, a compile, or
     /// `settle`, by which a driver gives up older values.
     pub fn can(&self) -> Result<Vec<Step>, Stop> {
@@ -60,11 +63,12 @@ impl World {
                         let ways = machine.ways(p, t, &r) as u32;
                         out.extend((ways > 0).then_some(Step::Thread(m, p, t)));
                         out.extend((1..ways).map(|n| Step::Older(m, p, t, n)));
-                        out.extend(machine.can_put_off(p, t, &r).then_some(Step::Later(m, p, t)));
+                        let can_put_off = machine.can_put_off(p, t, &r);
+                        out.extend(can_put_off.then_some(Step::Later(m, p, t)));
                         out.extend(machine.is_nearly_over(p, t, &r).then_some(Step::Early(m, p, t)));
                         out.extend(machine.closes_in_two(p, &r).map(|_| Step::Shut(m, p, t)));
                         // One that can be put off can be the second anyway.
-                        if !machine.can_put_off(p, t, &r) {
+                        if !can_put_off {
                             out.extend(process.may_begin_high(t).then_some(Step::High(m, p, t)));
                             out.extend(process.others_of_vector(t).into_iter().map(|n| Step::Element(m, p, t, n)));
                         }
@@ -102,30 +106,56 @@ impl World {
             }
         }
         self.sockets_can(&mut out, &mut ticks);
-        out.append(&mut ticks);
+        // Several may wait for the same moment, and that is one step.
+        let mut seen = HashSet::new();
+        out.extend(ticks.into_iter().filter(|s| seen.insert(*s)));
         Ok(out)
     }
 
     /// Does the step: true. Or nothing at all, if it can't happen now: false.
     /// After a [`Stop`] the thread still stands before what isn't modelled.
     pub fn step(&mut self, s: Step) -> Result<bool, Stop> {
+        self.begins_to_change()?;
+        let done = match s {
+            Step::Overlook(m, p, t) => self.steps_overlooked((m, p, t)),
+            s => self.does(s),
+        };
+        self.outside.is_midway = false;
+        done
+    }
+
+    /// A panic within a step can leave half of it done. Whoever caught that gets no further steps of this world.
+    pub(crate) fn begins_to_change(&mut self) -> Result<(), Stop> {
+        if std::mem::replace(&mut self.outside.is_midway, true) {
+            return stop("an internal error ended an earlier step of this world, so its state is incomplete");
+        }
+        Ok(())
+    }
+
+    fn does(&mut self, s: Step) -> Result<bool, Stop> {
         let seen = if self.outside.ledgers.is_some() { self.sees(s) } else { None };
         let looks = if self.outside.races.is_some() { self.looks(s) } else { None };
         let who = match s {
-            Step::Thread(m, p, t) | Step::Older(m, p, t, _) if self.counts_calls() => Some((m, p, t)),
+            Step::Thread(m, p, t) | Step::Older(m, p, t, _) | Step::Later(m, p, t) if self.counts_calls() => {
+                Some((m, p, t))
+            }
             _ => None,
         };
         let used_again = self.addresses_used_again();
+        self.outside.carried = Carried::Nothing;
         let done = self.try_step(s);
+        if let Ok(false) = done {
+            return done;
+        }
         self.stamps_what_was_sent();
         self.outside.steps += matches!(done, Ok(true)) as u64;
         // Whatever of a mapped file it stored is in the file with the same step.
         self.machines.iter_mut().for_each(|m| m.write_mapped_stores());
         if let (Some(seen), Ok(true)) = (seen, &done) {
-            self.notes(seen);
+            self.notes(seen, self.outside.carried);
         }
         if let (Some(looks), Ok(true)) = (looks, &done) {
-            self.notes_race(looks);
+            self.notes_race(looks, self.outside.carried);
         }
         if let (Some(who), Ok(true)) = (who, &done) {
             self.notes_calls(who);
@@ -134,6 +164,32 @@ impl World {
             self.forgets_what_went();
         }
         done
+    }
+
+    /// The thread notifies, and the one that it notifies won't know of it. False: there is none that may not.
+    fn steps_overlooked(&mut self, (m, p, t): Who) -> Result<bool, Stop> {
+        let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
+        let Some(r) = machine.next_request(p, t)? else { return Ok(false) };
+        let Some(who) = machine.may_be_overlooked(p, &r)? else { return Ok(false) };
+        let is_new = machine.processes[p as usize].monitors.unaware.insert(who);
+        let done = self.does(Step::Thread(m, p, t));
+        if is_new && !matches!(done, Ok(true)) {
+            self.machines[m as usize].processes[p as usize].monitors.unaware.remove(&who);
+        }
+        done
+    }
+
+    /// The machine starts again, and its monotonic clock does. What it had sent is on its way as before.
+    fn power_fails(&mut self, m: u32) -> bool {
+        let Some(machine) = self.machines.get_mut(m as usize) else { return false };
+        let before = machine.clocks.read(&machine.counter, Clock::Monotonic);
+        machine.power_fail();
+        let after = machine.clocks.read(&machine.counter, Clock::Monotonic);
+        for p in self.network.travelling.iter_mut().filter(|p| p.from == m) {
+            p.due = p.due.map(|at| if at == i64::MIN { at } else { at.saturating_sub(before).saturating_add(after) });
+        }
+        self.forgets_threads_of(m);
+        true
     }
 
     /// Whoever can answers the request. `way`: which of [`Machine::ways`].
@@ -157,6 +213,11 @@ impl World {
         let notice = self.may_notify(&r).then(|| r.clone());
         let sees = if self.outside.unsynced.is_some() { self.sees_output((m, p, t), &r) } else { None };
         let answer = self.answer_to((m, p, t), r, way)?;
+        self.outside.carried = match &answer {
+            Answer::Asleep => Carried::Nothing,
+            Answer::Swapped(s) if !s.stored => Carried::NoStore,
+            _ => Carried::Out,
+        };
         if let Some(sees) = sees {
             self.notes_output((m, p, t), sees, &answer);
         }
@@ -227,6 +288,7 @@ impl World {
                 let before = self.before_an_access((m, p, t), &r);
                 let machine = &mut self.machines[m as usize];
                 let answer = machine.defer(p, t, r);
+                self.outside.carried = Carried::PutOff;
                 if let Some(l) = logged {
                     self.notes_access(l, None);
                 }
@@ -342,7 +404,8 @@ impl World {
                 None => return Ok(false),
             },
             Step::DiskBandwidth(m, n) => match self.machines.get_mut(m as usize) {
-                Some(m) => (m.disk_bandwidth, m.disk_busy_until) = (n, 0),
+                // What is under way takes as long as it would have.
+                Some(m) => m.disk_bandwidth = n,
                 None => return Ok(false),
             },
             Step::Early(m, p, t) => {
@@ -374,13 +437,7 @@ impl World {
                 }
                 machine.count_step(p, t);
             }
-            Step::Overlook(m, p, t) => {
-                let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(false) };
-                let Some(r) = machine.next_request(p, t)? else { return Ok(false) };
-                let Some(who) = machine.may_be_overlooked(p, &r)? else { return Ok(false) };
-                machine.processes[p as usize].monitors.unaware.insert(who);
-                return self.step(Step::Thread(m, p, t));
-            }
+            Step::Overlook(..) => return Ok(false), // [`World::step`] does it.
             Step::High(m, p, t) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
                 return Ok(process.is_some_and(|p| p.begins_high(t)));
@@ -415,10 +472,7 @@ impl World {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
                 return Ok(process.is_some_and(|p| p.intrinsic(which, way)));
             }
-            Step::Power(m) => match self.machines.get_mut(m as usize) {
-                Some(m) => m.power_fail(),
-                None => return Ok(false),
-            },
+            Step::Power(m) => return Ok(self.power_fails(m)),
             Step::Signal(m, p, n) => {
                 let m =
                     self.machines.get_mut(m as usize).filter(|m| m.rules().signals_can_be_sent && (1..32).contains(&n));
@@ -433,10 +487,6 @@ impl World {
                 c.cycles = to;
             }
             Step::Set(m, n) => return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.clocks.set(n))),
-            Step::Slew(m, n) => {
-                let m = self.machines.get_mut(m as usize);
-                return Ok(m.is_some_and(|m| m.clocks.slew(&m.counter, n)));
-            }
             Step::Processors(m, n) => match self.machines.get_mut(m as usize).filter(|_| n > 0) {
                 Some(m) => m.set_processors(n),
                 None => return Ok(false),
@@ -501,5 +551,20 @@ impl World {
         let file = File::open(path).map_err(|e| e.to_string())?;
         serde_json::from_reader(BufReader::with_capacity(1 << 20, file))
             .map_err(|e| format!("this version cannot read world in {}: {e}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a panic left half done isn't gone on with, though whoever drives the world caught it.
+    #[test]
+    fn a_world_whose_step_did_not_end_takes_no_other() {
+        let mut w = World::default();
+        assert!(!w.step(Step::Drain(0, 0, 0)).unwrap());
+        assert!(!w.step(Step::Drain(0, 0, 0)).unwrap());
+        w.begins_to_change().unwrap();
+        assert!(w.step(Step::Drain(0, 0, 0)).unwrap_err().0.contains("internal error"));
     }
 }

@@ -173,7 +173,7 @@ Writing many pages at once doubles the number of possible disk states with each 
 
 Additional options for recovery checks:
 
-- **Test clock skew:** The machine's clock continues across the power cut. Call `machine.shift_clock(-60)` to test how the program handles an incorrect clock afterwards.
+- **Test clock skew:** The machine's clock keeps running across a power cut. Call `machine.shift_wall_clock(-60)` to test how the program behaves with an inaccurate clock afterwards.
 - **Cut power without specifying files:** Without `files`, `jvm.fail_power()` uses the state where the disk did nothing more.
 
 ## Disk options

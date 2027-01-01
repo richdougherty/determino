@@ -175,9 +175,8 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * Lets this much of the world's time go by. Threads run as in {@link #run} whenever a wait of theirs ends within that
-     * time; then the clocks of all machines advance by what is left of it. To hold threads meanwhile, use
-     * {@link Run#advanceTime}.
+     * Lets this much time go by on all machines, and runs the program meanwhile: see {@link Run#advanceTime}, which can also hold
+     * threads.
      */
     public Ended advanceTime(Duration time) {
         return run().advanceTime(time);
@@ -426,9 +425,9 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * Returns what a debugger shows of the whole history as JSON, which is the same in each language: {@code findings}, {@code timeline}
-     * or {@code profile}. {@code docs/reference/reports.md} has the fields. The history is replayed once, and the world stays as it is.
-     * Findings can also come from {@link Analysis#world}.
+     * Returns what a debugger shows of the whole history as JSON, which is the same in each language: {@code findings},
+     * {@code timeline}, {@code profile} or {@code snapshot}. {@code docs/reference/reports.md} has the fields. Except for a snapshot,
+     * the history is replayed once, and the world stays as it is. Findings can also come from {@link Analysis#world}.
      */
     public String report(String name) {
         return report(name, "{}");
@@ -526,6 +525,38 @@ public final class World implements AutoCloseable {
             return List.of();
         }
         return java.util.Arrays.stream(ids.split(",")).map(id -> new EmulatedThread(this, id)).toList();
+    }
+
+    /**
+     * Returns everything that waits for a clock, the next first: waits, sleeps and delayed calls of threads, data on its way over a
+     * link with latency or limited bandwidth, and the system's own timeouts. What is due already isn't included:
+     * {@link #possibleSteps} has that. Each machine has its own clocks, so one that is moved alone changes only what waits for it.
+     */
+    public List<PendingEvent> pendingEvents() {
+        List<String> words = ask("pending");
+        List<PendingEvent> all = new ArrayList<>();
+        for (int i = 0; i < words.size(); i += 5) {
+            String thread = words.get(i + 3);
+            all.add(new PendingEvent(
+                    new Machine(this, Integer.parseInt(words.get(i))),
+                    Duration.ofNanos(Long.parseLong(words.get(i + 1))),
+                    PendingEvent.Kind.valueOf(words.get(i + 2).toUpperCase(Locale.ROOT).replace('-', '_')),
+                    thread.isEmpty() ? Optional.empty() : Optional.of(new EmulatedThread(this, thread)),
+                    words.get(i + 4)));
+        }
+        return List.copyOf(all);
+    }
+
+    /**
+     * Moves the clocks of all machines forward by the same time, to when the first of {@link #pendingEvents} is due, and returns
+     * that event; empty if nothing is pending. No thread runs, and nothing happens by itself: the event can happen from now on, by
+     * {@link #run} or {@link #step}. Run what can go already before this, as {@code run().holdTime().go()} does, or its next wait
+     * isn't known yet.
+     */
+    public Optional<PendingEvent> advanceToNextEvent() {
+        List<PendingEvent> pending = pendingEvents();
+        ask("ticks to next").forEach(this::step);
+        return pending.stream().findFirst();
     }
 
     /** Returns what was sent and has not arrived: of each connection what one end has sent, and each datagram. */
@@ -1088,7 +1119,7 @@ public final class World implements AutoCloseable {
         String change = "the wall clock shifted by " + by + " at one read each";
         Function<EmulatedThread, Optional<Call>> reads = t -> readsTheClockFor(t).filter(in);
         String none = "no thread read the wall clock" + where;
-        return eachCall(change, Point.text("clock(real)"), reads, t -> t.machine().shiftClock(by), outcome, most, none);
+        return eachCall(change, Point.text("clock(real)"), reads, t -> t.machine().shiftWallClock(by), outcome, most, none);
     }
 
     /** A run for each hit of a point where a thread has such a call, which is then where it is said to stand. */
@@ -1609,6 +1640,8 @@ public final class World implements AutoCloseable {
         private long maxSteps = 100_000_000;
         /** In nanoseconds. */
         private long time = Long.MAX_VALUE;
+        private boolean usesUpTime;
+        private final Map<Integer, Long> drift = new HashMap<>();
         private boolean arrives = true;
         private boolean disk = true;
         private boolean again;
@@ -1718,6 +1751,18 @@ public final class World implements AutoCloseable {
         }
 
         /**
+         * The clocks of this machine run fast while time advances in this run, by this many parts per million, or slow if
+         * negative: 100 gains 8.64 seconds a day.
+         */
+        public Run drift(Machine machine, double ppm) {
+            if (!(ppm > -1_000_000 && ppm <= 1_000_000)) {
+                throw new IllegalArgumentException(ppm + ": expected parts per million, above -1,000,000 and up to 1,000,000");
+            }
+            drift.put(machine.number(), Math.round(ppm * 1000));
+            return this;
+        }
+
+        /**
          * Data sent over a socket stays in transit until the {@code arrive} step delivers it. Otherwise, it arrives
          * immediately.
          */
@@ -1775,16 +1820,17 @@ public final class World implements AutoCloseable {
             List<EmulatedThread> held = new ArrayList<>();
             long steps = 0;
             long gone = 0;
+            String since = machines().stream().map(m -> Long.toString(m.clock().cycles())).collect(Collectors.joining(" "));
             Map<EmulatedThread, Long> byThread = new LinkedHashMap<>();
             // What single steps brought.
             List.copyOf(servers.values()).forEach(Server::serve);
             List.copyOf(attached.values()).forEach(Runnable::run);
+            String rates = machines().stream().map(m -> Long.toString(drift.getOrDefault(m.number(), 0L))).collect(Collectors.joining(" "));
             while (true) {
-                long left = time == Long.MAX_VALUE ? time : Math.max(time - gone, 0);
                 String past = numbers(passes.toArray(EmulatedThread[]::new));
                 String still = (hold + " " + numbers(held.toArray(EmulatedThread[]::new))).strip();
                 List<Object> words = new ArrayList<>(List.of(still, String.join("\n", holdNamed), only, policy,
-                        Math.max(maxSteps - steps, 0), left, arrives, disk, past));
+                        Math.max(maxSteps - steps, 0), time, since, rates, usesUpTime, arrives, disk, past));
                 words.addAll(watch == null ? List.of("", "") : watch.words());
                 for (Stop s : points) {
                     words.addAll(List.of(s.threads, s.point.words().size()));
@@ -1857,17 +1903,17 @@ public final class World implements AutoCloseable {
         }
 
         /**
-         * Lets this much of the world's time go by, and no more ({@link #maxTime}). Threads run as in {@link #go}
-         * whenever a wait of theirs ends within that time; then the clocks of all machines advance by what is left of
-         * it.
+         * Lets this much time go by on all machines, and runs the program meanwhile. Time stops at each event on the way
+         * ({@link #pendingEvents}): threads run as in {@link #go}, and time goes on when nothing else can happen. At the end, the
+         * clocks of all machines have advanced by this much, unless the run ended early: see {@link Ended#reason}. Where a machine
+         * has a {@linkplain Machine.Settings#pace pace}, the run ends as {@code TIME} if one of its threads was still running.
          */
         public Ended advanceTime(Duration time) {
+            usesUpTime = true;
             Ended ended = maxTime(time).go();
-            Duration left = time.minus(ended.time());
-            if (ended.reason() != Ended.Reason.IDLE || left.isNegative() || left.isZero()) {
+            if (ended.reason() != Ended.Reason.IDLE && ended.reason() != Ended.Reason.TIME) {
                 return ended;
             }
-            machines().forEach(m -> m.advanceTime(left));
             return new Ended(ended.reason(), ended.thread(), ended.point(), ended.steps(), ended.stepsByThread(), ended.held(), time, ended.diagnostics());
         }
 

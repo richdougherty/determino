@@ -59,6 +59,8 @@ def without_jdk_lines(text):
     if text.startswith("steps "):  # A timeline: how long the JDK's own code takes differs a little. What each thread did in turn stays.
         states = lambda line: line[1].split()[0] + " " + re.sub(r"^#(?=W)", "", re.sub(r"(.)\1+", r"\1", re.sub(r"[+.]", "", line[2])))
         text = re.sub(r"\d+(?= to|,| for)", "STEPS", re.sub(r"^(\w+ +)([#+.BWT]+)$", states, text, flags=re.M))
+    # The first port that a system gives out, and the number of its socket.
+    text = re.sub(r"(?<=\d:)(?:32768|49152)\b", "PORT", re.sub(r"\barrive \d+/\d+/\d+", "arrive SOCKET", text))
     return re.sub(r"\b[4-9]\d{5}\b", "ADDRESS", re.sub(r"\b((?:java|jdk|sun)\.[\w.$<>]+(?:\(\w+\.java)?):\d+", r"\1", text)).strip()
 
 

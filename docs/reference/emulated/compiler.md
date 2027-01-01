@@ -15,7 +15,7 @@ Wherever C2 could do one thing or another, there is a choice. A compile takes a 
 
 In Python:
 
-- `machine.compile("Main.run")` compiles a method; later calls run that code. As on a real JVM, paths the method has never reached are left to the interpreter, so run the method once first.
+- `machine.compile("Main.run")` compiles a method; later calls run that code. As on a real JVM, paths the method has never reached are left to the interpreter, so run the method once first. `uncompiled` in the result lists the instructions without code, each with the reason: `unresolved` if the compiler does not know the class, field, or method it names: C2 if it has not run yet, C1 if the class is not loaded; or `branch never taken` if a `branch` choice said so. It is empty if the whole method is compiled.
 - `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.COMPILE_CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`, `recursion`. A value is a 0-based index, or a function of the text describing what a choice is about.
 - The result has `number` and `choices`.
 - `machine.code_variants(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `max_variants`.

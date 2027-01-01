@@ -142,6 +142,18 @@ class Points(unittest.TestCase):
         # Atomic updates are swaps.
         self.assertEqual(hits("changes AtomicInteger.value"), 6)
 
+    def test_a_store_changes_what_its_thread_last_put_there_also_in_parts(self):
+        for memory in ("plain", "x86"):
+            w, jvm = world("Overlap", memory=memory)
+            # The first time links each access.
+            first = w.run(until="Overlap.stores")
+            w.run(until="Overlap.stores", next_hit=[first.thread])
+            lines, hit = [], w.run(until="changes byte[]")
+            while hit.thread and (own := [str(c) for c in hit.thread.calls if c.method == "stores"]):
+                lines += own
+                hit = w.run(until="changes byte[]", next_hit=[hit.thread])
+            self.assertEqual(lines, [f"Overlap.stores:{n}" for n in (21, 24, 25)], memory)
+
     def test_the_points_are_written_and_read_as_text(self):
         for text in ("returns Till.pay", "changes Till.balance", "throws", "throws java.io.IOException", "ArrayList.add from Till.pay"):
             self.assertEqual(typed(as_point(text)), text)

@@ -11,6 +11,7 @@ use crate::jvm::Jvm;
 use crate::memory::Memory;
 use crate::os::{Body, Machine, Process, Program};
 use crate::world::World;
+use determino_base::clock::Clock;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -157,6 +158,8 @@ pub struct Settings {
     /// `hotspot` or `openj9`.
     pub jvm: Option<String>,
     pub pace: Option<u64>,
+    /// What its wall clock says at first, in nanoseconds since 1970: see [`parse_time`](determino_base::clock::parse_time).
+    pub start_time: Option<i64>,
     pub seed: Option<u64>,
     /// Bytes; 0 is what a real JVM would take.
     pub stack: u32,
@@ -185,6 +188,10 @@ impl Settings {
         }
         if let Some(n) = self.pace {
             m.counter.pace = n;
+        }
+        if let Some(at) = self.start_time {
+            let now = m.clocks.read(&m.counter, Clock::Real);
+            m.clocks.set(at - now);
         }
         if let Some(n) = self.seed {
             m.set_seed(n);

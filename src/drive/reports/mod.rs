@@ -3,6 +3,7 @@
 
 mod findings;
 mod profile;
+mod snapshot;
 
 use crate::drive::history::History;
 use crate::drive::Who;
@@ -10,7 +11,7 @@ use crate::guest::Stop;
 use serde::{Deserialize, Serialize};
 
 /// The names that [`History::report`] knows.
-pub const REPORTS: [&str; 3] = ["findings", "timeline", "profile"];
+pub const REPORTS: [&str; 4] = ["findings", "timeline", "profile", "snapshot"];
 
 #[derive(Serialize)]
 struct Timeline {
@@ -39,7 +40,7 @@ struct Nothing {}
 
 impl History {
     /// The report of this name, one of [`REPORTS`], as JSON. So are the options: an object, `{}` for none. The history is done again
-    /// for it, and the world stays as it is. Findings can come from the world of an [`crate::drive::Analysis`] too, which has them noted.
+    /// for it, but for a snapshot, and the world stays as it is. Findings can come from the world of an [`crate::drive::Analysis`] too, which has them noted.
     pub fn report(&mut self, name: &str, options: &str) -> Result<String, Stop> {
         match name {
             "findings" => json(&self.findings(&read(name, options)?)?),
@@ -48,6 +49,7 @@ impl History {
                 json(&self.timeline_report()?)
             }
             "profile" => json(&self.profile_report(&read(name, options)?)?),
+            "snapshot" => json(&snapshot::of(self, &read(name, options)?)),
             _ => Err(Stop(format!("there is no report {name:?}: it is one of {}", REPORTS.join(", ")))),
         }
     }

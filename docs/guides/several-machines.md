@@ -105,9 +105,38 @@ Call `world.run(hold=["network"])` to hold sent data in transit. `world.possible
 Advance or shift a machine's clock:
 
 ```python
-server.advance_time(3)          # three seconds go by, on this machine alone
-server.shift_clock(-60)  # somebody puts its wall clock back by a minute
+server.advance_clock(3)                            # both its clocks jump three seconds ahead
+server.shift_wall_clock(-60)                       # its wall clock goes back by a minute
+server.set_wall_clock("2028-02-29T23:59:50Z")      # or to a time of day
 ```
+
+No threads run during these calls. To advance time on every machine while the program runs, call `world.advance_time(60)`. Pass `drift={server: 100}` to run the server's clocks 100 parts per million fast during that interval.
+
+## Step from one event to the next
+
+`world.pending_events()` lists everything waiting on a clock: thread sleeps and timeouts, data in transit on a slow link, and delayed replies from a [simulated server](played-server.md). `world.advance_to_next_event()` advances all clocks to the earliest pending event without running any thread. With a one-second latency, this shows the client's connection step by step:
+
+```python
+world = determino.World()
+server = world.java("classes", "Talk", name="server", arguments=["server"])
+world.run(until=server.outputs("listening"))
+client = world.java("classes", "Talk", name="client", arguments=["client"])
+world.set_latency(server, client, 1)
+world.run(hold="time")
+while "hello" not in client.console:
+    print(world.advance_to_next_event())
+    world.run(hold="time")
+```
+
+```text
+in 2 s, machine 1: data, arrive 1/2/0 10.0.0.2:32768 requests connection to 10.0.0.1:7000
+in 1 s, machine 1: data, arrive 1/2/0 from 10.0.0.2:32768 to 10.0.0.1:7000 connection established
+in 1 s, machine 0: data, arrive 0/3/0 from 10.0.0.1:7000 to 10.0.0.2:32768 "hello\n" the end
+```
+
+Exit such a loop on a program condition. In a JVM there is always a pending event because the JDK's `Common-Cleaner` thread wakes every minute.
+
+Between two events you can inspect the world, hold a thread, or shift one machine's clock to alter the order of events across machines.
 
 Time does not advance while any thread can run. A program that computes until 200 ms elapse will never finish. Give its machine a `pace`, which is the number of nanoseconds each step takes. A value of 10 or 20 works.
 

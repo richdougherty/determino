@@ -3,6 +3,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +55,7 @@ import nz.rd.determino.world.RaceOptions;
 import nz.rd.determino.world.Rest;
 import nz.rd.determino.world.Recording;
 import nz.rd.determino.world.ScriptedProcess;
+import nz.rd.determino.world.PendingEvent;
 import nz.rd.determino.world.Server;
 import nz.rd.determino.world.Client;
 import nz.rd.determino.world.Exchange;
@@ -547,6 +549,22 @@ public class WorldTest {
         }
     }
 
+    static void aServersReplyCanBeDelayed() {
+        for (var reply : Map.of(Duration.ofMillis(500), "got yes\n", Duration.ofSeconds(2), "no reply\n").entrySet()) {
+            try (World w = new World()) {
+                Server server = w.server(7000).onData((c, data) -> c.send("yes", reply.getKey()));
+                Machine jvm = w.java(Buys.class).arguments(server.address()).start();
+                w.run().holdTime().go();
+                try (World copy = w.copy()) {
+                    copy.run().go();
+                    same(reply.getValue(), said(copy.machines().get(jvm.number())));
+                }
+                w.run().go();
+                same(reply.getValue(), said(jvm));
+            }
+        }
+    }
+
     static void aTestPlaysAServer() {
         try (World w = new World()) {
             List<String> closed = new ArrayList<>();
@@ -728,6 +746,44 @@ public class WorldTest {
             same(2L, m.clock().monotonic().minus(after.monotonic()).toSeconds());
             m.flushStores();
             same(0, a.pendingStores());
+        }
+    }
+
+    static void eachMachineHasItsOwnClocksAndTimeStopsAtEachPendingEvent() {
+        try (World w = new World()) {
+            Instant start = Instant.parse("2028-02-29T23:59:50Z");
+            Machine a = w.java(GUESTS, "SleepsOnce").arguments("3000").startTime(start).start();
+            Machine b = w.java(GUESTS, "SleepsOnce").arguments("1000").start();
+            same(start, a.clock().wallClock());
+            w.run().holdTime().go();
+            same(List.of(b, a), w.pendingEvents().stream().map(PendingEvent::machine).toList());
+            same(PendingEvent.Kind.THREAD, w.advanceToNextEvent().orElseThrow().kind());
+            same("", said(b));
+            w.run().holdTime().go();
+            same("awake\n", said(b));
+            // Of this machine alone, and no thread runs.
+            Duration before = b.clock().monotonic();
+            a.advanceClock(Duration.ofSeconds(5));
+            same(before, b.clock().monotonic());
+            same("", said(a));
+            a.setWallClock(start);
+            a.shiftWallClock(Duration.ofSeconds(-1));
+            same(start.minusSeconds(1), a.clock().wallClock());
+            w.run().holdTime().go();
+            same("awake\n", said(a));
+            same(Optional.empty(), w.advanceToNextEvent());
+        }
+    }
+
+    static void timeThatPassesIsTheSameOnEveryMachineApartFromDrift() {
+        try (World w = new World()) {
+            Machine busy = w.java(GUESTS, "SpinsOn").pace(1000).start();
+            Machine other = w.java(GUESTS, "SleepsOnce").arguments("60000").start();
+            Duration a = busy.clock().monotonic();
+            Duration b = other.clock().monotonic();
+            same(Ended.Reason.TIME, w.run().drift(other, 100).advanceTime(Duration.ofMillis(10)).reason());
+            same(Duration.ofMillis(10), busy.clock().monotonic().minus(a));
+            same(Duration.ofNanos(10_001_000), other.clock().monotonic().minus(b));
         }
     }
 
@@ -1316,6 +1372,7 @@ public class WorldTest {
             jvm.compileC1("Moves$Waits.a");
             same(true, jvm.code("Moves$Waits.a").contains("compiled from 0 quickly"));
             jvm.compile("Moves$Waits.b");
+            same(true, jvm.uncompiled("Moves$Waits.b").stream().allMatch(p -> p.startsWith("unresolved: Moves$Waits.b:")));
             w.run().go();
             same(0, jvm.status().getAsInt());
             fails(NotReachedException.class, () -> a.loadOlder(1));

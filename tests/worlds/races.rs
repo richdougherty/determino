@@ -1,0 +1,165 @@
+//! Data races where the step that loads or stores isn't the whole story: it fails, or the processor puts it off.
+
+use crate::support::*;
+use determino::drive::By;
+use determino::guest::Request;
+use determino::memory::Memory;
+use determino::world::{Step, World};
+use std::collections::BTreeSet;
+
+/// Both threads have started and done nothing yet, and races are looked for.
+fn outcomes(how: &str, memory: &str, packages: &[&str]) -> World {
+    let mut w = from_the_start(CLASSES, "Outcomes", Memory::named(memory).unwrap());
+    w.machines[0].set_arguments(&[how.to_string()]);
+    let mut w = start(w);
+    for _ in 0..2 {
+        assert!(w.run_until(MAIN, "spawn").unwrap());
+        w.must_step(step(MAIN)).unwrap();
+    }
+    match packages {
+        [] => w.detect_races(true),
+        _ => w.detect_races_in(&packages.iter().map(|p| p.to_string()).collect::<Vec<_>>()),
+    }
+    w
+}
+
+/// The names of what raced, without the addresses.
+fn raced(w: &World) -> BTreeSet<String> {
+    let name = |name: &str| match name.split_once('@') {
+        Some((class, rest)) => format!("{class}{}", rest.trim_start_matches(|c: char| c.is_ascii_digit())),
+        None => name.to_string(),
+    };
+    w.races().iter().map(|r| name(&r.name)).collect()
+}
+
+/// The first thread to its end, then the second.
+fn in_turn(mut w: World) -> World {
+    w.run_thread(A).unwrap();
+    w.run_thread(B).unwrap();
+    w.run_cooperative(1_000_000).unwrap();
+    w
+}
+
+fn names(all: &[&str]) -> BTreeSet<String> {
+    all.iter().map(|s| s.to_string()).collect()
+}
+
+/// It has stored nothing that the other thread could load, so it puts nothing before what that thread does.
+#[test]
+fn a_compare_and_set_orders_what_was_before_it_only_if_it_stores() {
+    let stored = in_turn(outcomes("stores", "plain", &[]));
+    assert_eq!((stored.console(0).trim(), raced(&stored)), ("true 13 1", names(&["Outcomes.after"])));
+    let failed = in_turn(outcomes("fails", "plain", &[]));
+    let all = ["Outcomes.after", "Outcomes.before", "Ledger.count", "Ledger[][0]", "Outcomes.loaded"];
+    assert_eq!((failed.console(0).trim(), raced(&failed)), ("false 4 1", names(&all)));
+}
+
+/// What a processor puts off counts where it stands in the program, and once. So it is the same races.
+#[test]
+fn what_a_processor_puts_off_races_as_if_it_had_not() {
+    for (memory, how) in ["arm", "power"].iter().flat_map(|m| ["stores", "fails", "locks"].map(|how| (*m, how))) {
+        let expected = raced(&in_turn(outcomes(how, memory, &["Outcomes"])));
+        let mut w = outcomes(how, memory, &["Outcomes"]);
+        let mut put_off = 0;
+        for who in [A, B] {
+            let (m, p, t) = who;
+            while !w.machines[m as usize].processes[p as usize].threads[t as usize].gone {
+                if w.step(Step::Later(m, p, t)).unwrap() {
+                    put_off += 1;
+                } else if !w.step(step(who)).unwrap() {
+                    break;
+                }
+                // Done at once, so that nothing else is different.
+                while let Some(s) = w.can().unwrap().into_iter().find(|s| matches!(s, Step::Late(..) | Step::Reach(..)))
+                {
+                    w.must_step(s).unwrap();
+                }
+            }
+        }
+        w.run_cooperative(1_000_000).unwrap();
+        assert!(put_off > 4, "{memory}, {how}: {put_off}");
+        assert_eq!(raced(&w), expected, "{memory}, {how}");
+    }
+}
+
+#[test]
+fn races_are_found_by_the_class_of_the_object_too() {
+    for (class, expected) in [("Ledger", &["Ledger.count", "Ledger[][0]"][..]), ("AtomicInteger", &[])] {
+        assert_eq!(raced(&in_turn(outcomes("fails", "plain", &[class]))), names(expected), "{class}");
+    }
+}
+
+/// Though the value is what it would have stored.
+#[test]
+fn a_compare_and_set_that_failed_is_not_who_stored_the_value() {
+    let mut w = outcomes("stores", "plain", &[]);
+    w.observe(true);
+    let at = loop {
+        match w.next_request(A).unwrap() {
+            Some(Request::Swap(s)) if w.describe(step(A)).contains("AtomicInteger") => break s.at,
+            _ => w.must_step(step(A)).unwrap(),
+        }
+    };
+    w.machines[0].processes[0].memory.fill(at, &9i32.to_le_bytes());
+    w.must_step(step(A)).unwrap();
+    assert!(!matches!(w.origin((0, 0), at), Some(By::Step(o)) if o.who == A));
+}
+
+fn ordered_outside(how: &str) -> World {
+    let mut w = from_the_start(CLASSES, "OrderedOutside", Memory::plain());
+    w.machines[0].set_arguments(&[how.to_string()]);
+    w = start(w);
+    w.detect_races_in(&["OrderedOutside".to_string()]);
+    w
+}
+
+/// A flag that isn't in the heap orders as a volatile field does, and a plain one there races itself.
+#[test]
+fn a_flag_outside_the_heap_orders_what_is_before_it() {
+    for (how, races) in [("native", &[][..]), ("mapped", &[]), ("plain", &["OrderedOutside.before", "memory[0]"])] {
+        let mut w = ordered_outside(how);
+        // What is outside the heap is no class's.
+        w.detect_races(true);
+        w.run_cooperative(5_000_000).unwrap();
+        assert_eq!(w.console(0).trim(), "2", "{how}");
+        assert_eq!(raced(&w), names(races), "{how}");
+    }
+}
+
+/// Whoever uses a class waits for the end of its initialization. A thread that the initializer starts doesn't.
+#[test]
+fn an_initializer_races_with_who_does_not_wait_for_it() {
+    for (how, printed, races) in
+        [("initializer", "2", &["OrderedOutside.before"][..]), ("initialized", "4", &["OrderedOutside.seen"][..0])]
+    {
+        let mut w = ordered_outside(how);
+        if how == "initializer" {
+            // The thread that the initializer starts has read before that stores. Its end waits for `start`.
+            assert!(w.run_until(MAIN, "spawn").unwrap());
+            w.must_step(step(MAIN)).unwrap();
+            w.run_thread(A).unwrap();
+        }
+        w.run_cooperative(5_000_000).unwrap();
+        assert_eq!(w.console(0).trim(), printed, "{how}");
+        assert_eq!(raced(&w), names(races), "{how}");
+    }
+}
+
+/// After a power failure other threads have the numbers of those before it, and other values their addresses.
+#[test]
+fn threads_from_before_a_power_failure_race_with_none_after_it() {
+    let mut w = ordered_outside("plain");
+    w.run_cooperative(5_000_000).unwrap();
+    let times = |w: &World| w.races().iter().map(|r| r.times).sum::<u64>();
+    let found = times(&w);
+    assert!(found > 0);
+    w.must_step(Step::Power(0)).unwrap();
+    for _ in 0..2 {
+        assert!(w.run_until(MAIN, "spawn").unwrap());
+        w.must_step(step(MAIN)).unwrap();
+    }
+    // One thread alone, which stores where the others did.
+    w.run_thread(A).unwrap();
+    assert!(w.is_gone(A));
+    assert_eq!(times(&w), found);
+}

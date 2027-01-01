@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import ipaddress
-from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Optional
+from datetime import datetime
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Optional, Union
 
 from . import _cached
 from ._failed import FileSyscall, PowerCuts, each_power_cut
@@ -12,6 +13,7 @@ from ._process import Process, _ProcessBase
 from ._scripted import ScriptedProcess
 from ._thread import Thread
 from ._files import FileState
+from ._times import time_text
 from ._usage import ClockState
 
 if TYPE_CHECKING:
@@ -149,16 +151,13 @@ class Machine(_ProcessBase):
         """Modelled faults of real JVMs and systems, and whether each is enabled on this machine. `World.java` can toggle them."""
         return dict(self._world._native.quirks(self.number))
 
-    def advance_time(self, seconds: float) -> None:
-        """Advances time on this machine alone."""
+    def advance_clock(self, seconds: float) -> None:
+        """Moves this machine's clocks forward, the monotonic clock and the wall clock. No thread runs and no other machine's clocks
+        move. Everything that falls due in between is due at once, as after a pause of a virtual machine; `World.advance_time`
+        stops at each instead."""
+        if seconds < 0:
+            raise ValueError("the monotonic clock never goes back; shift_wall_clock moves the wall clock alone")
         self._world._native.tick(self.number, round(seconds * 1e9))
-
-    @property
-    def monotonic_time(self) -> float:
-        """Seconds on this machine's steady clock, the one that `System.nanoTime` reads and timeouts count on. Only differences
-        mean anything. A played server uses it to expire what it keeps."""
-        counter = self._world.state(f"machines/{self.number}/counter", 1)
-        return counter["cycles"] / counter["hertz"]
 
     @property
     def clock(self) -> ClockState:
@@ -166,9 +165,13 @@ class Machine(_ProcessBase):
         cycles, hertz, pace, monotonic, wall = self._world._native.clock(self.number)
         return ClockState(cycles, hertz, pace, monotonic / 1e9, wall / 1e9)
 
-    def shift_clock(self, seconds: float) -> None:
-        """Shifts the machine's wall clock forward or backward by the given amount."""
+    def shift_wall_clock(self, seconds: float) -> None:
+        """Moves the machine's wall clock alone, forward or back."""
         self._world.step(f"set {self.number}/{round(seconds * 1e9)}")
+
+    def set_wall_clock(self, time: Union[datetime, str]) -> None:
+        """Sets the machine's wall clock to a time: a `datetime` with a time zone, or text such as `"2028-02-29T23:59:50Z"`."""
+        self._world._native.set_wall_clock(self.number, time_text(time))
 
     @property
     def address(self) -> str:

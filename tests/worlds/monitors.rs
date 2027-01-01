@@ -285,7 +285,9 @@ fn on_21_a_notice_can_be_lost_to_an_interrupt_of_the_same_moment_and_only_if_ask
     let mut usual = w.clone();
     usual.run_thread(C).unwrap();
     usual.run_thread(A).unwrap();
+    let before = w.steps_done();
     w.must_step(lose).unwrap();
+    assert_eq!(w.steps_done(), before + 1);
     w.run_thread(C).unwrap();
     w.run_thread(A).unwrap();
     // Either way the second waits on. But the first has the notice in the one, and in the other nobody has.

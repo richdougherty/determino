@@ -18,7 +18,7 @@ from types import FunctionType
 
 from typing import Optional
 
-from ._compiled import Compiled, Way
+from ._compiled import Compiled, UncompiledPlace, Way
 from ._determino import COMPILE_CHOICES, COMPONENTS
 from ._errors import DeterminoError, NativeMemoryError, NotModelled, NotReached
 from ._files import FileState
@@ -46,6 +46,7 @@ from ._thread import Hold, DeadLocal, Conflict, Thread, AccessSummary, Accesses
 from ._happens_before import HappensBeforeChain, HappensBeforeStep
 from ._timeline import StateSpan, ThreadTimeline, Timeline
 from ._tried import TriedOrder, TriedRace
+from ._times import PendingEvent
 from ._usage import ClockState, HeapUsage, Instruction, MonitorState
 from ._values import Array, Call, Object, address, class_name, fields
 from ._views import View, Views
@@ -111,6 +112,7 @@ __all__ = [
     "HeapUsage",
     "Hold",
     "InFlight",
+    "PendingEvent",
     "JavaException",
     "Instruction",
     "LostUpdate",
@@ -161,6 +163,7 @@ __all__ = [
     "LockAcquisition",
     "LockOrderInversion",
     "MissedNotification",
+    "UncompiledPlace",
     "UnpairedCall",
     "UnsyncedOutput",
     "NestedAcquisition",

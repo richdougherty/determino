@@ -256,7 +256,9 @@ impl Jvm {
     /// Whether there are addresses for a new object of so many bytes. If not, a collection finds some that can be used again.
     pub fn has_addresses(&self, size: u64) -> bool {
         let (end, taken) = (self.end_of_addresses(), 8 * self.owners.len() as u64);
-        taken + size + RESERVED_FOR_OTHERS.min(end / 32) <= end || self.addresses.has(size.div_ceil(8) as usize)
+        // One too large for any heap isn't a matter of addresses.
+        let Some(needs) = size.checked_add(taken + RESERVED_FOR_OTHERS.min(end / 32)) else { return true };
+        needs <= end || self.addresses.has(size.div_ceil(8) as usize)
     }
 
     /// The same for what isn't in the heap: no collection goes before it.

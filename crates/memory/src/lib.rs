@@ -107,9 +107,26 @@ impl Swap {
         Swap { at, size, old, new, order: Swaps::Volatile, weak: false, tells: true, address: known, known }
     }
 
+    fn did(&self, loaded: i64, stored: bool, known: Known) -> Swapped {
+        Swapped { result: if self.tells { loaded } else { stored as i64 }, known, loaded, stored }
+    }
+
     fn with(self, how: Atomic) -> arm::Swap {
         arm::Swap { old: self.old, new: self.new, known: self.known, how, tells: self.tells }
     }
+}
+
+/// What a compare-and-swap did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Swapped {
+    /// What the thread gets: see [`Swap::tells`].
+    pub result: i64,
+    /// When that was known.
+    pub known: Known,
+    /// What it found there, without a sign. That may be older than the last, and a weak one may find the old number and
+    /// store nothing.
+    pub loaded: i64,
+    pub stored: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -148,6 +165,10 @@ impl Waiting {
 
     fn overlaps(&self, at: u64, size: u8) -> bool {
         self.at < at + size as u64 && at < self.at + self.size as u64
+    }
+
+    fn has_all_of(&self, at: u64, size: u8) -> bool {
+        self.at <= at && at + size as u64 <= self.at + self.size as u64
     }
 }
 
@@ -720,8 +741,7 @@ impl Memory {
     /// Can the thread load this now? Not if a waiting store has only a part of it: the processor then waits until that
     /// has reached memory (Intel's optimization manual on store forwarding). On s390x it waits for any: see [`Memory::s390x`].
     pub fn can_load_unsplit(&self, thread: u32, a: u64, size: u8) -> bool {
-        let within = |w: &Waiting| w.at <= a && a + size as u64 <= w.at + w.size as u64;
-        self.newest(thread, a, size).is_none_or(|w| within(w) && !self.is_s390x())
+        self.newest(thread, a, size).is_none_or(|w| w.has_all_of(a, size) && !self.is_s390x())
     }
 
     /// How many older values than the last a load may see.
@@ -755,7 +775,8 @@ impl Memory {
         })?
     }
 
-    /// The newest that the thread can see, changing nothing: what the kernel reads for it.
+    /// The newest that the thread can see, changing nothing: what the kernel reads for it, and what a point or a report
+    /// looks at. It says nothing of whether the thread could load it now: [`Memory::can_load_unsplit`] does.
     pub fn latest_value(&self, thread: u32, a: u64, size: u8) -> i64 {
         if let Backend::Power { power, .. } = &self.backend {
             if let Some(cell) = power.seen(thread, a / 8) {
@@ -763,11 +784,20 @@ impl Memory {
             }
         }
         match self.newest(thread, a, size) {
-            // A waiting store of which this is a part.
-            Some(w) if self.is_s390x() => part_of_big(w, a, size),
-            Some(w) => ((w.value as u64) >> (8 * a.saturating_sub(w.at)) & low(size)) as i64,
             None => self.at(a, size),
+            Some(w) if !w.has_all_of(a, size) => self.put_together(thread, a, size),
+            Some(w) if self.is_s390x() => part_of_big(w, a, size),
+            Some(w) => ((w.value as u64) >> (8 * (a - w.at)) & low(size)) as i64,
         }
+    }
+
+    /// The same where the newest waiting store has only a part of it: the rest comes from older ones and from memory. No
+    /// load of the thread's does this, see [`Memory::can_load_unsplit`]; but who looks on may ask before the store is done.
+    #[cold]
+    fn put_together(&self, thread: u32, a: u64, size: u8) -> i64 {
+        let mut all = [0; 8];
+        all[..size as usize].copy_from_slice(&self.latest_bytes(thread, a, size as usize));
+        self.space.byte_order.as_little(i64::from_le_bytes(all), size)
     }
 
     /// That of many bytes from an address on.
@@ -1075,7 +1105,7 @@ impl Memory {
     /// On POWER: something that has gone out reaches a thread, if it can.
     pub fn reach(&mut self, n: power::Number, thread: u32) -> bool {
         let Backend::Power { power, .. } = &mut self.backend else { return false };
-        let can = power.can_reach().contains(&(n, thread));
+        let can = power.can_reach_one(n, thread);
         if can {
             power.propagate(n, thread, &|cell| number(&self.space, 8 * cell, 8) as u64);
             self.settles();
@@ -1114,7 +1144,8 @@ impl Memory {
     ) -> (i64, Known) {
         if let Backend::Power { code, .. } = &self.backend {
             let on = OnPower { address, ..OnPower::load(a, size, code.of(thread).load_on_power(order)) };
-            return self.goes_on_power(thread, &on, way);
+            let did = self.goes_on_power(thread, &on, way);
+            return (did.result, did.known);
         }
         if !matches!(self.backend, Backend::Arm { .. }) {
             return (self.load(thread, a, size, order, base, leads, way), Known::default());
@@ -1268,8 +1299,8 @@ impl Memory {
         }
     }
 
-    /// One of them. Gives its result, and when that was known.
-    pub fn swap_so(&mut self, thread: u32, s: &Swap, way: usize) -> (i64, Known) {
+    /// One of them.
+    pub fn swap_so(&mut self, thread: u32, s: &Swap, way: usize) -> Swapped {
         if let Backend::Arm { .. } = self.backend {
             let way = self.swaps(thread, s).into_iter().filter(|w| !matches!(w, Way::Loads(_))).nth(way);
             return self.swaps_in_this(thread, s, way.expect("it can be done so"));
@@ -1286,27 +1317,26 @@ impl Memory {
         };
         if way == 1 {
             // A weak one that fails for no reason.
-            self.load(thread, s.at, s.size, order.0, 0, false, 0);
-            return (0, Known::default());
+            let loaded = self.load(thread, s.at, s.size, order.0, 0, false, 0);
+            return s.did(loaded, false, Known::default());
         }
         let was = self.swap_as(thread, (s.at, s.size), s.old, s.new, order);
-        let result = if s.tells { was } else { (was == (s.old as u64 & low(s.size)) as i64) as i64 };
-        (result, Known::default())
+        s.did(was, was == (s.old as u64 & low(s.size)) as i64, Known::default())
     }
 
-    fn swaps_in_this(&mut self, thread: u32, s: &Swap, way: Way) -> (i64, Known) {
+    fn swaps_in_this(&mut self, thread: u32, s: &Swap, way: Way) -> Swapped {
         let last = self.cell(s.at / 8);
         let Backend::Arm { arm, code } = &mut self.backend else { unreachable!("asked before") };
         let (part, made) = (Bytes::of(s.at, s.size), code.of(thread).swap(s.order, s.weak));
         // One that stores nothing may have left before the barrier behind it.
         let bare = matches!(way, Way::Fails(_)) && code.of(thread).leaves_a_failed_swap_bare();
         made.before.iter().for_each(|b| arm.barrier(thread, *b));
-        let (result, known, after) = arm.swap(thread, part, s.address, s.with(made.how), way, last);
+        let (loaded, known, after) = arm.swap(thread, part, s.address, s.with(made.how), way, last);
         made.after.into_iter().filter(|_| !bare).for_each(|b| arm.barrier(thread, b));
         if let Some(after) = after {
             self.put(8 * part.cell, 8, after as i64);
         }
-        (result, known)
+        s.did(loaded, !matches!(way, Way::Fails(_)), known)
     }
 
     /// Whether the thread can go on before all of it is done.
@@ -1326,7 +1356,8 @@ impl Memory {
             return (0, arm.leave_swap(thread, Bytes::of(s.at, s.size), s.address, s.with(made.how)));
         }
         let way = self.swaps(thread, s).into_iter().find(|w| matches!(w, Way::Loads(_)));
-        self.swaps_in_this(thread, s, way.expect("it can be put off"))
+        let did = self.swaps_in_this(thread, s, way.expect("it can be put off"));
+        (did.result, did.known)
     }
 
     fn cell(&self, cell: u64) -> u64 {

@@ -150,7 +150,7 @@ impl Analysis {
         let all = if at == i { n } else { did.steps };
         let went = match &did.does {
             Does::Run(run) => {
-                let run = Run { most: all, points: vec![], ..run.clone() };
+                let run = Run { most: all, points: vec![], ..(**run).clone() };
                 let runner = self.runner.get_or_insert_with(|| Box::new(Runner::new(&self.world, &run, None, None)));
                 self.world.is_told_until((all == did.steps).then_some(did.told));
                 let ended = runner.goes_until(&mut self.world, runner.n.saturating_add(most));

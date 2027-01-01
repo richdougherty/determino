@@ -47,6 +47,10 @@ pub struct Outside {
     pub(crate) ledgers: Option<Box<crate::drive::Ledgers>>,
     /// See [`crate::drive::Races`]: while they are looked for.
     pub(crate) races: Option<std::sync::Arc<crate::drive::Races>>,
+    /// What came of the last step's access, for those.
+    pub(crate) carried: crate::step::Carried,
+    /// A step has begun and not ended: see [`crate::world::World::begins_to_change`].
+    pub(crate) is_midway: bool,
     /// See [`crate::drive::AccessLog`]: while accesses are noted.
     pub(crate) accesses: Option<Box<crate::drive::AccessLog>>,
     /// The same of [`crate::drive::StaleLoads`].
@@ -89,6 +93,8 @@ impl Clone for Outside {
             policy: self.policy.clone(),
             ledgers: self.ledgers.clone(),
             races: self.races.clone(),
+            carried: self.carried,
+            is_midway: self.is_midway,
             accesses: self.accesses.clone(),
             stale: self.stale.clone(),
             files: self.files.clone(),
@@ -118,6 +124,8 @@ impl<'d> Deserialize<'d> for Outside {
         let Written(steps, real, policy, changed) = Written::<Real>::deserialize(d)?;
         Ok(Outside {
             steps,
+            carried: Default::default(),
+            is_midway: false,
             changed: match &*changed {
                 "" => Default::default(),
                 all => serde_json::from_str::<Vec<_>>(all).map_err(serde::de::Error::custom)?.into(),

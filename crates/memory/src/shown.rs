@@ -18,6 +18,21 @@ impl Memory {
         all
     }
 
+    /// What the next load of a thread gives in its first way. One that can't go yet, as a store of the thread's own to a part of
+    /// the place is waiting, gives what it does once that has reached memory.
+    pub fn next_load(&self, thread: u32, at: u64, size: u8, order: Order, base: i64) -> Option<i64> {
+        let mut then = self.clone();
+        loop {
+            if let Some(v) = then.may_load(thread, at, size, order, base).first() {
+                return Some(*v);
+            }
+            if then.waiting(thread).is_empty() {
+                return None;
+            }
+            then.drain(thread);
+        }
+    }
+
     /// The addresses of the stores that are waiting or put off, or that some thread may still load an older value than.
     pub fn pending_places(&self) -> BTreeSet<u64> {
         // The first byte that a store of a cell was to.
@@ -70,5 +85,25 @@ impl Memory {
             _ => None,
         });
         buffered.chain(later).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wide load can't go while a store of the same thread to one of its bytes is waiting: it is shown as it will go.
+    #[test]
+    fn a_load_that_has_to_wait_is_shown_as_it_will_go() {
+        let mut m = Memory::x86();
+        m.store(0, 64, 4, 7, Order::Plain);
+        m.drain(0);
+        m.store(0, 65, 1, 1, Order::Plain);
+        m.store(0, 128, 4, 3, Order::Plain);
+        assert!(m.may_load(0, 64, 4, Order::Plain, 64).is_empty());
+        assert_eq!(m.next_load(0, 64, 4, Order::Plain, 64), Some(263));
+        assert_eq!(m.next_load(0, 128, 4, Order::Plain, 128), Some(3));
+        assert_eq!(m.next_load(1, 64, 4, Order::Plain, 64), Some(7));
+        assert_eq!(m.waiting(0).len(), 2);
     }
 }

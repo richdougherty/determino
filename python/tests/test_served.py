@@ -479,11 +479,11 @@ class Replay(unittest.TestCase):
     def test_a_machines_clock_goes_on_as_time_passes_so_that_a_server_can_expire_what_it_keeps(self):
         world = determino.World()
         server = determino.Server(world, 6379)
-        began = server.machine.monotonic_time
+        began = server.machine.clock.monotonic
         world.advance_time(2.5)
-        self.assertAlmostEqual(server.machine.monotonic_time - began, 2.5)
-        server.machine.shift_clock(3600)     # The wall clock is another one.
-        self.assertAlmostEqual(server.machine.monotonic_time - began, 2.5)
+        self.assertAlmostEqual(server.machine.clock.monotonic - began, 2.5)
+        server.machine.shift_wall_clock(3600)     # The wall clock is another one.
+        self.assertAlmostEqual(server.machine.clock.monotonic - began, 2.5)
 
     def test_mysql_packets_end_where_their_length_says(self):
         one, two = b"\x03\x00\x00\x00abc", b"\x01\x00\x00\x01x"

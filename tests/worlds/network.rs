@@ -4,6 +4,8 @@ use crate::support::*;
 use determino::drive::{java_machine, toy_machine, Ended, Run};
 use determino::guest::{NetCall, Request};
 use determino::memory::Memory;
+use determino::net::sockets::Address;
+use determino::os::Machine;
 use determino::world::{Step, World};
 use std::path::Path;
 
@@ -432,6 +434,21 @@ fn what_is_on_its_way_keeps_the_latency_that_it_was_sent_with() {
     assert_eq!(w.can().unwrap(), [Step::Deliver(1)]);
 }
 
+/// Its monotonic clock begins again, and the network doesn't go by that.
+#[test]
+fn what_a_machine_has_sent_arrives_as_soon_though_its_power_fails() {
+    let mut w = asks_and_answers(false);
+    let hertz = w.machines[0].counter.hertz;
+    w.must_step("latency 0/1/3000000000".parse().unwrap()).unwrap();
+    w.must_step(Step::Tick(0, 10 * hertz)).unwrap();
+    w.run_thread(MAIN).unwrap();
+    w.run_thread((1, 0, 0)).unwrap();
+    w.must_step(Step::Power(0)).unwrap();
+    assert!(!w.step(Step::Deliver(1)).unwrap());
+    w.must_step(Step::Tick(0, 3 * hertz)).unwrap();
+    w.must_step(Step::Deliver(1)).unwrap();
+}
+
 fn asks_in_vain(does: &[&str]) -> World {
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join(CLASSES);
     let mut w = World::default();
@@ -487,4 +504,145 @@ fn a_datagram_comes_to_who_waits_once_nothing_else_can_happen() {
         w.run(&Run { most, ..Run::default() }).unwrap();
         assert_eq!(w.network.travelling.len(), travelling, "{most} of {n}");
     }
+}
+
+/// Two machines with a link that takes a while, and datagrams that no step has sent.
+fn injected(n: usize) -> World {
+    let mut w = World::default();
+    w.add(Machine::new("a"));
+    w.add(Machine::new("b"));
+    assert!(w.step(Step::Latency(0, 1, 1000)).unwrap());
+    let of = |w: &World, m: usize| Address { ip: w.machines[m].sockets.ip.into(), port: 5000 };
+    for _ in 0..n {
+        let (from, to) = (of(&w, 0), of(&w, 1));
+        w.inject_datagram(from, to, b"x").unwrap();
+    }
+    w
+}
+
+#[test]
+fn an_injected_datagram_takes_as_long_as_its_link_does() {
+    let mut w = injected(1);
+    assert!(!w.step(Step::Deliver(1)).unwrap());
+    let [Step::Tick(0, n)] = w.can().unwrap()[..] else { panic!("{:?}", w.can()) };
+    assert!(w.step(Step::Tick(0, n)).unwrap());
+    assert_eq!(w.can().unwrap(), [Step::Deliver(1)]);
+}
+
+#[test]
+fn a_step_that_cant_happen_changes_nothing() {
+    let w = injected(1);
+    for s in [Step::Deliver(1), Step::Deliver(99), Step::Thread(0, 0, 0), Step::Drain(1, 0, 0), Step::Latency(0, 9, 1)]
+    {
+        let mut after = w.clone();
+        assert!(!after.step(s).unwrap(), "{s}");
+        assert!(after == w && after.can().unwrap() == w.can().unwrap(), "{s}");
+    }
+}
+
+#[test]
+fn several_that_wait_for_the_same_moment_are_one_tick() {
+    let w = injected(3);
+    assert!(matches!(w.can().unwrap()[..], [Step::Tick(0, _)]), "{:?}", w.can());
+}
+
+/// Each kind of step, with small numbers for what it is about, along the run of a client and a server.
+#[test]
+fn a_step_is_done_or_changes_nothing() {
+    const KINDS: [(&str, usize); 52] = [
+        ("", 3),
+        ("older ", 4),
+        ("drain ", 3),
+        ("later ", 3),
+        ("late ", 5),
+        ("reach ", 4),
+        ("deliver ", 1),
+        ("lose ", 1),
+        ("twice ", 1),
+        ("damage ", 1),
+        ("arrive ", 3),
+        ("reset ", 2),
+        ("give-up ", 2),
+        ("cut ", 2),
+        ("mend ", 2),
+        ("latency ", 3),
+        ("bandwidth ", 3),
+        ("send ", 2),
+        ("page ", 3),
+        ("commit ", 1),
+        ("written ", 2),
+        ("settle ", 1),
+        ("collect ", 2),
+        ("keep ", 3),
+        ("first ", 3),
+        ("forget ", 5),
+        ("fail ", 3),
+        ("short ", 4),
+        ("delay ", 4),
+        ("early ", 3),
+        ("wake ", 3),
+        ("shut ", 3),
+        ("partly ", 4),
+        ("overlook ", 3),
+        ("high ", 3),
+        ("element ", 4),
+        ("compile ", 5),
+        ("quick ", 4),
+        ("discard ", 3),
+        ("over ", 3),
+        ("power ", 1),
+        ("kill ", 2),
+        ("signal ", 3),
+        ("tick ", 2),
+        ("set ", 2),
+        ("disk-space ", 2),
+        ("disk-latency ", 2),
+        ("processors ", 2),
+        ("open-files ", 2),
+        ("refuse ", 3),
+        ("tear ", 5),
+        ("rot ", 4),
+    ];
+    let mut steps = vec![];
+    for (kind, numbers) in KINDS {
+        for n in 0..3u32.pow(numbers as u32) {
+            let of: Vec<_> = (0..numbers as u32).map(|i| (n / 3u32.pow(i) % 3).to_string()).collect();
+            steps.push(format!("{kind}{}", of.join("/")).parse::<Step>().unwrap());
+        }
+    }
+    let mut wrong = std::collections::BTreeMap::new();
+    for memory in ["x86", "arm", "power"] {
+        let mut w = pair(memory);
+        for round in 0..6 {
+            let can = w.can().unwrap();
+            for s in &can {
+                assert_eq!(w.clone().step(*s), Ok(true), "{memory}, {round}: {s} was offered");
+            }
+            for s in &steps {
+                let mut after = w.clone();
+                if let Ok(false) = after.step(*s) {
+                    if after != w || after.can().unwrap() != can {
+                        wrong
+                            .entry(s.to_string().split(' ').next().unwrap().to_string())
+                            .or_insert((memory, round, *s));
+                    }
+                }
+            }
+            let most = 400 + 900 * round;
+            w.run(&determino::drive::Run { most, ..Default::default() }).unwrap();
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A server and a client that have started, with such memory.
+fn pair(memory: &str) -> World {
+    let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+    let mut w = World::default();
+    for (name, args) in [("server", &["server"][..]), ("client", &["client", "100"])] {
+        let mut m = java_machine(name, Memory::named(memory).unwrap(), &classes, "RoundTrip").unwrap();
+        m.set_arguments(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        w.add(m);
+    }
+    start(w)
 }

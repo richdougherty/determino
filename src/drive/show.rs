@@ -1,7 +1,7 @@
 //! What a world has, as text: a step in the program's words, and each component of a machine.
 
 use crate::disk::{BackgroundOp, FileKind};
-use crate::drive::Who;
+use crate::drive::{Due, Pending, Who};
 use crate::guest::{Bytes, IoTarget, PathCall, Request};
 use crate::jvm::collect::DeadLocal;
 use crate::jvm::intrinsics::Way;
@@ -46,6 +46,21 @@ impl World {
         let class = j.class_of_object(i.object).unwrap_or("");
         let at = i.safepoint.map_or("not at a safepoint".into(), |s| format!("safepoint: {}", s.name()));
         format!("local {} of {} holds {class} {}, {at}", i.local, j.name_of(i.method).unwrap_or_default(), i.object)
+    }
+
+    /// What it is that waits for a clock, in the program's words.
+    pub fn describe_pending(&self, pending: &Pending) -> String {
+        let m = pending.machine;
+        match pending.due {
+            Due::Thread(who) => {
+                let name = self.thread_name(who).unwrap_or_else(|| format!("{}/{}/{}", who.0, who.1, who.2));
+                format!("{name}: {}", self.describe(Step::Thread(who.0, who.1, who.2)))
+            }
+            Due::Datagram(n) => self.describe(Step::Deliver(n)),
+            Due::Data(s) => self.describe(Step::Arrive(m, s, 0)),
+            Due::Reset(s) => self.describe(Step::Reset(m, s)),
+            Due::GiveUp(s) => self.describe(Step::GiveUp(m, s)),
+        }
     }
 
     /// What a step is, in the program's words.
@@ -192,7 +207,6 @@ impl World {
             Step::NativeMemory(..) => "how errors in native memory are handled".into(),
             Step::OpenFiles(_, n) if n < 0 => "its processes have the default limit on open files".into(),
             Step::OpenFiles(..) => "max open file descriptors per process".into(),
-            Step::Slew(..) => "ppb faster than cycle counter".into(),
             Step::DiskSpace(_, n) if n < 0 => "unlimited disk space".into(),
             Step::Refuse(m, n, _) | Step::Tear(m, n, ..) => {
                 let named = self.machines.get(m as usize).and_then(|m| m.disk.path_of(n));

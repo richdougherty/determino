@@ -11,6 +11,7 @@ use crate::jvm::Jvm;
 use crate::net::sockets::{Address, Kind};
 use crate::os::fast_path::{IsOne, Stretch};
 use crate::os::{Body, Process, Thing};
+use crate::step::Carried;
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -169,7 +170,8 @@ pub(crate) struct Seen {
     who: Who,
     place: Option<(u32, u32)>,
     thread: i64,
-    stores: Vec<(u64, u64, Option<i64>)>,
+    /// Address, size, and whether it is an access of the thread's own code.
+    stores: Vec<(u64, u64, bool)>,
     objects: usize,
     io: Option<Io>,
 }
@@ -246,6 +248,25 @@ impl World {
         }
     }
 
+    /// Drops what is noted of a machine's processes: others are going to have their numbers, and their threads and addresses.
+    pub(crate) fn forgets_threads_of(&mut self, m: u32) {
+        let went = |(of, _): &Place| of.0 == m;
+        if let Some(l) = &mut self.outside.ledgers {
+            l.origins.forgets(went);
+            l.births.forgets(went);
+            l.tags.retain(|at, _| !went(at));
+        }
+        if let Some(r) = &mut self.outside.races {
+            Arc::make_mut(r).forgets_machine(m);
+        }
+        if let Some(l) = &mut self.outside.accesses {
+            l.forgets(went);
+        }
+        if let Some(l) = &mut self.outside.stale {
+            l.forgets(went);
+        }
+    }
+
     /// A name for an object, which [`World::tags`] lists; an empty one takes it away.
     pub fn tag(&mut self, of: (u32, u32), object: u64, name: &str) {
         let ledgers = self.outside.ledgers.get_or_insert_with(Box::default);
@@ -293,16 +314,20 @@ impl World {
 
     /// Before a step, if the world is observed: what it will store, and how many objects there are.
     pub(crate) fn sees(&self, s: Step) -> Option<Seen> {
-        let (Step::Thread(m, p, t) | Step::Older(m, p, t, _) | Step::Short(m, p, t, _) | Step::Refused(m, p, t, _)) = s
+        let (Step::Thread(m, p, t)
+        | Step::Older(m, p, t, _)
+        | Step::Later(m, p, t)
+        | Step::Short(m, p, t, _)
+        | Step::Refused(m, p, t, _)) = s
         else {
             return None;
         };
         let machine = self.machines.get(m as usize)?;
         let process = machine.processes.get(p as usize)?;
         let stores = match machine.next_request(p, t).ok()?? {
-            Request::Store { at, size, .. } => vec![(at, size as u64, None)],
-            Request::Swap(s) => vec![(s.at, s.size as u64, Some(s.new))],
-            Request::Fill { at, bytes } | Request::Put { at, bytes } => vec![(at, bytes.len() as u64, None)],
+            Request::Store { at, size, .. } => vec![(at, size as u64, true)],
+            Request::Swap(s) => vec![(s.at, s.size as u64, true)],
+            Request::Fill { at, bytes } | Request::Put { at, bytes } => vec![(at, bytes.len() as u64, false)],
             _ => vec![],
         };
         let thread = process.thread_object(t);
@@ -410,6 +435,13 @@ impl World {
             return Ok(0);
         }
         let has_signals = self.logs_signals();
+        self.begins_to_change()?;
+        let went = self.stretches((m, p, t), of, has_signals);
+        self.outside.is_midway = false;
+        went
+    }
+
+    fn stretches(&mut self, (m, p, t): Who, of: Stretch, has_signals: bool) -> Result<u64, Stop> {
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
         let mut noted = vec![];
         let Stretch { most, memory, room, defines, through, before, .. } = of;
@@ -447,7 +479,7 @@ impl World {
     }
 
     /// After the step was done.
-    pub(crate) fn notes(&mut self, seen: Seen) {
+    pub(crate) fn notes(&mut self, seen: Seen, done: Carried) {
         let of = (seen.who.0, seen.who.1);
         let origin = Origin { who: seen.who, step: self.outside.steps, place: seen.place, thread: seen.thread };
         if let Some(io) = seen.io {
@@ -457,10 +489,9 @@ impl World {
             return;
         };
         let mut stored = vec![];
-        for (at, size, swapped) in seen.stores {
-            // A compare-and-swap that found another value has stored nothing.
-            let mask = if size >= 8 { u64::MAX } else { (1 << (8 * size)) - 1 };
-            if swapped.is_some_and(|new| process.memory.at(at, size as u8) as u64 & mask != new as u64 & mask) {
+        for (at, size, is_access) in seen.stores {
+            // A compare-and-swap that failed has stored nothing, and on POWER only a barrier may have gone out.
+            if is_access && matches!(done, Carried::Nothing | Carried::NoStore) {
                 continue;
             }
             match size {

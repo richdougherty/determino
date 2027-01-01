@@ -191,10 +191,6 @@ class Files(unittest.TestCase):
         f.write(bytes(40 * 4096))
         self.assertLess(len(m.after_power_cuts("/tmp", max_states=10)), 10)
 
-    def test_the_clock_can_not_be_slewed_backwards(self):
-        with self.assertRaises((ValueError, determino.NotModelled)):
-            self.world.step(f"slew 0/{-2**63}")
-
 
 class Net(unittest.TestCase):
     def test_a_connection_that_was_idle_is_not_given_up_when_it_is_first_written_to(self):
@@ -206,11 +202,11 @@ class Net(unittest.TestCase):
         w.run()
         client = caller.answer()
         listener.accept()
-        a.advance_time(2000)
+        a.advance_clock(2000)
         w.disconnect(a, b)
         client.write(b"hi")
         self.assertFalse([s for s in w.possible_steps() if s.startswith("give-up")])
-        a.advance_time(2000)
+        a.advance_clock(2000)
         self.assertTrue([s for s in w.possible_steps() if s.startswith("give-up")])
 
     def test_what_a_script_sends_over_a_link_with_latency_takes_that_time(self):
@@ -220,16 +216,16 @@ class Net(unittest.TestCase):
         listener = b.scripted_process("b").listen(80)
         caller = a.scripted_process("a")
         caller.connect(80, b, now=False)
-        start = a.monotonic_time
+        start = a.clock.monotonic
         w.run()
         client = caller.answer()
-        self.assertAlmostEqual(a.monotonic_time - start, 0.6, places=6, msg="there, back, and the greeting there")
+        self.assertAlmostEqual(a.clock.monotonic - start, 0.6, places=6, msg="there, back, and the greeting there")
         server = listener.accept()
         client.write(b"hi")
         w.set_latency(a, b, 0)
         self.assertEqual([s.split()[0] for s in w.possible_steps()], ["tick"], "it is on its way")
         w.run()
-        self.assertEqual((server.read(), round(a.monotonic_time - start, 6)), (b"hi", 0.8))
+        self.assertEqual((server.read(), round(a.clock.monotonic - start, 6)), (b"hi", 0.8))
         with self.assertRaises(ValueError):
             w.set_latency(a, a, 1)
 
@@ -252,7 +248,7 @@ class Net(unittest.TestCase):
         client.write(b"hello")
         [sent] = w.in_flight()
         self.assertEqual((sent.flags, sent.data, sent.machine), ([], b"hello", 0))
-        self.assertAlmostEqual(sent.arrives, a.monotonic_time + 0.25, places=3)
+        self.assertAlmostEqual(sent.arrives, a.clock.monotonic + 0.25, places=3)
         self.assertRegex(str(sent), r"^tcp \S+ -> \S+:80: 5 bytes, arrives at \d+\.\d+ s$")
         ends = {(s.machine, s.number): s.peer for s in w.sockets() if s.state == "connected"}
         self.assertTrue(ends and all(ends[peer] == end for end, peer in ends.items()))
@@ -270,7 +266,7 @@ class Net(unittest.TestCase):
             servers.append(listener.accept())
         w.set_bandwidth(a, b, 1000)
         w.set_latency(a, b, 0.5)
-        start = a.monotonic_time
+        start = a.clock.monotonic
         clients[0].write(b"x" * 2000)
         clients[1].write(b"y" * 1000)
         came = []
@@ -281,7 +277,7 @@ class Net(unittest.TestCase):
                     data = s.read()
                 except determino.NotReached:
                     continue
-                came += [(bytes([c]), round(a.monotonic_time - start, 3)) for c in data]
+                came += [(bytes([c]), round(a.clock.monotonic - start, 3)) for c in data]
         # The first in two segments, and the second connection waits for the link.
         self.assertEqual(sorted(set(came), key=lambda c: c[1]), [(b"x", 1.96), (b"x", 2.5), (b"y", 3.5)])
         self.assertIn("latency 500 ms, bandwidth 1000 bytes/s", a.look("links"))

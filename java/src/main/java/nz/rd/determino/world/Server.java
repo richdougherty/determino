@@ -4,8 +4,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.UncheckedIOException;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BiConsumer;
@@ -50,6 +52,7 @@ public final class Server {
         private final int number;
         private final List<Message> log = new ArrayList<>();
         private final List<byte[]> held = new ArrayList<>();
+        private final List<Delayed> delayed = new ArrayList<>();
         private final ByteArrayOutputStream unread = new ByteArrayOutputStream();
         private boolean holding;
         /** Of a {@link Recording}: the exchange that comes next, and the requests that arrived for it. */
@@ -76,6 +79,28 @@ public final class Server {
             } else {
                 write(data.clone());
             }
+        }
+
+        /**
+         * Sends after this much time on the server's monotonic clock, as a server that takes that long to answer. Meanwhile it is one
+         * of {@link World#pendingEvents}, and the server does whatever else comes. It is not sent if the connection is closed by
+         * then.
+         */
+        public void send(byte[] data, Duration delay) {
+            if (delay.isNegative()) {
+                throw new IllegalArgumentException(delay + ": a reply cannot be sent in the past");
+            }
+            if (delay.isZero()) {
+                send(data);
+            } else {
+                delayed.add(new Delayed(server.now() + delay.toNanos(), data.clone()));
+                server.waitAgain();
+            }
+        }
+
+        /** The same with a text, as UTF-8. */
+        public void send(String text, Duration delay) {
+            send(text.getBytes(StandardCharsets.UTF_8), delay);
         }
 
         /** The same with a text, as UTF-8. */
@@ -256,6 +281,7 @@ public final class Server {
             Connection copy = new Connection(server, new ScriptedProcess.OpenFile(server.process, socket.number()), number);
             copy.log.addAll(log);
             copy.held.addAll(held);
+            copy.delayed.addAll(delayed);
             copy.unread.writeBytes(unread.toByteArray());
             copy.holding = holding;
             copy.exchange = exchange;
@@ -297,9 +323,9 @@ public final class Server {
         ScriptedProcess process = machine.scriptedProcess("server");
         ScriptedProcess.OpenFile listener = process.listen(port), watcher = process.watcher();
         process.act(ScriptedProcess.Act.watch(watcher, listener));
-        process.waitOn(watcher);
         Server server = new Server(world, port, machine, process, listener.number(), watcher.number());
         world.servers.put(process.id, server);
+        server.waitAgain();
         return server;
     }
 
@@ -458,6 +484,7 @@ public final class Server {
      */
     public void serve() {
         process.woken();
+        sendDue();
         for (Optional<ScriptedProcess.OpenFile> next; (next = process.tryAct(ScriptedProcess.Act.accept(listener))).isPresent(); ) {
             process.act(ScriptedProcess.Act.watch(watcher, next.get()));
             Connection connection = new Connection(this, next.get(), connections.size());
@@ -485,7 +512,39 @@ public final class Server {
                 onData.accept(c, data.get());
             }
         }
+        waitAgain();
     }
+
+    /** Sends the delayed replies whose time has come, the earliest first. */
+    private void sendDue() {
+        record Due(Connection to, Delayed reply) {}
+        long now = now();
+        List<Due> due = connections.stream()
+                .flatMap(c -> c.delayed.stream().filter(d -> d.at <= now).map(d -> new Due(c, d)))
+                .sorted(Comparator.comparingLong(d -> d.reply.at))
+                .toList();
+        due.stream().filter(d -> d.to.open).forEach(d -> d.to.send(d.reply.data));
+        connections.forEach(c -> c.delayed.removeIf(d -> d.at <= now));
+    }
+
+    /** Waits for the program, and at most until the next delayed reply is due. */
+    private void waitAgain() {
+        connections.stream()
+                .filter(c -> c.open)
+                .flatMap(c -> c.delayed.stream())
+                .mapToLong(Delayed::at)
+                .min()
+                .ifPresentOrElse(
+                        at -> process.waitOn(watcher, Duration.ofNanos(Math.max(at - now(), 0))),
+                        () -> process.waitOn(watcher));
+    }
+
+    private long now() {
+        return machine.clock().monotonic().toNanos();
+    }
+
+    /** A reply on its way out, with its time on the server's monotonic clock. */
+    private record Delayed(long at, byte[] data) {}
 
     @Override
     public String toString() {

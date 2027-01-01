@@ -227,21 +227,26 @@ impl Machine {
             set(&mut self.quirks);
             return Ok(());
         }
+        // All of them can have it, or none gets it.
+        let programs = self.processes.iter().map(|p| (&p.memory, &p.program));
+        for (memory, program) in programs.chain(self.starts.iter().map(|s| (&s.0, &s.1))) {
+            let Program::Jvm(j) = program else { continue };
+            is_there(j.version.0)?;
+            if on && !j.flavour.can_have(q) {
+                return Err(format!("{} hasn't {name}", j.flavour.name()));
+            }
+            if on && q == Quirk::RiscvFullFence && !memory.is_riscv() {
+                return Err(format!("{name} needs riscv memory"));
+            }
+        }
         let programs = self.processes.iter_mut().map(|p| (&mut p.memory, &mut p.program));
         for (memory, program) in programs.chain(self.starts.iter_mut().map(|s| (&mut s.0, &mut s.1))) {
             if let Program::Jvm(j) = program {
-                is_there(j.version.0)?;
-                if on && !j.flavour.can_have(q) {
-                    return Err(format!("{} hasn't {name}", j.flavour.name()));
-                }
                 set(&mut j.quirks);
                 if q == Quirk::Arm32FinalFields {
                     memory.set_bare_final_fields(on);
                 }
                 if q == Quirk::RiscvFullFence {
-                    if on && !memory.is_riscv() {
-                        return Err(format!("{name} needs riscv memory"));
-                    }
                     memory.set_weak_fence(on);
                 }
             }
@@ -938,10 +943,7 @@ impl Machine {
                 process.memory.write(t, at, size, value, order, address, known, way);
                 Ok(Answer::Done)
             }
-            Request::Swap(s) => {
-                let (value, known) = process.memory.swap_so(t, &s, way);
-                Ok(Answer::Read(value, known))
-            }
+            Request::Swap(s) => Ok(Answer::Swapped(process.memory.swap_so(t, &s, way))),
             Request::Fence => {
                 process.memory.fence_of(t, Fences::Full, way);
                 Ok(Answer::Done)
@@ -981,7 +983,7 @@ impl Machine {
             }
             Request::TakeList(at) => {
                 let first = process.memory.at(at, 4);
-                Ok(Answer::Word(process.memory.swap_so(t, &Swap::whole(at, 4, first, 0), 0).0))
+                Ok(Answer::Word(process.memory.swap_so(t, &Swap::whole(at, 4, first, 0), 0).result))
             }
             Request::Clock(c) => Ok(Answer::Word(self.clocks.read(&self.counter, c))),
             Request::Length(at) => {

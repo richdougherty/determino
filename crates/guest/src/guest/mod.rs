@@ -10,7 +10,7 @@ use crate::disk::Asked;
 use crate::guest::calls::{Address, Change, Kind, Launch, Report, SignalAction};
 use crate::memory::arm::Known;
 use crate::memory::hotspot::Stays;
-use crate::memory::{Instruction, Order, Swap};
+use crate::memory::{Instruction, Order, Swap, Swapped};
 use determino_base::clock::{Clock, Deadline};
 use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
@@ -750,6 +750,7 @@ pub enum Answer {
     Word(i64),
     /// Of a load.
     Read(i64, Known),
+    Swapped(Swapped),
     Words(Vec<i64>),
     Bytes(Vec<u8>),
     Names(Vec<String>, Vec<Vec<i64>>),
@@ -775,16 +776,16 @@ impl From<Asked> for Answer {
 
 impl Answer {
     pub fn known(&self) -> Known {
-        if let Answer::Read(_, k) = self {
-            *k
-        } else {
-            Known::default()
+        match self {
+            Answer::Read(_, k) => *k,
+            Answer::Swapped(s) => s.known,
+            _ => Known::default(),
         }
     }
 
     pub fn word(self) -> Result<i64, Stop> {
         match self {
-            Answer::Word(w) | Answer::Read(w, _) => Ok(w),
+            Answer::Word(w) | Answer::Read(w, _) | Answer::Swapped(Swapped { result: w, .. }) => Ok(w),
             Answer::Error(e) => stop(format!("what a guest does about {e}")),
             a => stop(format!("a number was asked for, and the answer is {a:?}")),
         }

@@ -174,6 +174,9 @@ The table below maps Python calls to their Java equivalents:
 | `world.run(until=p, next_hit=True)` | `world.run().until(p).nextHit().go()` |
 | `ended.steps_by_thread`, `ended.seconds`, `repr(ended)` | `ended.stepsByThread()`, `ended.time()` or `ended.seconds()`, `ended.toString()` |
 | `world.advance_time(20)`, `world.advance_time(20, hold=[a])` | `world.advanceTime(Duration.ofSeconds(20))`, `world.run().hold(a).advanceTime(Duration.ofSeconds(20))` |
+| `world.advance_time(60, drift={a: 100})` | `world.run().drift(a, 100).advanceTime(Duration.ofSeconds(60))` |
+| `world.pending_events()`, `world.advance_to_next_event()` | `world.pendingEvents()`, `world.advanceToNextEvent()` (returns an `Optional`) |
+| `a.set_wall_clock("2028-02-29T23:59:50Z")` | `a.setWallClock(Instant.parse("2028-02-29T23:59:50Z"))` |
 | `NativeLibrary(jvm, "store", {"Store.open": f}, functions={"size": g})` | `jvm.nativeLibrary("store").method("Store.open", f).function("size", g)`; the functions take a [`NativeCall`](native-libraries.md#write-the-library-in-java) |
 | `world.where()`, `thread.on_stack("Till.pay:15")` | `world.where()`, `thread.on_stack("Till.pay:15")` |
 | `thread.until("returns Till.pay")` | `thread.until(Point.returns("Till.pay"))` |

@@ -280,13 +280,19 @@ impl Network {
     }
 }
 
-/// A pattern of names without what ends a word: `%20;` for a space.
+/// A pattern of names without what ends a word: `%20;` for a space, and `%` for one that is empty.
 pub(super) fn one_word(name: &str) -> String {
+    if name.is_empty() {
+        return "%".into();
+    }
     let word = |c: char| if c.is_whitespace() || c == '%' { format!("%{:x};", c as u32) } else { c.to_string() };
     name.chars().map(word).collect()
 }
 
 pub(super) fn of_one_word(word: &str) -> Option<String> {
+    if word == "%" {
+        return Some(String::new());
+    }
     let mut parts = word.split('%');
     let mut name = parts.next()?.to_string();
     for part in parts {
