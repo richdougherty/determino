@@ -20,7 +20,7 @@ javac -g -d classes Evaluates.java watched/*.java
 java -Dstdout.encoding=UTF-8 -cp classes watched.Meanings > watched/Meanings.expected
 # At a pseudoterminal.
 python3 terminals.py > Terminals.expected
-for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends Digests Compared Agrees AgreesNoMore Unlinked Modes Copying InheritedFields WideTexts CharsAt MovesWithin; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
+for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends Digests Compared Agrees AgreesNoMore Unlinked Modes Copying InheritedFields WideTexts CharsAt MovesWithin LooksAhead Uncut KindOfService CapturesHidden CalledByReflection; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done
 # Wants was run on a machine without IPv6, as the model's are.
 # FileNames is held against what a real Windows Server 2025 and a macOS 15 printed, in onwindows and onmac.
 # OpenFiles and Winsock are held against what a real Windows 11 printed, in onwindows; nothing makes those files here.
@@ -77,7 +77,7 @@ if [ -x "$j25/bin/java" ]; then
   "$j25/bin/javac" -g:lines -d on25/classes preview/Arenas.java
   # What is only in the class library of 25.
   "$j25/bin/javac" -g:lines -d on25/classes only25/*.java
-  "$j25/bin/java" --enable-native-access=ALL-UNNAMED -cp on25/classes LinksC > on25/LinksC.expected
+  for g in LinksC BlocksOfAnySize; do "$j25/bin/java" --enable-native-access=ALL-UNNAMED -cp on25/classes $g > on25/$g.expected; done
   JAVA_HOME=$j25 python3 terminals.py TerminalCalls > on25/TerminalCalls.expected
   # And with those of 25.
   "$j25/bin/javac" --enable-preview --release 25 -g:lines -d on25/classes preview25/*.java

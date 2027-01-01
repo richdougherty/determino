@@ -121,7 +121,7 @@ impl Jvm {
         let descriptor = &self.method_type_seen(by, descriptor);
         let (takes, gives) = types(descriptor);
         let mut code = Vec::new();
-        if self.loader_of(by) > 0 {
+        if self.loader_of(by) > 0 || !self.is_jdks(by) {
             // Each is looked for in turn, and may not be there or not be for this class.
             for d in takes.iter().chain([&gives]).filter(|d| d.len() > 1) {
                 code.extend([self.mirror_of(d), Sees(by, true), Pop(1)]);
@@ -456,9 +456,6 @@ impl Jvm {
             CALL_VIRTUAL => VIRTUAL,
             _ => SPECIAL,
         };
-        if kind == NEW {
-            self.may_be_made(c)?;
-        }
         let m = self.method_for(c, op, None, &full, caller)?;
         // HotSpot also looks for what the call would come to. For Semeru's class library, that is found when it is called.
         if op == SPECIAL

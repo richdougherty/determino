@@ -122,7 +122,7 @@ class Machine(_ProcessBase):
         (`FileState`). `print(*machine.list_files("/data"), sep="\\n")` shows what a power failure would lose. The JDK's own files
         are not included."""
         found = self._world._native.list_files(self.number, directory)
-        return [FileState(*of[:6], of[6] / 1e9, {page: "writeback" if sent else "dirty" for page, sent in pages}, *durable)
+        return [FileState(*of[:5], *of[5], of[6], of[7] / 1e9, {page: "writeback" if sent else "dirty" for page, sent in pages}, *durable)
                 for of, pages, durable in found]
 
     def after_power_cuts(self, directory: str, max_states: int = 10_000, *, representative: bool = False) -> list[dict[str, Optional[bytes]]]:

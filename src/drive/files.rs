@@ -1,6 +1,6 @@
 //! The files of a machine's disk as data: as programs see them, and as they would be if the power failed now.
 
-use crate::disk::{Disk, File, FileKind, Node, PageState};
+use crate::disk::{Disk, File, FileKind, Node, Owner, PageState};
 use crate::world::World;
 use std::collections::BTreeMap;
 
@@ -13,12 +13,14 @@ pub struct FileState {
     pub mode: u32,
     /// How many names lead to it.
     pub links: u32,
+    /// The numbers of the user and the group that it belongs to.
+    pub owner: Owner,
     pub size: usize,
     /// In nanoseconds since 1970.
     pub modified: i64,
     /// Pages of the page cache that aren't on the disk as they are here.
     pub dirty_pages: Vec<(u32, PageState)>,
-    /// A power failure now would leave the name, the contents and the mode as they are.
+    /// A power failure now would leave the name, the contents, the mode and the owner as they are.
     pub is_durable: bool,
     /// The size after a power failure now. None: there would be no file of this name.
     pub durable_size: Option<usize>,
@@ -52,8 +54,8 @@ impl std::fmt::Display for FileState {
             _ if self.is_unlinked => write!(f, ", removed, removal not durable"),
             _ if self.is_durable => Ok(()),
             None => write!(f, ", not on disk"),
-            Some(n) if self.kind == "file" => write!(f, ", contents or mode not durable ({n} bytes on disk)"),
-            Some(_) => write!(f, ", contents or mode not durable"),
+            Some(n) if self.kind == "file" => write!(f, ", contents, mode, or owner not durable ({n} bytes on disk)"),
+            Some(_) => write!(f, ", contents, mode, or owner not durable"),
         }
     }
 }
@@ -80,7 +82,7 @@ fn is_same(a: &File, b: &File) -> bool {
         (FileKind::Directory(_), FileKind::Directory(_)) => true,
         _ => false,
     };
-    contents && a.mode == b.mode
+    contents && (a.mode, a.owner) == (b.mode, b.owner)
 }
 
 impl World {
@@ -105,6 +107,7 @@ fn files_of(disk: &Disk, after: &Disk, under: &str) -> Vec<FileState> {
         kind: kind_of(f),
         mode: f.mode & 0o7777,
         links: f.names,
+        owner: f.owner,
         size: size_of(f),
         modified: f.changed,
         dirty_pages: vec![],

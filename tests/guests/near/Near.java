@@ -23,4 +23,16 @@ public class Near {
             return "Back";
         }
     }
+
+    /** A variable of another package can hold one, and no code there may name it. */
+    static class Hidden {
+        @Override
+        public String toString() {
+            return "Hidden";
+        }
+    }
+
+    public static Hidden hidden() {
+        return new Hidden();
+    }
 }

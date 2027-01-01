@@ -2885,17 +2885,19 @@ A place where a thread stops before doing what is there.
 
 A file, directory or symbolic link on a machine's disk: one entry of `Machine.list_files`.
 
-path: its path.
-inode: its inode number. Hard links to one file have the same.
+path: file path.
+inode: inode number (shared by hard links to the same file).
 type: "file", "directory", or "symlink".
-mode: its permission bits, such as `0o644`.
-links: the number of hard links to it.
-size: its size in bytes.
-modified: its modification time, in seconds since 1970.
-dirty_pages: the pages of the page cache that differ from the disk: for each page number, "dirty" or "writeback".
-is_durable: whether a power failure at this moment would leave the path, its contents, and its mode as they are.
-durable_size: its size after a power failure at this moment, or `None` if the path would not exist.
-is_unlinked: whether the program has removed the path, but the removal is not durable: a power failure would bring it back.
+mode: permission bits, such as `0o644`.
+links: number of hard links to the file.
+user: ID of the owning user.
+group: ID of the owning group.
+size: size in bytes.
+modified: modification time, in seconds since 1970.
+dirty_pages: page cache pages that differ from disk, mapping each page number to "dirty" or "writeback".
+is_durable: whether a power failure right now would leave the path, contents, mode, and owner unchanged.
+durable_size: size after a power failure right now, or `None` if the path would not exist.
+is_unlinked: whether the program has removed the path without the removal being durable, so a power failure would restore it.
 
 ## InFlight
 

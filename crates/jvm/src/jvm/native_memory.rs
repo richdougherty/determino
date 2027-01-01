@@ -139,14 +139,30 @@ pub struct NativeMemory {
 /// Each block is as large as a multiple of this, where it can be given out again.
 const ROOM: u64 = 16;
 
+/// A block's size as its object has it, where 0 is a freed one's. One of no bytes has 1 there, and one of 4 GiB or more the most;
+/// the table of blocks has the size of both.
+fn kept(size: u64) -> u32 {
+    size.clamp(1, u32::MAX as u64) as u32
+}
+
 impl Jvm {
     /// The block that an address outside the heap is in, or in whose header: its address, and how many bytes it has.
     fn block_at(&self, at: u64) -> Option<(u64, u64)> {
         let o = self.object(at as i64).ok()?;
         match o.kind {
-            Kind::Bytes(n) => Some((o.at + OUTSIDE as u64, n as u64)),
+            Kind::Bytes(n) => {
+                let from = o.at + OUTSIDE as u64;
+                // See `kept`.
+                let size = || self.native.blocks.get(&from).map_or(n as u64, |b| b.size);
+                Some((from, if matches!(n, 1 | u32::MAX) { size() } else { n as u64 }))
+            }
             _ => None,
         }
+    }
+
+    /// Whether the block that an address is in, or in whose header, was freed.
+    fn is_freed(&self, at: u64) -> bool {
+        self.object(at as i64).is_ok_and(|o| matches!(o.kind, Kind::Bytes(0)))
     }
 
     /// Whether the address isn't in the heap but in what `Unsafe.allocateMemory` gave out.
@@ -166,7 +182,10 @@ impl Jvm {
         }
         match (self.block_at(at), self.object(at as i64).map(|o| (&o.kind, o.at))) {
             (Some((from, n)), _)
-                if at >= from && at + count <= from + n && !self.native.unwritten.contains_key(&from) =>
+                if at >= from
+                    && at <= from + n
+                    && count <= from + n - at
+                    && !self.native.unwritten.contains_key(&from) =>
             {
                 at
             }
@@ -210,11 +229,12 @@ impl Jvm {
             return (at & SUSPECT != 0).then_some(Fault::OutOfBounds);
         };
         let at = at & !SUSPECT;
-        if n > 0 && at >= from && at + count <= from + n {
+        let is_freed = self.is_freed(at);
+        if !is_freed && at >= from && at <= from + n && count <= from + n - at {
             return None;
         }
         // Behind the end of a freed one is freed too: its header can be another's.
-        let is_freed = n == 0 && at >= from;
+        let is_freed = is_freed && at >= from;
         Some(if is_freed { Fault::UseAfterFree } else { Fault::OutOfBounds })
     }
 
@@ -238,13 +258,14 @@ impl Jvm {
         let at = match again.map(|i| self.native.free.remove(i)) {
             Some(at) => {
                 let object = self.number(at as i64) as usize - 1;
-                self.block_has(object, n as u32);
+                self.block_has(object, kept(n));
                 at
             }
             None => {
                 let c = self.class_names["java/lang/Object"];
-                let room = if reuses { n.next_multiple_of(ROOM) } else { n };
-                self.make(c, OUTSIDE as u64 + room, Kind::Bytes(n as u32)) as u64 + OUTSIDE as u64
+                // One of no bytes has an address of its own too.
+                let room = if reuses { n.max(1).next_multiple_of(ROOM) } else { n.max(1) };
+                self.make(c, OUTSIDE as u64 + room, Kind::Bytes(kept(n))) as u64 + OUTSIDE as u64
             }
         };
         self.native.blocks.insert(at, Block { size: n, allocated: by, freed: None, times: 1 });
@@ -257,8 +278,7 @@ impl Jvm {
     /// What is wrong with freeing this.
     pub fn fault_of_free(&self, at: u64) -> Option<Fault> {
         match self.block_at(at) {
-            Some((from, n)) if from == at && n > 0 => None,
-            Some((from, 0)) if from == at => Some(Fault::DoubleFree),
+            Some((from, _)) if from == at => self.is_freed(at).then_some(Fault::DoubleFree),
             _ => Some(Fault::InvalidFree),
         }
     }
@@ -296,7 +316,7 @@ impl Jvm {
             return (size, false);
         }
         let object = self.number(at as i64) as usize - 1;
-        self.block_has(object, n as u32);
+        self.block_has(object, kept(n));
         if let Some(b) = self.native.blocks.get_mut(&at) {
             (b.size, b.allocated) = (n, by);
         }

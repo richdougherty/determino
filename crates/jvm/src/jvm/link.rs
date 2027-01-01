@@ -1047,7 +1047,12 @@ impl Jvm {
                     Ok(there) => there,
                     Err(missing) => return Ok(Found::Load(missing)),
                 };
-                let made = (there && self.is_interface(c))
+                // The call's type names what is captured, and refuses a class that isn't for this one.
+                let sees = captured.iter().filter(|d| d.len() > 1).all(|d| {
+                    let name = if d.starts_with('[') { d } else { class_in(d) };
+                    self.class_seen(of, name).is_some_and(|c| self.may_name(of, c).is_ok())
+                });
+                let made = (there && sees && self.is_interface(c))
                     .then(|| self.lambda(caller, c, &method, &checked, &captured, kind, &class, &target));
                 match made.flatten() {
                     Some(found) => found,

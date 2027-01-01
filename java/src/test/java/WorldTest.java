@@ -262,6 +262,20 @@ public class WorldTest {
         }
     }
 
+    /** The numbers of the user that programs run as, and of its group: those of the system that JAVA_HOME's JDK is for. */
+    static String firstUser() {
+        String home = System.getenv("JAVA_HOME");
+        if (home == null || !Files.exists(Path.of(home, "release"))) {
+            return "1000 1000";
+        }
+        try {
+            String release = Files.readString(Path.of(home, "release"));
+            return release.contains("Windows") ? "0 0" : release.contains("Darwin") ? "501 20" : "1000 1000";
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     static void aTestPlaysWhatAProgramStarts() {
         String home = System.getenv("JAVA_HOME");
         boolean isWindows = home != null && Files.exists(Path.of(home, "bin", "java.exe"));
@@ -2140,7 +2154,7 @@ public class WorldTest {
             }
             asked.writeFile("/data/a", "abc".getBytes());
             FileState file = asked.listFiles("/data").stream().filter(f -> f.path().equals("/data/a")).findFirst().orElseThrow();
-            same("file 3 true 3", file.type() + " " + file.size() + " " + file.isDurable() + " " + file.durableSize().getAsLong());
+            same("file " + firstUser() + " 3 true 3", file.type() + " " + file.user() + " " + file.group() + " " + file.size() + " " + file.isDurable() + " " + file.durableSize().getAsLong());
             same(true, file.toString().contains(" /data/a: inode " + file.inode() + ", 3 bytes"));
         }
     }

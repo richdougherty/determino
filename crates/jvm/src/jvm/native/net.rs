@@ -1239,7 +1239,8 @@ impl Jvm {
             "TcpKeepAliveIntvl0" => (6, 5),
             "QuickAck0" => (6, 12),
             "IncomingNapiId0" => (1, 56),
-            "IpDontFragment0" => (0, 10),
+            // macOS has another number for it, and its 10 is a group's.
+            "IpDontFragment0" => (0, if self.system == System::Linux { 10 } else { 28 }),
             _ => {
                 let yes =
                     matches!(name, "keepAliveOptionsSupported0" | "quickAckSupported0" | "incomingNapiIdSupported0")

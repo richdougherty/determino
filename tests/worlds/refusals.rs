@@ -1,6 +1,7 @@
 //! What the JVM lets a program do and what it refuses: access control by the stack, assertions, names, hidden classes, and
 //! options that turn a part of the JVM off. On each JDK that is there, against what a real one printed.
 
+use crate::support::{from_the_start, start, CLASSES};
 use determino::drive::profile::Profile;
 use determino::drive::{java_machine_on, started, Run};
 use determino::jvm::image::Image;
@@ -74,6 +75,39 @@ fn prints_what_a_real_one_does(main: &str, options: &[&str]) {
 fn a_functions_result_that_isnt_a_number_has_the_bits_of_a_real_one() {
     prints_what_a_real_one_does("NansOfFunctions", &[]);
     prints_what_a_real_one_does("FusedNans", &[]);
+}
+
+/// A constructor's handle is found for an abstract class, and the accessor of a record's part isn't the bridge method beside it,
+/// in whatever order the class's methods are given.
+#[test]
+fn handles_of_constructors_and_accessors_of_records_are_found_as_by_a_real_one() {
+    prints_what_a_real_one_does("LooksAhead", &[]);
+    for seed in 1..6 {
+        let mut w = from_the_start(CLASSES, "LooksAhead", Memory::plain());
+        w.machines[0].set_seed(seed);
+        let mut w = start(w);
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/LooksAhead.expected"), "{seed}");
+    }
+}
+
+/// The class that made the lambda is asked for each class of the call site's type.
+#[test]
+fn a_lambda_cant_capture_a_variable_of_a_class_that_its_maker_may_not_name() {
+    prints_what_a_real_one_does("CapturesHidden", &[]);
+}
+
+/// Nor does a wait for the finalizer, which Semeru's `System.gc()` is, take away an interrupt.
+#[test]
+fn who_calls_by_reflection_is_seen_as_the_caller() {
+    prints_what_a_real_one_does("CalledByReflection", &[]);
+}
+
+/// Linux keeps TCP's own two bits of the kind of service.
+#[test]
+fn a_socket_keeps_as_much_of_a_kind_of_service_as_a_real_one() {
+    prints_what_a_real_one_does("KindOfService", &[]);
+    prints_what_a_real_one_does("Uncut", &[]);
 }
 
 /// A seed gives the numbers of the JDK's own generator, each provider is the JDK's, and a primitive that reflection gives is in a

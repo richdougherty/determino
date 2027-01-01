@@ -714,20 +714,25 @@ impl PyWorld {
         self.0.in_flight().into_iter().map(shown).collect()
     }
 
-    /// The files of a machine at and under a path: its path, inode, kind, mode, links, size and time; the pages that aren't on
+    /// The files of a machine at and under a path: its path, inode, kind, mode, links, owner, size and time; the pages that aren't on
     /// the disk, with whether each is on its way; whether it is durable, its durable size, and whether it was removed.
     #[allow(clippy::type_complexity)]
     fn list_files(
         &self,
         m: u32,
         under: &str,
-    ) -> PyResult<Vec<((String, u32, &'static str, u32, u32, usize, i64), Vec<(u32, bool)>, (bool, Option<usize>, bool))>>
-    {
+    ) -> PyResult<
+        Vec<(
+            (String, u32, &'static str, u32, u32, (u32, u32), usize, i64),
+            Vec<(u32, bool)>,
+            (bool, Option<usize>, bool),
+        )>,
+    > {
         let files = self.0.list_files(m, under).ok_or_else(|| wrong(format!("no machine {m}")))?;
         let shown = |f: determino::drive::FileState| {
             let pages =
                 f.dirty_pages.iter().map(|(p, is)| (*p, *is == determino::disk::PageState::Writeback)).collect();
-            let of = (f.path, f.inode, f.kind, f.mode, f.links, f.size, f.modified);
+            let of = (f.path, f.inode, f.kind, f.mode, f.links, (f.owner.user, f.owner.group), f.size, f.modified);
             (of, pages, (f.is_durable, f.durable_size, f.is_unlinked))
         };
         Ok(files.into_iter().map(shown).collect())

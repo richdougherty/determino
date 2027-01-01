@@ -327,7 +327,7 @@ impl Jvm {
     }
 
     /// Waits until what the collector has found so far has been finalized, a second at most: the whole second if there is no
-    /// thread for that. Simple: it looks each millisecond.
+    /// thread for that. Simple: it looks each millisecond, and while it waits, an interrupt that came before is put aside.
     pub(crate) fn runs_finalizers(&mut self) -> Ins {
         let name = "the JVM's wait for finalizers";
         if let Some(m) = self.method_names.get(name) {
@@ -335,15 +335,18 @@ impl Jvm {
         }
         let is_any = self.as_elsewhere(REFERENCE, "hasReferencePendingList()Z", 0);
         let sleep = self.as_elsewhere(THREAD, "sleepNanos0(J)V", 2);
-        let mut code = Code::new(&[Const(0), SetLocal(0)]);
+        let interrupts = self.refer(call(VIRTUAL, THREAD, "interrupt()V"));
+        let mut code = Code::new(&[Const(0), SetLocal(0), Const(0), SetLocal(1)]);
         code.mark(0);
         if self.choices.finalization {
             code.add(&[is_any, If(self::If::Ne, label(1)), Semeru(Asks::IsBusy), If(self::If::Eq, label(2))]);
         }
         code.mark(1).add(&[Local(0), Const(1000), IfTwo(self::If::Ge, label(2)), Inc(0, 1), ConstWide(1_000_000)]);
-        code.add(&[sleep, Goto(label(0))]).mark(2).add(&[Return]);
+        code.add(&[sleep, Goto(label(0))]);
         let to = code.len();
-        let m = self.made(name, 0, 1, code.add(&[Pop(1), Return]).end());
+        code.add(&[Pop(1), Const(1), SetLocal(1), Goto(label(0))]);
+        code.mark(2).add(&[Local(1), If(self::If::Eq, label(3)), CurrentThread, interrupts]).mark(3).add(&[Return]);
+        let m = self.made(name, 0, 2, code.end());
         self.methods[m as usize].handlers.push(Handler { from: 0, to, at: to, class: None });
         Call(m)
     }

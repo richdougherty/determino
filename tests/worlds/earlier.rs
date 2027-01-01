@@ -126,6 +126,7 @@ same! {
     lambdas_and_strings_joined_on_17: "Lambdas",
     call_sites_and_constants_made_when_needed_on_17: "Kept",
     method_handles_on_17: "Handles",
+    who_calls_by_reflection_on_17_is_seen_as_the_caller: "CalledByReflection",
     var_handles_on_17: "Vars",
     reflection_on_17_also_by_the_classes_that_it_makes: "Reflects",
     class_loaders_on_17: "Loaders",

@@ -70,8 +70,9 @@ fn vectors_are_calculated_with_on_28() {
 fn c_functions_are_called_on_28() {
     let Some(jdk) = jdk_28() else { return };
     let lets = ["--enable-native-access=ALL-UNNAMED"];
-    let printed = printed_from("tests/guests/on25/classes", &jdk, "LinksC", &lets);
-    assert_eq!(printed, include_str!("guests/on25/LinksC.expected"));
+    let printed = |main| printed_from("tests/guests/on25/classes", &jdk, main, &lets);
+    assert_eq!(printed("LinksC"), include_str!("guests/on25/LinksC.expected"));
+    assert_eq!(printed("BlocksOfAnySize"), include_str!("guests/on25/BlocksOfAnySize.expected"));
 }
 
 #[test]

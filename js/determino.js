@@ -1587,7 +1587,7 @@ export class Machine {
 
   /**
    * The files at and under a directory, sorted by path, as programs see them and as a power failure now would leave them: `[{path,
-   * inode, type, mode, links, size, modified, dirtyPages, isDurable, durableSize, isUnlinked}]`. Not those of the JDK.
+   * inode, type, mode, links, user, group, size, modified, dirtyPages, isDurable, durableSize, isUnlinked}]`. Not those of the JDK.
    */
   listFiles(directory = "/") {
     return this.world.native.listFiles(this.number, directory);

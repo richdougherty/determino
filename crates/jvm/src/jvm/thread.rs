@@ -3825,11 +3825,14 @@ impl Thread {
         // Under this method's frame, the one that asks.
         let all = self.frames.iter().rev().flat_map(|f| jvm.frames_in(f.method, f.at.saturating_sub(1)).rev());
         let all = all.map(|f| &jvm.methods[f.0 as usize]);
-        // Not the JVM's own frames, nor those by which reflection calls.
+        // Not the JVM's own frames, nor those by which reflection calls: on 17 they are of other classes than later.
+        let accessors = ["MethodAccessorImpl", "ConstructorAccessorImpl"];
+        let accessors = accessors.map(|n| jvm.class_names.get(&*format!("jdk/internal/reflect/{n}")).copied());
         let mut all = all.filter(|m| m.member.is_some()).skip(n + 1).filter(|m| {
-            let of = &jvm.classes[m.class as usize].name;
+            let of = &jvm.classes[m.class as usize];
             let form = jvm.member_of(m).is_some_and(|m| m.of_form);
-            !of.starts_with("jdk/internal/reflect/Direct") && !m.name.starts_with(INVOKE) && !form
+            let calls = accessors.iter().flatten().any(|a| of.all.contains(a));
+            !calls && !m.name.starts_with(INVOKE) && !form
         });
         let c = all.next().map(|m| m.class);
         drop(all);

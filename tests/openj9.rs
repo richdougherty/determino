@@ -481,7 +481,8 @@ fn programs_print_on_a_semeru_17_what_they_print_on_a_real_one() {
     let Ok(home) = std::env::var("SEMERU17") else { return eprintln!("not run: no SEMERU17") };
     let jdk = Image::of(Path::new(&home)).unwrap();
     let guests = Path::new("tests/guests/earlier");
-    let same = ["Formats", "Hello", "Kept", "Lambdas", "Locks", "Paths", "States", "StrictSums", "Zips"];
+    let same =
+        ["CalledByReflection", "Formats", "Hello", "Kept", "Lambdas", "Locks", "Paths", "States", "StrictSums", "Zips"];
     let own = ["FusedNans", "InvokedBoxes", "Naps", "Owners", "Reflects", "Stops", "Vars"]
         .map(|main| (main, guests.join("on-openj9")));
     for (main, at) in same.map(|main| (main, guests.to_path_buf())).into_iter().chain(own) {
