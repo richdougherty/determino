@@ -16,7 +16,8 @@ echo 'A file beside the classes.' > classes/loads.txt
 # With what the compiler writes of parameters if it is told to.
 javac -nowarn -parameters -g:lines -d classes Told.java
 # With its locals' names.
-javac -g -d classes Evaluates.java
+javac -g -d classes Evaluates.java watched/*.java
+java -Dstdout.encoding=UTF-8 -cp classes watched.Meanings > watched/Meanings.expected
 # At a pseudoterminal.
 python3 terminals.py > Terminals.expected
 for g in Arithmetic Library Wider Timed Streams Paths States Places Owners Bytes Layout Reflects Formats Elements Loads Handles Proxies Vars Dyn Notes Kept Fails Loaders Apart Carried Walks Resumes Zips Logs Cut Told Pairs Devices Wants Appends Digests Compared Agrees AgreesNoMore Unlinked Modes Copying InheritedFields WideTexts CharsAt MovesWithin; do java $inside -Dstdout.encoding=UTF-8 -cp classes $g > $g.expected 2>&1; done

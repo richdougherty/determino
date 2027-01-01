@@ -89,7 +89,7 @@ impl Machine {
             Request::Changed { fd, at } => match self.open[&self.number(p, fd)?].place().cloned() {
                 Some(Place::Node(f)) => {
                     let by = self.open[&self.number(p, fd)?].by.clone();
-                    self.disk.nodes.get_mut(&f).expect("open").changed = at;
+                    self.disk.set_time(f, at);
                     self.tells_change(f, by, happens::ABOUT);
                     Ok(Answer::Done)
                 }
@@ -211,7 +211,7 @@ impl Machine {
     }
 
     /// A path as the disk has it, from what the process gave.
-    pub(super) fn path_given(&self, p: u32, t: u32, b: &Bytes) -> Result<String, Error> {
+    pub(crate) fn path_given(&self, p: u32, t: u32, b: &Bytes) -> Result<String, Error> {
         self.path_named(p, self.raw(p, t, b))
     }
 
@@ -708,7 +708,7 @@ impl Machine {
             PathCall::Time { at, itself: true } => {
                 let Place::Node(n) = self.disk.find_nofollow(&path)? else { return Err("EROFS") };
                 let by = self.disk.name(&path).ok().map(|(d, name)| (d, name.to_string()));
-                self.disk.nodes.get_mut(&n).expect("found").changed = at;
+                self.disk.set_time(n, at);
                 self.tells_change(n, by, happens::ABOUT);
             }
             PathCall::Mode(_) | PathCall::Attributes(_) | PathCall::Time { .. } => {
@@ -721,7 +721,7 @@ impl Machine {
                         let mode = self.disk.nodes[&n].mode;
                         self.disk.set_mode(n, crate::os::windows::with_attributes(mode, is_directory, a));
                     }
-                    PathCall::Time { at, .. } => self.disk.nodes.get_mut(&n).expect("found").changed = at,
+                    PathCall::Time { at, .. } => self.disk.set_time(n, at),
                     _ => unreachable!("one of the three"),
                 }
                 // Windows doesn't tell of attributes that it has already.
@@ -897,6 +897,38 @@ impl Machine {
         self.puts(n, from, bytes, self.clocks.read(&self.counter, Clock::Real), (p, t));
     }
 
+    /// Whoever drives the world puts a file there, or a directory, as another process would: who has it mapped or watches it sees it.
+    /// It is safe.
+    pub fn put_file(&mut self, path: &str, bytes: Option<Vec<u8>>) -> Result<(), Error> {
+        let was = match (self.disk.find(path), &bytes) {
+            (Ok(Place::Node(n)), Some(_)) => self.disk.bytes(&Place::Node(n)).ok().map(|b| (n, b.len())),
+            _ => None,
+        };
+        let Some(bytes) = bytes else { return self.disk.put_directory(path) };
+        self.disk.put(path, bytes.clone())?;
+        let Place::Node(n) = self.disk.find(path)? else { return Ok(()) };
+        self.disk.set_time(n, self.clocks.read(&self.counter, Clock::Real));
+        self.disk.is_put(n);
+        if let Some((n, was)) = was {
+            self.grows(n, was);
+            self.shows(n, 0, &bytes, (u32::MAX, None));
+        }
+        let name = self.disk.name(path).ok().map(|(d, name)| (d, name.to_string()));
+        if let (None, Some((d, name))) = (was, &name) {
+            self.tells((*d, name), happens::MADE, false);
+        }
+        self.tells_change(n, name, happens::WRITTEN);
+        Ok(())
+    }
+
+    /// What is in a directory is gone, and these files are there instead: none is a directory, and the paths are whole. Whoever has one
+    /// open that is gone keeps it, as if it was deleted.
+    pub fn replace_files(&mut self, directory: &str, files: BTreeMap<String, Option<Vec<u8>>>) -> Result<(), Error> {
+        // What they took is free before the new ones need room.
+        self.disk.clear(directory)?.into_iter().for_each(|n| self.unless_used(n));
+        self.disk.fill(directory, files)
+    }
+
     /// The real file has these bytes, whoever wrote them.
     pub(crate) fn copies_are(&mut self, n: crate::disk::Node, bytes: &[u8]) {
         if self.disk.bytes(&Place::Node(n)).is_ok_and(|b| b != bytes) {
@@ -919,6 +951,13 @@ impl Machine {
                 }
             }
         }
+    }
+
+    /// [`crate::disk::Disk::evict`], and whoever mapped the page has what the drive has.
+    pub(crate) fn evicts(&mut self, n: crate::disk::Node, page: u32) -> bool {
+        let Some((from, bytes)) = self.disk.evict(n, page) else { return false };
+        self.shows(n, from as u64, &bytes, (u32::MAX, None));
+        true
     }
 
     pub(super) fn resizes(&mut self, n: crate::disk::Node, size: usize, now: i64) {

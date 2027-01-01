@@ -55,12 +55,12 @@ pub(crate) enum Sees {
 impl World {
     /// From now on it is noted which thread changes which file, and what it sends or prints. The world takes the same steps, more slowly.
     pub fn log_unsynced_outputs(&mut self) {
-        self.outside.unsynced = Some(Box::default());
+        self.outside.notes.unsynced = Some(Box::default());
     }
 
     /// Since [`World::log_unsynced_outputs`], in the order in which they came.
     pub fn unsynced_outputs(&self) -> &[UnsyncedOutput] {
-        self.outside.unsynced.as_ref().map_or(&[], |u| &u.found)
+        self.outside.notes.unsynced.as_ref().map_or(&[], |u| &u.found)
     }
 
     /// Before a request of a thread is answered.
@@ -84,7 +84,7 @@ impl World {
 
     /// After it was answered, and before the thread goes on.
     pub(crate) fn notes_output(&mut self, who: Who, sees: Sees, answer: &Answer) {
-        if matches!(answer, Answer::Error(_) | Answer::Asleep) || self.outside.unsynced.is_none() {
+        if matches!(answer, Answer::Error(_) | Answer::Asleep) || self.outside.notes.unsynced.is_none() {
             return;
         }
         let Some(process) = self.process_of((who.0, who.1)) else { return };
@@ -93,15 +93,15 @@ impl World {
         match sees {
             // A directory's too: with that the names in it are safe.
             Sees::Changes { does: "sync", .. } => {
-                let noted = self.outside.unsynced.as_ref().expect("just now");
+                let noted = self.outside.notes.unsynced.as_ref().expect("just now");
                 let on_it = noted.changed.keys().filter(|(by, _)| by.0 == who.0).map(|(_, path)| path);
                 let safe: BTreeSet<_> = on_it.filter(|path| self.is_durable(who.0, path)).cloned().collect();
-                let noted = self.outside.unsynced.as_mut().expect("just now");
+                let noted = self.outside.notes.unsynced.as_mut().expect("just now");
                 noted.changed.retain(|(by, path), _| by.0 != who.0 || !safe.contains(path));
             }
             // The JDK's own files are no business of the program's.
             Sees::Changes { does, path } if place.is_some() => {
-                let noted = self.outside.unsynced.as_mut().expect("just now");
+                let noted = self.outside.notes.unsynced.as_mut().expect("just now");
                 noted.changed.insert((who, path), Changed { does, origin });
             }
             Sees::Changes { .. } => {}
@@ -110,7 +110,7 @@ impl World {
     }
 
     fn compares(&mut self, who: Who, to: String, sent: Origin) {
-        let noted = self.outside.unsynced.as_ref().expect("the caller looked");
+        let noted = self.outside.notes.unsynced.as_ref().expect("the caller looked");
         let mine = noted.changed.range((who, String::new())..).take_while(|((by, _), _)| *by == who);
         let mine: Vec<_> = mine.map(|((_, path), c)| (path.clone(), c.clone())).collect();
         let (safe, open): (Vec<_>, Vec<_>) = mine.into_iter().partition(|(path, _)| self.is_durable(who.0, path));
@@ -131,7 +131,7 @@ impl World {
             (key, found)
         };
         let new: Vec<_> = open.into_iter().map(new).collect();
-        let noted = self.outside.unsynced.as_mut().expect("just now");
+        let noted = self.outside.notes.unsynced.as_mut().expect("just now");
         safe.into_iter().for_each(|(path, _)| _ = noted.changed.remove(&(who, path)));
         for (key, found) in new {
             match noted.known.get(&key) {

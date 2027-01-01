@@ -1,5 +1,6 @@
 //! A method that the debugger has a thread call where it stands.
 
+use super::values::parameter_types;
 use super::wire::{In, Out, Refused, NOT_STOPPED, STUCK, WRONG};
 use super::Debugger;
 use crate::drive::{Invocation, Invoked, NotInvoked, On};
@@ -9,6 +10,9 @@ impl Debugger {
     /// is there if the method's class is said before it.
     pub(super) fn calls(&mut self, on: On, says_class: bool, data: &mut In) -> Result<Out, Refused> {
         let t = self.thread_of(data.long()?)?;
+        if !self.stands(t) {
+            return Err(NOT_STOPPED);
+        }
         if says_class {
             self.class_of(data.long()?)?;
         }
@@ -19,10 +23,13 @@ impl Debugger {
             return Err(WRONG);
         }
         let mut arguments = vec![];
-        for _ in 0..data.count()? {
-            let letter = data.byte()?;
-            arguments.push(self.given(letter, data)?);
-            if matches!(letter, b'J' | b'D') {
+        let types = parameter_types(&m.name);
+        if data.count()? != types.len() {
+            return Err(WRONG);
+        }
+        for of in types {
+            arguments.push(self.said_for(&of, data)?);
+            if matches!(of.as_str(), "J" | "D") {
                 arguments.push(0);
             }
         }
@@ -38,7 +45,7 @@ impl Debugger {
         let done = self.world.invoke((self.of.0, self.of.1, t), &call);
         if matches!(done, Ok((_, true)) | Err(NotInvoked::Unfinished(_))) && !call.alone {
             // Whoever goes on is told of again.
-            self.past.retain(|p| *p == t);
+            self.past.retain(|p| *p == (self.of.0, self.of.1, t));
         }
         let (value, thrown) = match done {
             Ok((Invoked::Returned(v), _)) => (v, 0),

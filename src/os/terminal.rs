@@ -338,9 +338,14 @@ impl Terminal {
                     let Ok(n) = n.parse::<u16>() else {
                         return Told::error(format!("stty: invalid integer argument: '{n}'\n"));
                     };
-                    match *word {
-                        "rows" => self.rows = n,
-                        "min" | "time" => self.puts(word, n as u8),
+                    match (*word, u8::try_from(n)) {
+                        ("rows", _) => self.rows = n,
+                        ("min" | "time", Ok(n)) => self.puts(word, n),
+                        ("min" | "time", _) => {
+                            return Told::error(format!(
+                                "stty: invalid integer argument: '{n}': Numerical result out of range\n"
+                            ));
+                        }
                         _ => self.columns = n,
                     }
                 }
@@ -605,10 +610,9 @@ impl Machine {
     /// The terminal's signals go to every process. Simple: all are in the group that it belongs to.
     fn signals_all(&mut self, signal: i32) {
         for p in 0..self.processes.len() as u32 {
-            // Simple: a JVM that has no handler for it prints its threads on a real machine and goes on.
-            let is_heeded = self.processes[p as usize].heeds.contains_key(&signal);
-            if self.processes[p as usize].ended.is_none() && (signal != SIGQUIT || is_heeded) {
-                self.send_signal(p, signal);
+            if self.processes[p as usize].ended.is_none() {
+                // None of a terminal's here stops one.
+                let _ = self.send_signal(p, signal);
             }
         }
     }

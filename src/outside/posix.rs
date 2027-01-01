@@ -143,6 +143,8 @@ pub enum Event {
     /// What [`Posix::looks_up`] was asked.
     Known(Number, Vec<u32>),
     Named(Number, Option<String>),
+    /// What [`Posix::waits_to_lock`] was asked.
+    Locked(Number, Result<(), Failed>),
     /// What happened in a directory that is watched: the names, and what as in [`crate::net::sockets::happens`].
     Changed(Number, Vec<(String, u32)>),
     /// The status, or 128 and the signal.
@@ -166,6 +168,10 @@ pub trait Posix: Send {
     fn seek(&mut self, file: Number, to: i64, from: u32) -> Result<u64, Error>;
     fn resize(&mut self, file: Number, size: u64) -> Result<(), Error>;
     fn sync(&mut self, file: Number, contents_only: bool) -> Result<(), Error>;
+    /// So many bytes of it from there on, for this process: to read (shared) or to write, or `None`: no more. False: another has them.
+    fn locks(&mut self, file: Number, from: u64, count: u64, shared: Option<bool>) -> Result<bool, Error>;
+    /// The same when the other lets go: [`Event::Locked`] tells it.
+    fn waits_to_lock(&mut self, file: Number, from: u64, count: u64, shared: bool) -> Number;
     fn stat(&mut self, of: FileTarget) -> Result<Stat, Error>;
     fn set_mode(&mut self, of: FileTarget, mode: u32) -> Result<(), Error>;
     /// When it was changed.

@@ -102,6 +102,12 @@ impl World {
 }
 
 impl Changes {
+    /// Something that was there before is different: not only are there new objects, or threads that went on.
+    pub(super) fn changes_what_was(&self) -> bool {
+        let of_systems = self.console.is_empty() && self.files.is_empty() && self.sockets.is_empty();
+        self.cells_in_all > 0 || !self.monitors.is_empty() || !of_systems
+    }
+
     fn of_process(&mut self, of: (u32, u32), old: &Process, new: &Process) {
         let objects = |p: &Process| match &p.program {
             Program::Jvm(j) => j.objects.len(),

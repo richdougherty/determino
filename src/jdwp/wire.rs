@@ -13,15 +13,21 @@ pub(crate) const STUCK: Refused = Refused(113);
 pub(crate) const NO_OBJECT: Refused = Refused(20);
 pub(crate) const NO_CLASS: Refused = Refused(21);
 pub(crate) const NO_METHOD: Refused = Refused(23);
+pub(crate) const NOT_READY: Refused = Refused(22);
+pub(crate) const NO_PLACE: Refused = Refused(24);
 pub(crate) const NO_FIELD: Refused = Refused(25);
 pub(crate) const NO_FRAME: Refused = Refused(30);
 pub(crate) const NO_MORE_FRAMES: Refused = Refused(31);
 pub(crate) const OPAQUE_FRAME: Refused = Refused(32);
 pub(crate) const MISMATCH: Refused = Refused(34);
+pub(crate) const NO_SLOT: Refused = Refused(35);
+pub(crate) const TWICE: Refused = Refused(40);
 pub(crate) const NOT_HERE: Refused = Refused(99);
 pub(crate) const ABSENT: Refused = Refused(101);
 pub(crate) const WRONG: Refused = Refused(103);
+pub(crate) const NO_TEXT: Refused = Refused(506);
 pub(crate) const NO_ARRAY: Refused = Refused(508);
+pub(crate) const NO_COUNT: Refused = Refused(512);
 pub(crate) const PAST_ITS_END: Refused = Refused(503);
 
 /// What a side says first, and the other says too.
@@ -29,6 +35,8 @@ pub const GREETING: &[u8; 14] = b"JDWP-Handshake";
 
 /// The bytes of a packet before its data.
 const HEAD: usize = 11;
+/// No debugger sends more: the longest have class files.
+const MOST: usize = 64 << 20;
 
 /// What a debugger asks for.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -39,10 +47,15 @@ pub(crate) struct Asked {
     pub(crate) data: Vec<u8>,
 }
 
-/// The first whole packet of these bytes, taken from them.
-pub fn packet(of: &mut Vec<u8>) -> Option<Vec<u8>> {
-    let length = u32::from_be_bytes(of.first_chunk().copied()?) as usize;
-    (length >= HEAD && of.len() >= length).then(|| of.drain(..length).collect())
+/// The first whole packet of these bytes, taken from them, if all of it has come. An error if these are no packets: nobody can tell
+/// where the next would begin.
+pub fn packet(of: &mut Vec<u8>) -> Result<Option<Vec<u8>>, String> {
+    let Some(length) = of.first_chunk() else { return Ok(None) };
+    let length = u32::from_be_bytes(*length) as usize;
+    if !(HEAD..=MOST).contains(&length) {
+        return Err(format!("a packet of {length} bytes: expected {HEAD} to {MOST}"));
+    }
+    Ok((of.len() >= length).then(|| of.drain(..length).collect()))
 }
 
 impl Asked {
@@ -172,14 +185,17 @@ mod tests {
         data.text("ab").long(-2);
         let whole = packed(7, 0, 1 << 8 | 13, data.0);
         let mut come = whole[..12].to_vec();
-        assert_eq!(packet(&mut come), None);
+        assert_eq!(packet(&mut come), Ok(None));
         come.extend(&whole[12..]);
         come.push(9);
-        let asked = Asked::of(&packet(&mut come).unwrap()).unwrap();
+        let asked = Asked::of(&packet(&mut come).unwrap().unwrap()).unwrap();
         assert_eq!((asked.id, asked.what, come), (7, (1, 13), vec![9]));
         let mut data = In(&asked.data);
         assert_eq!((data.text().unwrap().as_str(), data.long()), ("ab", Ok(-2)));
         assert_eq!(data.byte(), Err(WRONG));
+        for wrong in [10, MOST as u32 + 1] {
+            assert!(packet(&mut wrong.to_be_bytes().to_vec()).is_err());
+        }
         assert_eq!(asked.answered(Err(NO_CLASS)), [0, 0, 0, 11, 0, 0, 0, 7, 0x80, 0, 21]);
     }
 }

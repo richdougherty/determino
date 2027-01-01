@@ -5,22 +5,26 @@
 //! This looks at one class file alone. Whether one class is another's subclass isn't in it: that becomes a list of
 //! questions, in the order in which HotSpot asks them. Their answers don't change what else is asked. For an answer
 //! the classes have to be there, so this is when a program's loaders are asked for many of them, and when one that is
-//! missing is noticed: see [`crate::jvm::Jvm::verifies`].
+//! missing is noticed: see `Jvm::verifies`.
 //!
 //! Simple: the methods come in the file's order, in HotSpot by where in memory their names are. Of the message of a
 //! `VerifyError` there is the first line and the place, not the frame and the code. Class
-//! files before version 50 have no such types, and are taken as they are. So is one of version 50 that is found
-//! wrong: HotSpot looks at that again in the old way, by which it may be right.
+//! files before version 50 have no such types: see `verify/flow.rs`. One of version 50 that is found
+//! wrong is looked at again in that older way, by which it may be right.
+
+mod flow;
 
 use crate::jvm::classfile::{ClassFile, Code, Const, In, Member};
-use crate::jvm::link::{class_in, types};
+use crate::jvm::form::{old_code, openj9_code};
+use crate::jvm::link::{class_in, slots, types};
 use crate::jvm::loaders::{package, plain};
-use crate::jvm::{Flavour, Handler, Ins, Jvm, Trouble};
+use crate::jvm::{Flavour, Handler, Ins, Jvm, Stop, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 
 /// Class files have the types from this version on.
 const FIRST: u16 = 50;
+const UNSORTED: &str = "Bad lookupswitch instruction";
 /// From this version on a class may have no `jsr`.
 const WITHOUT_SUBROUTINES: u16 = 51;
 const PROTECTED: u16 = 4;
@@ -79,6 +83,10 @@ enum V {
     LongEnd,
     DoubleEnd,
     Null,
+    /// An object or an array, and nobody knows of which class. Only in code that says nothing of its types.
+    Any,
+    /// Where a subroutine goes back to.
+    Back(u32),
     /// `this`, before the constructor above has been called.
     This,
     /// What this `new` has made, before its constructor.
@@ -127,7 +135,7 @@ impl V {
     }
 
     fn is_reference(self) -> bool {
-        matches!(self, V::Null | V::This | V::New(_) | V::Ref(_))
+        matches!(self, V::Null | V::Any | V::This | V::New(_) | V::Ref(_))
     }
 }
 
@@ -155,25 +163,34 @@ struct Checker<'a> {
     begins: Vec<bool>,
     makes: Vec<bool>,
     frames: Vec<(u32, Frame)>,
+    /// Where the instruction goes, in code without frames.
+    flows: Option<Vec<usize>>,
+}
+
+impl<'a> Checker<'a> {
+    fn new(file: &'a ClassFile, above: &'a dyn Above, is_openj9: bool) -> Self {
+        Self {
+            file,
+            above,
+            is_openj9,
+            this: plain(&file.name),
+            names: vec![],
+            numbers: HashMap::new(),
+            asked: BTreeSet::new(),
+            asks: vec![],
+            method: 0,
+            at: 0,
+            stack: 0,
+            begins: vec![],
+            makes: vec![],
+            frames: vec![],
+            flows: None,
+        }
+    }
 }
 
 pub(crate) fn check(file: &ClassFile, above: &dyn Above, is_openj9: bool) -> Checked {
-    let mut c = Checker {
-        file,
-        above,
-        is_openj9,
-        this: plain(&file.name),
-        names: vec![],
-        numbers: HashMap::new(),
-        asked: BTreeSet::new(),
-        asks: vec![],
-        method: 0,
-        at: 0,
-        stack: 0,
-        begins: vec![],
-        makes: vec![],
-        frames: vec![],
-    };
+    let mut c = Checker::new(file, above, is_openj9);
     let mut fault = None;
     for (i, m) in file.methods.iter().enumerate() {
         let Some(code) = &m.code else { continue };
@@ -187,10 +204,10 @@ pub(crate) fn check(file: &ClassFile, above: &dyn Above, is_openj9: bool) -> Che
 }
 
 /// How long the instruction at a place is, if there is such a one and it is whole.
-fn length(b: &[u8], at: usize) -> Option<usize> {
+pub fn length(b: &[u8], at: usize) -> Option<usize> {
     let four = |i: usize| Some(i32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?));
     let switch = (at + 4) & !3;
-    let n = match b[at] {
+    let n = match *b.get(at)? {
         0x10 | 0x12 | 0x15..=0x19 | 0x36..=0x3a | 0xbc => 2,
         0x11 | 0x13 | 0x14 | 0x84 | 0x99..=0xa7 | 0xb2..=0xb8 | 0xbb | 0xbd | 0xc0 | 0xc1 | 0xc6 | 0xc7 => 3,
         0xc5 => 4,
@@ -254,6 +271,12 @@ impl Checker<'_> {
         }
     }
 
+    /// There is another constant, or none.
+    fn no_such_constant(&self, i: u16) -> String {
+        let what = if self.file.has(i) { "Illegal type at constant pool entry" } else { "Illegal constant pool index" };
+        format!("{what} {i} in class {}", self.this.replace('/', "."))
+    }
+
     /// The class that a constant names.
     fn class_at(&mut self, i: u16) -> Goes<V> {
         match self.file.get(i) {
@@ -261,7 +284,7 @@ impl Checker<'_> {
                 let name = plain(self.file.text(i).map_err(|s| s.0)?);
                 Ok(self.class(&name))
             }
-            _ => wrong(format!("Illegal type at constant pool entry {i} in class {}", self.this.replace('/', "."))),
+            _ => wrong(self.no_such_constant(i)),
         }
     }
 
@@ -269,7 +292,7 @@ impl Checker<'_> {
     fn fits(&mut self, from: V, to: V, protected: bool, says: &str) -> bool {
         match (to, from) {
             _ if to == from || to == V::Top => true,
-            (V::Ref(_), V::Null) => true,
+            (V::Ref(_), V::Null | V::Any) => true,
             (V::Ref(t), V::Ref(f)) => self.is_one(f, t, protected, says),
             _ => false,
         }
@@ -311,7 +334,21 @@ impl Checker<'_> {
 
     fn pop(&mut self, f: &mut Frame, wants: Wants) -> Goes<V> {
         const BAD: &str = "Bad type on operand stack";
+        let bad = if !self.is_old() {
+            BAD
+        } else {
+            match wants {
+                Wants::A(V::Int) => "Expecting to find integer on stack",
+                Wants::A(V::Float) => "Expecting to find float on stack",
+                Wants::A(V::Long | V::LongEnd) => "Expecting to find long on stack",
+                Wants::A(V::Double | V::DoubleEnd) => "Expecting to find double on stack",
+                _ => "Expecting to find object/array on stack",
+            }
+        };
         if let Wants::A(v @ (V::Long | V::Double)) = wants {
+            if self.is_old() && f.stack.last().is_some_and(|top| Some(*top) != v.end()) {
+                return wrong(bad);
+            }
             if f.stack.len() < 2 {
                 return wrong(UNDERFLOW);
             }
@@ -325,22 +362,36 @@ impl Checker<'_> {
         if fits {
             Ok(v)
         } else {
-            wrong(BAD)
+            wrong(bad)
         }
+    }
+
+    /// Whether HotSpot's older verifier says what is wrong, which names the types.
+    fn is_old(&self) -> bool {
+        self.flows.is_some() && !self.is_openj9
     }
 
     /// Any that is one long; if `end`, the second half of one of two.
     fn pop_slot(&mut self, f: &mut Frame, end: bool) -> Goes<V> {
         match f.stack.pop() {
             None => wrong(UNDERFLOW),
-            Some(V::Long | V::Double) if !end => wrong("Bad type on operand stack"),
+            // What nobody may use is no value to take from the stack either.
+            Some(v) if self.is_old() && !end && v.is_end() => wrong("Attempt to split long or double on the stack"),
+            Some(V::Long | V::Double | V::Top) if !end => wrong("Bad type on operand stack"),
             Some(v) if v.is_end() == end && !(end && !matches!(f.stack.last(), Some(V::Long | V::Double))) => Ok(v),
             Some(_) => wrong("Bad type on operand stack"),
         }
     }
 
     fn get(&mut self, f: &Frame, i: usize, wants: Wants) -> Goes<V> {
-        if matches!(wants, Wants::A(V::Long | V::Double)) && i + 1 >= f.count {
+        let is_wide = matches!(wants, Wants::A(V::Long | V::Double));
+        if self.is_old() && i + is_wide as usize >= f.count {
+            return wrong(match is_wide {
+                true => format!("Accessing value from uninitialized register pair {i}/{}", i + 1),
+                false => format!("Accessing value from uninitialized register {i}"),
+            });
+        }
+        if is_wide && i + 1 >= f.count {
             return wrong("get long/double overflows locals");
         }
         let Some(v) = f.locals.get(i).copied() else { return wrong("Local variable table overflow") };
@@ -350,8 +401,14 @@ impl Checker<'_> {
         };
         if fits {
             Ok(v)
-        } else {
+        } else if !self.is_old() {
             wrong("Bad local variable type")
+        } else if is_wide {
+            wrong(format!("Register pair {i}/{} contains wrong type", i + 1))
+        } else if matches!(v, V::Back(_)) {
+            wrong(format!("Cannot load return address from register {i}"))
+        } else {
+            wrong(format!("Register {i} contains wrong type"))
         }
     }
 
@@ -384,6 +441,13 @@ impl Checker<'_> {
 
     fn jumps(&mut self, f: &Frame, by: i32) -> Goes {
         let to = self.at as i64 + by as i64;
+        if by.unsigned_abs() > 65535 {
+            return wrong(format!("Illegal target of jump or branch (bci {} + offset {by})", self.at));
+        }
+        if let Some(flows) = &mut self.flows {
+            flows.push(to as usize);
+            return Ok(());
+        }
         let Ok(i) = self.frames.binary_search_by_key(&to, |f| f.0 as i64) else {
             return wrong(format!("Expecting a stackmap frame at branch target {to}"));
         };
@@ -397,6 +461,9 @@ impl Checker<'_> {
 
     /// Whoever catches what this instruction throws gets the locals as they are.
     fn throws(&mut self, f: &Frame, code: &Code, unmade: bool) -> Goes {
+        if self.flows.is_some() {
+            return Ok(());
+        }
         for &[from, to, at, class] in &code.handlers {
             if !(from as u32..to as u32).contains(&self.at) {
                 continue;
@@ -405,6 +472,11 @@ impl Checker<'_> {
             let mut f = Frame { stack: vec![], unmade: f.unmade || unmade, ..f.clone() };
             self.push(&mut f, caught)?;
             let Ok(i) = self.frames.binary_search_by_key(&(at as u32), |f| f.0) else {
+                if self.is_openj9 && self.at == from as u32 {
+                    // It looks at the handlers before it goes on from the instruction ahead.
+                    let ahead = self.begins[..from as usize].iter().rposition(|b| *b);
+                    self.at = ahead.unwrap_or(0) as u32;
+                }
                 return wrong(format!("Expecting a stackmap frame at branch target {at}"));
             };
             let says = format!("Stack map does not match the one at exception handler {at}");
@@ -598,8 +670,14 @@ impl Checker<'_> {
         let throwable = self.class(THROWABLE);
         for &[from, to, at, class] in &code.handlers {
             let begins = |i: u16| self.begins.get(i as usize).is_some_and(|b| *b);
-            if !begins(from) || !begins(at) || !(begins(to) || to as usize == b.len()) {
-                return wrong("Illegal exception table");
+            for (what, i, is_it) in [
+                ("start", from, begins(from)),
+                ("end", to, begins(to) || to as usize == b.len()),
+                ("handler", at, begins(at)),
+            ] {
+                if !is_it {
+                    return wrong(format!("Illegal exception table {what}_pc {i}"));
+                }
             }
             if class != 0 {
                 let class = self.class_at(class)?;
@@ -749,14 +827,24 @@ impl Checker<'_> {
             0xaa | 0xab => {
                 self.simple(f, "I", "")?;
                 let from = (at + 4) & !3;
-                self.jumps(f, four(from))?;
+                if self.file.version < 51 && !self.is_openj9 && b[at + 1..from].iter().any(|b| *b != 0) {
+                    return wrong("Nonzero padding byte in lookupswitch or tableswitch");
+                }
                 let (n, first, each) = match op {
                     0xaa => (four(from + 8) as i64 - four(from + 4) as i64 + 1, from + 12, 4),
                     _ => (four(from + 4) as i64, from + 12, 8),
                 };
+                let sorted = |k: usize| op == 0xaa || k == 0 || four(from + 8 * k) < four(from + 8 + 8 * k);
+                // HotSpot looks at all of the keys first.
+                if !self.is_openj9 && !(0..n as usize).all(sorted) {
+                    return wrong(UNSORTED);
+                }
+                self.jumps(f, four(from))?;
                 for k in 0..n as usize {
-                    if op == 0xab && k > 0 && four(from + 8 * k) >= four(from + 8 + 8 * k) {
-                        return wrong("Bad lookupswitch instruction");
+                    // OpenJ9 begins with the last place of a `tableswitch`.
+                    let k = if self.is_openj9 && op == 0xaa { n as usize - 1 - k } else { k };
+                    if !sorted(k) {
+                        return wrong(UNSORTED);
                     }
                     self.jumps(f, four(first + each * k))?;
                 }
@@ -797,7 +885,9 @@ impl Checker<'_> {
             0xb6..=0xba => return Ok((true, self.call(f, code, op, index())?)),
             0xbb => {
                 let class = self.class_at(index())?;
-                if self.name(class).starts_with('[') {
+                // For OpenJ9 an array of numbers is none here. It is when the object is to be made.
+                let of = self.name(class).strip_prefix('[');
+                if of.is_some_and(|of| !self.is_openj9 || of.len() > 1) {
                     return wrong("Illegal new instruction");
                 }
                 self.push(f, V::New(at as u16))?;
@@ -821,7 +911,7 @@ impl Checker<'_> {
             }
             0xbe => {
                 let v = self.pop(f, Wants::Reference)?;
-                if v != V::Null && !self.name(v).starts_with('[') {
+                if !matches!(v, V::Null | V::Any) && !self.name(v).starts_with('[') {
                     return wrong("Bad type on operand stack in arraylength");
                 }
                 self.push(f, V::Int)?;
@@ -833,6 +923,7 @@ impl Checker<'_> {
                 let throwable = self.class(THROWABLE);
                 let Some(v) = f.stack.pop() else { return wrong(UNDERFLOW) };
                 let says = if self.is_openj9 { NOT_THROWN } else { "Bad type on operand stack" };
+                let says = if self.is_old() { "Expecting to find object on stack" } else { says };
                 if !self.fits(v, throwable, false, says) {
                     return wrong(says);
                 }
@@ -847,6 +938,9 @@ impl Checker<'_> {
             0xc5 => {
                 let (class, n) = (self.class_at(index())?, b[at + 3]);
                 let deep = self.name(class).bytes().take_while(|b| *b == b'[').count();
+                if deep == 0 {
+                    return wrong("Illegal constant pool index in multianewarray instruction");
+                }
                 if n == 0 || deep < n as usize {
                     return wrong(format!("Illegal dimension in multianewarray instruction: {n}"));
                 }
@@ -875,7 +969,7 @@ impl Checker<'_> {
             _ => V::Top,
         };
         if v == V::Top || v.end().is_some() != wide {
-            return wrong(format!("Illegal type at constant pool entry {i} in class {}", self.this.replace('/', ".")));
+            return wrong(self.no_such_constant(i));
         }
         Ok(v)
     }
@@ -897,12 +991,18 @@ impl Checker<'_> {
             k => of == ["I", "J", "F", "D", "", "", "C", "S"][k],
         };
         // Null is each of them.
-        if array != V::Null && !right {
+        let may_be = matches!(array, V::Null | V::Any);
+        if !may_be && !right && self.is_old() {
+            const OF: [&str; 8] =
+                ["ints", "longs", "floats", "doubles", "objects or arrays", "bytes or Booleans", "chars", "shorts"];
+            return wrong(format!("Expecting to find array of {} on stack", OF[k]));
+        }
+        if !may_be && !right {
             return wrong("Bad type on operand stack in an array's instruction");
         }
         if !stores {
             let v = match (k, array) {
-                (4, V::Null) => V::Null,
+                (4, V::Null | V::Any) => array,
                 (4, _) => self.class(class_in(&of)),
                 _ => v,
             };
@@ -916,6 +1016,10 @@ impl Checker<'_> {
         // So many are taken, in ones or whole twos, and so many of the first of them are put below the others.
         let two = |c: &mut Self, f: &mut Frame| -> Goes<[V; 2]> {
             let is_wide = f.stack.last().is_some_and(|v| v.is_end());
+            if f.stack.last() == Some(&V::Top) {
+                let name = ["pop2", "", "", "dup_x2", "dup2", "dup2_x1", "dup2_x2"][op as usize - 0x58];
+                return wrong(format!("Bad type on operand stack in {name}"));
+            }
             let end = c.pop_slot(f, is_wide)?;
             // The first half of one of two is taken as what it is.
             let first = if is_wide { f.stack.pop().expect("looked at") } else { c.pop_slot(f, false)? };
@@ -950,7 +1054,7 @@ impl Checker<'_> {
     fn field(&mut self, f: &mut Frame, op: u8, i: u16) -> Goes {
         let file = self.file;
         let (Ok(Const::Pair(9, class, _)), Ok((_, name, d))) = (file.get(i), file.member(i)) else {
-            return wrong(format!("Illegal type at constant pool entry {i} in class {}", self.this.replace('/', ".")));
+            return wrong(self.no_such_constant(i));
         };
         let (class, v) = (self.class_at(*class)?, self.typed(d));
         match op {
@@ -1010,20 +1114,35 @@ impl Checker<'_> {
     /// A call. Whether it has made `this`.
     fn call(&mut self, f: &mut Frame, code: &Code, op: u8, i: u16) -> Goes<bool> {
         let file = self.file;
-        let illegal = format!("Illegal type at constant pool entry {i} in class {}", self.this.replace('/', "."));
+        let illegal = self.no_such_constant(i);
         let (class, name, d) = match (op, file.get(i)) {
             (0xba, Ok(Const::Pair(18, _, of))) => {
                 let (name, d) = file.pair(*of).map_err(|s| s.0)?;
                 (V::Top, file.text(name).map_err(|s| s.0)?, file.text(d).map_err(|s| s.0)?)
             }
             (0xb6, Ok(Const::Pair(10, class, _)))
-            | (0xb7 | 0xb8, Ok(Const::Pair(10 | 11, class, _)))
+            | (0xb7 | 0xb8, Ok(Const::Pair(10, class, _)))
             | (0xb9, Ok(Const::Pair(11, class, _))) => {
+                let (_, name, d) = file.member(i).map_err(|s| s.0)?;
+                (self.class_at(*class)?, name, d)
+            }
+            (0xb7 | 0xb8, Ok(Const::Pair(11, class, _))) if file.version >= 52 => {
                 let (_, name, d) = file.member(i).map_err(|s| s.0)?;
                 (self.class_at(*class)?, name, d)
             }
             _ => return wrong(illegal),
         };
+        let (takes, gives) = types(d);
+        let more = |n: usize| code.bytes[self.at as usize + n];
+        if op == 0xb9 && more(3) as u32 != slots(&takes) + 1 {
+            return wrong("Inconsistent args count operand in invokeinterface");
+        }
+        if op == 0xb9 && more(4) != 0 {
+            return wrong("Fourth operand byte of invokeinterface must be zero");
+        }
+        if op == 0xba && (more(3), more(4)) != (0, 0) {
+            return wrong("Third and fourth operand bytes of invokedynamic must be zero");
+        }
         let this = self.itself();
         if name.starts_with('<') {
             if op != 0xb7 || name != INIT {
@@ -1044,7 +1163,6 @@ impl Checker<'_> {
                 }
             }
         }
-        let (takes, gives) = types(d);
         for t in takes.iter().rev() {
             let v = self.typed(t);
             self.pop(f, Wants::A(v))?;
@@ -1154,7 +1272,12 @@ impl Jvm {
             return Ok(());
         }
         let codes = || file.methods.iter().filter_map(|m| m.code.as_ref().map(|code| (m, code)));
-        let mut found = codes().find_map(|(m, code)| uses_what_is_not_there(code).map(|(at, says)| (m, at, says)));
+        const NO_CODE: u16 = 0x500;
+        let fault = |m: &Member| match &m.code {
+            Some(code) => openj9_code::fault(file, code),
+            None => (m.flags & NO_CODE == 0).then_some((0, "JVMCFRE074 no Code attribute specified")),
+        };
+        let mut found = file.methods.iter().find_map(|m| fault(m).map(|(at, says)| (m, at, says)));
         // It doesn't tell where that is.
         if found.is_none()
             && file.version >= WITHOUT_SUBROUTINES
@@ -1166,15 +1289,21 @@ impl Jvm {
         let Some((m, at, says)) = found else { return Ok(()) };
         let (class, method) = (plain(name), format!("{}{}", m.name, plain(&m.descriptor)));
         let first = format!("{says}; class={class}, method={method}, pc={at}");
+        // Of the instructions themselves it is another error than of what is around them.
+        if says.contains("exception handler") || says.contains("no Code") {
+            return Err(Trouble::Throw("java/lang/ClassFormatError", Some(first)));
+        }
         let says = format!("{first}\nException Details:\n  Location:\n    {class}.{method} @{at}\n");
         Err(Trouble::Throw("java/lang/VerifyError", Some(says)))
     }
 
-    /// Whether a class has to be looked at before it is used: a program's is, the JDK's are taken to be right.
+    /// Whether a class has to be looked at before it is used: a program's is, the JDK's are taken to be right. So are those
+    /// that reflection makes, whose code no check would let pass.
     pub(crate) fn needs_check(&self, c: u32) -> bool {
         self.choices.verifies
             && self.classes[c as usize].file.as_ref().is_some_and(|f| f.program)
             && !self.checked.contains(&c)
+            && !self.is_magic(c)
     }
 
     /// The method that does that: first for the classes above, then, with the class's lock held, for itself.
@@ -1202,8 +1331,18 @@ impl Jvm {
             if !self.checks.contains_key(&c) {
                 let file = self.classes[c as usize].file.clone().expect("it has one");
                 let is_old = file.version < FIRST;
+                if is_old && self.flavour == Flavour::HotSpot {
+                    if let Some((m, wrong)) = old_fault(&file, &(&*self, c))? {
+                        let (class, m) = (plain(&file.name), &file.methods[m]);
+                        let (name, descriptor) = (&m.name, plain(&m.descriptor));
+                        let says = format!("(class: {class}, method: {name} signature: {descriptor}) {}", wrong.says);
+                        let error =
+                            if wrong.is_format { "java/lang/ClassFormatError" } else { "java/lang/VerifyError" };
+                        return Err(Trouble::Throw(error, Some(says)));
+                    }
+                }
                 let checked = if is_old {
-                    Checked::default()
+                    Checked { asks: vec![], fault: flow_fault(&file, &(&*self, c), true)? }
                 } else {
                     check(&file, &(&*self, c), self.flavour == Flavour::OpenJ9)
                 };
@@ -1253,11 +1392,28 @@ impl Jvm {
 
     fn is_wrong(&mut self, c: u32, fault: &Fault) -> Result<(), Trouble> {
         let file = self.classes[c as usize].file.clone().expect("it has one");
+        let mut second = None;
         // HotSpot and OpenJ9 look again at one of this version, without the types that it has.
         if file.version == FIRST && !is_plain_before(&file, fault) {
-            self.is_right(c);
-            return Ok(());
+            let is_format = match self.flavour {
+                Flavour::HotSpot => old_fault(&file, &(&*self, c))?.map(|(_, wrong)| wrong.is_format),
+                Flavour::OpenJ9 => {
+                    let found = flow_fault(&file, &(&*self, c), true)?;
+                    second = found.clone();
+                    found.map(|_| false)
+                }
+            };
+            let Some(is_format) = is_format else {
+                self.is_right(c);
+                return Ok(());
+            };
+            if is_format && !fault.says.starts_with("Illegal exception table") {
+                // The second look tells the error, the first its words.
+                return Err(Trouble::Throw("java/lang/ClassFormatError", Some(fault.says.clone())));
+            }
         }
+        // HotSpot tells what it found first.
+        let fault = second.as_ref().unwrap_or(fault);
         // Whoever uses it next has it looked at again.
         self.checks.remove(&c);
         let (m, class) = (&file.methods[fault.method as usize], plain(&file.name));
@@ -1285,11 +1441,34 @@ impl Jvm {
     }
 }
 
+/// What HotSpot's older verifier has against one of the methods, and the number of that.
+fn old_fault(file: &ClassFile, above: &dyn Above) -> Result<Option<(usize, old_code::Wrong)>, Stop> {
+    for (i, m) in file.methods.iter().enumerate() {
+        if let Some(wrong) = m.code.as_ref().and_then(|code| old_code::fault(file, code)) {
+            return Ok(Some((i, wrong)));
+        }
+        if let Some(fault) = flow::fault(file, above, false, i)? {
+            return Ok(Some((i, old_code::Wrong { says: fault.says, is_format: false })));
+        }
+    }
+    Ok(None)
+}
+
+fn flow_fault(file: &ClassFile, above: &dyn Above, is_openj9: bool) -> Result<Option<Fault>, Stop> {
+    for i in 0..file.methods.len() {
+        if let Some(fault) = flow::fault(file, above, is_openj9, i)? {
+            return Ok(Some(fault));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether an instruction with a fault is reached in one way only, from the method's begin. Then its types don't hang on what the
 /// class file says of them, and nobody finds it right. That types are missing where paths meet is no fault.
 fn is_plain_before(file: &ClassFile, fault: &Fault) -> bool {
     let Some(code) = &file.methods[fault.method as usize].code else { return false };
-    if fault.says.starts_with("Expecting a stack") {
+    // It may be one for subroutines, which were taken then.
+    if fault.says.starts_with("Expecting a stack") || fault.says.starts_with("Bad instruction") {
         return false;
     }
     let b = &code.bytes;
@@ -1303,63 +1482,6 @@ fn is_plain_before(file: &ClassFile, fault: &Fault) -> bool {
         }
     }
     code.frames.is_none() && code.handlers.is_empty()
-}
-
-/// The first instruction that OpenJ9 has something against as it reads the class. It goes over them three times: whether there is
-/// each, then for what they name, then for where they jump to.
-fn uses_what_is_not_there(code: &Code) -> Option<(usize, &'static str)> {
-    let b = &code.bytes;
-    let mut begins = vec![false; b.len()];
-    let mut at = 0;
-    while at < b.len() {
-        begins[at] = true;
-        match length(b, at) {
-            _ if b[at] > 0xc9 => return Some((at, "JVMCFRE004 unknown bytecode")),
-            Some(n) => at += n,
-            None if matches!(b[at], 0xaa | 0xab) => return None,
-            None if b[at] == 0xc4 => return Some((at, "JVMCFRE043 bytecode cannot be made wide")),
-            None => return Some((at, "JVMCFRE034 bytecode incomplete")),
-        }
-    }
-    let mut at_no_instruction = None;
-    for at in (0..b.len()).filter(|at| begins[*at]) {
-        let (op, local) = match b[at] {
-            0xc4 => (b[at + 1], two(b, at + 2) as usize),
-            op => (op, b.get(at + 1).map_or(0, |i| *i as usize)),
-        };
-        // Those with the number in them are four of each kind: int, long, float, double, object.
-        let (kind, local, says) = match op {
-            0x15..=0x19 => (op - 0x15, local, "JVMCFRE039 local variable index out of range in load"),
-            0x1a..=0x2d => {
-                let i = op - 0x1a;
-                (i / 4, i as usize % 4, "JVMCFRE039 local variable index out of range in load")
-            }
-            0x36..=0x3a => (op - 0x36, local, "JVMCFRE048 local variable index out of range in store"),
-            0x3b..=0x4e => {
-                let i = op - 0x3b;
-                (i / 4, i as usize % 4, "JVMCFRE048 local variable index out of range in store")
-            }
-            0x84 => (0, local, "JVMCFRE016 local variable index out of range in increment"),
-            0xa9 => (0, local, "JVMCFRE058 local variable index out of range in subroutine return"),
-            0x99..=0xa8 | 0xc6..=0xc9 => {
-                let by = match op {
-                    0xc8 | 0xc9 => i32::from_be_bytes(b[at + 1..at + 5].try_into().expect("four")) as i64,
-                    _ => two(b, at + 1) as i16 as i64,
-                };
-                match usize::try_from(at as i64 + by).ok().and_then(|to| begins.get(to)) {
-                    None => return Some((at, "JVMCFRE107 offset out of range in jump bytecode")),
-                    Some(true) => {}
-                    Some(false) => at_no_instruction = at_no_instruction.or(Some(at)),
-                }
-                continue;
-            }
-            _ => continue,
-        };
-        if local + matches!(kind, 1 | 3) as usize >= code.locals as usize {
-            return Some((at, says));
-        }
-    }
-    at_no_instruction.map(|at| (at, "JVMCFRE036 target not instruction in jump bytecode"))
 }
 
 /// Whether it has an instruction for subroutines: `jsr`, `jsr_w` or `ret`.
@@ -1405,9 +1527,11 @@ fn openj9_says(says: &str) -> &'static str {
     match says {
         _ if is(&[NOT_THROWN]) => "JVMVRFY021 thrown object not throwable",
         _ if is(&[UNDERFLOW]) => "JVMVRFY036 stack underflow",
+        _ if is(&[UNSORTED]) => "JVMCFRE072 entries not sorted in lookupswitch bytecode",
         _ if is(&["Operand stack overflow"]) => "JVMVRFY018 max stack exceeded",
         _ if is(&["Constructor must call"]) => "JVMVRFY017 <init> does not call this <init> or super <init>",
         _ if is(&["Bad instruction"]) => "JVMVRFY039 unknown bytecode",
+        _ if is(&["Recursive call to jsr"]) => "JVMVRFY010 multiple jsrs use single return",
         _ if is(&["Illegal new instruction"]) => "JVMVRFY042 new bytecode cannot create arrays",
         _ if is(&["Illegal dimension"]) => "JVMVRFY028 bad dimension",
         _ if is(&["Bad invokespecial"]) => "JVMVRFY038 invokespecial on invalid target",
@@ -1416,8 +1540,18 @@ fn openj9_says(says: &str) -> &'static str {
     }
 }
 
-fn two(b: &[u8], at: usize) -> u16 {
+pub(crate) fn two(b: &[u8], at: usize) -> u16 {
     (b[at] as u16) << 8 | b[at + 1] as u16
+}
+
+/// Follows the code of a class and looks at its types, whatever comes of it.
+#[cfg(test)]
+pub(crate) fn is_followed(file: &ClassFile, flavour: Flavour) {
+    let _ = match flavour {
+        Flavour::HotSpot => old_fault(file, &tests::Nothing).map(|f| f.is_some()),
+        Flavour::OpenJ9 => flow_fault(file, &tests::Nothing, true).map(|f| f.is_some()),
+    };
+    check(file, &tests::Nothing, flavour == Flavour::OpenJ9);
 }
 
 #[cfg(test)]
@@ -1425,7 +1559,7 @@ mod tests {
     use super::*;
     use crate::jvm::image::Image;
 
-    struct Nothing;
+    pub(super) struct Nothing;
 
     impl Above for Nothing {
         fn is_above(&self, _: &str) -> bool {
@@ -1452,5 +1586,17 @@ mod tests {
             (classes, asks) = (classes + 1, asks + checked.asks.len());
         }
         assert!(classes > 3000 && asks > classes, "{classes} {asks}");
+    }
+
+    /// The types of code are found by following it, too, as is done for files that don't tell them.
+    #[test]
+    fn following_the_jdks_own_code_finds_nothing_wrong() {
+        let image = Image::of_this_computer().unwrap();
+        for path in image.below("java/").filter(|p| p.ends_with(".class")) {
+            let file = ClassFile::read(image.file(path).unwrap()).unwrap();
+            for is_openj9 in [false, true] {
+                assert_eq!(flow_fault(&file, &Nothing, is_openj9).unwrap(), None, "{path}");
+            }
+        }
     }
 }

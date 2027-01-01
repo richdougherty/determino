@@ -1,9 +1,8 @@
 //! The system calls that change files in a run, one after another, and one of them that fails: [`Run::calls`].
 
 use crate::disk::Error;
-use crate::drive::{Run, Who};
+use crate::drive::{FileChange, Run, Who};
 use crate::guest::Stop;
-use crate::os::FileChange;
 use crate::world::{Step, World};
 use std::fmt;
 use std::str::FromStr;

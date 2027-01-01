@@ -1,6 +1,7 @@
 //! Memory outside the heap that a program uses as it shouldn't (guest `OffHeap`): what is found, what is said of it, and
 //! what comes of it when the run goes on.
 
+use determino::drive::history::History;
 use determino::drive::{java_machine, started, Ended, Point, Run, Who};
 use determino::jvm::collect::Collects;
 use determino::jvm::safepoints::Safepoint;
@@ -73,6 +74,25 @@ fn a_wrong_use_of_native_memory_stops_the_run_or_is_kept() {
         assert_eq!((&*console, errors.len()), ("", 1), "{way}");
         assert_eq!(errors[0].to_string(), said);
     }
+}
+
+/// It stands before the error still, and the history knows of it.
+#[test]
+fn a_step_that_stops_at_an_error_can_be_tried_again_and_changes_nothing() {
+    let mut h = History::new(world("plain", "hotspot", "load after free", 0));
+    h.run(&Run::default()).unwrap_err();
+    let mut w = h.clone();
+    let said = w.step(Step::Thread(0, 0, 0)).unwrap_err();
+    assert_eq!(w.step(Step::Thread(0, 0, 0)).unwrap_err(), said);
+    assert!(w.machines == h.machines);
+    assert_eq!(w.machines[0].processes[0].native_errors().len(), 1);
+    // One by one, and back.
+    let errors = |w: &World| w.machines[0].processes[0].native_errors().len();
+    let steps = w.steps();
+    w.back_by(1).unwrap();
+    assert_eq!(errors(&w), 1);
+    w.back_by(steps - 1).unwrap();
+    assert_eq!(errors(&w), 0);
 }
 
 #[test]

@@ -271,7 +271,7 @@ about = "A single protocol is planned, so that every debugger supports the same 
 "Breakpoints on a field's writes and on thrown exceptions" = "done: `watch` and `catch`. [How](guides/debugger.md#set-breakpoints)"
 "Hold each thread that reaches a point while the others go on" = "done: `world.run(hold_at=...)`. [How](guides/tests.md#hold-each-thread-at-a-point)"
 "Breakpoints on a thread blocking, and on a field's value changing" = "done: `break blocked` and `watch changes`"
-"Java expressions in watches, breakpoint conditions, and scripts" = "part: no assignments, lambdas, or `new int[3]`. [How](guides/debugger.md#evaluate-a-java-expression)"
+"Java expressions in watches, breakpoint conditions, and scripts" = "done: compiled by the Eclipse compiler for Java, a separate download. Only `super.method()` is not supported. [How](guides/debugger.md#evaluate-a-java-expression)"
 "Listing and doing faults: network, system calls, threads, processes, machines" = "done: `faults`, `partition`, and `heal`. `World.faults()`. [How](guides/debugger.md#inject-faults)"
 "A documented protocol, and a program kept for one client after another" = "done: `--serve`. [The requests](reference/debug-protocol.md)"
 "Faults that take time: latency of a link, slow disk, slow system calls such as name lookups" = "done"

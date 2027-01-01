@@ -310,13 +310,13 @@ impl Jvm {
         }
         let entry = self.refer(call(VIRTUAL, ZIP, "getNextEntry()Ljava/util/zip/ZipEntry;"));
         let name = self.refer(call(VIRTUAL, "java/util/zip/ZipEntry", &format!("getName(){TEXT}")));
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let hears = self.hearing();
         let bytes = self.refer(call(VIRTUAL, "java/io/InputStream", "readAllBytes()[B"));
         let mut code = Code::new(&[self.refer(Ref::New(ZIP.into())), Dup(1, 0)]);
         code.add(&self.stream_of(0));
         code.add(&[self.refer(call(SPECIAL, ZIP, "<init>(Ljava/io/InputStream;)V")), SetLocal(1)]);
         code.mark(1).add(&[Local(1), entry, Dup(1, 0), SetLocal(2), If(self::If::Eq, label(2))]);
-        code.add(&[Local(2), name, intern, Local(1), bytes, Agents(About::ForBoot), Goto(label(1))]);
+        code.add(&[Local(2), name, hears, Local(1), bytes, Agents(About::ForBoot), Goto(label(1))]);
         let code = code.mark(2).add(&[Return]).end();
         self.made(NAME, 1, 3, code)
     }
@@ -453,7 +453,7 @@ impl Jvm {
         if !["openj9/internal/tools/attach/target", "com/ibm/tools/attach/attacher"].contains(&package) {
             return None;
         }
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let hears = self.hearing();
         let concat = self.refer(call(VIRTUAL, "java/lang/String", &format!("concat({TEXT}){TEXT}")));
         let of = |name: &str| format!("com/ibm/tools/attach/attacher/{name}");
         let descriptor = self.refer(Ref::New(of("OpenJ9VirtualMachineDescriptor")));
@@ -488,21 +488,22 @@ impl Jvm {
                 let space = self.text_local(" ");
                 let mut code = Code::new(&[Local(0), file, parent, SetLocal(1), Local(1), me, is]);
                 code.add(&[If(self::If::Ne, label(0)), Local(1), space, concat, Local(0), port, shown, concat]);
-                code.add(&[space, concat, Local(0), key, concat, intern, Agents(About::CallsBack)]);
+                code.add(&[space, concat, Local(0), key, concat, hears, Agents(About::CallsBack)]);
                 code.add(&[If(self::If::Ne, label(0)), gone]).mark(0).add(&[Return]).end()
             }
             ("OpenJ9AttachProvider", "getDescriptor") => {
                 let init = self.refer(begin(TEXT));
-                let mut code = Code::new(&[Local(1), If(self::If::Eq, label(0)), Local(1), intern]);
+                let mut code = Code::new(&[Local(1), If(self::If::Eq, label(0)), Local(1), hears]);
                 code.add(&[Agents(About::IsJvm), If(self::If::Eq, label(0)), descriptor, Dup(1, 0), Local(0)]);
                 code.add(&[Local(1), init, ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
             }
             ("OpenJ9AttachProvider", "listVirtualMachines") => self.lists_jvms(&of("OpenJ9VirtualMachineDescriptor")),
             ("IPC", "getTempDirImpl") => vec![self.text_local("/tmp"), ReturnValue],
             ("Attachment", "loadAgentLibraryImpl") => {
+                let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
                 let mut code = Code::new(&[Local(2), intern, self.text_local("instrument")]);
                 code.add(&[IfTwo(self::If::Eq, label(0)), self.refuse("an agent in native code".into())]).mark(0);
-                code.add(&[Local(3), intern, Agents(About::Adds), Agents(About::Starts), ReturnValue]).end()
+                code.add(&[Local(3), hears, Agents(About::Adds), Agents(About::Starts), ReturnValue]).end()
             }
             _ => return None,
         })
@@ -544,9 +545,9 @@ impl Jvm {
                 let init = format!("<init>(Lcom/sun/tools/attach/spi/AttachProvider;{TEXT})V");
                 const FAILS: &str = "java/io/IOException";
                 let above = self.refer(call(SPECIAL, ABOVE, &init));
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+                let hears = self.hearing();
                 let concat = self.refer(call(VIRTUAL, "java/lang/String", &format!("concat({TEXT}){TEXT}")));
-                let mut code = Code::new(&[Local(0), Local(1), Local(2), above, Local(2), intern]);
+                let mut code = Code::new(&[Local(0), Local(1), Local(2), above, Local(2), hears]);
                 code.add(&[Agents(About::IsJvm), If(self::If::Ne, label(0)), self.refer(Ref::New(FAILS.into()))]);
                 code.add(&[Dup(1, 0), self.text_local("non existent JVM pid: "), Local(2), concat]);
                 code.add(&[self.refer(call(SPECIAL, FAILS, &format!("<init>({TEXT})V"))), Throw]);
@@ -600,12 +601,12 @@ impl Jvm {
 
     /// Of `setNativeMethodPrefixes`: local 3 are the prefixes, and 4 whether their transformers can be asked again.
     fn sets_prefixes(&mut self) -> Vec<Ins> {
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
+        let hears = self.hearing();
         let mut code = Code::new(&[LocalWide(1), Local(4), Const(0), Agents(About::Prefix), Const(0), SetLocal(5)]);
         code.mark(0).add(&[Local(5), Local(3), Length, IfTwo(self::If::Ge, label(2))]);
         code.add(&[Local(3), Local(5), GetElement(Element::Reference), SetLocal(6)]);
         code.add(&[Local(5), Const(1), Do(crate::jvm::Ty::Int, crate::jvm::Do::Add), SetLocal(5)]);
-        code.add(&[Local(6), If(self::If::Eq, label(0)), LocalWide(1), Local(4), Local(6), intern]);
+        code.add(&[Local(6), If(self::If::Eq, label(0)), LocalWide(1), Local(4), Local(6), hears]);
         code.add(&[Agents(About::Prefix), Goto(label(0))]).mark(2).add(&[Return]).end()
     }
 
@@ -709,10 +710,9 @@ impl Jvm {
         // Without one the JDK takes the loader's unnamed module.
         let mut code = Code::new(&[Local(2), If(self::If::Eq, label(20))]);
         code.add(&[Local(2), module, SetLocal(6), Goto(label(0))]).mark(20);
-        // The name can be a text that some loader has just put together.
-        let intern = self.refer(call(VIRTUAL, "java/lang/String", &format!("intern(){TEXT}")));
-        code.add(&[Local(1), If(self::If::Eq, label(21)), Local(1), intern, SetLocal(1)]).mark(21);
-        code.add(&[Local(1), Local(0), Agents(About::Module), SetLocal(6)]).mark(0);
+        let hears = self.hearing();
+        code.add(&[Local(1), Dup(1, 0), If(self::If::Eq, label(21)), hears]).mark(21);
+        code.add(&[Local(0), Agents(About::Module), SetLocal(6)]).mark(0);
         code.add(&[Local(4), SetLocal(7), Local(5), If(self::If::Ne, label(1))]);
         let mut handlers = vec![];
         let mut next = 2;
@@ -957,11 +957,11 @@ impl Jvm {
     ) -> Result<Option<(&'static str, usize)>, Trouble> {
         let old =
             self.classes[class as usize].file.clone().ok_or(Stop("a new version of a class without a file".into()))?;
-        let format = |what: Option<&str>| Trouble::Throw("java/lang/ClassFormatError", what.map(String::from));
-        if bytes.first_chunk().is_none_or(|b| u32::from_be_bytes(*b) != 0xcafe_babe) {
-            return Err(format(None));
-        }
-        let mut file = ClassFile::read(&bytes)?;
+        // That there is something wrong is all it says.
+        let mut file = self.parsed(&bytes, Some(&plain(&old.name)), old.program).map_err(|e| match e {
+            Trouble::Throw(what, _) => Trouble::Throw(what, None),
+            e => e,
+        })?;
         if plain(&old.name) != file.name {
             let what = "class names don't match".to_string();
             return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));

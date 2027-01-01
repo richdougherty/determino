@@ -72,8 +72,8 @@ impl History {
         self.has_changed();
         let mut world = self.begins()?;
         if wanted.races || wanted.potential_races {
-            let races = self.now.outside.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
-            world.outside.races = Some(Arc::new(races));
+            let races = self.now.outside.notes.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
+            world.outside.notes.races = Some(Arc::new(races));
         }
         if wanted.potential_races {
             world.detect_races_through_locks();
@@ -166,7 +166,7 @@ impl Analysis {
             }
             Does::Unknown => {
                 let mut after = self.history.kept.get(&(at + 1)).cloned().ok_or_else(nothing_kept)?;
-                after.outside.takes_notes_of(&mut self.world.outside);
+                after.takes_notes_of(&mut self.world);
                 self.world = after;
                 all
             }

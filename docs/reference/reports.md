@@ -114,3 +114,44 @@ Each thread entry contains `thread`, `name`, `state` (matching `Thread.getState`
 Each place entry contains `name`, `process`, `is_volatile`, `value` (the value in memory), and `threads`. `threads` lists only threads whose view differs from memory: `may_load` holds the values that thread's next load can return, and `pending_stores` holds its own stores not yet visible to other threads (oldest first; null if the value is not yet known). If no process has the place yet, `process` and `value` are null.
 
 Values are formatted as in a debugger: `3`, `"text"`, `null`, `shop.Till@4096`.
+
+## `interleaving`
+
+Lists thread interactions in step order. Use it to trace how a run reached its result: it records all lock, wait, park, and thread operations, plus loads and stores to the places you specify.
+
+| Option | Meaning |
+|---|---|
+| `places` | Fields and array elements, using the same syntax as [`world.access_log`](python.md): `"Till.balance"`, `"HashMap.table"`. Defaults to none |
+| `from`, `to` | Include only events within this step range |
+
+```python
+report = world.report("interleaving", places=["Till.balance"])
+for e in report["events"]:
+    print(e["step"], e["name"], e["operation"], e["subject"], e.get("loaded", e.get("stored", "")))
+```
+
+Returns `{"events": [...]}`. Each event has:
+
+| Field | Meaning |
+|---|---|
+| `step` | Step number |
+| `thread`, `name` | Thread ID and name. Null for a script change, which occurred after that step |
+| `location` | Where the thread was executing, including the caller in the program if inside the JDK |
+| `operation` | See below |
+| `subject` | The place, monitor object, or target thread. Null for `park` and `exit` |
+| `loaded`, `stored` | Values read or written for an access or change |
+| `is_stale` | Present and `true` if the load returned an older value than the latest store |
+
+| Operation | Meaning |
+|---|---|
+| `load`, `store`, `swap` | Access to one of the `places`. `swap` is an atomic update; if `stored` is absent, it did not write |
+| `lock`, `unlock` | Acquired or released a monitor |
+| `try-lock` | Attempted to acquire a monitor held by another thread |
+| `wait`, `wake`, `relock` | The three phases of `Object.wait`: releasing the monitor, waking from the wait, and reacquiring the monitor |
+| `notify`, `notify-all` | |
+| `park` | A `LockSupport.park` call returned |
+| `unpark`, `interrupt`, `start` | The `subject` is the target thread |
+| `exit` | The thread terminated |
+| `change` | The script modified a field or array element |
+
+Locks in `java.util.concurrent` are built from atomic updates and parks. To see which thread acquired one, add `"AbstractQueuedSynchronizer.state"` to `places`.

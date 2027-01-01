@@ -34,7 +34,7 @@ You can also pass `args`, `vmArgs`, `env`, `jdk`, `jvm`, `seed`, `processors`, a
 
 ### Breakpoints
 
-- **Line breakpoints**: Set on a line, optionally with a condition (`amount > 10`), a count (`5`, or `% 100`), or a message (`{who} paid {amount}`). A condition is a comparison such as `who == "main"`, which compares strings by their text, or any other [Java expression](debugger.md#evaluate-a-java-expression) with a boolean value, such as `list.size() > 3 && !isClosed()`.
+- **Line breakpoints**: Set on a line, optionally with a condition (`amount > 10`), a count of the times that the line was reached (`5`, or `% 100`), or a message (`{who} paid {amount}`). A condition is a comparison such as `who == "main"`, which compares strings by their text, or any other [Java expression](debugger.md#evaluate-a-java-expression) with a boolean value, such as `list.size() > 3 && !isClosed()`.
 - **Data breakpoints**: Right-click a field and select **Break on Value Change**. The thread stops before writing to the field.
 - **Function breakpoints**: Break on a method such as `com.acme.Till.pay`.
 - **Exceptions**: Break on uncaught exceptions, or on caught exceptions too. Execution stops before the throw.

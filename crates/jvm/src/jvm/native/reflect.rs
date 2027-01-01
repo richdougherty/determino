@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::guest::{stop, Stop};
 use crate::jvm::classfile::{ClassFile, Member};
 use crate::jvm::link::{call, class_in, descriptor_of, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
-use crate::jvm::loaders::plain;
+use crate::jvm::loaders::{hidden_told, plain};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
 use crate::jvm::{About, Do, Element, Flavour, Handler, If, Ins, Jvm, Ref, Ty};
@@ -268,9 +268,14 @@ impl Jvm {
 
         // Local 0: the object; 1: the arguments; 2: one of them.
         let mut code = Code::new(&[]);
+        let is_hotspot = self.flavour == Flavour::HotSpot;
+        // HotSpot initializes the class before it looks at anything.
+        let initializes = [self.refer(Ref::Mirror(class.clone())), InitClass];
+        if is_hotspot {
+            code.add(&initializes);
+        }
         if of_object {
-            let none = "Cannot invoke \"Object.getClass()\" because \"obj\" is null".into();
-            let none = Call(self.thrower("java/lang/NullPointerException", Some(none)));
+            let none = Call(self.thrower("java/lang/NullPointerException", None));
             code.add(&[Local(0), If(self::If::Ne, label(0)), none]).mark(0);
             // Its message names the object's class.
             let another = "object is not an instance of declaring class".into();
@@ -293,8 +298,8 @@ impl Jvm {
         let concat = self.refer(call(VIRTUAL, "java/lang/String", "concat(Ljava/lang/String;)Ljava/lang/String;"));
         code.add(&[concat, self.refer(Ref::Text(format!(" expected: {}", takes.len()))), concat]);
         code.add(&[self.refer(call(SPECIAL, ILLEGAL, "<init>(Ljava/lang/String;)V")), Throw]).mark(3);
-        if !of_object {
-            code.add(&[self.refer(Ref::Mirror(class.clone())), InitClass]);
+        if !of_object && !is_hotspot {
+            code.add(&initializes);
         }
         if made {
             code.add(&[self.refer(Ref::New(class.clone())), Dup(1, 0)]);
@@ -309,6 +314,11 @@ impl Jvm {
                 code.add(&[Local(2), If(self::If::Eq, done), Local(2), is, If(self::If::Ne, done), mismatch]);
                 code.mark(1000 + 20 * i).add(&[Local(2)]);
                 continue;
+            }
+            if is_hotspot {
+                let some = label(1000 + 20 * i + 19);
+                code.add(&[Local(2), If(self::If::Ne, some), Call(self.thrower(ILLEGAL, None))]);
+                code.mark(1000 + 20 * i + 19);
             }
             for (n, from) in (1u32..).zip(widens_to(d)) {
                 let (holder, out) = box_of(from).expect("a primitive");
@@ -351,8 +361,7 @@ impl Jvm {
         let to = code.len();
         match box_of(gives) {
             Some((holder, _)) => {
-                let put_in = format!("valueOf({gives})L{holder};");
-                code.add(&[self.refer(call(STATICALLY, holder, &put_in))]);
+                code.add(&self.new_box(gives, holder, 2));
             }
             None if gives == "V" && !made => drop(code.add(&[Const(0)])),
             None => {}
@@ -362,7 +371,7 @@ impl Jvm {
         const WITHIN: &str = "java/lang/reflect/InvocationTargetException";
         code.add(&[SetLocal(2), self.refer(Ref::New(WITHIN.into())), Dup(1, 0), Local(2)]);
         code.add(&[self.refer(call(SPECIAL, WITHIN, "<init>(Ljava/lang/Throwable;)V")), Throw]);
-        let m = self.made(&name, 2, 3, code.end());
+        let m = self.made(&name, 2, 4, code.end());
         self.methods[m as usize].handlers.push(Handler { from, to, at, class: None });
         Ok(m)
     }
@@ -401,6 +410,16 @@ impl Jvm {
         code.add(&[Local(0), Local(1), Local(2), GetElement(Element::Int), ArrayOfClass, Pop(1)]).mark(2);
         code.add(&[Inc(2, 1), Goto(label(1))]).mark(3);
         code.add(&[Local(0), Local(1), Const(0), Call(nest), ReturnValue]).end()
+    }
+
+    /// The primitive on the stack in an object of its own, and not in one that the JDK keeps. It needs this local, and the next.
+    fn new_box(&mut self, of: &str, holder: &str, local: u16) -> [Ins; 5] {
+        let (puts, gets) = match of {
+            "J" | "D" => (SetLocalWide(local), LocalWide(local)),
+            _ => (SetLocal(local), Local(local)),
+        };
+        let made = self.refer(call(SPECIAL, holder, &format!("<init>({of})V")));
+        [puts, self.refer(Ref::New(holder.into())), Dup(1, 0), gets, made]
     }
 
     /// What `java.lang.reflect.Array`'s getters and setters do: local 0 is the array, 1 the index, 2 what is put there.
@@ -451,8 +470,15 @@ impl Jvm {
                 }
                 None => {
                     within(&mut code, new(), new());
-                    let put_in = format!("valueOf({of})L{boxes};");
-                    code.add(&element).add(&[self.refer(call(STATICALLY, boxes, &put_in)), ReturnValue]);
+                    code.add(&element);
+                    match self.flavour {
+                        Flavour::HotSpot => code.add(&self.new_box(of, boxes, 2)),
+                        Flavour::OpenJ9 => {
+                            let put_in = format!("valueOf({of})L{boxes};");
+                            code.add(&[self.refer(call(STATICALLY, boxes, &put_in))])
+                        }
+                    };
+                    code.add(&[ReturnValue]);
                 }
                 Some(d) => {
                     within(&mut code, new(), new());
@@ -523,11 +549,18 @@ impl Jvm {
                 const DISAGREE: &str = "java/lang/IncompatibleClassChangeError";
                 let (outer, name) = (self.shown_class(c), self.shown_class(inner));
                 // A hidden class has a number in its name, which both tell after a slash.
-                let name = if self.classes[inner as usize].is_hidden() { name.replace('+', "/") } else { name };
+                let name = if self.classes[inner as usize].is_hidden() { hidden_told(&name) } else { name };
                 let says = match self.flavour {
                     Flavour::HotSpot => format!("{outer} and {name} disagree on InnerClasses attribute"),
                     Flavour::OpenJ9 => {
-                        let [outer, name] = [c, inner].map(|c| plain(&self.classes[c as usize].name).replace('+', "/"));
+                        let [outer, name] = [c, inner].map(|c| {
+                            let (c, name) = (&self.classes[c as usize], plain(&self.classes[c as usize].name));
+                            if c.is_hidden() {
+                                hidden_told(&name)
+                            } else {
+                                name
+                            }
+                        });
                         format!("incompatible InnerClasses attribute between \"{name}\" and \"{outer}\"")
                     }
                 };

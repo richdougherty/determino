@@ -53,7 +53,7 @@ impl Machine {
         }
         if let crate::disk::Place::Node(n) = self.disk.find(&here)? {
             self.disk.set_mode(n, 0o755);
-            self.disk.settle();
+            self.disk.is_put(n);
         }
         self.programs.insert(self.disk.canonicalize(&here)?);
         Ok(())
@@ -348,23 +348,29 @@ impl Machine {
         }
     }
 
-    /// The process gets a signal. False: there is none of that number.
-    pub fn send_signal(&mut self, p: u32, signal: i32) -> bool {
+    /// The process gets a signal; nought only asks whether it is there. False: there is none of that number.
+    pub fn send_signal(&mut self, p: u32, signal: i32) -> Result<bool, Stop> {
         let rules = self.rules();
         if !rules.signals_can_be_sent && signal == KILL {
-            return self.kill(p);
+            return Ok(self.kill(p));
         }
-        let Some(process) = self.processes.get_mut(p as usize) else { return false };
+        let Some(process) = self.processes.get_mut(p as usize) else { return Ok(false) };
         if process.ended.is_some() {
             // One that nobody has waited for yet is there.
-            return process.parent.is_some();
+            return Ok(process.parent.is_some());
         }
+        // Simple: a JVM that nobody told about them prints its threads at the first on a real machine. The others are of writes
+        // that nobody reads, and of files that are too large.
+        let is_a_jvms = matches!(process.program, Program::Jvm(_)) && [3, 13, 25].contains(&signal);
         match process.heeds.get(&signal) {
             Some(SignalAction::Ignores) => {}
             Some(SignalAction::Tells) => process.tells_its_code(signal),
-            None if rules.quiet_signals.contains(&signal) => {}
+            None if signal == 0 || is_a_jvms || rules.quiet_signals.contains(&signal) => {}
+            None if rules.stopping_signals.contains(&signal) => {
+                return Err(Stop(format!("a process stopped by signal {signal} isn't modelled")));
+            }
             None => self.ends(p, (rules.ended_by_signal)(signal)),
         }
-        true
+        Ok(true)
     }
 }

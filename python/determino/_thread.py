@@ -175,11 +175,14 @@ class Thread(SuggestsNames):
 
         This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
         If they changed anything, a returned object belongs to that copy. Raises `ValueError` if the expression is wrong, throws
-        an exception, or waits for another thread. Not supported: assignments, lambdas, and `new int[3]`."""
+        an exception, or waits for another thread.
+
+        The expression is compiled by the Eclipse compiler for Java: see `determino.use_expression_compiler`. The name of a
+        variable alone needs no compiler."""
         copy = self._world.copy()
         given = [(name, *to_native(value)) for name, value in (variables or {}).items()]
-        found = copy._native.evaluate(self.who, call, expression, given)
-        world = self._world if copy.state_equals(self._world) else copy
+        found, is_new = copy._native.evaluate(self.who, call, expression, given)
+        world = copy if is_new else self._world
         return type(self)(world, self.who).process._from_native(found)
 
     def is_at(self, *points: Union[Point, str]) -> bool:
@@ -396,20 +399,8 @@ class Thread(SuggestsNames):
         The new thread is a daemon thread of the JVM, named `detached call`. If the call throws an exception, that is the new thread's,
         and nobody catches it. A constructor cannot be detached. `world.each_delayed_hit(..., detach=True)` tries it at each call of
         a method."""
-        # What can't be done is found out in a copy, before anything has changed.
-        Thread(self._world.copy(), self.who).repeat_call()
-        Thread(self._world.copy(), self.who).force_return(return_value)
-        native = self._world._native
-        # Not by `evaluate`, which changes nothing here.
-        new = [("it", *native.evaluate(self.who, 0, 'new java.lang.Thread("detached call")', []))]
-        native.evaluate(self.who, 0, "it.setDaemon(true)", new)
-        there = {t.who for t in self._world.threads}
-        native.evaluate(self.who, 0, "it.start()", new)
-        [other] = [t for t in self._world.threads if t.who not in there]
-        other.until("Thread.run")
-        native.give_call(self.who, other.who)
-        self.force_return(return_value)
-        return other
+        kind, value = (None, None) if return_value is None else to_native(return_value)
+        return Thread(self._world, self._world._native.detach_call(self.who, kind, value))
 
     def throw_exception(self, exception: str, message: Optional[str] = None) -> None:
         """Makes the thread throw an exception where it stands, in place of the instruction it stands before, as "Throw Exception" in a

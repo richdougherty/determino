@@ -51,6 +51,7 @@ fn expected(jdk: &Jdk, main: &str) -> String {
     [
         ("openj9/semeru/25", late && jdk.is_semeru),
         ("openj9/semeru", jdk.is_semeru),
+        ("openj9/others", jdk.is_semeru),
         ("on28", jdk.version == 28),
         ("on25", late),
         ("", true),
@@ -72,6 +73,15 @@ fn prints_what_a_real_one_does(main: &str, options: &[&str]) {
 #[test]
 fn a_functions_result_that_isnt_a_number_has_the_bits_of_a_real_one() {
     prints_what_a_real_one_does("NansOfFunctions", &[]);
+    prints_what_a_real_one_does("FusedNans", &[]);
+}
+
+/// A seed gives the numbers of the JDK's own generator, each provider is the JDK's, and a primitive that reflection gives is in a
+/// new box or a cached one as with a real one.
+#[test]
+fn the_jdks_sources_of_random_numbers_and_the_boxes_of_reflection_are_a_real_ones() {
+    prints_what_a_real_one_does("SeededRandom", &[]);
+    prints_what_a_real_one_does("InvokedBoxes", &[]);
 }
 
 /// Every operation on floats and doubles gives a real JVM's result to the last bit, on each computer that runs this test. Only `fma` and
@@ -97,6 +107,13 @@ fn the_class_paths_domain_is_there_before_main() {
         let of: Vec<_> = steps.iter().filter(|s| s.calls.iter().any(is_of)).collect();
         assert!(of.is_empty(), "on {}: {of:?}", jdk.version);
     }
+}
+
+/// Of a generic method, whose own type says less than what is asked of it; and those that the JDK's own code makes for a class of any
+/// of its loaders belong to that one.
+#[test]
+fn a_method_reference_gives_what_is_asked_and_is_of_the_loader_of_its_class() {
+    prints_what_a_real_one_does("Generic", &["--add-opens=java.base/java.lang.invoke=ALL-UNNAMED"]);
 }
 
 #[test]
@@ -248,4 +265,14 @@ fn the_class_around_a_method_must_list_the_classes_within_it() {
 #[test]
 fn reflection_finds_the_methods_that_a_class_has_by_its_interfaces_alone() {
     prints_what_a_real_one_does("ByInterfaces", &[]);
+}
+
+#[test]
+fn class_files_that_no_compiler_makes_are_refused_as_by_each_jvm() {
+    prints_what_a_real_one_does("MadeFiles", &[]);
+}
+
+#[test]
+fn a_class_file_of_a_later_java_is_refused_as_by_each_jvm() {
+    prints_what_a_real_one_does("TooNew", &[]);
 }

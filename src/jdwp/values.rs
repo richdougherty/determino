@@ -1,6 +1,7 @@
 //! The numbers that a debugger has for things, and values as it is told them.
 
-use super::wire::{In, Out, Refused, NO_CLASS, NO_FIELD, NO_FRAME, NO_METHOD, NO_OBJECT, NO_THREAD, WRONG};
+use super::wire::{In, Out, Refused};
+use super::wire::{MISMATCH, NO_CLASS, NO_FIELD, NO_FRAME, NO_METHOD, NO_OBJECT, NO_PLACE, NO_SLOT, NO_THREAD};
 use super::{Debugger, Wish, READS};
 use crate::drive::Inspects;
 use crate::jvm::heap::Kind;
@@ -23,7 +24,7 @@ pub(super) struct Standing {
 impl Debugger {
     pub(super) fn class_of(&self, id: i64) -> Result<u32, Refused> {
         let there = |c: &u32| (*c as usize) < self.jvm().classes.len();
-        u32::try_from(id - 1).ok().filter(there).ok_or(NO_CLASS)
+        u32::try_from(id.wrapping_sub(1)).ok().filter(there).ok_or(NO_CLASS)
     }
 
     pub(super) fn class(&self, c: u32) -> &Class {
@@ -87,18 +88,49 @@ impl Debugger {
 
     pub(super) fn method_of(&self, id: i64) -> Result<u32, Refused> {
         let there = |m: &u32| (*m as usize) < self.jvm().methods.len();
-        u32::try_from(id - 1).ok().filter(there).ok_or(NO_METHOD)
+        u32::try_from(id.wrapping_sub(1)).ok().filter(there).ok_or(NO_METHOD)
     }
 
-    /// The class that declares it, and it.
-    pub(super) fn field_of(&self, id: i64) -> Result<(u32, Field), Refused> {
+    /// A method of this class.
+    pub(super) fn method_in(&self, class: u32, id: i64) -> Result<u32, Refused> {
+        self.method_of(id).ok().filter(|m| self.jvm().methods[*m as usize].class == class).ok_or(NO_METHOD)
+    }
+
+    /// A place in a method's bytecode.
+    pub(super) fn place_in(&self, method: u32, at: i64) -> Result<u16, Refused> {
+        let m = &self.jvm().methods[method as usize];
+        let code = self.jvm().member_of(m).and_then(|m| m.code.as_ref()).map_or(0, |c| c.bytes.len());
+        u16::try_from(at).ok().filter(|at| (*at as usize) < code || m.bytecode.contains(at)).ok_or(NO_PLACE)
+    }
+
+    /// A field that an object has: of its class or of one above it, and not static.
+    pub(super) fn field_in(&self, class: u32, id: i64) -> Result<Field, Refused> {
+        let (of, f, is_static) = self.field_of(id)?;
+        if is_static || !self.jvm().is_a(class, of) {
+            return Err(NO_FIELD);
+        }
+        Ok(f)
+    }
+
+    /// A static field of a class or of one above it, and the class that declares it.
+    pub(super) fn static_field_in(&self, class: u32, id: i64) -> Result<(u32, Field), Refused> {
+        let (of, f, is_static) = self.field_of(id)?;
+        if !is_static || !self.jvm().is_a(class, of) {
+            return Err(NO_FIELD);
+        }
+        Ok((of, f))
+    }
+
+    /// The class that declares it, it, and whether it is static.
+    pub(super) fn field_of(&self, id: i64) -> Result<(u32, Field, bool), Refused> {
         let class = self.class_of(id >> 32).map_err(|_| NO_FIELD)?;
         let k = self.class(class);
         let member = k.file.as_ref().and_then(|f| f.fields.get(id as u32 as usize)).ok_or(NO_FIELD)?;
         let is = |f: &&Field| f.name == member.name && f.descriptor == member.descriptor;
         // An object's own come after those of the classes above.
-        let found = if member.flags & STATIC != 0 { k.statics.iter().rfind(is) } else { k.fields.iter().rfind(is) };
-        Ok((class, found.ok_or(NO_FIELD)?.clone()))
+        let is_static = member.flags & STATIC != 0;
+        let found = if is_static { k.statics.iter().rfind(is) } else { k.fields.iter().rfind(is) };
+        Ok((class, found.ok_or(NO_FIELD)?.clone(), is_static))
     }
 
     pub(super) fn field_number(class: u32, i: usize) -> i64 {
@@ -300,9 +332,42 @@ impl Debugger {
         process.memory.debugger_stores(at, &process.memory.byte_order().bytes(e.stored(v), size));
     }
 
+    /// A value for a place of this type, as the debugger gives it: of the type, and if it is an object, one that is there.
+    pub(super) fn given_for(&self, descriptor: &str, data: &mut In) -> Result<i64, Refused> {
+        let v = self.given(descriptor.as_bytes()[0], data)?;
+        if matches!(descriptor.as_bytes()[0], b'L' | b'[') && v != 0 && !self.is_of(v, descriptor)? {
+            return Err(MISMATCH);
+        }
+        Ok(v)
+    }
+
+    /// The same with a letter before it that says what the debugger takes the place for.
+    pub(super) fn said_for(&self, descriptor: &str, data: &mut In) -> Result<i64, Refused> {
+        let (said, is) = (data.byte()?, descriptor.as_bytes()[0]);
+        if said != is && !(is_reference(said) && is_reference(is)) {
+            return Err(MISMATCH);
+        }
+        self.given_for(descriptor, data)
+    }
+
+    /// Whether an object can stand where a type is wanted.
+    pub(super) fn is_of(&self, object: i64, descriptor: &str) -> Result<bool, Refused> {
+        let (jvm, class) = (self.jvm(), self.object_class(object)?);
+        if descriptor.starts_with('[') {
+            return Ok(jvm.class_names.get(descriptor).is_some_and(|above| jvm.is_a(class, *above)));
+        }
+        // By its name: a class of another loader has the same one.
+        let wanted = plain(descriptor).trim_start_matches('L').trim_end_matches(';').to_string();
+        let is = |c: u32| plain(&self.class(c).name) == wanted;
+        Ok(is(class) || self.class(class).all.iter().any(|c| is(*c)))
+    }
+
     /// A value of this type that the debugger gives.
     pub(super) fn given(&self, letter: u8, data: &mut In) -> Result<i64, Refused> {
         let v = data.number(size(letter))?;
+        if is_reference(letter) && v != 0 {
+            self.object_class(v)?;
+        }
         Ok(match letter {
             b'C' => v as u16 as i64,
             b'Z' => (v != 0) as i64,
@@ -320,10 +385,25 @@ impl Debugger {
         };
         let f = thread.frames.get(frame).ok_or(NO_FRAME)?;
         if slot >= jvm.methods[f.method as usize].locals as usize {
-            return Err(WRONG);
+            return Err(NO_SLOT);
         }
         thread.slots.set(f.base as usize + slot, v);
         Ok(())
+    }
+
+    /// The type of the variable that is in a slot where a call stands, as the class file says it. None if it says nothing of the method's
+    /// variables.
+    pub(super) fn local_type(&self, f: &Standing, slot: usize) -> Result<Option<String>, Refused> {
+        let m = &self.jvm().methods[f.method as usize];
+        let (file, member) = (self.class(m.class).file.as_ref(), self.jvm().member_of(m));
+        let Some((code, file)) = member.and_then(|m| m.code.as_ref()).filter(|c| !c.names.is_empty()).zip(file) else {
+            return Ok(None);
+        };
+        // One begins after the store that gives it its first value.
+        let is =
+            |[from, n, _, _, s]: &&[u16; 5]| *s as usize == slot && (*from..=from.saturating_add(*n)).contains(&f.at);
+        let found = code.names.iter().find(is).ok_or(NO_SLOT)?;
+        Ok(file.text(found[3]).ok().map(String::from))
     }
 
     /// A field of an object by its name, and 0 if it has none.
@@ -336,6 +416,26 @@ impl Debugger {
     pub(super) fn text(&self, reference: i64) -> Option<String> {
         self.jvm().java_text(reference, &self.process().memory)
     }
+}
+
+/// The types of a method's parameters, out of its name with them: `Till.pay(I[Ljava/lang/String;)V`.
+pub(super) fn parameter_types(method: &str) -> Vec<String> {
+    let mut rest = method.split_once('(').and_then(|m| m.1.rsplit_once(')')).map_or("", |m| m.0);
+    let mut all = vec![];
+    while !rest.is_empty() {
+        let dimensions = rest.len() - rest.trim_start_matches('[').len();
+        let is_class = rest.as_bytes().get(dimensions) == Some(&b'L');
+        let end = if is_class { rest.find(';').unwrap_or(rest.len() - 1) + 1 } else { dimensions + 1 };
+        let (one, more) = rest.split_at(end);
+        all.push(one.to_string());
+        rest = more;
+    }
+    all
+}
+
+/// Whether a value with this letter is an object's number, or null.
+pub(super) fn is_reference(letter: u8) -> bool {
+    size(letter) == 8 && !matches!(letter, b'J' | b'D')
 }
 
 /// How many bytes a value has, by the letter of its type.

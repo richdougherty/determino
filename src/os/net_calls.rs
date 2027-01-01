@@ -9,6 +9,9 @@ use crate::os::{flags, Call, Machine, Open, Thing};
 use determino_base::clock::{Clock, Deadline};
 use determino_base::ip::Ip;
 
+/// As many of Linux's `epoll` may watch each other in a row.
+const MOST_WATCHES: u32 = 5;
+
 /// What can be said of an open thing now, for `poll` and `epoll`.
 fn events_of(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, n: u32) -> u32 {
     let always = events::IN | events::OUT;
@@ -66,7 +69,7 @@ impl Machine {
                 Some(s) if s.state == State::Connecting => false,
                 Some(s) if s.state != State::Connected || s.shut_sending || s.error.is_some() => true,
                 Some(s) if s.kind == Kind::Path => self.sockets.has_room_by_path(s),
-                Some(s) => s.way.bytes.len() < s.sends(self.sockets.system),
+                Some(s) => s.way.kept() < s.sends(self.sockets.system),
                 None => said(events::OUT | events::ERROR),
             },
             Request::Net { call: NetCall::Accept, .. } => said(events::IN) || socket.is_none_or(|s| !s.is_listening()),
@@ -318,6 +321,19 @@ impl Machine {
                 if let Thing::File(_) | Thing::Real(_) = self.open[&of_open].thing {
                     return Err("EPERM");
                 }
+                let next = |open: u32| match self.open.get(&open)?.thing {
+                    Thing::Watch(w) => Some(w),
+                    _ => None,
+                };
+                if let (1, Some(other)) = (*what, next(of_open)) {
+                    if other == *w {
+                        return Err("EINVAL");
+                    }
+                    let below = self.sockets.watches_below(other, *w, &next).ok_or("ELOOP")?;
+                    if below + self.sockets.watches_above(*w, &next) > MOST_WATCHES {
+                        return Err("ELOOP");
+                    }
+                }
                 self.sockets.watches(*w, *what, *of, of_open, *events)?;
                 Ok(Ok(Answer::Done))
             }
@@ -409,9 +425,17 @@ impl Machine {
             }
             (Request::Write { bytes: b, .. }, Thing::Counter(c)) => {
                 let b: [u8; 8] = bytes(b).try_into().map_err(|_| "EINVAL")?;
-                *self.sockets.counters.get_mut(c).expect("open") +=
-                    self.processes[p as usize].memory.byte_order().number(&b) as u64;
-                Ok(Ok(Answer::Word(8)))
+                let more = self.processes[p as usize].memory.byte_order().number(&b) as u64;
+                let count = self.sockets.counters.get_mut(c).expect("open");
+                match count.checked_add(more) {
+                    _ if more == u64::MAX => Err("EINVAL"),
+                    Some(n) if n < u64::MAX => {
+                        *count = n;
+                        Ok(Ok(Answer::Word(8)))
+                    }
+                    // Until somebody reads it.
+                    _ => Ok(Err(Waits(0))),
+                }
             }
             (Request::Read { .. } | Request::Write { .. }, Thing::Pipe { .. }) => Err("EBADF"),
             (Request::Left { .. }, Thing::Socket(s)) => Ok(Ok(Answer::Word(self.sockets.readable_bytes(*s)? as i64))),
@@ -656,6 +680,40 @@ mod tests {
             panic!("no socket")
         };
         (m, fd as u32)
+    }
+
+    /// As seen on Linux 6.18. To look into one that watches itself would never end.
+    #[test]
+    fn watches_dont_watch_themselves_nor_each_other() {
+        let mut m = listens().0;
+        let makes = |m: &mut Machine, what| match m.kernel(0, 0, &Request::Make(what)) {
+            Some(Ok(Answer::Word(fd))) => fd as u32,
+            other => panic!("{other:?}"),
+        };
+        let all: Vec<u32> = (0..6).map(|_| makes(&mut m, CreateKind::Watch)).collect();
+        let watch = |m: &mut Machine, fd, of| m.kernel(0, 0, &Request::Watch { fd, what: 1, of, events: events::IN });
+        assert_eq!(watch(&mut m, all[0], all[0]), Some(Err("EINVAL")));
+        for (fd, of) in all.iter().zip(&all[1..5]) {
+            assert_eq!(watch(&mut m, *fd, *of), Some(Ok(Answer::Done)));
+        }
+        assert_eq!(watch(&mut m, all[4], all[5]), Some(Err("ELOOP")));
+        assert_eq!(watch(&mut m, all[5], all[0]), Some(Err("ELOOP")));
+        assert_eq!(watch(&mut m, all[2], all[0]), Some(Err("ELOOP")));
+        m.notice();
+    }
+
+    /// As seen on Linux 6.18.
+    #[test]
+    fn a_counter_doesnt_go_beyond_its_largest_number() {
+        let mut m = listens().0;
+        let Some(Ok(Answer::Word(fd))) = m.kernel(0, 0, &Request::Make(CreateKind::Counter)) else { panic!() };
+        let mut write = |n: u64| {
+            let bytes = Bytes::Own(n.to_le_bytes().to_vec());
+            m.kernel(0, 0, &Request::Write { fd: fd as u32, bytes, at: None })
+        };
+        assert_eq!(write(u64::MAX), Some(Err("EINVAL")));
+        assert_eq!(write(u64::MAX - 1), Some(Ok(Answer::Word(8))));
+        assert!(!matches!(write(1), Some(Ok(Answer::Word(_)))));
     }
 
     #[test]

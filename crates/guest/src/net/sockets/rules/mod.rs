@@ -27,6 +27,8 @@ pub(super) struct Rules {
     // How long it waits, in nanoseconds.
     /// A request for a connection is repeated so long without an answer.
     pub request_time: i64,
+    /// And the answer to one. Simple: on macOS and Windows as long as a request.
+    pub answer_time: i64,
     /// A port rests so long after a connection that this side ended first.
     pub rest_time: i64,
     /// How long a close waits for the rest to arrive: by the option's value, and by whether the socket's calls wait.
@@ -63,6 +65,8 @@ pub(super) struct Rules {
     pub counts_coming: bool,
     /// A request that finds no room is refused at once; else it is repeated.
     pub refuses_when_full: bool,
+    /// Each of several that listen at one port gets some of the connections.
+    pub shares_connections: bool,
     /// The same by a path; else the call waits.
     pub refuses_when_full_by_path: bool,
     /// An address that nobody can connect to: by its address, and by its port.
@@ -154,6 +158,13 @@ pub(super) struct Speaks {
     pub has_way: bool,
     /// Its own is of the other kind of the two, IPv4 and IPv6.
     pub is_other: bool,
+}
+
+impl Speaks {
+    /// Nothing goes to another machine from the address that each has for itself.
+    pub(super) fn leaves_loopback(&self) -> bool {
+        self.own.is_loopback() && !self.to.is_loopback() && !self.to.is_any()
+    }
 }
 
 /// An urgent byte that the program doesn't read like the others.

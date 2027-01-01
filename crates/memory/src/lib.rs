@@ -1216,7 +1216,7 @@ impl Memory {
             return if loads {
                 code.load_on_power(order) == Default::default() && power.can_leave_open(thread)
             } else {
-                !code.store_on_power(order).after && power.several()
+                code.store_on_power(order).after.is_none() && power.several()
             };
         }
         let Backend::Arm { arm, code } = &self.backend else { return false };

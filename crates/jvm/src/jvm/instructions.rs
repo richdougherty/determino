@@ -1,5 +1,6 @@
 //! What methods are made of here: a class file's bytecodes, linked, and what native methods and compiled code have beside them.
 
+use crate::jvm::classfile::Const;
 use crate::jvm::collectors::Holds;
 use crate::jvm::intrinsics::array_loops::Scan;
 use crate::jvm::intrinsics::big_numbers::Number;
@@ -289,6 +290,29 @@ impl Element {
     }
 }
 
+/// What a library asks a class file for by a constant's number.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum PoolKind {
+    Text,
+    Int,
+    Float,
+    Long,
+    Double,
+}
+
+impl PoolKind {
+    pub(crate) fn is(self, constant: &Const) -> bool {
+        match constant {
+            Const::Utf8(_) => self == Self::Text,
+            Const::Int(_) => self == Self::Int,
+            Const::Float(_) => self == Self::Float,
+            Const::Long(_) => self == Self::Long,
+            Const::Double(_) => self == Self::Double,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Ins {
     // The thread's own.
@@ -400,8 +424,8 @@ pub enum Ins {
     Defined,
     /// A new array of these bytes.
     NewBytes(u32),
-    /// Of a Class object and a number: the constant of its class file.
-    ConstantAt,
+    /// Of a Class object and a number: the constant of its class file, which has to be of this kind.
+    ConstantAt(PoolKind),
     /// An object of this class with so many captured slots.
     Lambda(u32, u32),
     Captured,
@@ -607,6 +631,9 @@ pub enum Ins {
     TraceElements,
     /// A String, its bytes and its coder: leaves the one String of that text.
     Intern,
+    /// The same, for a native method that only reads the text: leaves a number for it, below zero, and the program's String
+    /// doesn't become the one of its text. See `Jvm::literal`.
+    Heard,
     /// Of a name: null if there is none.
     ClassForName,
     /// Of an array's name: where the class of what it holds in the end begins in it; 0 if that isn't one of objects.

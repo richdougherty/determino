@@ -14,12 +14,15 @@
 Nothing happens by itself. A world is plain data: `world.copy()` creates an independent copy, and `world.step(...)` runs
 any single step named by `world.possible_steps()`. Identical calls give the same run each time."""
 
+from os import PathLike
+from pathlib import Path
 from types import FunctionType
 
-from typing import Optional
+from typing import Optional, Union
 
 from ._compiled import Compiled, UncompiledPlace, Way
 from ._determino import COMPILE_CHOICES, COMPONENTS
+from ._determino import use_expression_compiler as _use_expression_compiler
 from ._errors import DeterminoError, NativeMemoryError, NotModelled, NotReached
 from ._files import FileState
 from ._cached import cached
@@ -57,6 +60,14 @@ from ._virtual_thread import VirtualThread
 from ._analysis import Analysis
 from ._world import Access, Bookmark, Ended, Fault, LeakedFile, LockAcquisition, LockOrderInversion, LoggedAccess, LostUpdate, MissedNotification, NestedAcquisition, Race, Rest, StaleLoad, Traffic, UnpairedCall, UnsyncedOutput, Waits, World
 
+
+
+def use_expression_compiler(jar: Union[str, PathLike[str]]) -> None:
+    """Compiles Java expressions (`Thread.evaluate`, watches, conditions of breakpoints) with this copy of the Eclipse compiler for
+    Java: the jar `org.eclipse.jdt:ecj`, version 3.47.0. It runs in an emulated machine of its own, on the JDK of the program.
+
+    Without this call, the jar is taken from where the environment variable `DETERMINO_ECJ` points, or from Maven's local repository."""
+    _use_expression_compiler(Path(jar).read_bytes())
 
 
 def debug(world: World, source: Optional[str] = None) -> None:
@@ -199,6 +210,7 @@ __all__ = [
     "outputs",
     "text",
     "throws",
+    "use_expression_compiler",
     "uses_memory",
     "writes_socket",
 ]

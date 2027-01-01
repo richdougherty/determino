@@ -138,8 +138,8 @@ impl Jvm {
         }
         match name {
             "objectFieldOffset1" => {
-                let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                return Some(vec![Local(1), Local(2), intern, FieldOffset, ReturnWide]);
+                let hears = self.hearing();
+                return Some(vec![Local(1), Local(2), hears, FieldOffset, ReturnWide]);
             }
             "objectFieldOffset0" | "staticFieldOffset0" => {
                 return Some(vec![Local(1), self.get(FIELD, "slot", "I"), Const(0), ReturnWide]);

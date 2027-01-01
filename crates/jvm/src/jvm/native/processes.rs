@@ -40,8 +40,27 @@ const SIGNALS: [(&str, [i64; 3]); 31] = [
     ("SYS", [31, 12, 0]),
 ];
 
+/// Those that only HotSpot knows by name, and only OpenJ9.
+const HOTSPOTS: [(&str, [i64; 3]); 5] =
+    [("CLD", [17, 0, 0]), ("STKFLT", [16, 0, 0]), ("PWR", [30, 0, 0]), ("EMT", [0, 7, 0]), ("INFO", [0, 29, 0])];
+const OPENJ9S: [(&str, [i64; 3]); 1] = [("IOT", [6, 6, 0])];
+
 /// The method in which the thread begins that tells of a signal.
 pub(crate) const DISPATCHES: &str = "the JVM's word of a signal";
+
+/// If there is no more pipe, the ends of those made before, in these locals, are closed, and this throws. Of one that wasn't made the
+/// second is -1.
+fn or_closes(code: &mut Code, throws: u32, made: impl ExactSizeIterator<Item = (u16, u16)>) {
+    // Nine instructions for each.
+    let on = code.len() + 3 + 9 * made.len() as u32;
+    code.add(&[Dup(1, 0), If(self::If::Ge, on)]);
+    for (theirs, ours) in made {
+        let next = code.len() + 9;
+        code.add(&[Local(ours), Const(-1), IfTwo(self::If::Eq, next)]);
+        code.add(&[Local(ours), Sys(Sys::Close), Pop(1), Local(theirs), Sys(Sys::Close), Pop(1)]);
+    }
+    code.add(&[Call(throws)]);
+}
 
 impl Jvm {
     /// A child's ends of the pipes are in 11 to 13, one's own in 14 to 16.
@@ -52,7 +71,8 @@ impl Jvm {
             let (theirs, ours, on) = (11 + i, 14 + i, label(i as u32));
             code.add(&[Const(-1), SetLocal(ours), Local(9), Const(i as i64), GetElement(Element::Int)]);
             code.add(&[SetLocal(theirs), Local(theirs), Const(-1), IfTwo(self::If::Ne, on)]);
-            code.add(&[Sys(Sys::Make(What::Pipe))]).or(pipe, &[]);
+            code.add(&[Sys(Sys::Make(What::Pipe))]);
+            or_closes(&mut code, pipe, (0..i).map(|i| (11 + i, 14 + i)));
             // The one to read is above.
             let (first, then) = if i == 0 { (theirs, ours) } else { (ours, theirs) };
             code.add(&[SetLocal(first), SetLocal(then)]).mark(i as u32);
@@ -170,7 +190,8 @@ impl Jvm {
             }
             code.add(&[Local(3), Const(i as i64), GetElement(Element::Wide), Pop(1), SetLocal(theirs)]);
             code.add(&[Local(theirs), Const(-1), IfTwo(self::If::Ne, on)]);
-            code.add(&[Sys(Sys::Make(What::Pipe))]).or(pipe, &[]);
+            code.add(&[Sys(Sys::Make(What::Pipe))]);
+            or_closes(&mut code, pipe, (0..i).map(|i| (5 + i, 8 + i)));
             let (first, then) = if i == 0 { (theirs, ours) } else { (ours, theirs) };
             code.add(&[SetLocal(first), SetLocal(then)]).mark(i as u32);
         }
@@ -274,8 +295,9 @@ impl Jvm {
     pub(super) fn finds_signal(&mut self) -> Vec<Ins> {
         let equals = self.refer(call(VIRTUAL, "java/lang/String", "equals(Ljava/lang/Object;)Z"));
         let which = if self.system.is_windows() { 2 } else { self.system.is_mac() as usize };
+        let own = if self.flavour == crate::jvm::Flavour::OpenJ9 { &OPENJ9S[..] } else { &HOTSPOTS };
         let mut code = Code::new(&[]);
-        for (i, (name, numbers)) in (0..).zip(SIGNALS.iter().filter(|s| s.1[which] != 0)) {
+        for (i, (name, numbers)) in (0..).zip(SIGNALS.iter().chain(own).filter(|s| s.1[which] != 0)) {
             let name = self.refer(Ref::Text(name.to_string()));
             code.add(&[Local(0), name, equals, If(self::If::Eq, label(i)), Const(numbers[which]), ReturnValue]).mark(i);
         }

@@ -80,7 +80,7 @@ impl World {
     pub fn follow_order(&mut self, first: (Who, u64), second: (Who, u64)) {
         // No package has such a name.
         self.detect_races_in(&["/".into()]);
-        if let Some(races) = self.outside.races.as_mut() {
+        if let Some(races) = self.outside.notes.races.as_mut() {
             let (known, told) = (HashMap::new(), HashMap::new());
             Arc::make_mut(races).follows = Some(Follows { first, second, is_over: false, known, told, links: vec![] });
         }
@@ -89,7 +89,7 @@ impl World {
     /// The links from the first access to the second, the first first; none if nothing orders them. An error if one of the two
     /// wasn't there.
     pub fn followed_order(&self) -> Result<Option<Vec<Link>>, String> {
-        let follows = self.outside.races.as_ref().and_then(|r: &Arc<Races>| r.follows.as_ref());
+        let follows = self.outside.notes.races.as_ref().and_then(|r: &Arc<Races>| r.follows.as_ref());
         let follows =
             follows.filter(|f| f.is_over && !f.known.is_empty()).ok_or("this world did not make the two accesses")?;
         let Some(mut at) = follows.known.get(&follows.second.0).copied() else { return Ok(None) };

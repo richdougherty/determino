@@ -1,4 +1,4 @@
-//! This computer's own system, as `std` has it. Nothing here is unsafe, so some of it is asked of the system's own commands, and what
+//! This computer's own system, as `std` has it, and `nix` where that has nothing. Nothing here is unsafe, so some of it is asked of the system's own commands, and what
 //! can take long is done by threads.
 
 use super::posix::*;
@@ -6,6 +6,9 @@ use crate::disk::Error;
 use crate::net::sockets::{happens, Address};
 use crate::os::flags;
 use determino_base::ip::Ip;
+use nix::errno::Errno;
+use nix::fcntl::{fcntl, FcntlArg};
+use nix::libc;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions};
@@ -43,7 +46,7 @@ impl Waiter {
 }
 
 enum There {
-    File(File),
+    File(Arc<File>),
     /// It is bound, and lets nobody in.
     Bound(TcpListener),
     Listener(Waiter, SocketAddr),
@@ -93,6 +96,8 @@ pub struct Here {
     /// Accepted by a thread, and not told yet.
     came: Receiver<(Number, TcpStream)>,
     comes: Sender<(Number, TcpStream)>,
+    /// Those of them whose turn hasn't come: nothing is read there before whoever asks knows of the connection.
+    untold: BTreeMap<Number, TcpStream>,
     /// This process's user and groups, once they were asked for.
     who: Option<(u32, Vec<u32>)>,
 }
@@ -242,7 +247,7 @@ impl Default for Here {
     fn default() -> Here {
         let ((tells, events), (comes, came)) = (channel(), channel());
         let (began, next, all) = (Instant::now(), Arc::new(AtomicU32::new(1)), BTreeMap::new());
-        Here { began, next, all, tells, events, early: None, came, comes, who: None }
+        Here { began, next, all, tells, events, early: None, came, comes, untold: BTreeMap::new(), who: None }
     }
 }
 
@@ -375,6 +380,23 @@ fn carries(n: Number, own: TcpStream, tells: &Sender<Event>) -> io::Result<There
     Ok(There::Stream { own: Some(own), goes_on: Some(goes_on), out: Some(out) })
 }
 
+/// A part of a file, as `fcntl` wants it: `None` lets go of it. To the end where the numbers go that far.
+fn part(from: u64, count: u64, shared: Option<bool>) -> libc::flock {
+    let from = i64::try_from(from).unwrap_or(i64::MAX);
+    let count = i64::try_from(count).ok().filter(|n| from.checked_add(*n).is_some_and(|end| end < i64::MAX));
+    libc::flock {
+        l_type: match shared {
+            Some(true) => libc::F_RDLCK,
+            Some(false) => libc::F_WRLCK,
+            None => libc::F_UNLCK,
+        } as libc::c_short,
+        l_whence: libc::SEEK_SET as libc::c_short,
+        l_start: from,
+        l_len: count.unwrap_or(0),
+        l_pid: 0,
+    }
+}
+
 impl Here {
     fn number(&self) -> Number {
         self.next.fetch_add(1, Ordering::Relaxed)
@@ -431,7 +453,7 @@ impl Posix for Here {
         let mut how = OpenOptions::new();
         how.read(flags & 3 != flags::WRITE).write(writes).append(writes && flags & flags::APPEND != 0);
         let file = told(how.mode(mode).custom_flags(flags_here(flags)).open(path(p)))?;
-        Ok(self.has(There::File(file)))
+        Ok(self.has(There::File(Arc::new(file))))
     }
 
     fn close(&mut self, n: Number) {
@@ -474,6 +496,36 @@ impl Posix for Here {
     fn sync(&mut self, file: Number, contents_only: bool) -> Result<(), Error> {
         let f = self.file(file)?;
         told(if contents_only { f.sync_data() } else { f.sync_all() })
+    }
+
+    fn locks(&mut self, file: Number, from: u64, count: u64, shared: Option<bool>) -> Result<bool, Error> {
+        match fcntl(self.file(file)?, FcntlArg::F_SETLK(&part(from, count, shared))) {
+            Ok(_) => Ok(true),
+            Err(Errno::EAGAIN | Errno::EACCES) => Ok(false),
+            Err(e) => Err(name_of(&e.into())),
+        }
+    }
+
+    fn waits_to_lock(&mut self, file: Number, from: u64, count: u64, shared: bool) -> Number {
+        let n = self.number();
+        // Not a second descriptor: when one is closed, the process loses all locks that it has on the file.
+        let f = match self.all.get(&file) {
+            Some(There::File(f)) => Some(f.clone()),
+            _ => None,
+        };
+        self.asks(move || {
+            let done = match f {
+                Some(f) => loop {
+                    match fcntl(&*f, FcntlArg::F_SETLKW(&part(from, count, Some(shared)))) {
+                        Err(Errno::EINTR) => {}
+                        done => break done.map(|_| ()).map_err(|e| Failed(name_of(&e.into()))),
+                    }
+                },
+                None => Err(Failed("EBADF")),
+            };
+            Event::Locked(n, done)
+        });
+        n
     }
 
     fn stat(&mut self, of: FileTarget) -> Result<Stat, Error> {
@@ -802,7 +854,9 @@ impl Posix for Here {
 
     fn comes(&mut self) -> Option<Event> {
         let e = self.early.take().or_else(|| self.events.try_recv().ok())?;
-        while let Ok((n, own)) = self.came.try_recv() {
+        self.untold.extend(self.came.try_iter());
+        let (Event::Accepted(_, n, ..) | Event::Connected(n, _)) = e else { return Some(e) };
+        if let Some(own) = self.untold.remove(&n) {
             match carries(n, own, &self.tells) {
                 Ok(there) => _ = self.all.insert(n, there),
                 Err(e) => _ = self.tells.send(Event::End(n, Some(Failed(name_of(&e))))),
@@ -856,5 +910,52 @@ mod tests {
         ];
         assert_eq!(between(&before, &after), expected.map(|(n, w)| (n.to_string(), w)));
         assert_eq!(between(&after, &after), []);
+    }
+
+    /// An event of another, or None if none comes soon.
+    fn next(here: &mut Here) -> Option<Event> {
+        here.waits(Duration::from_millis(300));
+        here.comes()
+    }
+
+    /// What a new connection has to say comes after the connection: whoever asks knows no such number before.
+    #[test]
+    fn nothing_is_read_from_a_connection_before_it_is_told() {
+        let mut here = Here::default();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut there = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        there.write_all(b"hello").unwrap();
+        // The thread that accepts it has come as far as this when another event is taken.
+        here.comes.send((7, listener.accept().unwrap().0)).unwrap();
+        here.tells.send(Event::Wrote(1, 1)).unwrap();
+        assert_eq!(next(&mut here), Some(Event::Wrote(1, 1)));
+        assert_eq!(next(&mut here), None);
+        here.tells.send(Event::Accepted(2, 7, Address::default(), Address::default())).unwrap();
+        assert!(matches!(next(&mut here), Some(Event::Accepted(..))));
+        assert_eq!(next(&mut here), Some(Event::Bytes(7, b"hello".into())));
+    }
+
+    /// Linux has locks of an open file, which count as another program's.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn locks_are_the_computers() {
+        let at = std::env::temp_dir().join(format!("determino-locks-{}", std::process::id()));
+        fs::write(&at, b"0123456789").unwrap();
+        let other = File::open(&at).unwrap();
+        let locks = |shared| fcntl(&other, FcntlArg::F_OFD_SETLK(&part(2, 3, shared)));
+        let mut here = Here::default();
+        let n = here.open(at.as_os_str().as_bytes(), flags::READ_AND_WRITE, 0).unwrap();
+        locks(Some(true)).unwrap();
+        assert_eq!(here.locks(n, 4, 1, Some(false)), Ok(false));
+        assert_eq!(here.locks(n, 4, 1, Some(true)), Ok(true));
+        assert_eq!(here.locks(n, 5, i64::MAX as u64, Some(false)), Ok(true));
+        let waits = here.waits_to_lock(n, 0, 0, false);
+        assert_eq!(next(&mut here), None);
+        locks(None).unwrap();
+        assert_eq!(next(&mut here), Some(Event::Locked(waits, Ok(()))));
+        assert_eq!(locks(Some(true)), Err(Errno::EAGAIN));
+        here.locks(n, 0, 0, None).unwrap();
+        locks(Some(true)).unwrap();
+        fs::remove_file(at).unwrap();
     }
 }

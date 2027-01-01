@@ -273,6 +273,7 @@ fn on_windows_a_timed_park_or_wait_can_end_before_its_time_and_a_sleep_cant() {
             let soon = *ticks(&w).last().unwrap();
             w.must_step(soon).unwrap();
             assert_eq!(w.step(early).unwrap(), is_early, "{how}");
+            assert!(!w.step(early).unwrap(), "{how}: it wakes already");
             w.run_cooperative(u64::MAX).unwrap();
             let took: u32 = w.console(0).trim().parse().unwrap();
             assert_eq!(took, if is_early { 984 } else { 1000 }, "{how}");
@@ -364,6 +365,12 @@ fn what_is_kept_beside_a_file_is_a_stream_of_it() {
 #[test]
 fn on_windows_who_watches_a_directory_is_told_after_the_steps_after_which_a_real_one_tells() {
     gives("WatchedSteps", &[], &[]);
+}
+
+/// Not the first of the names that it has; and who watches the directory hears of it.
+#[test]
+fn a_file_that_goes_when_it_is_closed_loses_the_name_that_it_was_opened_by() {
+    gives("GoesOnClose", &[], &[]);
 }
 
 /// Who reads too late what happened is told that there was too much; and `close` ends the wait for more.

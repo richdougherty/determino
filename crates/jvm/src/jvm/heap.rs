@@ -590,7 +590,9 @@ impl Jvm {
         if each == Element::Reference {
             return Ok(None);
         }
-        Ok(Some(Bytes::At { from: self.element(from, at, each)?, count: n as u32 * each.size() as u32 }))
+        // One element after the other if there are more than that.
+        let Some(count) = (n as u32).checked_mul(each.size() as u32) else { return Ok(None) };
+        Ok(Some(Bytes::At { from: self.element(from, at, each)?, count }))
     }
 
     /// HotSpot's checks before a copy, with its words.

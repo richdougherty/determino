@@ -366,13 +366,15 @@ public final class EmulatedThread {
      * method calls, and private members too. The result has the types of {@link EmulatedObject#get}.
      *
      * <p>This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
-     * If they changed anything, a returned object belongs to that copy. Not supported: assignments, lambdas, and
-     * {@code new int[3]}.
+     * If they changed anything, a returned object belongs to that copy.
+     *
+     * <p>The expression is compiled by the Eclipse compiler for Java: see {@link World#useExpressionCompiler}. The name of a variable
+     * alone needs no compiler.
      */
     public Object evaluate(int call, String expression) {
         World copy = world.copy();
         List<String> found = copy.ask("evaluate", number, call, expression);
-        World of = copy.stateEquals(world) ? world : copy;
+        World of = found.get(2).equals("new") ? copy : world;
         return new EmulatedThread(of, number).process().value(found.get(0), found.get(1));
     }
 
@@ -424,22 +426,10 @@ public final class EmulatedThread {
      * @return the new thread, which stands before the call
      */
     public EmulatedThread detachCall(Object value) {
-        // What can't be done is found out in a copy, before anything has changed.
-        try (World copy = world.copy()) {
-            new EmulatedThread(copy, number).repeatCall();
-        }
-        try (World copy = world.copy()) {
-            new EmulatedThread(copy, number).forceReturn(value);
-        }
-        List<String> it = world.ask("evaluate here", number, "new java.lang.Thread(\"detached call\")");
-        world.ask("evaluate here", number, "it.setDaemon(true)", it.get(0), it.get(1));
-        List<EmulatedThread> before = world.threads();
-        world.ask("evaluate here", number, "it.start()", it.get(0), it.get(1));
-        EmulatedThread other = world.threads().stream().filter(t -> !before.contains(t)).findFirst().orElseThrow();
-        other.until(Point.method("Thread.run"));
-        world.ask("give call", number, other.number);
-        forceReturn(value);
-        return other;
+        List<String> given = value == null ? List.of() : NativeCall.given(value);
+        List<Object> words = new ArrayList<>(List.of(number));
+        words.addAll(given);
+        return new EmulatedThread(world, world.ask("detach call", words.toArray()).get(0));
     }
 
     /** The same for a method without a result, or with 0, false or null as its result. */

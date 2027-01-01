@@ -230,6 +230,10 @@ fn starts_a_word(rest: &str) -> bool {
     rest.is_empty() || rest.starts_with(' ')
 }
 
+/// The kinds of step that a place can be named with. The longer first, where one begins another.
+const KINDS: [&str; 12] =
+    ["try again", "try lock", "changes", "unlock", "notify", "again", "store", "woken", "load", "lock", "swap", "wait"];
+
 impl Point {
     /// What it is, then its words: `["line", "Main.run", "12"]`, `["place", "Main.x", "store"]`.
     pub fn parse(words: &[&str]) -> Result<Point, String> {
@@ -263,7 +267,10 @@ impl Point {
             }
             ["method", m, "from", caller] => Point::CalledFrom(m.into(), caller.into()),
             ["instruction", m, at] => Point::Instruction(m.into(), number(at)?),
-            ["place", p, kind] => Point::Place(p.into(), kind.into()),
+            ["place", p, kind] if kind.is_empty() || KINDS.contains(&kind) => Point::Place(p.into(), kind.into()),
+            ["place", _, kind] => {
+                return Err(format!("unknown kind of step: {kind:?}; expected one of {}", KINDS.join(", ")));
+            }
             ["new", class] => Point::New(class.into()),
             ["text", t] => Point::Text(t.into()),
             ["begins", name] => Point::Begins(name.into()),
@@ -294,21 +301,6 @@ impl Point {
 
     /// The same, in the words that [`Point::parse`] takes.
     pub fn words_of(text: &str) -> Result<Vec<String>, String> {
-        // The longer first, where one begins another.
-        const KINDS: [&str; 12] = [
-            "try again",
-            "try lock",
-            "changes",
-            "unlock",
-            "notify",
-            "again",
-            "store",
-            "woken",
-            "load",
-            "lock",
-            "swap",
-            "wait",
-        ];
         let words = |all: &[&str]| Ok(all.iter().map(|w| w.to_string()).collect());
         let text = text.trim();
         let after = |word: &str| text.strip_prefix(word)?.strip_prefix(' ').map(str::trim);
@@ -877,6 +869,8 @@ mod tests {
         ] {
             assert!(Point::read(text).is_err(), "{text}");
         }
+        // A kind that no step has would never be found.
+        assert!(Point::parse(&["place", "Till.balance", "stores"]).is_err());
     }
 
     #[test]

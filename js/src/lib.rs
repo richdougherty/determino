@@ -37,6 +37,12 @@ fn begins() {
 }
 
 /// The version of determino.
+/// The Eclipse compiler for Java, as its jar: expressions are compiled with it from now on.
+#[wasm_bindgen(js_name = useExpressionCompiler)]
+pub fn use_expression_compiler(jar: Vec<u8>) {
+    determino::drive::expressions::use_expression_compiler(jar);
+}
+
 #[wasm_bindgen]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").into()
@@ -574,7 +580,7 @@ impl World {
     /// The bytes from an address of a process on.
     #[wasm_bindgen(js_name = readMemory)]
     pub fn read_memory(&self, m: u32, p: u32, address: f64, count: u32) -> Result<Vec<u8>> {
-        Ok(self.of(m, p)?.memory.bytes(address as u64, count as usize))
+        self.of(m, p)?.memory.some_bytes(address as u64, count.into()).map_err(wrong)
     }
 
     /// The architecture and the memory model of a process.
@@ -600,6 +606,13 @@ impl World {
     #[wasm_bindgen(js_name = repeatCall)]
     pub fn repeat_call(&mut self, thread: &str) -> Result<()> {
         self.0.repeat_call(who(thread)?).map_err(wrong)
+    }
+
+    /// A new thread makes the call that this one is at the beginning of: which.
+    #[wasm_bindgen(js_name = detachCall)]
+    pub fn detach_call(&mut self, thread: &str, v: JsValue) -> Result<String> {
+        let v = if v.is_undefined() { None } else { Some(given(&v)?) };
+        self.0.detach_call(who(thread)?, v).map(|(m, p, t)| format!("{m}/{p}/{t}")).map_err(wrong)
     }
 
     /// Evaluates an expression of Java's in a thread's call; the innermost is 0. `names` has more that it can use. `{type, kind,
@@ -790,8 +803,7 @@ impl World {
 
     pub fn put(&mut self, m: u32, path: &str, bytes: &[u8]) -> Result<()> {
         self.has(m)?;
-        let disk = &mut self.0.machines[m as usize].disk;
-        disk.put(path, bytes.to_vec()).map_err(|e| wrong(format!("{path}: {e:?}")))
+        self.0.machines[m as usize].put_file(path, Some(bytes.to_vec())).map_err(|e| wrong(format!("{path}: {e:?}")))
     }
 
     /// The methods of this name, or of this name and descriptor: the number and the whole name of each.
@@ -1408,7 +1420,7 @@ impl World {
 
     /// Each time from now to the end of the history that a thread stands at one of the points, up to `most`:
     /// `[{steps, thread, name, point, about, calls}]`, where `point` counts from 0. The world stays where it is.
-    pub fn hits(&self, points: Vec<String>, most: u32) -> Result<JsValue> {
+    pub fn hits(&mut self, points: Vec<String>, most: u32) -> Result<JsValue> {
         let points = points.iter().map(|p| Ok((vec![], point(p)?))).collect::<Result<Vec<_>>>()?;
         let mut all = vec![];
         let mut tells = |world: &determino::world::World, t: Who, point: usize, steps: u64| {
@@ -1439,7 +1451,7 @@ impl World {
     }
 
     /// When each thread ran and what it waited for, over the whole history: `[{thread, name, spans: [{start, end, state}]}]`.
-    pub fn timeline(&self) -> Result<JsValue> {
+    pub fn timeline(&mut self) -> Result<JsValue> {
         let span = |s: &determino::drive::timeline::Span| {
             object([("start", (s.from as f64).into()), ("end", (s.to as f64).into()), ("state", s.did.name().into())])
         };
@@ -1451,12 +1463,12 @@ impl World {
 
     /// The same as text, so many characters wide.
     #[wasm_bindgen(js_name = timelineText)]
-    pub fn timeline_text(&self, width: usize) -> Result<String> {
+    pub fn timeline_text(&mut self, width: usize) -> Result<String> {
         Ok(determino::drive::timeline::chart(&self.0.timeline().map_err(stopped)?, width))
     }
 
     /// Where the steps of the whole history went, one of every `every` looked at: `[{thread, kind, calls, steps}]`.
-    pub fn profile(&self, every: f64) -> Result<JsValue> {
+    pub fn profile(&mut self, every: f64) -> Result<JsValue> {
         let every = if every >= 1.0 { every as u64 } else { determino::drive::profile::EVERY };
         Ok(list(self.0.profile(every).map_err(stopped)?.steps().into_iter().map(|s| {
             object([

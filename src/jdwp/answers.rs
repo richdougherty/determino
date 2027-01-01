@@ -1,7 +1,8 @@
 //! What is said to each command, by its set and its number in the JDWP specification.
 
 use super::values::{methods_of, methods_of_lambda, size};
-use super::wire::{In, Out, Refused, ABSENT, NOT_HERE, NO_ARRAY, PAST_ITS_END, WRONG};
+use super::wire::{In, Out, Refused};
+use super::wire::{ABSENT, NOT_HERE, NOT_READY, NOT_STOPPED, NO_ARRAY, NO_SLOT, NO_TEXT, PAST_ITS_END, WRONG};
 use super::Debugger;
 use crate::drive::On;
 use crate::jvm::classfile::{ClassFile, Code, Member};
@@ -40,7 +41,9 @@ impl Debugger {
             6 => self.of_a_method(what.1, data),
             9 => self.of_an_object(what.1, data),
             10 if what.1 == 1 => {
-                let text = self.text(data.long()?).ok_or(WRONG)?;
+                let id = data.long()?;
+                self.object_class(id)?;
+                let text = self.text(id).ok_or(NO_TEXT)?;
                 Ok(out(|o| o.text(&text).end()))
             }
             11 => self.of_a_thread(what.1, data),
@@ -142,7 +145,10 @@ impl Debugger {
                 o.count(0);
             }
             // Objects stay where they are until a collection: nothing has to be kept or let go.
-            14..=16 => {}
+            14 => {}
+            // They are sent after the answer to 16.
+            15 => self.kept = Some(self.kept.take().unwrap_or_default()),
+            16 => {}
             17 => {
                 // All but adding methods to classes or changing them in other ways than their code, and the languages of other
                 // sources.
@@ -151,6 +157,12 @@ impl Debugger {
             }
             18 => self.changes_classes(data)?,
             19 => return Err(NOT_HERE),
+            22 => {
+                let module = self.jvm().class_names.get("java/lang/Module").copied();
+                let all: Vec<i64> = module.map_or(vec![], |c| self.instances(c).collect());
+                o.count(all.len());
+                all.into_iter().for_each(|m| o.long(m).end());
+            }
             21 => {
                 let n = data.count()?;
                 let all: Vec<u32> = (0..n).map(|_| self.class_of(data.long()?)).collect::<Result<_, _>>()?;
@@ -215,7 +227,7 @@ impl Debugger {
             }
             6 => {
                 let fields: Vec<_> =
-                    (0..data.count()?).map(|_| self.field_of(data.long()?)).collect::<Result<_, _>>()?;
+                    (0..data.count()?).map(|_| self.static_field_in(c, data.long()?)).collect::<Result<_, _>>()?;
                 o.count(fields.len());
                 for (class, f) in fields {
                     let at = self.class(class).statics_at;
@@ -274,11 +286,11 @@ impl Debugger {
             }
             2 => {
                 for _ in 0..data.count()? {
-                    let (class, f) = self.field_of(data.long()?)?;
-                    let v = self.given(f.descriptor.as_bytes()[0], data)?;
+                    let (class, f) = self.static_field_in(c, data.long()?)?;
+                    let v = self.given_for(&f.descriptor, data)?;
                     let at = self.class(class).statics_at;
                     if at == 0 {
-                        return Err(Refused(22));
+                        return Err(NOT_READY);
                     }
                     self.puts(at + f.at as u64, &f.descriptor, v);
                 }
@@ -345,19 +357,19 @@ impl Debugger {
                 o.byte(self.class_kind(c)).long(c as i64 + 1);
             }
             2 => {
-                class?;
+                let c = class?;
                 let n = data.count()?;
                 o.count(n);
                 for _ in 0..n {
-                    let (_, f) = self.field_of(data.long()?)?;
+                    let f = self.field_in(c, data.long()?)?;
                     self.value_told(&f.descriptor, self.at(id as u64 + f.at as u64, &f.descriptor), &mut o);
                 }
             }
             3 => {
-                class?;
+                let c = class?;
                 for _ in 0..data.count()? {
-                    let (_, f) = self.field_of(data.long()?)?;
-                    let v = self.given(f.descriptor.as_bytes()[0], data)?;
+                    let f = self.field_in(c, data.long()?)?;
+                    let v = self.given_for(&f.descriptor, data)?;
                     self.puts(id as u64 + f.at as u64, &f.descriptor, v);
                 }
             }
@@ -553,7 +565,7 @@ impl Debugger {
             }
             3 => {
                 for i in 0..count {
-                    let v = self.given(letter, data)?;
+                    let v = self.given_for(&element, data)?;
                     self.puts(place(i), &element, v);
                 }
             }
@@ -564,6 +576,9 @@ impl Debugger {
 
     fn of_a_frame(&mut self, what: u8, data: &mut In) -> Answer {
         let t = self.thread_of(data.long()?)?;
+        if !self.stands(t) {
+            return Err(NOT_STOPPED);
+        }
         let f = self.frame(t, data.long()?)?;
         let m = &self.jvm().methods[f.method as usize];
         let locals = m.locals as usize;
@@ -577,7 +592,7 @@ impl Debugger {
                 for _ in 0..n {
                     let (local, letter) = (data.count()?, data.byte()?);
                     if local >= locals {
-                        return Err(Refused(35));
+                        return Err(NO_SLOT);
                     }
                     let v = slot(local);
                     match size(letter) {
@@ -591,8 +606,17 @@ impl Debugger {
             }
             2 => {
                 for _ in 0..data.count()? {
-                    let (local, letter) = (data.count()?, data.byte()?);
-                    let v = self.given(letter, data)?;
+                    let local = data.count()?;
+                    if local >= locals {
+                        return Err(NO_SLOT);
+                    }
+                    let v = match self.local_type(&f, local)? {
+                        Some(of) => self.said_for(&of, data)?,
+                        None => {
+                            let letter = data.byte()?;
+                            self.given(letter, data)?
+                        }
+                    };
                     self.sets_local(t, f.frame, local, v)?;
                 }
             }

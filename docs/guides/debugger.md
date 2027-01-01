@@ -173,8 +173,29 @@ The thread that has returned from `main` waits for the other threads to end. It 
 | `print list.size() + 1` | The result of a method call and an operator |
 | `print this.name.toUpperCase()` | A method called on a field. Private members can be used |
 | `print new StringBuilder(name).reverse()` | A new object |
+| `print items.stream().filter(i -> i.price > limit).count()` | Lambda capturing a local variable |
 
-Names refer to what the current call sees: its local variables, `this` and its fields, static fields, and classes. The methods run in a copy of the world, where all other threads stand still, so nothing changes in the session. Evaluation ends with a message if a method throws an exception or waits for another thread. Assignments, lambdas, and `new int[3]` are not supported.
+The Eclipse compiler for Java (ecj) compiles each expression in the program's context at that location. Determino does not bundle ecj. Download it once and point `DETERMINO_ECJ` to the jar:
+
+```bash
+curl -O https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+export DETERMINO_ECJ=$PWD/ecj-3.47.0.jar
+```
+
+If Maven has already downloaded this version to `~/.m2/repository`, determino picks it up automatically. Scripts can also specify the jar directly with `determino.use_expression_compiler("ecj-3.47.0.jar")`. Printing program variables and fields directly, such as `till.names[0]`, does not require the compiler.
+
+The first expression takes a second or two while the compiler starts. Subsequent new expressions take about a tenth of a second, and previously compiled breakpoint conditions take a few milliseconds per hit.
+
+Names resolve as they do at that point in the program: local variables, members of the current and enclosing classes, static members, and classes. The differences from standard Java are:
+
+- Private members of any class are accessible. If normal Java resolution finds another member with the same name, that member takes precedence.
+- When Java rejects an expression based on a variable's declared type (such as `Object` or `T`), determino uses the runtime class of the object stored in that variable.
+- Classes outside the current package and not already used by the current class require a fully qualified name, except for common packages such as `java.util`.
+- `super.method()` is not supported.
+- Local variable names are available only if the class was compiled with debug info (`javac -g`). Otherwise, only method parameters are accessible, as `arg0`, `arg1`, and so on.
+- `javac` omits `this` from lambdas that do not use any enclosing instance member, and may omit the enclosing reference from inner classes that do not use any outer member. Referencing one produces `Cannot make a static reference to the non-static field` or `has no reference to the object around it`.
+
+Expressions execute in a copy of the world with all other threads paused. The session stays unchanged, and assignments do not persist after evaluation. If a method throws an exception or blocks waiting on another thread, evaluation stops with an error message.
 
 `@4096`, `#1`, and `till.names[0]` are read from memory without running anything. To store a value, use `set`.
 

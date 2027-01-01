@@ -33,6 +33,14 @@ fn references_queues_cleaners_and_finalizers_give_a_real_jvms_output() {
     }
 }
 
+/// HotSpot's interpreter has every local of a frame hold what it refers to, used again or not.
+#[test]
+fn the_second_half_of_a_long_holds_nothing() {
+    let mut w = java("HalfOfALong", Memory::plain());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/HalfOfALong.expected"));
+}
+
 #[test]
 fn an_object_can_go_between_two_questions_after_it_and_not_while_a_frame_holds_it() {
     let mut w = java("Twice", Memory::plain());

@@ -64,18 +64,18 @@ pub(crate) struct Before {
 impl World {
     /// From now on each load that gives an older value is noted. The world takes the same steps, more slowly.
     pub fn log_stale_loads(&mut self) {
-        self.outside.stale = Some(Box::default());
+        self.outside.notes.stale = Some(Box::default());
     }
 
     /// Those that were noted, the first first; of the same two places in the code one. Those that the JDK's parts for many threads do for
     /// themselves aren't among them, but those of `AtomicInteger` and its like are.
     pub fn noted_stale_loads(&self) -> &[StaleLoad] {
-        self.outside.stale.as_ref().map_or(&[], |s| &s.all)
+        self.outside.notes.stale.as_ref().map_or(&[], |s| &s.all)
     }
 
     /// Before a thread's request is answered, if stale loads are noted.
     pub(crate) fn before_an_access(&self, who: Who, r: &Request) -> Option<Before> {
-        self.outside.stale.as_ref()?;
+        self.outside.notes.stale.as_ref()?;
         let (at, size) = match r {
             Request::Load { at, size, .. } | Request::Store { at, size, .. } => (*at, *size),
             Request::Swap(s) => (s.at, s.size),
@@ -110,7 +110,7 @@ impl World {
         if let Some(value) = stored {
             let is_swap = matches!(b.request, Request::Swap(_));
             let s = Stored { value, origin: b.origin, own: b.own, is_swap, object: jvm.number(b.at as i64) };
-            let Some(stale) = &mut self.outside.stale else { return };
+            let Some(stale) = &mut self.outside.notes.stale else { return };
             stale.last.insert((of, b.at), s);
             if stale.last.len() > MOST {
                 let mut steps: Vec<_> = stale.last.values().map(|s| s.origin.step).collect();
@@ -119,7 +119,8 @@ impl World {
             }
             return;
         }
-        let Some((is, last)) = loaded.zip(self.outside.stale.as_ref().and_then(|s| s.last.get(&(of, b.at)))) else {
+        let Some((is, last)) = loaded.zip(self.outside.notes.stale.as_ref().and_then(|s| s.last.get(&(of, b.at))))
+        else {
             return;
         };
         if is_same(is, last.value)
@@ -155,11 +156,11 @@ impl World {
                 times: 1,
             }
         };
-        match self.outside.stale.as_ref().and_then(|s| s.known.get(&key)).copied() {
-            Some(n) => self.outside.stale.as_mut().expect("it is there").all[n].times += 1,
+        match self.outside.notes.stale.as_ref().and_then(|s| s.known.get(&key)).copied() {
+            Some(n) => self.outside.notes.stale.as_mut().expect("it is there").all[n].times += 1,
             None => {
                 let new = new();
-                let stale = self.outside.stale.as_mut().expect("it is there");
+                let stale = self.outside.notes.stale.as_mut().expect("it is there");
                 stale.known.insert(key, stale.all.len());
                 stale.all.push(new);
             }

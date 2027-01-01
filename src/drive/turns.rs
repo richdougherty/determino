@@ -65,7 +65,7 @@ impl World {
         let by = &jvm.methods[caller.method as usize];
         if by.member.is_none()
             || !matches!(
-                by.code.get(caller.at as usize - 1),
+                (caller.at as usize).checked_sub(1).and_then(|at| by.code.get(at)),
                 Some(Ins::Call(_) | Ins::CallVirtual(..) | Ins::CallInterface(..))
             )
         {

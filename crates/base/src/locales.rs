@@ -62,18 +62,35 @@ impl Locale {
     }
 }
 
+/// Where ISO-8859-15 has another letter than ISO-8859-1.
+const WITH_THE_EURO: [(u8, char); 8] =
+    [(0xa4, '€'), (0xa6, 'Š'), (0xa8, 'š'), (0xb4, 'Ž'), (0xb8, 'ž'), (0xbc, 'Œ'), (0xbd, 'œ'), (0xbe, 'Ÿ')];
+
 /// The text that a JVM makes of UTF-8 for which it uses these letters.
 pub fn misread(text: &str, letters: &str) -> String {
     let is_ascii = letters.starts_with("ANSI");
     match letters {
         "UTF-8" => text.into(),
-        _ => text.bytes().map(|b| if is_ascii && b > 127 { '\u{fffd}' } else { b as char }).collect(),
+        _ if is_ascii => text.bytes().map(|b| if b > 127 { '\u{fffd}' } else { b as char }).collect(),
+        "ISO-8859-15" => {
+            text.bytes().map(|b| WITH_THE_EURO.iter().find(|l| l.0 == b).map_or(b as char, |l| l.1)).collect()
+        }
+        _ => text.bytes().map(|b| b as char).collect(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Locale;
+    use super::{misread, Locale};
+
+    #[test]
+    fn text_is_misread_in_the_letters_of_the_locale() {
+        // ä and ¤ are C3 A4 and C2 A4.
+        assert_eq!(misread("ä", "UTF-8"), "ä");
+        assert_eq!(misread("ä", "ISO-8859-1"), "Ã¤");
+        assert_eq!(misread("ä", "ISO-8859-15"), "Ã€");
+        assert_eq!(misread("aä", "ANSI_X3.4-1968"), "a\u{fffd}\u{fffd}");
+    }
 
     /// As JDK 21 told them, on a computer that had these.
     #[test]

@@ -7,6 +7,7 @@ use crate::world::World;
 use std::io::{BufRead, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::Duration;
 
 /// How the debugger comes.
 pub struct TransportConfig {
@@ -69,14 +70,16 @@ impl TransportConfig {
             let listener = TcpListener::bind(at).map_err(|e| format!("port {port}: {e}"))?;
             port = listener.local_addr().map_err(|e| e.to_string())?.port();
             let sends = sends.clone();
+            // One after another: who comes while another is there waits for its end.
             std::thread::spawn(move || {
-                if let Ok((stream, _)) = listener.accept() {
-                    let _ = sends.send(Said::Comes(stream));
+                while let Ok((stream, _)) = listener.accept() {
+                    let _ = hears(stream, &sends);
                 }
             });
         } else {
             let stream = TcpStream::connect(at).map_err(|e| format!("no debugger at port {port}: {e}"))?;
-            sends.send(Said::Comes(stream)).map_err(|e| e.to_string())?;
+            let sends = sends.clone();
+            std::thread::spawn(move || hears(stream, &sends));
         }
         Ok(Open { port, listens: self.listens, waits: self.waits, sends, said })
     }
@@ -95,6 +98,9 @@ impl Open {
     /// The first machine's first JVM goes on under the debugger to its end: how that was. If `typed`, the lines of our own
     /// standard input are typed at the machine's console.
     pub fn serve(self, mut world: World, typed: bool) -> Result<i32, String> {
+        if world.machines.first().and_then(|m| m.processes.first()).is_none_or(|p| p.jvm().is_none()) {
+            return Err("a debugger needs a Java program on the first machine".into());
+        }
         world.run_until_main((0, 0, 0), |_, _| {}).map_err(|e| e.to_string())?;
         let sends = self.sends;
         if typed {
@@ -110,13 +116,29 @@ impl Open {
     }
 }
 
-/// Greets, and passes on each packet that comes.
-fn hears(mut stream: TcpStream, sends: Sender<Said>) -> std::io::Result<()> {
+/// Somebody who has connected has to greet within this time.
+const GREETS_WITHIN: Duration = Duration::from_secs(10);
+
+/// Waits for the debugger's greeting, tells of it, and passes on each packet that comes, until it goes. Whoever doesn't greet was
+/// never there.
+fn hears(mut stream: TcpStream, sends: &Sender<Said>) -> std::io::Result<()> {
     let mut greeting = [0; GREETING.len()];
+    stream.set_read_timeout(Some(GREETS_WITHIN))?;
     stream.read_exact(&mut greeting)?;
     if greeting != *GREETING {
         return Ok(());
     }
+    stream.set_read_timeout(None)?;
+    stream.set_nodelay(true)?;
+    if sends.send(Said::Comes(stream.try_clone()?)).is_err() {
+        return Ok(());
+    }
+    let heard = passes_on(&mut stream, sends);
+    let _ = sends.send(Said::Goes);
+    heard
+}
+
+fn passes_on(stream: &mut TcpStream, sends: &Sender<Said>) -> std::io::Result<()> {
     let (mut come, mut some) = (vec![], [0; 4096]);
     loop {
         let n = stream.read(&mut some)?;
@@ -124,7 +146,7 @@ fn hears(mut stream: TcpStream, sends: Sender<Said>) -> std::io::Result<()> {
             return Ok(());
         }
         come.extend(&some[..n]);
-        while let Some(p) = packet(&mut come) {
+        while let Some(p) = packet(&mut come).map_err(std::io::Error::other)? {
             if sends.send(Said::Packet(p)).is_err() {
                 return Ok(());
             }
@@ -134,7 +156,6 @@ fn hears(mut stream: TcpStream, sends: Sender<Said>) -> std::io::Result<()> {
 
 fn follows(mut debugger: Debugger, waits: bool, said: &Receiver<Said>) -> Result<i32, String> {
     let mut stream: Option<TcpStream> = None;
-    let (sends, packets) = channel();
     let mut printed = 0;
     // Until the debugger is there, or nobody waits for it.
     let mut stands = waits;
@@ -143,20 +164,14 @@ fn follows(mut debugger: Debugger, waits: bool, said: &Receiver<Said>) -> Result
     }
     loop {
         let goes = !stands && debugger.is_running();
-        let next = packets.try_recv().or_else(|_| said.try_recv()).ok();
+        let next = said.try_recv().ok();
         let mut moved = next.is_some();
         match next {
-            Some(Said::Comes(s)) => {
-                let _ = s.set_nodelay(true);
-                let (mut ours, theirs, sends) = (s.try_clone().map_err(|e| e.to_string())?, s, sends.clone());
-                ours.write_all(GREETING).map_err(|e| e.to_string())?;
-                // It answers only once it has greeted.
-                ours.write_all(&debugger.begin(waits)).map_err(|e| e.to_string())?;
-                std::thread::spawn(move || {
-                    let _ = hears(theirs, sends.clone());
-                    let _ = sends.send(Said::Goes);
-                });
-                stream = Some(ours);
+            Some(Said::Comes(mut s)) => {
+                // Only the first finds the program at its beginning. One that is gone already is told of by `Goes`.
+                let begun = debugger.begin(stands);
+                let _ = s.write_all(GREETING).and_then(|()| s.write_all(&begun));
+                stream = Some(s);
                 stands = false;
             }
             Some(Said::Packet(p)) => {
@@ -167,6 +182,7 @@ fn follows(mut debugger: Debugger, waits: bool, said: &Receiver<Said>) -> Result
             }
             Some(Said::Typed(line)) => debugger.world.type_text(0, &format!("{line}\n")),
             Some(Said::Goes) => {
+                // This closes the connection: whoever hears has let go of it.
                 stream = None;
                 debugger.detach();
             }
@@ -190,7 +206,7 @@ fn follows(mut debugger: Debugger, waits: bool, said: &Receiver<Said>) -> Result
             return Ok(debugger.status().unwrap_or(0));
         }
         if !moved {
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }

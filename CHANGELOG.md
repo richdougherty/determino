@@ -1,5 +1,60 @@
 # Changes
 
+## 0.126.0, 1 January 2027
+
+- **Java expressions** in watches, breakpoint conditions, and scripts are now [compiled by a real Java compiler](docs/guides/debugger.md#evaluate-a-java-expression) and run as bytecode. All Java expression forms work, including lambdas, generic methods, arrays, `switch`, and anonymous classes. Names, overloads, and conversions resolve as they do in the program, and expressions can access private members of other classes.
+- **Java expressions require the Eclipse compiler for Java**, which determino does not bundle. Download the jar and set `DETERMINO_ECJ` to its path, or pass it to `determino.use_expression_compiler(jar)` (Java: `World.useExpressionCompiler(path)`, JavaScript: `useExpressionCompiler(bytes)`). Without it, evaluating an expression fails with a message containing the download address.
+- **Java expressions follow Java typing:** accessing a subclass field requires a cast, such as `((Special) next).own`. Errors report the compiler and JVM messages directly.
+- **JavaScript:** `thread.detachCall(value)` runs a call on its own thread, matching Python and Java.
+- **Debug adapter:** a single bad request no longer terminates the debugger. A malformed message closes the connection with the reason, leaving the program available for the next client. Requests sent before `launch`, or requests that would move a running program, are refused. Frame and variable IDs are not reused after a step, so a stale request cannot read or modify a different variable.
+- **JDWP:** Values sent by a debugger are now validated. Wrong object types, fields from another class, breakpoints outside a method's code, hit counts below 1, and commands for a thread that is not stopped are rejected with the protocol's error code, leaving state unchanged.
+- **JDWP:** Debuggers can attach sequentially on the same port. Connections that do not start with the handshake, or that send a packet with an invalid length, are closed. `HoldEvents`, `ReleaseEvents`, and `AllModules` now work.
+- **Interleaving report:** `world.report("interleaving", places=[...])` lists a run's lock, wait, park, and thread operations in step order, together with loads and stores to the specified places.
+- **Evicted pages:** the `evict m/n/p` step drops the kernel's cached copy of a page that the drive refused. Programs then read the old contents back from disk, matching what can happen on real Linux after a failed `fsync`.
+- **Real files:** file locks are now acquired on the host machine. Previously, `FileChannel.lock` and `tryLock` on a real file always succeeded, even when another process held the lock.
+- **Real network:** fixed a bug where the first data from a new connection could be lost when several connections arrived at once.
+- **Recordings** of runs using real files and connections now replay in builds for other platforms, including WebAssembly. Recordings from earlier versions do not replay.
+- **Files:** `machine.files.replace` now keeps open files alive, matching deletion semantics, and files placed on disk become visible to programs that mapped or watch them. It no longer syncs the entire disk.
+- **Power failures:** a synced file preserves its modification time. On ext4, the first `close` of a truncated file writes it out, even if it was previously empty.
+- **Network failures:** data received while its acknowledgement cannot return stays in the sender's buffer, and the connection times out. Cutting a link starts that timeout. Closing a connection that reaches a restarted machine triggers a reset, and incomplete connections are removed from the listener's queue.
+- **Emulated Linux:** a socket bound to the loopback address can no longer connect to another machine, and an `epoll` instance can no longer watch itself.
+- **`SO_REUSEPORT`:** on emulated Linux, any listener on a shared port can accept a connection, selected with `arrive M/S/N`. Previously, all connections went to the first listener.
+- **ARM:** on processors without atomic instructions, C1's compare-and-set no longer emits a leading barrier.
+- **Signals:** a JVM now survives `SIGQUIT`, `SIGPIPE`, and `SIGXFSZ`, matching a real JVM. Sending a stop signal such as `SIGSTOP` returns an error instead of terminating the process. Signal 0 only checks whether the process exists.
+- **Garbage collection:** with HotSpot, a `long` or `double` variable no longer keeps alive an object previously referenced by its second slot.
+- **History:** steps that fail with an error, such as invalid native memory accesses, are now recorded in the session history.
+- **Timelines and profiles** now work immediately after a manual change; previously, they failed until the next step.
+- **Recordings:** After a manual change mid-run, the recorded history can still navigate back to the start and forward again.
+- **Origins:** when part of a filled range is overwritten, the origin of a value reports the most recent store to it.
+- **Points:** passing an unknown step kind to `place(name, kind)` now raises an error. Previously, it silently failed to match.
+- **Random numbers:** `SecureRandom` now uses the JDK's own providers, reading the machine's `/dev/random` and `/dev/urandom`. A seeded `SHA1PRNG` produces the same sequence as a real JVM, and `getAlgorithm`, `generateSeed`, `reseed`, and `toString` all work.
+- **Huge arrays:** `Arrays.equals`, `Arrays.mismatch`, and `Unsafe.copyMemory` now handle sizes over 2 GB accurately. Previously, two differing arrays could compare as equal.
+- **Floating point:** `Math.fma`, `Math.rint`, `Float.float16ToFloat`, and `Float.floatToFloat16` now return the same NaN values as real HotSpot or OpenJ9 on x86-64.
+- **Reflection:** with HotSpot, `Method.invoke` (via native code) and `Array.get` return a fresh wrapper object instead of a cached one. `invoke` also initializes the class before checking its arguments.
+- **POWER:** with HotSpot, constructors of classes with a `volatile` field now end with a barrier, matching those with a `final` field. C1 also emits an `lwsync` after a volatile load.
+- **Python:** Ctrl-C interrupts a long `run` with a `KeyboardInterrupt`, leaving the world at the step it reached.
+- **Java:** interrupting the thread that runs a world ends the run with `Ended.Reason.INTERRUPTED`. The thread stays interrupted, and the world can continue.
+- **Failed calls:** when process creation fails due to exhausted file descriptors, any pipes already created for it are closed.
+- **Signals by name:** `sun.misc.Signal` now recognizes `PWR`, `STKFLT`, and `CLD` with HotSpot on Linux, `INFO` and `EMT` on macOS, and `IOT` with OpenJ9.
+- **Steps:** `early` and `wake` are refused for a thread that is already waking.
+- **Command line:** errors print as plain text with exit status 2, and writing to a closed pipe exits silently.
+- **`epoll`:** if a file descriptor is closed and reused for another file while a duplicate keeps the first file open, `epoll` watches both files.
+- **Datagrams:** "port unreachable" errors go only to the socket matching the datagram's source address. Injected datagrams generate no notification.
+- **Windows files:** Closing a file opened with `DELETE_ON_CLOSE` removes the name it was opened by, even if the file has other names, and `WatchService` reports the deletion.
+- **Locales:** With `LANG=de_DE.ISO-8859-15`, UTF-8 program arguments are now decoded as ISO-8859-15 (which includes the euro sign) instead of ISO-8859-1.
+- **Errors instead of crashes:** referencing a non-existent thread or machine, or reading more than 1 GiB of memory at once, now raises an exception.
+- **Class files:** Malformed class files are now rejected with each real JVM's own error instead of aborting the run. Checks cover constants, attributes, names, descriptors, code, and exception tables for every program class, including those loaded by the JVM from the class path.
+- **Verification:** Class files older than version 50 are now verified by type inference across the bytecode, including `jsr` and `ret` subroutines.
+- **Bootstrap methods:** An `invokedynamic` for a string concatenation, lambda, or record method with mismatched constants throws `BootstrapMethodError`, following the JDK's own checks.
+- **Annotations:** Truncated or malformed annotations only affect programs that read them.
+- **Calls:** Invoking an interface's private method on an object that does not implement that interface throws `IncompatibleClassChangeError`.
+- **Arrays:** `new Missing[-1][2]` throws `NoClassDefFoundError` for the missing class rather than `NegativeArraySizeException`. On HotSpot, missing-class errors now name the array type when the instruction does.
+- **Strings:** Passing a string to a class loader, a module, or a native method no longer interns it.
+- **Hidden classes:** A lambda in a class whose name contains `+` now preserves that name unchanged.
+- **Lambdas:** `LambdaMetafactory` now works for classes of the platform class loader, such as those of `java.sql`. A method reference returning the wrong type throws `ClassCastException`.
+- **Agents:** Supplying invalid bytes for a new version of a class throws `ClassFormatError`.
+- **OpenJ9:** `-XX:-BytecodeVerificationRemote` has no effect, matching a real Semeru JVM.
+
 ## 0.125.0, 1 January 2027
 
 - **Clocks:** You can adjust each machine's clocks independently without running any thread. `machine.advance_clock(seconds)` advances both clocks, while `shift_wall_clock` and `set_wall_clock` change only the wall clock. Set `start_time="2028-02-29T23:59:50Z"` to pick a machine's starting time of day. Available in Python, Java, and JavaScript.

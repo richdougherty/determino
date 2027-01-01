@@ -114,9 +114,10 @@ impl Jvm {
     ) -> Result<(u32, usize), Trouble> {
         let class = self.shown_class(c);
         let Some((k, i, is_static)) = self.resolve_field(c, name, descriptor) else {
-            let what = match self.version.names_only_the_field && self.flavour == Flavour::HotSpot {
-                true => name.into(),
-                false => self.flavour.no_field(&class, &type_shown(descriptor), name),
+            let what = match self.flavour {
+                Flavour::HotSpot if self.version.names_only_the_field => name.into(),
+                Flavour::OpenJ9 => self.flavour.no_field(&plain(&self.classes[c as usize].name), "", name),
+                _ => self.flavour.no_field(&class, &type_shown(descriptor), name),
             };
             return throws(NO_FIELD, what);
         };
@@ -247,6 +248,25 @@ impl Jvm {
         Ok(found)
     }
 
+    /// A private method of an interface is called without a look at the object's class for what overrides it. But the verifier takes
+    /// any object for an interface's, so whether it is one has to be asked.
+    pub(crate) fn has_private(&self, receiver: i64, m: u32) -> Result<(), Trouble> {
+        let of = &self.methods[m as usize];
+        if of.flags & PRIVATE == 0 || !self.is_interface(of.class) || self.is_a(self.object(receiver)?.class, of.class)
+        {
+            return Ok(());
+        }
+        Err(self.is_of_another(self.object(receiver)?.class, of.class))
+    }
+
+    /// An object's class isn't of the interface that a call names. OpenJ9 has no words for it.
+    fn is_of_another(&self, c: u32, i: u32) -> Trouble {
+        let says = || {
+            format!("Class {} does not implement the requested interface {}", self.shown_class(c), self.shown_class(i))
+        };
+        Trouble::Throw(CHANGED, (self.flavour == Flavour::HotSpot).then(says))
+    }
+
     /// What of a receiver's class a call comes to (JVMS 5.4.6). `m` is what was resolved, `interface` the one that it was
     /// resolved in if the instruction says so. `first`: the instruction hasn't worked yet.
     pub fn selected(
@@ -260,8 +280,7 @@ impl Jvm {
         let c = self.object(receiver)?.class;
         let of_interface = interface.is_some() && self.is_interface(self.methods[m as usize].class);
         if let Some(i) = interface.filter(|i| (first || of_interface) && !self.is_a(c, *i)) {
-            let (c, i) = (self.shown_class(c), self.shown_class(i));
-            return throws(CHANGED, format!("Class {c} does not implement the requested interface {i}"));
+            return Err(self.is_of_another(c, i));
         }
         let found = self.virtual_method(receiver, selector)?;
         let flags = self.methods[found as usize].flags;
@@ -510,7 +529,9 @@ impl Jvm {
     pub(crate) fn may_be_made(&self, c: u32) -> Result<(), Trouble> {
         let k = &self.classes[c as usize];
         match () {
-            _ if k.flags & (IS_INTERFACE | ABSTRACT) != 0 => throws("java/lang/InstantiationError", shown(&k.name)),
+            _ if k.flags & (IS_INTERFACE | ABSTRACT) != 0 || k.name.starts_with('[') => {
+                throws("java/lang/InstantiationError", shown(&k.name))
+            }
             _ if &*k.name == "java/lang/Class" => throws(ACCESS, shown(&k.name)),
             _ => Ok(()),
         }

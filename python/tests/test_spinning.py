@@ -1,4 +1,6 @@
 """What a run says that ended at its limit because a thread goes round and waits for another."""
+import signal
+import time
 import unittest
 
 import determino
@@ -36,6 +38,29 @@ class Spinning(unittest.TestCase):
 
     def test_a_short_run_is_not_looked_at(self):
         self.assertEqual(self.ended("poll", steps=90_000).diagnostics, [])
+
+    @unittest.skipUnless(hasattr(signal, "setitimer"), "this computer has no timer that sends a signal")
+    def test_a_signal_ends_a_long_run_and_the_world_goes_on(self):
+        class Enough(Exception):
+            pass
+
+        def ends(*_):
+            raise Enough
+
+        world = determino.World()
+        world.java(CLASSES, "SpinsOn", memory="plain")
+        world.run(max_steps=1000)
+        before = signal.signal(signal.SIGALRM, ends)
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 0.2)
+            begun = time.monotonic()
+            with self.assertRaises(Enough):
+                world.run(max_steps=10**12)
+            self.assertLess(time.monotonic() - begun, 20)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, before)
+        self.assertEqual(world.run(max_steps=1000).reason, "limit")
 
 
 if __name__ == "__main__":

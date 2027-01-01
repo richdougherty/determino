@@ -19,6 +19,7 @@ pub(in crate::net::sockets) const PAGE: usize = 4096;
 
 pub(super) const RULES: Rules = Rules {
     request_time: 131_000_000_000,
+    answer_time: 63_000_000_000,
     rest_time: 60_000_000_000,
     linger_time: |seconds, _| seconds as i64 * 1_000_000_000,
     // It sets both as it goes along; together they are what it took from a writer whose reader never read.
@@ -42,6 +43,7 @@ pub(super) const RULES: Rules = Rules {
     most_ready: 4096,
     counts_coming: false,
     refuses_when_full: false,
+    shares_connections: true,
     refuses_when_full_by_path: false,
     refuses_any: false,
     refuses_port_0: false,
@@ -108,6 +110,7 @@ fn no_way(s: &Speaks) -> Option<Error> {
         _ if !s.has_way && s.is_stream && s.to.needs_scope() => Some("EINVAL"),
         _ if !s.has_way => Some("ENETUNREACH"),
         _ if s.is_other => Some(if s.own.is_four() { "EAFNOSUPPORT" } else { "ENETUNREACH" }),
+        _ if s.leaves_loopback() => Some("EINVAL"),
         _ => None,
     }
 }

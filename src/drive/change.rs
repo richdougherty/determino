@@ -1,10 +1,10 @@
 //! What whoever looks at a world may change in it by hand: a field, an element, or a local. No step of the program does it, so a
 //! run that goes on from there is no longer one that the program alone could have had.
 
-use crate::drive::Value;
-use crate::drive::Who;
+use crate::drive::point::parted;
+use crate::drive::{Invocation, Invoked, On, Point, Policy, Run, Value, Who};
 use crate::guest::Stop;
-use crate::jvm::{Element, Jvm, Thread};
+use crate::jvm::{Element, Jvm, Method, Thread};
 use crate::os::{Body, Program};
 use crate::world::World;
 
@@ -82,7 +82,7 @@ impl World {
 
     /// At the beginning of a method: another thread of the process, which is at the beginning of `Thread.run`, makes this call in
     /// place of that. The first one stays where it is.
-    pub fn give_call(&mut self, from: Who, to: Who) -> Result<(), String> {
+    fn give_call(&mut self, from: Who, to: Who) -> Result<(), String> {
         let call = self.with_thread(from, |jvm, thread| thread.whole_call(jvm))?;
         let (method, arguments) =
             call.ok_or("the thread is not at the beginning of a method other than a constructor")?;
@@ -92,6 +92,54 @@ impl World {
         match self.with_thread(to, |jvm, thread| thread.takes_call(jvm, method, &arguments))? {
             true => Ok(()),
             false => Err("the other thread is not at the beginning of Thread.run".into()),
+        }
+    }
+
+    /// At the beginning of a method: a new thread makes this call, and this one returns from it at once, with this value as in
+    /// [`World::force_return`]. The new one is a daemon thread of the JVM's, and stands before the call. An error says why it can't
+    /// be, and nothing has changed.
+    pub fn detach_call(&mut self, who: Who, value: Option<Given>) -> Result<Who, String> {
+        let before = self.clone();
+        let done = self.detached(who, value);
+        if done.is_err() {
+            *self = before;
+        }
+        done
+    }
+
+    fn detached(&mut self, who: Who, value: Option<Given>) -> Result<Who, String> {
+        // Whether it can be given away, before a thread is made for it.
+        self.clone().repeat_call(who)?;
+        self.clone().force_return(who, value.clone())?;
+        let text = self.makes_text((who.0, who.1), "detached call")?;
+        let class = self.jvm(who.0, who.1).and_then(|j| j.class_names.get("java/lang/Thread")).copied();
+        let class = class.ok_or("the program's JVM has no threads yet")?;
+        let thread = self.calls_java(who, class, "<init>(Ljava/lang/String;)V", On::New(class), vec![text])?;
+        self.calls_java(who, class, "setDaemon(Z)V", On::Object(thread), vec![1])?;
+        let count = |w: &World| w.process_of((who.0, who.1)).map_or(0, |p| p.threads.len());
+        let other = (who.0, who.1, count(self) as u32);
+        self.calls_java(who, class, "start()V", On::Object(thread), vec![])?;
+        if count(self) <= other.2 as usize {
+            return Err("the new thread did not start".into());
+        }
+        let points = vec![(vec![other], Point::Method("Thread.run".into()))];
+        self.run(&Run { points, only: vec![other], ..Run::default() }).map_err(|s| s.0)?;
+        self.give_call(who, other)?;
+        self.force_return(who, value)?;
+        Ok(other)
+    }
+
+    /// Calls a method of a class of the JDK's on this thread, which goes on alone until it is done.
+    fn calls_java(&mut self, who: Who, class: u32, name: &str, on: On, arguments: Vec<i64>) -> Result<i64, String> {
+        let jvm = self.jvm(who.0, who.1).ok_or("no JVM")?;
+        let (_, called, descriptor) = parted(name);
+        let is = |m: &Method| m.class == class && parted(&m.name).1 == called && parted(&m.name).2 == descriptor;
+        let method = jvm.methods.iter().position(is).ok_or_else(|| format!("Thread has no {name}"))? as u32;
+        let call = Invocation { method, on, arguments, is_virtual: false, alone: true, policy: Policy::default() };
+        match self.invoke(who, &call) {
+            Ok((Invoked::Returned(v), _)) => Ok(v),
+            Ok((Invoked::Threw(_), _)) => Err(format!("Thread.{name} threw an exception")),
+            Err(_) => Err("no thread can be made while this one is waiting or within an operation".into()),
         }
     }
 

@@ -23,7 +23,10 @@ use crate::world::World;
 use std::collections::{BTreeMap, BTreeSet};
 use turns::Met;
 use values::Standing;
-use wire::{told, Asked, In, Out, Refused, NOT_HERE, WRONG};
+use wire::{told, Asked, In, Out, Refused, NOT_HERE, NO_COUNT, TWICE, WRONG};
+
+/// The command that ends a `HoldEvents`.
+const RELEASES_EVENTS: (u8, u8) = (1, 16);
 
 /// The kinds of events, by the protocol's numbers.
 const STEP: u8 = 1;
@@ -79,7 +82,7 @@ pub struct Debugger {
     /// How often each thread was told to stand still.
     held: BTreeMap<u32, i32>,
     /// Threads that were told of where they stand.
-    past: BTreeSet<u32>,
+    past: BTreeSet<Who>,
     goes: bool,
     ended: bool,
     /// What the debugger said the program is to end with.
@@ -97,6 +100,8 @@ pub struct Debugger {
     returning: BTreeMap<u32, (u32, Standing)>,
     /// How many of ours were sent.
     sent: u32,
+    /// What it isn't told of until it asks for events again, if it said so.
+    kept: Option<Vec<u8>>,
     /// Who goes on where the debugger doesn't say it.
     pub policy: Policy,
 }
@@ -121,12 +126,14 @@ impl Debugger {
             waits: BTreeSet::new(),
             returning: BTreeMap::new(),
             sent: 0,
+            kept: None,
             policy: Policy::default(),
         }
     }
 
     /// The first that it says: the JVM has begun. If `stops`, all stand still and wait for the debugger.
     pub fn begin(&mut self, stops: bool) -> Vec<u8> {
+        self.left = false;
         let mut out = Out::default();
         out.byte(if stops { 2 } else { 0 }).int(1).byte(BEGINS).int(0).long(self.thread_number(0));
         if stops {
@@ -151,6 +158,8 @@ impl Debugger {
     pub fn detach(&mut self) {
         self.wishes.clear();
         self.held.clear();
+        self.jvm_mut().kept_for_debugger.clear();
+        self.kept = None;
         self.left = true;
         self.resume_all();
     }
@@ -172,7 +181,11 @@ impl Debugger {
     pub fn handle_packet(&mut self, packet: &[u8]) -> Vec<u8> {
         let Some(asked) = Asked::of(packet) else { return vec![] };
         let with = self.answer(asked.what, &mut In(&asked.data));
-        asked.answered(with)
+        let mut said = asked.answered(with);
+        if asked.what == RELEASES_EVENTS {
+            said.extend(self.kept.take().unwrap_or_default());
+        }
+        said
     }
 
     /// Goes on for so many steps at most, or until there is something to say: that. And whether anything could happen.
@@ -197,8 +210,8 @@ impl Debugger {
             match ended {
                 Ended::At(who, _) => {
                     let said = self.comes_to(who)?;
-                    self.past.insert(who.2);
-                    run.past = self.past.iter().map(|t| (self.of.0, self.of.1, *t)).collect();
+                    self.past.insert(who);
+                    run.past = self.past.iter().copied().collect();
                     if !said.is_empty() {
                         return Ok((said, true));
                     }
@@ -222,7 +235,7 @@ impl Debugger {
         let met = self.contended.keys().chain(&self.waits).map(|t| (vec![who(t)], Point::Any));
         let points = points.chain(met);
         let hold = self.held.iter().filter(|h| *h.1 > 0).map(|h| who(h.0)).collect();
-        let past = self.past.iter().map(who).collect();
+        let past = self.past.iter().copied().collect();
         Run { hold, points: points.collect(), most, past, policy: self.policy.clone(), ..Run::default() }
     }
 
@@ -306,7 +319,19 @@ impl Debugger {
 
     fn tells(&mut self, out: Out) -> Vec<u8> {
         self.sent += 1;
-        told(self.sent, out)
+        let said = told(self.sent, out);
+        match &mut self.kept {
+            Some(kept) => {
+                kept.extend(said);
+                vec![]
+            }
+            None => said,
+        }
+    }
+
+    /// Whether the thread stands still for the debugger.
+    fn stands(&self, t: u32) -> bool {
+        !self.goes || self.held.get(&t).is_some_and(|n| *n > 0)
     }
 
     fn holds(&mut self, t: u32) {
@@ -339,14 +364,15 @@ impl Debugger {
         let (mut class, mut this) = (None, None);
         for _ in 0..data.count()? {
             match data.byte()? {
-                1 => left = Some(data.int()?),
+                1 => left = Some(data.int().and_then(|n| if n > 0 { Ok(n) } else { Err(NO_COUNT) })?),
                 3 => threads.push(self.thread_of(data.long()?)?),
                 4 => class = Some(self.class_of(data.long()?)?),
                 5 => of.push(data.text()?),
                 6 => not.push(data.text()?),
                 7 => {
-                    let (_, _, method, at) = (data.byte()?, data.long()?, data.long()?, data.long()?);
-                    points.push(Point::Code(self.of, self.method_of(method)?, at as u16));
+                    let (_, class, method, at) = (data.byte()?, data.long()?, data.long()?, data.long()?);
+                    let method = self.method_in(self.class_of(class)?, method)?;
+                    points.push(Point::Code(self.of, method, self.place_in(method, at)?));
                 }
                 8 => {
                     let class = data.long()?;
@@ -354,8 +380,8 @@ impl Debugger {
                     thrown = Some((class, data.byte()? != 0, data.byte()? != 0));
                 }
                 9 => {
-                    let (_, id) = (data.long()?, data.long()?);
-                    let (class, f) = self.field_of(id)?;
+                    let (_, id) = (self.class_of(data.long()?)?, data.long()?);
+                    let (class, f, _) = self.field_of(id)?;
                     let name = format!("{}.{}", self.class_name(class), f.name);
                     let kinds: &[&str] = if kind == READS { &["load"] } else { &["store", "swap"] };
                     points.extend(kinds.iter().map(|k| Point::Place(name.clone(), (*k).into())));
@@ -374,6 +400,9 @@ impl Debugger {
         match kind {
             STEP => {
                 let (t, size, depth) = step.ok_or(WRONG)?;
+                if self.wishes.iter().any(|w| w.kind == STEP && w.left != Some(0) && w.threads.contains(&t)) {
+                    return Err(TWICE);
+                }
                 let goes = [StepScope::Into, StepScope::Over, StepScope::Out]
                     [usize::try_from(depth).ok().filter(|d| *d < 3).ok_or(WRONG)?];
                 let line = if size == 1 { self.line_of(t) } else { None };

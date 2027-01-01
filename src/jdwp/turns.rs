@@ -151,6 +151,9 @@ impl Debugger {
     /// The thread's calls from this one in have never been.
     pub(super) fn takes_back_calls(&mut self, data: &mut In) -> Result<Out, Refused> {
         let t = self.thread_of(data.long()?)?;
+        if !self.stands(t) {
+            return Err(NOT_STOPPED);
+        }
         let until = self.frame(t, data.long()?)?.frame;
         let before = self.world.clone();
         while self.frames(t).first().is_some_and(|f| f.frame >= until) {
@@ -162,11 +165,14 @@ impl Debugger {
             }
         }
         // It comes to where it stands anew.
-        self.past.remove(&t);
+        self.past.remove(&(self.of.0, self.of.1, t));
         Ok(Out::default())
     }
 
     pub(super) fn returns_early(&mut self, t: u32, data: &mut In) -> Result<(), Refused> {
+        if !self.stands(t) {
+            return Err(NOT_STOPPED);
+        }
         let letter = data.byte()?;
         let value = if letter == b'V' { 0 } else { self.given(letter, data)? };
         let f = self.frames(t).into_iter().next().ok_or(NO_MORE_FRAMES)?;
@@ -177,6 +183,9 @@ impl Debugger {
         let is_object = |l: u8| matches!(l, b'L' | b'[' | b's' | b't' | b'g' | b'l' | b'c');
         let first = returns.as_bytes()[0];
         if first != letter && !(is_object(first) && is_object(letter)) {
+            return Err(MISMATCH);
+        }
+        if is_object(first) && value != 0 && !self.is_of(value, &returns)? {
             return Err(MISMATCH);
         }
         let slots: &[i64] = match first {

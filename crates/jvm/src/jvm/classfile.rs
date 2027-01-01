@@ -20,8 +20,7 @@ pub enum Const {
     Other(u8),
 }
 
-/// What [`ClassFile::read`] stops with if the bytes end too early.
-pub const TOO_SHORT: &str = "a class file that ends too early";
+const TOO_SHORT: &str = "a class file that ends too early";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Member {
@@ -76,6 +75,9 @@ pub struct Code {
     /// If the compiler kept them, the names of the locals: from which byte on, for how many, the numbers of the name and the
     /// descriptor, and which local.
     pub names: Vec<[u16; 5]>,
+    /// And the generic types of some: from which byte on, for how many, which local, and the number of the signature.
+    #[serde(default)]
+    pub signatures: Vec<[u16; 4]>,
     /// The types at the places that are jumped to, as the file has them (`StackMapTable`).
     pub frames: Option<Vec<u8>>,
 }
@@ -118,6 +120,9 @@ pub struct ClassFile {
     pub permitted: Option<Vec<String>>,
     /// It isn't the JDK's.
     pub program: bool,
+    /// A debugger's: it may use what is private too, and is taken to be right.
+    #[serde(default)]
+    pub trusted: bool,
     /// Nobody finds it by its name, which has a number.
     pub hidden: bool,
     /// Of a hidden one: it stays as long as its loader. Else only as long as somebody has it.
@@ -143,18 +148,7 @@ impl ClassFile {
         for c in self.consts.iter().skip(1) {
             match c {
                 Const::Utf8(t) => {
-                    let mut bytes = vec![];
-                    for unit in units_of(t) {
-                        match unit {
-                            1..=0x7f => bytes.push(unit as u8),
-                            0 | 0x80..=0x7ff => bytes.extend([0xc0 | (unit >> 6) as u8, 0x80 | (unit & 0x3f) as u8]),
-                            _ => bytes.extend([
-                                0xe0 | (unit >> 12) as u8,
-                                0x80 | (unit >> 6 & 0x3f) as u8,
-                                0x80 | (unit & 0x3f) as u8,
-                            ]),
-                        }
-                    }
+                    let bytes = utf8_of(t);
                     out.push(1);
                     out.extend((bytes.len() as u16).to_be_bytes());
                     out.extend(bytes);
@@ -172,6 +166,19 @@ impl ClassFile {
         }
         out
     }
+}
+
+/// A text as a class file has it, without its length.
+pub fn utf8_of(text: &str) -> Vec<u8> {
+    let mut bytes = vec![];
+    for unit in units_of(text) {
+        match unit {
+            1..=0x7f => bytes.push(unit as u8),
+            0 | 0x80..=0x7ff => bytes.extend([0xc0 | (unit >> 6) as u8, 0x80 | (unit & 0x3f) as u8]),
+            _ => bytes.extend([0xe0 | (unit >> 12) as u8, 0x80 | (unit >> 6 & 0x3f) as u8, 0x80 | (unit & 0x3f) as u8]),
+        }
+    }
+    bytes
 }
 
 /// Before the number of a constant that a class or a String names, and that is no text.
@@ -211,21 +218,11 @@ impl<'a> In<'a> {
         Ok(self.take(4)?.iter().fold(0, |n, b| n << 8 | *b as u32))
     }
 
-    /// From the beginning of a class file: the first constant whose tag is wrong, and how many bytes there are from it on.
-    pub(crate) fn first_tag(mut self, is_wrong: impl Fn(u8) -> bool) -> Result<Option<(u8, usize)>, Stop> {
-        self.take(8)?;
-        self.goes_over_constants(is_wrong)
-    }
-
-    fn goes_over_constants(&mut self, is_wrong: impl Fn(u8) -> bool) -> Result<Option<(u8, usize)>, Stop> {
-        let count = self.u2()?;
+    fn goes_over_constants(&mut self) -> Result<(), Stop> {
+        let count = self.u2()? as usize;
         let mut at = 1;
         while at < count {
-            let rest = self.0.len();
             let tag = self.u1()?;
-            if is_wrong(tag) {
-                return Ok(Some((tag, rest)));
-            }
             let size = match tag {
                 1 => self.u2()? as usize,
                 7 | 8 | 16 | 19 | 20 => 2,
@@ -234,15 +231,15 @@ impl<'a> In<'a> {
                 _ => 4,
             };
             self.take(size)?;
-            at += 1 + matches!(tag, 5 | 6) as u16;
+            at += 1 + matches!(tag, 5 | 6) as usize;
         }
-        Ok(None)
+        Ok(())
     }
 
     /// From the beginning of a class file: how many bytes there are from a part of it to the end.
     pub(crate) fn goes_to(mut self, part: Part) -> Result<usize, Stop> {
         self.take(8)?;
-        self.goes_over_constants(|_| false)?;
+        self.goes_over_constants()?;
         let (fields, methods) = match part {
             Part::Flags => return Ok(self.0.len()),
             Part::Interface(n) => {
@@ -279,6 +276,7 @@ impl<'a> In<'a> {
 }
 
 impl ClassFile {
+    /// Of bytes that are taken to have a class file's form. Those of a program are looked at before: see `jvm/form`.
     pub fn read(bytes: &[u8]) -> Result<ClassFile, Stop> {
         let mut r = In(bytes);
         if r.u4()? != 0xCAFE_BABE {
@@ -335,6 +333,7 @@ impl ClassFile {
             parts: Vec::new(),
             permitted: None,
             program: false,
+            trusted: false,
             hidden: false,
             strong: false,
             this: 0,
@@ -360,97 +359,108 @@ impl ClassFile {
         for _ in 0..r.u2()? {
             let (name, n) = (c.text(r.u2()?)?, r.u4()? as usize);
             let bytes = r.take(n)?;
-            let mut a = In(bytes);
-            if name == "RuntimeVisibleAnnotations" {
-                c.contended = c.annotations(&mut a)?.iter().any(|a| a.0 == CONTENDED);
-                c.annotations = Some(bytes.to_vec());
-            } else if name == TYPED {
-                c.typed = Some(bytes.to_vec());
-            } else if name == "Signature" {
-                c.signature = a.u2()?;
-            } else if name == "Module" {
-                a.take(6)?;
-                let required = a.u2()?;
-                a.take(6 * required as usize)?;
-                // What it exports, and what it opens.
-                for _ in 0..2 {
-                    for _ in 0..a.u2()? {
-                        a.take(4)?;
-                        let to = a.u2()?;
-                        a.take(2 * to as usize)?;
-                    }
-                }
-                let used = a.u2()?;
-                a.take(2 * used as usize)?;
-                for _ in 0..a.u2()? {
-                    let mut names = Vec::new();
-                    let service = c.text(a.u2()?)?.replace('/', ".");
-                    for _ in 0..a.u2()? {
-                        names.push(c.text(a.u2()?)?.replace('/', "."));
-                    }
-                    c.provides.push((service, names));
-                }
-            } else if name == "Record" {
-                c.record = true;
-                for _ in 0..a.u2()? {
-                    let part = c.member_of(&mut a, 0)?;
-                    c.parts.push(part);
-                }
-            } else if name == "PermittedSubclasses" {
-                let mut all = Vec::new();
-                for _ in 0..a.u2()? {
-                    all.push(c.text(a.u2()?)?.to_string());
-                }
-                c.permitted = Some(all);
-            } else if name == "NestHost" {
-                c.nest_host = Some(c.text(a.u2()?)?.into());
-            } else if name == "NestMembers" {
-                for _ in 0..a.u2()? {
-                    let member = c.text(a.u2()?)?.to_string();
-                    c.nest_members.push(member);
-                }
-            } else if name == "EnclosingMethod" {
-                let (class, method) = (c.text(a.u2()?)?.to_string(), a.u2()?);
-                let method = match method {
-                    0 => None,
-                    m => match c.get(m)? {
-                        Const::Pair(_, name, descriptor) => {
-                            Some((c.text(*name)?.to_string(), c.text(*descriptor)?.to_string()))
-                        }
-                        _ => return stop("an enclosing method that is none"),
-                    },
-                };
-                c.enclosing = Some((class, method));
-            } else if name == "InnerClasses" {
-                for _ in 0..a.u2()? {
-                    let inner = a.u2()?;
-                    let (outer, simple) = (a.u2()?, a.u2()?);
-                    let flags = a.u2()?;
-                    let named = |i: u16| (i != 0).then(|| c.text(i).map(String::from)).transpose();
-                    let (outer, simple) = (named(outer)?, named(simple)?);
-                    let inner = c.text(inner)?.to_string();
-                    if inner == c.name {
-                        c.inner_flags = Some(flags);
-                        c.outer = Some((outer, simple));
-                    } else if outer.as_ref() == Some(&c.name) {
-                        c.inner.push(inner);
-                    } else {
-                        c.other_inner.push(inner);
-                    }
-                }
-            } else if name == "SourceFile" {
-                c.source = Some(c.text(a.u2()?)?.into());
-            } else if name == "BootstrapMethods" {
-                let mut all = Vec::new();
-                for _ in 0..a.u2()? {
-                    let handle = a.u2()?;
-                    let n = a.u2()?;
-                    all.push((handle, (0..n).map(|_| a.u2()).collect::<Result<_, _>>()?));
-                }
-                c.bootstraps = all;
+            let name = name.to_string();
+            match c.attribute(&name, bytes) {
+                // To a file of before there was such an attribute it means nothing, whatever is in it.
+                Err(_) if version < since(&name) => {}
+                read => read?,
             }
         }
         Ok(c)
+    }
+
+    /// One of the class itself.
+    fn attribute(&mut self, name: &str, bytes: &[u8]) -> Result<(), Stop> {
+        let mut a = In(bytes);
+        if name == "RuntimeVisibleAnnotations" {
+            self.contended = self.annotations(&mut a).iter().any(|a| a.0 == CONTENDED);
+            self.annotations = Some(bytes.to_vec());
+        } else if name == TYPED {
+            self.typed = Some(bytes.to_vec());
+        } else if name == "Signature" {
+            self.signature = a.u2()?;
+        } else if name == "Module" && self.flags & crate::jvm::flags::MODULE != 0 {
+            a.take(6)?;
+            let required = a.u2()?;
+            a.take(6 * required as usize)?;
+            // What it exports, and what it opens.
+            for _ in 0..2 {
+                for _ in 0..a.u2()? {
+                    a.take(4)?;
+                    let to = a.u2()?;
+                    a.take(2 * to as usize)?;
+                }
+            }
+            let used = a.u2()?;
+            a.take(2 * used as usize)?;
+            for _ in 0..a.u2()? {
+                let mut names = Vec::new();
+                let service = self.text(a.u2()?)?.replace('/', ".");
+                for _ in 0..a.u2()? {
+                    names.push(self.text(a.u2()?)?.replace('/', "."));
+                }
+                self.provides.push((service, names));
+            }
+        } else if name == "Record" {
+            self.record = true;
+            for _ in 0..a.u2()? {
+                let part = self.member_of(&mut a, 0)?;
+                self.parts.push(part);
+            }
+        } else if name == "PermittedSubclasses" {
+            let mut all = Vec::new();
+            for _ in 0..a.u2()? {
+                all.push(self.text(a.u2()?)?.to_string());
+            }
+            self.permitted = Some(all);
+        } else if name == "NestHost" {
+            self.nest_host = Some(self.text(a.u2()?)?.into());
+        } else if name == "NestMembers" {
+            for _ in 0..a.u2()? {
+                let member = self.text(a.u2()?)?.to_string();
+                self.nest_members.push(member);
+            }
+        } else if name == "EnclosingMethod" {
+            let (class, method) = (self.text(a.u2()?)?.to_string(), a.u2()?);
+            let method = match method {
+                0 => None,
+                m => match self.get(m)? {
+                    Const::Pair(_, name, descriptor) => {
+                        Some((self.text(*name)?.to_string(), self.text(*descriptor)?.to_string()))
+                    }
+                    _ => return stop("an enclosing method that is none"),
+                },
+            };
+            self.enclosing = Some((class, method));
+        } else if name == "InnerClasses" {
+            for _ in 0..a.u2()? {
+                let inner = a.u2()?;
+                let (outer, simple) = (a.u2()?, a.u2()?);
+                let flags = a.u2()?;
+                let named = |i: u16| (i != 0).then(|| self.text(i).map(String::from)).transpose();
+                let (outer, simple) = (named(outer)?, named(simple)?);
+                let inner = self.text(inner)?.to_string();
+                if inner == self.name {
+                    self.inner_flags = Some(flags);
+                    self.outer = Some((outer, simple));
+                } else if outer.as_ref() == Some(&self.name) {
+                    self.inner.push(inner);
+                } else {
+                    self.other_inner.push(inner);
+                }
+            }
+        } else if name == "SourceFile" {
+            self.source = Some(self.text(a.u2()?)?.into());
+        } else if name == "BootstrapMethods" {
+            let mut all = Vec::new();
+            for _ in 0..a.u2()? {
+                let handle = a.u2()?;
+                let n = a.u2()?;
+                all.push((handle, (0..n).map(|_| a.u2()).collect::<Result<_, _>>()?));
+            }
+            self.bootstraps = all;
+        }
+        Ok(())
     }
 
     /// A JVM heeds the JDK's own annotations in the JDK's classes alone, but for `@Contended` if an option says so.
@@ -493,8 +503,13 @@ impl ClassFile {
         self.methods.iter_mut().for_each(|m| m.veiled = true);
     }
 
-    /// Their types, and of each the text that is its last value.
-    fn annotations(&self, a: &mut In) -> Result<Vec<(String, String)>, Stop> {
+    /// Their types, and of each the text that is its last value. A JVM looks for a few of them. If they aren't as they should be, it
+    /// finds none, and it is only reflection that minds.
+    fn annotations(&self, a: &mut In) -> Vec<(String, String)> {
+        self.annotations_of(a).unwrap_or_default()
+    }
+
+    fn annotations_of(&self, a: &mut In) -> Result<Vec<(String, String)>, Stop> {
         let mut out = Vec::new();
         for _ in 0..a.u2()? {
             let name = self.text(a.u2()?)?.to_string();
@@ -505,7 +520,7 @@ impl ClassFile {
                     a.take(1)?;
                     value = self.text(a.u2()?)?.into();
                 } else {
-                    skip_value(a)?;
+                    skip_value(a, 0)?;
                 }
             }
             out.push((name, value));
@@ -539,7 +554,7 @@ impl ClassFile {
                 let count = a.take(1)?[0];
                 parameters = Some((0..count).map(|_| Ok((a.u2()?, a.u2()?))).collect::<Result<_, Stop>>()?);
             }
-            if what == "Signature" {
+            if what == "Signature" && self.version >= since("Signature") {
                 signature = a.u2()?;
             }
             if what == "Exceptions" {
@@ -550,7 +565,7 @@ impl ClassFile {
                 annotations[i] = Some(bytes.to_vec());
             }
             if what == "RuntimeVisibleAnnotations" {
-                for (name, value) in self.annotations(&mut a)? {
+                for (name, value) in self.annotations(&mut a) {
                     forced |= name == "Ljdk/internal/vm/annotation/ForceInline;";
                     stable |= name == "Ljdk/internal/vm/annotation/Stable;";
                     in_place |= name == "Ljdk/internal/vm/annotation/IntrinsicCandidate;";
@@ -573,7 +588,7 @@ impl ClassFile {
                 for _ in 0..a.u2()? {
                     handlers.push([a.u2()?, a.u2()?, a.u2()?, a.u2()?]);
                 }
-                let (mut lines, mut names, mut frames) = (Vec::new(), Vec::new(), None);
+                let (mut lines, mut names, mut signatures, mut frames) = (Vec::new(), Vec::new(), Vec::new(), None);
                 for _ in 0..a.u2()? {
                     let (what, n) = (self.text(a.u2()?)?, a.u4()? as usize);
                     let bytes = a.take(n)?;
@@ -586,11 +601,21 @@ impl ClassFile {
                         for _ in 0..l.u2()? {
                             names.push([l.u2()?, l.u2()?, l.u2()?, l.u2()?, l.u2()?]);
                         }
+                    } else if what == "LocalVariableTypeTable" {
+                        for _ in 0..l.u2()? {
+                            let (from, size, _, signature, local) = (l.u2()?, l.u2()?, l.u2()?, l.u2()?, l.u2()?);
+                            signatures.push([from, size, local, signature]);
+                        }
                     } else if what == "StackMapTable" {
                         frames = Some(bytes.to_vec());
                     }
                 }
-                code = Some(Code { stack, locals, bytes, handlers, lines, names, frames });
+                // Who looks at a frame finds no local there that the frame hasn't got.
+                names.retain(|n: &[u16; 5]| {
+                    let is_wide = self.text(n[3]).is_ok_and(|d| matches!(d, "J" | "D"));
+                    n[4] as usize + (is_wide as usize) < locals as usize
+                });
+                code = Some(Code { stack, locals, bytes, handlers, lines, names, signatures, frames });
             }
         }
         Ok(Member {
@@ -614,6 +639,11 @@ impl ClassFile {
             parameters,
             contended,
         })
+    }
+
+    /// Whether there is a constant of this number. None has 0.
+    pub(crate) fn has(&self, i: u16) -> bool {
+        (1..self.consts.len()).contains(&(i as usize))
     }
 
     pub fn get(&self, i: u16) -> Result<&Const, Stop> {
@@ -649,7 +679,7 @@ impl ClassFile {
 }
 
 /// Java's variant of UTF-8 (JVMS 4.4.7): zero in two bytes, and a character beyond 16 bits as two halves of three.
-fn java_utf8(b: &[u8]) -> Result<String, Stop> {
+pub(crate) fn java_utf8(b: &[u8]) -> Result<String, Stop> {
     let mut units = Vec::new();
     let mut i = 0;
     while i < b.len() {
@@ -665,8 +695,23 @@ fn java_utf8(b: &[u8]) -> Result<String, Stop> {
     Ok(text_of(&units))
 }
 
-/// A value in an annotation (JVMS 4.7.16.1), which nobody asked for.
-fn skip_value(a: &mut In) -> Result<(), Stop> {
+/// The version of class files that an attribute of a class came with.
+fn since(attribute: &str) -> u16 {
+    match attribute {
+        "Signature" | "EnclosingMethod" => 49,
+        "BootstrapMethods" => 51,
+        "NestHost" | "NestMembers" => 55,
+        "Record" => 60,
+        "PermittedSubclasses" => 61,
+        _ => 0,
+    }
+}
+
+/// A value in an annotation (JVMS 4.7.16.1), which nobody asked for. So many in each other are none that a JVM looks for.
+fn skip_value(a: &mut In, deep: usize) -> Result<(), Stop> {
+    if deep > 100 {
+        return stop("annotations in annotations");
+    }
     match a.take(1)?[0] {
         b'e' => {
             a.u4()?;
@@ -675,12 +720,12 @@ fn skip_value(a: &mut In) -> Result<(), Stop> {
             a.u2()?;
             for _ in 0..a.u2()? {
                 a.u2()?;
-                skip_value(a)?;
+                skip_value(a, deep + 1)?;
             }
         }
         b'[' => {
             for _ in 0..a.u2()? {
-                skip_value(a)?;
+                skip_value(a, deep + 1)?;
             }
         }
         _ => {
@@ -722,4 +767,37 @@ pub(crate) fn units_of(text: &str) -> Vec<u16> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A table may name places that a frame hasn't got. Of a long there have to be both halves.
+    #[test]
+    fn locals_that_no_frame_has_are_left_out() {
+        let two = |n: u16| n.to_be_bytes().to_vec();
+        let text = |s: &str| [vec![1], two(s.len() as u16), s.as_bytes().to_vec()].concat();
+        let attribute = |name: u16, b: Vec<u8>| [two(name), (b.len() as u32).to_be_bytes().to_vec(), b].concat();
+        let locals = [(7, 0), (7, 2), (8, 1), (8, 2), (7, 3), (7, 65535)];
+        let table = locals.iter().flat_map(|(d, at)| [0, 1, 6, *d, *at]).flat_map(two);
+        let table = attribute(5, two(locals.len() as u16).into_iter().chain(table).collect());
+        // The most on the stack, three locals, one instruction, no handlers, one attribute.
+        let code = [two(0), two(3), vec![0, 0, 0, 1, 0xb1], two(0), two(1), table].concat();
+        let constants = [text("A"), vec![7, 0, 1], text("()V"), text("Code"), text("LocalVariableTable"), text("x")];
+        let parts = [
+            vec![0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52],
+            two(9),
+            constants.concat(),
+            text("I"),
+            text("J"),
+            // Its flags, itself, nobody above, no interfaces, no fields, one method.
+            [0x21, 2, 0, 0, 0, 1, 9, 6, 3, 1].into_iter().flat_map(two).collect(),
+            attribute(4, code),
+            two(0),
+        ];
+        let file = ClassFile::read(&parts.concat()).unwrap();
+        let kept: Vec<_> = file.methods[0].code.as_ref().unwrap().names.iter().map(|n| (n[3], n[4])).collect();
+        assert_eq!(kept, [(7, 0), (7, 2), (8, 1)]);
+    }
 }

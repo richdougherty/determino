@@ -173,14 +173,14 @@ impl Edge {
 impl World {
     /// From now on it is noted which locks each thread takes while it has others. The world takes the same steps, more slowly.
     pub fn log_lock_order(&mut self) {
-        let races = self.outside.races.get_or_insert_with(|| Arc::new(Races::only_of_locks()));
+        let races = self.outside.notes.races.get_or_insert_with(|| Arc::new(Races::only_of_locks()));
         Arc::make_mut(races).locks = Some(LockOrder::default());
     }
 
     /// Since [`World::log_lock_order`]: locks that threads take in opposite orders; of the same places in the code one circle, and first
     /// those that nothing rules out.
     pub fn lock_inversions(&self) -> Vec<LockInversion> {
-        let Some(order) = self.outside.races.as_ref().and_then(|r| r.locks.as_ref()) else { return vec![] };
+        let Some(order) = self.outside.notes.races.as_ref().and_then(|r| r.locks.as_ref()) else { return vec![] };
         let mut order = order.clone();
         self.adds_who_waits(&mut order);
         let mut search = Search { order: &order, found: vec![], known: HashMap::new(), left: SEARCHES };
@@ -209,11 +209,13 @@ impl World {
                 for (t, status, what, owner) in process.threads_waits() {
                     let who = (m, p, t);
                     let Some(stands) = process.stands_for_locks(t) else { continue };
-                    let Some(thread) = self.outside.races.as_ref().and_then(|r| r.number_of(who)) else { continue };
+                    let Some(thread) = self.outside.notes.races.as_ref().and_then(|r| r.number_of(who)) else {
+                        continue;
+                    };
                     if what == 0 || owner.is_none() || status & super::rests::BLOCKED != 0 {
                         continue;
                     }
-                    let family = self.outside.races.as_ref().map(|r| r.family(thread)).unwrap_or_default();
+                    let family = self.outside.notes.races.as_ref().map(|r| r.family(thread)).unwrap_or_default();
                     let origin = self.origin_now(process, who);
                     let Some(lock) = process.jvm().map(|j| j.number(what)) else { continue };
                     order.notes(process, (m, p), thread, (origin, &stands, family), lock, Does::Waits);

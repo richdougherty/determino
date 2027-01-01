@@ -1,0 +1,51 @@
+a concatenation of a number: java.lang.BootstrapMethodError: bootstrap method initialization exception <- java.lang.ClassCastException: class java.lang.Integer cannot be cast to class java.lang.String (java.lang.Integer and java.lang.String are in module java.base of loader 'bootstrap')
+a concatenation: gave ab
+a lambda of nothing: java.lang.BootstrapMethodError: bootstrap method initialization exception <- java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(Lookup,String,MethodType,MethodType,MethodHandle,MethodType)CallSite to (Lookup,String,MethodType)Object
+a lambda of a number: java.lang.BootstrapMethodError: bootstrap method initialization exception <- java.lang.ClassCastException: class java.lang.Integer cannot be cast to class java.lang.invoke.MethodHandle (java.lang.Integer and java.lang.invoke.MethodHandle are in module java.base of loader 'bootstrap')
+a descriptor with an odd letter: java.lang.ClassFormatError: Method "other" in class OddLetter has illegal signature "(?)V"
+a name with a slash: java.lang.ClassFormatError: Illegal method name "a/b" in class OddName
+code of no length: java.lang.ClassFormatError: Invalid method Code length 0 in class file NoLength
+a descriptor with an odd letter by the JVM: java.lang.ClassFormatError: Method "other" in class OddLetter has illegal signature "(?)V"
+a name with a slash by the JVM: java.lang.ClassFormatError: Illegal method name "a/b" in class OddName
+code of no length by the JVM: java.lang.ClassFormatError: Invalid method Code length 0 in class file NoLength
+code too long: java.lang.ClassFormatError: Invalid method Code length 65536 in class file Made
+no code: java.lang.ClassFormatError: Absent Code attribute in method that is not native or abstract in class file Made
+a constant that isn't there: java.lang.ClassFormatError: Invalid constant pool index 1 in class file Made
+a text that is none: java.lang.ClassFormatError: Illegal UTF8 string in constant pool in class file Made
+49, a switch to a place before its first: java.lang.VerifyError: (class: Made, method: m signature: ()V) Illegal instruction found at offset 1
+49, a switch of very many: java.lang.VerifyError: (class: Made, method: m signature: ()V) Illegal instruction found at offset 1
+49, a switch of less than none: java.lang.VerifyError: (class: Made, method: m signature: ()V) Illegal instruction found at offset 1
+49, a jump into an instruction: java.lang.VerifyError: (class: Made, method: m signature: ()V) Illegal target of jump or branch
+49, an instruction cut off: java.lang.VerifyError: (class: Made, method: m signature: ()V) Code stops in the middle of instruction  starting at offset 1
+49, a handler of nothing: java.lang.ClassFormatError: Illegal exception table range in class file Made
+52, a switch to a place before its first: java.lang.VerifyError: Bad instruction
+52, a switch of very many: java.lang.VerifyError: Bad instruction
+52, a switch of less than none: java.lang.VerifyError: Bad instruction
+52, a jump into an instruction: java.lang.VerifyError: Expecting a stackmap frame at branch target 4
+52, an instruction cut off: java.lang.VerifyError: Bad instruction
+52, a handler of nothing: java.lang.ClassFormatError: Illegal exception table range in class file Made
+48, nothing to pop: java.lang.VerifyError: (class: Made, method: m signature: ()V) Unable to pop operand off an empty stack
+48, two heights of the stack: java.lang.VerifyError: (class: Made, method: m signature: ()V) Inconsistent stack height 1 != 0
+48, off the end: java.lang.VerifyError: (class: Made, method: m signature: ()V) Falling off the end of the code
+48, a number for an object: java.lang.VerifyError: (class: Made, method: m signature: ()Ljava/lang/Object;) Expecting to find object/array on stack
+48, a loop: gave null
+48, a subroutine: gave null
+48, a subroutine left by a jump: gave null
+48, a subroutine in itself: java.lang.VerifyError: (class: Made, method: m signature: ()V) Recursive call to jsr entry
+49, nothing to pop: java.lang.VerifyError: (class: Made, method: m signature: ()V) Unable to pop operand off an empty stack
+49, two heights of the stack: java.lang.VerifyError: (class: Made, method: m signature: ()V) Inconsistent stack height 1 != 0
+49, off the end: java.lang.VerifyError: (class: Made, method: m signature: ()V) Falling off the end of the code
+49, a number for an object: java.lang.VerifyError: (class: Made, method: m signature: ()Ljava/lang/Object;) Expecting to find object/array on stack
+49, a loop: gave null
+49, a subroutine: gave null
+49, a subroutine left by a jump: gave null
+49, a subroutine in itself: java.lang.VerifyError: (class: Made, method: m signature: ()V) Recursive call to jsr entry
+annotations cut off: has 10 methods
+a missing class in an array of arrays: java.lang.NoClassDefFoundError: [[LMissing; <- java.lang.ClassNotFoundException: Missing
+a missing class in an array: java.lang.NoClassDefFoundError: LMissing <- java.lang.ClassNotFoundException: LMissing
+less than none of arrays: java.lang.NegativeArraySizeException: -1
+an interface's private method on a String: java.lang.IncompatibleClassChangeError: Class java.lang.String does not implement the requested interface Made
+an interface's public method on a String: java.lang.IncompatibleClassChangeError: Class java.lang.String does not implement the requested interface Made
+a wrong count of arguments: java.lang.VerifyError: Inconsistent args count operand in invokeinterface
+a lambda of A+B: gave A+B$$Lambda
+asked for by a String: false, and it is another's: false

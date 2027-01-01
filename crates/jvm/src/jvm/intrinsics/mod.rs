@@ -688,6 +688,12 @@ impl Jvm {
         let is_static = m.flags & STATIC != 0;
         let (way, stays) = match (openj9::of(&name, &self.architecture), which) {
             (_, Intrinsic::Arithmetic) => (Way::Java, false),
+            // HotSpot's clears a NaN's sign, which the Java code of 17 doesn't; `rint` takes the absolute value first.
+            (_, Intrinsic::Calculation(Calculation::AbsDouble | Calculation::AbsFloat | Calculation::Rint))
+                if is_openj9 && self.version.compares_for_abs =>
+            {
+                return
+            }
             _ if !is_openj9 || which.is_everywhere() => (Way::default(), true),
             (has, _) => (if has.own { Way::Compiled } else { Way::Java }, has.stays),
         };

@@ -1,7 +1,6 @@
 //! The real system's files, call by call. The JDK's own stay where they are, under `/jdk`.
 //!
-//! What there is no way to is told: a lock on a part of a file is had by everybody, attributes beside a file's contents aren't
-//! there.
+//! What there is no way to is told: attributes beside a file's contents aren't there.
 
 use super::posix::{DirOp, FileTarget, Number, Posix, Stat};
 use super::real::bytes_of;
@@ -182,6 +181,14 @@ impl Files {
         Ok(Answer::Word(machine.leads_to(p, Thing::Real(n), flags)? as i64))
     }
 
+    /// The real file that a process has open as this.
+    pub(super) fn number(&self, machine: &Machine, p: u32, fd: u32) -> Option<Number> {
+        match machine.open[&machine.processes[p as usize].number(fd)?].thing {
+            Thing::Real(n) if self.open.contains_key(&n) => Some(n),
+            _ => None,
+        }
+    }
+
     fn about_open(
         &mut self,
         machine: &mut Machine,
@@ -259,9 +266,11 @@ impl Files {
             Request::Attribute { .. } => Err("EOPNOTSUPP"),
             Request::PathOf { .. } => Ok(Answer::Bytes(self.open[&n].clone())),
             Request::Sync { contents_only, .. } => done(os.sync(n, *contents_only)),
-            // Simple: nobody else hears of it. The JDK itself keeps what one JVM has locked.
-            Request::LockPart { .. } => Ok(Answer::Word(1)),
-            Request::UnlockPart { .. } => Ok(Answer::Done),
+            Request::LockPart { from, count, shared, .. } => match os.locks(n, *from, *count, Some(*shared)) {
+                Ok(false) => Err("EAGAIN"),
+                done => done.map(|_| Answer::Word(1)),
+            },
+            Request::UnlockPart { from, count, .. } => os.locks(n, *from, *count, None).map(|_| Answer::Done),
             _ => unreachable!("one of those"),
         })
     }

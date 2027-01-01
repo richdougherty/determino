@@ -367,8 +367,9 @@ impl Jvm {
                     ]
                 }
                 ("jdk/internal/loader/NativeLibraries", "findBuiltinLib(Ljava/lang/String;)Ljava/lang/String;") => {
-                    let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                    vec![Local(0), intern, BuiltIn, ReturnValue]
+                    let hears = self.hearing();
+                    let mut code = Code::new(&[Local(0), hears, BuiltIn, If(self::If::Eq, label(0)), Local(0)]);
+                    code.add(&[ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
                 }
                 ("jdk/internal/loader/NativeLibraries", m) if m.starts_with("load(") => {
                     // What comes here: a library of the JVM's or of the script; and a file that is there, as when a program unpacks
@@ -376,8 +377,8 @@ impl Jvm {
                     // `SymbolLookup.loaderLookup` asks by the handle later.
                     let class = "jdk/internal/loader/NativeLibraries$NativeLibraryImpl";
                     let handle = self.put(class, "handle", "J");
-                    let intern = self.refer(call(VIRTUAL, "java/lang/String", "intern()Ljava/lang/String;"));
-                    vec![Local(0), Local(1), intern, Foreign(Opens), Const(0), handle, Local(2), ReturnValue]
+                    let hears = self.hearing();
+                    vec![Local(0), Local(1), hears, Foreign(Opens), Const(0), handle, Local(2), ReturnValue]
                 }
                 // What another program gave the JVM as its input, which is never a socket here.
                 ("sun/nio/ch/InheritedChannel", "dup(I)I") => {
@@ -1227,7 +1228,8 @@ impl Jvm {
                     code.add(&[Local(2), Local(5), or, Local(7), or, Const(size - 1), Do(Ty::Int, self::Do::And)]);
                     code.add(&[If(self::If::Ne, next), Const(0), SetLocal(9), Const(size), SetLocal(10)]);
                     code.add(&[Local(1), Local(4), IfTwo(self::If::Ne, up), Local(5), Local(2)]);
-                    code.add(&[IfTwo(self::If::Le, up), Local(7), Const(size), Do(Ty::Int, self::Do::Sub)]);
+                    code.add(&[IfTwo(self::If::Le, up), Local(7), Const(0), Const(size), Const(0)]);
+                    code.add(&[Do(Ty::Long, self::Do::Sub), Pop(1)]);
                     code.add(&[SetLocal(9), Const(-size), SetLocal(10)]).mark(3 * n);
                     code.mark(3 * n + 1).add(&[Local(9), If(self::If::Lt, label(99)), Local(9), Local(7)]);
                     code.add(&[IfTwo(self::If::Ge, label(99))]);
@@ -1235,7 +1237,8 @@ impl Jvm {
                         code.add(&[Local(object), LocalWide(offset), Local(9), Const(0)]);
                         code.add(&[Do(Ty::Long, self::Do::Add), Pop(1)]);
                     }
-                    code.add(&[GetAt(e, plain), PutAt(e, plain), Local(9), Local(10), Do(Ty::Int, self::Do::Add)]);
+                    code.add(&[GetAt(e, plain), PutAt(e, plain), Local(9), Const(0), Local(10), Const(0)]);
+                    code.add(&[Do(Ty::Long, self::Do::Add), Pop(1)]);
                     code.add(&[SetLocal(9), Goto(again)]).mark(3 * n + 2);
                 }
                 code.mark(99).add(&[Return]).end()
@@ -1251,9 +1254,9 @@ impl Jvm {
                     let size = e.size() as i64;
                     // An object and a place in it, so many bytes from where the loop is.
                     let place = |object, offset, more| {
-                        [Local(object), LocalWide(offset), Local(11), Const(more), Do(Ty::Int, self::Do::Add)]
+                        [Local(object), LocalWide(offset), Local(11), Const(0)]
                             .into_iter()
-                            .chain([Const(0), Do(Ty::Long, self::Do::Add), Pop(1)])
+                            .chain([long(self::Do::Add), Const(more), Const(0), long(self::Do::Add), Pop(1)])
                             .collect::<Vec<_>>()
                     };
                     code.add(&[Local(9), Const(size), IfTwo(self::If::Ne, label(next))]);
@@ -1263,7 +1266,7 @@ impl Jvm {
                     code.add(&[LocalWide(5), LocalWide(2), long(self::Do::Sub), Pop(1), SetLocal(13)]);
                     code.add(&[Local(13), If(self::If::Le, label(up))]);
                     code.add(&[Local(13), Local(7), IfTwo(self::If::Ge, label(up))]);
-                    code.add(&[Local(7), Const(size), Do(Ty::Int, self::Do::Sub), SetLocal(11)]);
+                    code.add(&[Local(7), Const(0), Const(size), Const(0), long(self::Do::Sub), Pop(1), SetLocal(11)]);
                     code.add(&[Const(-size), SetLocal(12)]).mark(up);
                     code.mark(again).add(&[Local(11), If(self::If::Lt, label(99)), Local(11), Local(7)]);
                     code.add(&[IfTwo(self::If::Ge, label(99))]);
@@ -1290,7 +1293,7 @@ impl Jvm {
                         code.add(&place(4, 5, k)).add(&[LocalWide(13), Const(8 * k), long(self::Do::Ushr), Pop(1)]);
                         code.add(&[PutAt(Element::Byte, plain)]);
                     }
-                    code.mark(on).add(&[Local(11), Local(12), Do(Ty::Int, self::Do::Add)]);
+                    code.mark(on).add(&[Local(11), Const(0), Local(12), Const(0), long(self::Do::Add), Pop(1)]);
                     code.add(&[SetLocal(11), Goto(label(again))]).mark(next);
                 }
                 code.mark(99).add(&[Return]).end()

@@ -21,6 +21,7 @@ const SMALL: usize = 256;
 
 pub(super) const RULES: Rules = Rules {
     request_time: 75_000_000_000,
+    answer_time: 75_000_000_000,
     rest_time: 30_000_000_000,
     // It takes the JDK's seconds for hundredths, in 16 bits, and doesn't let one wait who never does.
     linger_time: |seconds, waits| if waits { seconds as i16 as i64 * 10_000_000 } else { 0 },
@@ -43,6 +44,7 @@ pub(super) const RULES: Rules = Rules {
     most_ready: 128,
     counts_coming: true,
     refuses_when_full: false,
+    shares_connections: false,
     refuses_when_full_by_path: true,
     refuses_any: false,
     refuses_port_0: true,
@@ -115,6 +117,7 @@ fn no_way(s: &Speaks) -> Option<Error> {
         _ if s.is_other && s.is_stream => Some("EAFNOSUPPORT"),
         _ if s.is_other && s.to.is_four() => Some("EADDRNOTAVAIL"),
         _ if s.is_other || !s.has_way => Some("EHOSTUNREACH"),
+        _ if s.leaves_loopback() => Some("EADDRNOTAVAIL"),
         _ => None,
     }
 }

@@ -141,4 +141,6 @@ same! {
     the_frames_of_a_full_stack_on_17: "Framed",
     lambdas_have_a_number_in_their_name_on_17: "Numbered",
     the_remainder_by_what_isnt_a_number_on_17: "Remainders",
+    what_is_no_number_goes_through_a_fused_sum_on_17: "FusedNans",
+    boxes_from_reflection_and_arguments_that_dont_fit_on_17: "InvokedBoxes",
 }

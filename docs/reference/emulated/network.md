@@ -39,7 +39,7 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 
 | Step | What it does |
 |---|---|
-| `arrive M/S/N` | delivers N bytes sent by machine M's socket S; 0 delivers all remaining bytes and the end behind them |
+| `arrive M/S/N` | delivers N bytes sent by machine M's socket S; 0 delivers all remaining bytes and the end behind them. For a connection request, N is the listener, counted from 0, if several use the port with `SO_REUSEPORT` |
 | `reset M/S` | delivers the other end's reset to M/S; it can overtake bytes, which then never arrive |
 | `deliver N` | delivers datagram number N |
 | `damage N` | datagram N arrives with a wrong checksum, at a machine with Linux |

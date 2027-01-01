@@ -405,8 +405,96 @@ fn a_cut_file_is_sent_off_by_its_last_close() {
     resize("/a", 0)(&mut d);
     write("/a", 0, &[2])(&mut d);
     assert!(d.pending_actions().iter().any(|o| matches!(o, BackgroundOp::Send(_))));
-    d.close_write(at(&d, "/a").unwrap());
+    d.sends_if_cut(at(&d, "/a").unwrap());
     assert!(!d.pending_actions().iter().any(|o| matches!(o, BackgroundOp::Send(_))));
+}
+
+/// The kernel marks a file that is opened anew, also if it was empty already.
+#[test]
+fn an_empty_file_that_is_cut_again_is_sent_off_by_a_close() {
+    let mut d = disk(&[("/a", &[])]);
+    resize("/a", 0)(&mut d);
+    write("/a", 0, &[2])(&mut d);
+    d.sends_if_cut(at(&d, "/a").unwrap());
+    assert!(!d.pending_actions().iter().any(|o| matches!(o, BackgroundOp::Send(_))));
+}
+
+/// What was read back after a failed sync is no sign that it's on the drive.
+#[test]
+fn a_page_that_was_refused_is_the_drives_again_once_it_is_evicted() {
+    let mut d = Disk::default();
+    d.put("/f", vec![b'o'; 5000]).unwrap();
+    d.with_ext4(4096);
+    let n = at(&d, "/f").unwrap();
+    assert_eq!(d.evict(n, 0), None);
+    d.write(n, 0, &[b'n'; 3], 1);
+    d.write(n, 4096, &[b'n'; 3], 1);
+    assert_eq!(d.evict(n, 0), None, "it still waits");
+    assert!(d.fail_next_write(n, 0));
+    for p in [0, 1] {
+        assert!(d.step_action(BackgroundOp::Page(n, p)));
+    }
+    assert_eq!(&d.bytes(&Place::Node(n)).unwrap()[..4], b"nnno");
+    assert_eq!(d.evict(n, 1), None, "the drive has it");
+    assert_eq!(d.evict(n, 0), Some((0, vec![b'o'; 4096])));
+    assert_eq!(&d.bytes(&Place::Node(n)).unwrap()[..4], b"oooo");
+    assert_eq!(d.evict(n, 0), None);
+}
+
+/// A program may go by the time after it starts again.
+#[test]
+fn a_sync_makes_a_files_time_safe_with_its_contents() {
+    let old: [(&str, &[u8]); 1] = [("/a", &[1])];
+    for (mut d, contents_only, is_safe) in [
+        (disk(&old), false, true),
+        (disk(&old), true, false),
+        (on_btrfs(&old), false, true),
+        (on_apfs(&old), false, true),
+    ] {
+        let n = at(&d, "/a").unwrap();
+        d.write(n, 0, &[2], 7);
+        d.set_time(n, 9);
+        match contents_only {
+            true => d.sync(n, true),
+            false => d.full_sync(n),
+        }
+        d.power_fail();
+        assert_eq!(shown(&d, &["/a"]), "[2]");
+        assert_eq!(d.nodes[&n].changed == 9, is_safe);
+    }
+}
+
+/// Else a program that makes files and deletes them would need more and more.
+#[test]
+fn what_is_safe_of_a_deleted_file_goes_with_its_last_name() {
+    let mut d = disk(&[("/a", &[1]), ("/b", &[2])]);
+    let a = at(&d, "/a").unwrap();
+    d.unlink((ROOT, "a"), false, 0).unwrap();
+    d.release_inode(a);
+    let has = |d: &Disk, n| d.ext4.as_ref().unwrap().files.contains_key(&n);
+    assert!(has(&d, a));
+    while d.step_action(BackgroundOp::Commit) {}
+    assert!(!has(&d, a) && !d.ext4.as_ref().unwrap().blocks.contains_key(&a));
+    // So does what a rename takes the name of.
+    let b = at(&d, "/b").unwrap();
+    d.put("/c", vec![3]).unwrap();
+    d.rename((ROOT, "c"), (ROOT, "b"), 0).unwrap();
+    d.release_inode(b);
+    while d.step_action(BackgroundOp::Commit) {}
+    assert!(!has(&d, b));
+    d.power_fail();
+    assert_eq!(shown(&d, &["/a", "/b", "/c"]), "- [3] -");
+}
+
+#[test]
+fn a_file_that_is_put_there_is_safe_and_makes_no_other_so() {
+    let old: [(&str, &[u8]); 1] = [("/a", &[1])];
+    for mut d in [disk(&old), on_btrfs(&old), on_apfs(&old)] {
+        write("/a", 0, &[2])(&mut d);
+        d.put("/d/b", vec![3]).unwrap();
+        d.power_fail();
+        assert_eq!(shown(&d, &["/a", "/d/b"]), "[1] [3]");
+    }
 }
 
 #[test]

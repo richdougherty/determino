@@ -10,6 +10,7 @@ use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::world_file::WorldFile;
+use determino::drive::Asks;
 use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
@@ -169,6 +170,18 @@ impl PyWorld {
         ((m as usize) < self.0.machines.len()).then_some(()).ok_or_else(|| wrong(format!("there is no machine {m}")))
     }
 
+    /// Python's own handlers of signals are what can end a run early, by an exception.
+    fn asks_python(&self) -> Asks {
+        let raised = self.1.clone();
+        Box::new(move || match Python::attach(|py| py.check_signals()) {
+            Ok(()) => false,
+            Err(e) => {
+                *raised.lock().expect("nobody panics with it") = Some(e);
+                true
+            }
+        })
+    }
+
     fn has_a_copy(&self) -> PyResult<()> {
         if self.0.is_live() && !self.0.is_kept() {
             return Err(wrong(REAL));
@@ -312,16 +325,8 @@ impl PyWorld {
         settings.apply(&mut m).map_err(wrong)?;
         let n = self.0.add(m);
         py.detach(|| self.0.connect_to_host(n)).map_err(wrong)?;
-        // Python's own handlers of signals are what can end a run early, by an exception.
-        let raised = self.1.clone();
-        let asks = move || match Python::attach(|py| py.check_signals()) {
-            Ok(()) => false,
-            Err(e) => {
-                *raised.lock().expect("nobody panics with it") = Some(e);
-                true
-            }
-        };
-        self.0.set_stop_check(Some(Box::new(asks)));
+        let asks = self.asks_python();
+        self.0.set_stop_check(Some(asks));
         // It begins with what is outside.
         if self.0.is_kept() {
             self.0.set_recording(true);
@@ -441,8 +446,8 @@ impl PyWorld {
         Ok(self.0.add(toy_machine(name, memory, program)))
     }
 
-    fn quirks(&self, m: usize) -> Vec<(&str, bool)> {
-        self.0.machines[m].all_quirks()
+    fn quirks(&self, m: usize) -> PyResult<Vec<(&str, bool)>> {
+        Ok(self.0.machines.get(m).ok_or_else(|| wrong(format!("no machine {m}")))?.all_quirks())
     }
 
     #[getter]
@@ -880,19 +885,19 @@ impl PyWorld {
     }
 
     /// Where the steps of the whole history went.
-    fn history_profile(&self, py: Python<'_>, every: u64) -> PyResult<PyProfile> {
-        let h = &self.0;
+    fn history_profile(&mut self, py: Python<'_>, every: u64) -> PyResult<PyProfile> {
+        let h = &mut self.0;
         Ok(PyProfile(py.detach(|| h.profile(every)).map_err(stopped)?))
     }
 
     /// Of each thread the spans of steps in which it ran or had another state, and all of it as text of this width.
     #[allow(clippy::type_complexity)]
     fn timeline(
-        &self,
+        &mut self,
         py: Python<'_>,
         width: usize,
     ) -> PyResult<(Vec<(Who, Option<String>, Vec<(u64, u64, &'static str)>)>, String)> {
-        let h = &self.0;
+        let h = &mut self.0;
         let lanes = py.detach(|| h.timeline()).map_err(stopped)?;
         let text = determino::drive::timeline::chart(&lanes, width);
         let spans =
@@ -1217,8 +1222,8 @@ impl PyWorld {
     }
 
     /// The bytes from an address of a process on, and its architecture and memory model.
-    fn read_memory(&self, of: (u32, u32), address: u64, count: usize) -> PyResult<Cow<'_, [u8]>> {
-        Ok(Cow::Owned(self.of(of)?.memory.bytes(address, count)))
+    fn read_memory(&self, of: (u32, u32), address: u64, count: u64) -> PyResult<Cow<'_, [u8]>> {
+        Ok(Cow::Owned(self.of(of)?.memory.some_bytes(address, count).map_err(wrong)?))
     }
 
     fn architecture(&self, of: (u32, u32)) -> PyResult<(String, &'static str)> {
@@ -1256,9 +1261,10 @@ impl PyWorld {
         self.0.repeat_call(who).map_err(PyValueError::new_err)
     }
 
-    /// The second thread makes the call that the first is at the beginning of, in place of `Thread.run`.
-    fn give_call(&mut self, who: Who, other: Who) -> PyResult<()> {
-        self.0.give_call(who, other).map_err(PyValueError::new_err)
+    /// A new thread, which this returns, makes the call that this one is at the beginning of.
+    fn detach_call(&mut self, who: Who, kind: Option<&str>, v: Bound<PyAny>) -> PyResult<Who> {
+        let v = kind.map(|kind| from_python(kind, v)).transpose()?;
+        self.0.detach_call(who, v).map_err(PyValueError::new_err)
     }
 
     /// From now on the script plays the native methods of a library of this name.
@@ -1353,7 +1359,8 @@ impl PyWorld {
         self.0.jvm(of.0, of.1)?.array_at(reference)
     }
 
-    /// Evaluates an expression of Java's in a thread's call; `names` has more that it can use. What methods did for it stays.
+    /// Evaluates an expression of Java's in a thread's call; `names` has more that it can use. What methods did for it stays. Also
+    /// whether the value is an object that is new or that they changed.
     fn evaluate(
         &mut self,
         py: Python,
@@ -1361,10 +1368,11 @@ impl PyWorld {
         call: usize,
         text: &str,
         names: Vec<(String, String, Bound<PyAny>)>,
-    ) -> PyResult<PyValue> {
+    ) -> PyResult<(PyValue, bool)> {
         let names = names.into_iter().map(|(name, kind, v)| Ok((name, from_python(&kind, v)?)));
         let names = names.collect::<PyResult<Vec<_>>>()?;
-        to_python(py, self.0.evaluate(who, call, text, &names).map_err(PyValueError::new_err)?.value)
+        let found = py.detach(|| self.0.evaluate(who, call, text, &names)).map_err(PyValueError::new_err)?;
+        Ok((to_python(py, found.value)?, found.is_new))
     }
 
     /// How many stores of the thread aren't in memory yet.
@@ -1430,12 +1438,21 @@ impl PyWorld {
             ends_blocked: true,
             calls: fails.is_some(),
             fails: fails.map(|(n, how)| how.parse().map(|how| (n, how)).map_err(|e: String| wrong(e))).transpose()?,
+            asked: vec![],
         };
+        let asks = Some(self.asks_python());
         let world = &mut self.0;
         let mut profile = profile.as_ref().map(|p| p.borrow_mut());
         let profile = profile.as_mut().map(|p| &mut p.0);
         let mut told = Told::default();
-        let (ended, n) = py.detach(|| world.run_told(&run, profile, &mut told)).map_err(stopped)?;
+        if !world.is_live() {
+            world.set_stop_check(asks);
+        }
+        let did = py.detach(|| world.run_told(&run, profile, &mut told));
+        if !world.is_live() {
+            world.set_stop_check(None);
+        }
+        let (ended, n) = did.map_err(stopped)?;
         let seconds = told.nanoseconds.iter().max().map_or(0.0, |n| *n as f64 / 1e9);
         let (reason, who, point) = match ended {
             Ended::At(who, i) => ("reached", Some(who), Some(i)),
@@ -1679,15 +1696,12 @@ impl PyWorld {
 
     fn put(&mut self, m: u32, path: &str, bytes: Option<Vec<u8>>) -> PyResult<()> {
         self.has(m)?;
-        let disk = &mut self.0.machines[m as usize].disk;
-        let done = if let Some(b) = bytes { disk.put(path, b) } else { disk.put_directory(path) };
-        done.map_err(|e| wrong(format!("{path}: {e:?}")))
+        self.0.machines[m as usize].put_file(path, bytes).map_err(|e| wrong(format!("{path}: {e:?}")))
     }
 
     fn replace(&mut self, m: u32, directory: &str, files: BTreeMap<String, Option<Vec<u8>>>) -> PyResult<()> {
         self.has(m)?;
-        let disk = &mut self.0.machines[m as usize].disk;
-        disk.replace(directory, files).map_err(|e| wrong(format!("{directory}: {e:?}")))
+        self.0.machines[m as usize].replace_files(directory, files).map_err(|e| wrong(format!("{directory}: {e:?}")))
     }
 }
 
@@ -1777,6 +1791,12 @@ fn members_of(bytes: &[u8]) -> PyResult<(String, String, Vec<String>, Vec<String
     Ok((file.name.to_string(), file.super_name.to_string(), names(&file.fields), names(&file.methods)))
 }
 
+/// The Eclipse compiler for Java, as its jar: expressions are compiled with it from now on.
+#[pyfunction]
+fn use_expression_compiler(jar: Vec<u8>) {
+    determino::drive::expressions::use_expression_compiler(jar);
+}
+
 /// A history that is done again in parts.
 #[pyclass(name = "Analysis", module = "determino")]
 struct PyAnalysis(Mutex<Analysis>);
@@ -1817,6 +1837,7 @@ fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(point_words, m)?)?;
     m.add_function(wrap_pyfunction!(members_of, m)?)?;
     m.add_function(wrap_pyfunction!(first_lines_of, m)?)?;
+    m.add_function(wrap_pyfunction!(use_expression_compiler, m)?)?;
     m.add("COMPILE_CHOICES", About::NAMED.map(|a| a.0))?;
     m.add("COMPONENTS", determino::drive::COMPONENTS.to_vec())?;
     Ok(())

@@ -104,7 +104,7 @@ impl Session {
                 let begun = self.debugger.begin(true);
                 self.writes(begun);
             }
-            while let Some(asked) = packet(&mut self.come) {
+            while let Some(asked) = packet(&mut self.come).unwrap() {
                 let answer = self.debugger.handle_packet(&asked);
                 self.writes(answer);
             }
@@ -240,4 +240,117 @@ fn is_the_same(said: &str, real: &str) {
         assert_eq!(said, real);
     }
     assert_eq!(said.lines().count(), real.lines().count(), "{said}");
+}
+
+/// A debugger that sends just what a test says.
+struct Peer(Debugger);
+
+/// What a request has: numbers of eight and of four bytes, single bytes, and texts.
+#[derive(Clone, Copy)]
+enum Part<'a> {
+    L(i64),
+    I(i32),
+    B(u8),
+    T(&'a str),
+}
+use Part::*;
+
+impl Peer {
+    /// What is answered, or the number of the error.
+    fn asks(&mut self, what: (u8, u8), parts: &[Part]) -> Result<Vec<u8>, u16> {
+        let bytes = |p: &Part| match p {
+            L(n) => n.to_be_bytes().to_vec(),
+            I(n) => n.to_be_bytes().to_vec(),
+            B(n) => vec![*n],
+            T(t) => [&(t.len() as u32).to_be_bytes(), t.as_bytes()].concat(),
+        };
+        let data: Vec<u8> = parts.iter().flat_map(bytes).collect();
+        let mut sent = (11 + data.len() as u32).to_be_bytes().to_vec();
+        sent.extend([0, 0, 0, 5, 0, what.0, what.1]);
+        sent.extend(data);
+        let answer = self.0.handle_packet(&packet(&mut sent).unwrap().unwrap());
+        match u16::from_be_bytes([answer[9], answer[10]]) {
+            0 => Ok(answer[11..].to_vec()),
+            error => Err(error),
+        }
+    }
+
+    fn class(&mut self, signature: &str) -> i64 {
+        long(&self.asks((1, 2), &[T(signature)]).unwrap(), 5)
+    }
+
+    /// The number of a field or a method: it is before the name in the list of them.
+    fn member(&mut self, command: u8, class: i64, name: &str) -> i64 {
+        let all = self.asks((2, command), &[L(class)]).unwrap();
+        let wanted = [&(name.len() as u32).to_be_bytes(), name.as_bytes()].concat();
+        long(&all, all.windows(wanted.len()).position(|w| w == wanted).unwrap() - 8)
+    }
+}
+
+fn long(of: &[u8], at: usize) -> i64 {
+    i64::from_be_bytes(of[at..at + 8].try_into().unwrap())
+}
+
+/// The numbers of the errors are the protocol's.
+#[test]
+fn what_does_not_fit_is_refused_and_changes_nothing() {
+    let mut program = of("Debugged", Memory::plain());
+    assert!(program.run_until_main((0, 0, 0), |_, _| {}).unwrap().0);
+    let mut p = Peer(Debugger::new(program, (0, 0)));
+    p.0.begin(true);
+    // Until its class is there.
+    p.asks((15, 1), &[B(8), B(2), I(2), B(1), I(1), B(5), T("Debugged")]).unwrap();
+    p.asks((1, 9), &[]).unwrap();
+    p.0.run_for(u64::MAX).unwrap();
+    let (debugged, text) = (p.class("LDebugged;"), p.class("Ljava/lang/String;"));
+    let sum = p.member(5, debugged, "sum");
+    let breakpoint = |class, at, count| [B(2), B(2), I(2), B(7), B(1), L(class), L(sum), L(at), B(1), I(count)];
+    assert_eq!(p.asks((15, 1), &breakpoint(text, 0, 1)), Err(23), "a method of another class");
+    assert_eq!(p.asks((15, 1), &breakpoint(debugged, 60_000, 1)), Err(24), "a place behind its end");
+    assert_eq!(p.asks((15, 1), &breakpoint(debugged, 0, 0)), Err(512), "a count of none");
+    assert_eq!(p.asks((2, 1), &[L(i64::MIN)]), Err(21));
+    p.asks((15, 1), &breakpoint(debugged, 0, 1)).unwrap();
+    p.asks((1, 9), &[]).unwrap();
+    let (event, _) = p.0.run_for(u64::MAX).unwrap();
+    // After the packet's head: what stands still, how many events, its kind and its request.
+    let thread = long(&event, 11 + 1 + 4 + 1 + 4);
+    let frame = long(&p.asks((11, 6), &[L(thread), I(0), I(-1)]).unwrap(), 4);
+    let one = long(&p.asks((16, 3), &[L(thread), L(frame)]).unwrap(), 1);
+
+    let [name, numbers, total] = ["name", "numbers", "total"].map(|n| p.member(4, debugged, n));
+    let of_text = p.member(4, text, "hash");
+    let before = p.0.world.clone();
+    let wrong = [(name, 12345, 20), (name, one, 34), (numbers, one, 34), (total, 0, 25), (of_text, 0, 25)];
+    for (field, value, error) in wrong {
+        assert_eq!(p.asks((9, 3), &[L(one), I(1), L(field), L(value)]), Err(error), "{field:x}");
+    }
+    assert_eq!(p.asks((9, 2), &[L(one), I(1), L(of_text)]), Err(25));
+    assert_eq!(p.asks((3, 2), &[L(debugged), I(1), L(name), L(0)]), Err(25), "it isn't static");
+    let on_frame = |slot, letter, value| [L(thread), L(frame), I(1), I(slot), B(letter), value];
+    let wrong =
+        [(0, b'L', L(thread), 34), (1, b'L', L(0), 34), (0, b'I', I(1), 34), (2, b'I', I(1), 35), (99, b'I', I(1), 35)];
+    for (slot, letter, value, error) in wrong {
+        assert_eq!(p.asks((16, 2), &on_frame(slot, letter, value)), Err(error), "{slot}");
+    }
+    assert_eq!(p.asks((10, 1), &[L(one)]), Err(506), "no text");
+    assert_eq!(p.asks((9, 6), &[L(one), L(thread), L(debugged), L(sum), I(0), I(1)]), Err(103), "no argument");
+    assert!(p.0.world == before, "nothing has changed");
+
+    // What fits is done.
+    let made = long(&p.asks((1, 11), &[T("two")]).unwrap(), 0);
+    p.asks((9, 3), &[L(one), I(1), L(name), L(made)]).unwrap();
+    p.asks((16, 2), &on_frame(1, b'I', I(100))).unwrap();
+    assert!(p.asks((1, 22), &[]).unwrap().len() > 4 + 8, "its modules");
+    let step = [B(1), B(2), I(1), B(10), L(thread), I(1), I(1)];
+    p.asks((15, 1), &step).unwrap();
+    assert_eq!(p.asks((15, 1), &step), Err(40), "a thread has one step at a time");
+
+    // Events that are held come after the answer to the command that releases them.
+    p.asks((1, 15), &[]).unwrap();
+    p.asks((1, 9), &[]).unwrap();
+    assert_eq!(p.asks((16, 3), &[L(thread), L(frame)]), Err(13), "it goes on");
+    assert!(p.0.run_for(u64::MAX).unwrap().0.is_empty());
+    let released = p.0.handle_packet(&[0, 0, 0, 11, 0, 0, 0, 6, 0, 1, 16]);
+    assert_eq!((&released[9..11], &released[11 + 9..11 + 11]), (&[0, 0][..], &[64, 100][..]));
+    assert_eq!(long(&released, 11 + 11 + 1 + 4 + 1 + 4), thread);
 }

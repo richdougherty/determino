@@ -17,6 +17,7 @@ pub(super) const RULES: Rules = Rules {
     killed: 1,
     ended_by_signal: |_| 3,
     quiet_signals: &[17, 18, 23, 28],
+    stopping_signals: &[],
 
     opens_are_shared: true,
     locks_are_of_handles: true,

@@ -24,6 +24,7 @@ old, new
 new, new | new 5 | new | new | 8 | a secret of the new one's, 8
 2 old
 no class: java.lang.ClassFormatError
+a class cut off: java.lang.ClassFormatError
 another class: java.lang.NoClassDefFoundError: class names don't match
 an array: java.lang.instrument.UnmodifiableClassException
 false true true

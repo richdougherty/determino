@@ -1,11 +1,12 @@
-// Runs under Node: `node --test js/test/test.mjs`, after js/build.sh. DETERMINO_JDK or JAVA_HOME is a JDK with its javac.
+// Runs under Node: `node --test js/test/test.mjs`, after js/build.sh. DETERMINO_JDK or JAVA_HOME is a JDK with its javac, and
+// DETERMINO_ECJ the Eclipse compiler's jar, for the expressions.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { classFile, initSync, Jdk, version, World } from "../determino.js";
+import { classFile, initSync, Jdk, useExpressionCompiler, version, World } from "../determino.js";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const home = process.env.DETERMINO_JDK ?? process.env.JAVA_HOME;
@@ -136,12 +137,14 @@ test("an expression is evaluated without anything happening", () => {
   const [ann] = machine.beginAll(["Ann", "Bob"]);
   ann.until("Till.pay:6");
   const before = world.copy();
+  assert.throws(() => ann.evaluate("balance / 7"), /need the Eclipse compiler for Java/);
+  useExpressionCompiler(new Uint8Array(fs.readFileSync(process.env.DETERMINO_ECJ)));
   assert.deepEqual(ann.evaluate("balance / 7"), { type: "int", value: 14 });
   assert.deepEqual(ann.evaluate("Thread.currentThread().getName() + balance"), { type: "java.lang.String", value: "Ann100" });
   assert.deepEqual(ann.evaluate("hits > 2", { variables: { hits: 3 } }), { type: "boolean", value: true });
   const { type, value } = ann.evaluate("new StringBuilder(\"ab\").append(balance)");
   assert.deepEqual([type, value.className, value.fields.count], ["java.lang.StringBuilder", "java.lang.StringBuilder", 5]);
-  assert.throws(() => ann.evaluate("balance.x"), /int is not an object/);
+  assert.throws(() => ann.evaluate("balance.x"), /The primitive type int of balance does not have a field x/);
   assert.ok(world.stateEquals(before));
 });
 
@@ -818,6 +821,13 @@ test("a method returns at once, or is called twice", () => {
   assert.equal(after("Letters.title", (t) => t.forceReturn(null)), plain.replace("sum", "null"));
   assert.equal(after("Letters.stamp", (t) => t.forceReturn(1n << 40n)), `sum 111, 0 lost, weight 1.5, stamp ${1n << 40n} at 0`);
   assert.equal(after("Letters.read", (t) => t.repeatCall()), plain.replace("111", "112"));
+  // The other letters overtake the one whose call is late, and it is still in the queue at the end.
+  const late = start("Letters");
+  const begun = late.world.run({ until: "Letters.send" }).thread;
+  const detached = begun.detachCall(true);
+  assert.equal(detached.name, "detached call");
+  late.world.run({ hold: [detached] });
+  assert.equal(late.machine.console.trimEnd(), plain.replace("111", "110"));
   const { world } = start("Letters");
   const { thread } = world.run({ until: "Letters.read" });
   assert.throws(() => thread.forceReturn(3), /Letters\.read returns nothing/);

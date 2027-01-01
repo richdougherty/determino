@@ -8,7 +8,7 @@ Report vulnerabilities [separately](SECURITY.md).
 
 ## Build and test
 
-You need Rust 1.88 or later, Python 3.9 or later, and JDK 21 (21.0.13 or later) in `JAVA_HOME`. With JDK 25 in `JDK25`, the tests for 25 run as well. Without it, they note that and pass.
+You need Rust 1.88 or later, Python 3.9 or later, and JDK 21 (21.0.13 or later) in `JAVA_HOME`. Setting `JDK25` to a JDK 25 installation also runs the JDK 25 tests; otherwise, those tests note that it is missing and pass. Java expression tests require the [Eclipse compiler for Java](docs/guides/debugger.md#evaluate-a-java-expression) in `DETERMINO_ECJ`.
 
 ```sh
 make            # what there is to do

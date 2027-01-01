@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import itertools
 import json
 import os
 import pathlib
@@ -15,7 +16,7 @@ import re
 import socket
 import sys
 import threading
-from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
+from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional, Union
 
 from . import Array, Call, NativeMemoryError, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
 from ._export import Made
@@ -30,6 +31,12 @@ from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, 
 SLICE = 2_000_000
 #: So many elements of an array are shown if the client doesn't ask for others.
 SHOWN = 100
+#: What a client can ask before there is a program.
+BEFORE_LAUNCH = {"initialize", "launch", "attach", "configurationDone", "disconnect", "terminate", "setBreakpoints",
+                 "setFunctionBreakpoints", "setDataBreakpoints", "setExceptionBreakpoints", "breakpointLocations"}
+#: And while the program runs: nothing that moves it, and nothing that the next step would make untrue.
+WHILE_RUNNING = {"pause", "threads", "source", "evaluate", "setBreakpoints", "setFunctionBreakpoints", "setDataBreakpoints",
+                 "setExceptionBreakpoints", "breakpointLocations"}
 
 CAN = {
     "supportsConfigurationDoneRequest": True,
@@ -55,7 +62,8 @@ CAN = {
 
 
 class Wire:
-    """JSON messages, each after a header with its length."""
+    """JSON messages, each after a header with its length. A `ValueError` says what is wrong with one: where the next one begins
+    isn't known then."""
 
     def __init__(self, reader: BinaryIO, writer: BinaryIO):
         self._reader, self._writer, self._number = reader, writer, 0
@@ -64,15 +72,23 @@ class Wire:
         while True:
             length = None
             while line := self._reader.readline().strip():
-                name, _, value = line.decode("ascii").partition(":")
-                if name.lower() == "content-length":
+                name, _, value = line.partition(b":")
+                if name.lower() == b"content-length":
+                    if not value.strip().isdigit():
+                        raise ValueError(f"malformed message: {line!r}")
                     length = int(value)
             if length is None:
                 return
             body = self._reader.read(length)
             if len(body) < length:
                 return
-            yield json.loads(body)
+            try:
+                message = json.loads(body)
+            except ValueError as e:
+                raise ValueError(f"malformed message: {e}") from None
+            if not isinstance(message, dict):
+                raise ValueError("malformed message: not an object")
+            yield message
 
     def send(self, kind: str, **what: Any) -> None:
         self._number += 1
@@ -106,6 +122,7 @@ class Adapter:
         self.sources = Sources("", [])
         self.ids = 0
         self.threads: list[tuple[int, int, int]] = []
+        self.numbers: dict[tuple[int, int, int], int] = {}
         self.main: Optional[str] = None
         #: The client wants the program ended, not only to leave it.
         self.is_ended = False
@@ -114,16 +131,18 @@ class Adapter:
     def meet(self, wire: Optional[Wire]) -> None:
         """A client comes: what the one before it set and was told is forgotten, and the program is as it was left."""
         self.wire = wire
-        self.asked: queue.Queue[Optional[dict]] = queue.Queue()
-        self.later: list[dict] = []
+        self.asked: queue.Queue[Union[dict, Exception, None]] = queue.Queue()
+        self.later: list[Union[dict, Exception, None]] = []
         self.breaks: dict[str, list[Break]] = {}
         self.filters: set[str] = set()
         self.known: set[int] = set()
         self.printed: dict[int, int] = {}
-        # What the client has numbers for, until the program goes on.
-        self.frames: list[tuple[Thread, int]] = []
+        # What the client has numbers for, until the program goes on. No number comes twice: a request that was sent before the
+        # program went on must not find something else.
+        self.references = itertools.count(1)
+        self.frames: dict[int, tuple[Thread, int]] = {}
         self.places: dict[tuple[int, str], str] = {}
-        self.shown: list[tuple[Callable[..., list[dict]], Optional[Callable[[str, object], None]]]] = []
+        self.shown: dict[int, tuple[Callable[..., list[dict]], Optional[Callable[[str, object], None]]]] = {}
         # The call that was looked at last: what is typed as a value is one of it.
         self.looked: tuple[Optional[Thread], int] = None, 0
         # The thread that the client stopped at or chose last: what is asked without a frame is about it.
@@ -140,38 +159,60 @@ class Adapter:
         wire, asked = self.wire, self.asked
 
         def read() -> None:
-            for message in wire:
-                asked.put(message)
-            asked.put(None)
+            # However it ends, whoever waits for a message is told.
+            end: Optional[Exception] = None
+            try:
+                for message in wire:
+                    asked.put(message)
+            except ValueError as e:
+                end = e
+            except OSError:
+                pass
+            finally:
+                asked.put(end)
 
         threading.Thread(target=read, daemon=True).start()
         while not self.is_over:
             message = self.later.pop(0) if self.later else self.asked.get()
             if message is None:
                 return
+            if isinstance(message, Exception):
+                return self.says(str(message))
             self.answer(message)
             while self.next_action:
                 action, self.next_action = self.next_action, None
                 try:
                     action()
-                except (NotModelled, NativeMemoryError, NotReached, ValueError) as e:
-                    self.event("output", category="important", output=f"{e}\n")
-                    self.stopped("exception", self.world.threads[0], description="determino cannot continue", text=str(e))
+                except (OSError, KeyboardInterrupt, SystemExit):
+                    raise
+                # An internal error of determino's is no `Exception`.
+                except BaseException as e:
+                    why = reason_of(e)
+                    self.says(why)
+                    t = next(iter(self.world.threads), None) or self.thread(1)
+                    self.stopped("exception", t, description="determino cannot continue", text=why)
 
-    def answer(self, message: dict) -> None:
+    def answer(self, message: dict, is_running: bool = False) -> None:
         if message.get("type") != "request":
             return
-        name = message["command"]
-        about = {"request_seq": message["seq"], "command": name}
-        handler = getattr(self, "on_" + re.sub("[A-Z]", lambda c: "_" + c[0].lower(), name), None)
+        name, arguments = message.get("command"), message.get("arguments") or {}
+        about = {"request_seq": message.get("seq", 0), "command": name}
         try:
+            if not isinstance(name, str) or "seq" not in message or not isinstance(arguments, dict):
+                raise Failed("a request needs a seq, a command, and an object as its arguments")
+            handler = getattr(self, "on_" + re.sub("[A-Z]", lambda c: "_" + c[0].lower(), name), None)
             if handler is None:
-                raise Failed(f"{name} not found in current scope")
-            body = handler(message.get("arguments") or {})
-        except NotModelled as e:
-            self.refuse(about, f"not modelled: {e}")
-        except (Failed, Refused, NativeMemoryError, NotReached, ValueError, TypeError, OverflowError, IndexError, KeyError, OSError) as e:
-            self.refuse(about, str(e))
+                raise Failed(f"unknown request: {name}")
+            if not self.is_launched and name not in BEFORE_LAUNCH:
+                raise Failed("the program has not started yet")
+            if is_running and (name not in WHILE_RUNNING or name == "evaluate" and self.moves(arguments)):
+                raise Failed("the program is running: send pause first")
+            body = handler(arguments)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        # One request that goes wrong ends neither the client's session nor the program that is kept for the next client.
+        except BaseException as e:
+            self.refuse(about, reason_of(e))
         else:
             self.wire.send("response", success=True, **about, **({"body": body} if body is not None else {}))
         if name == "initialize":
@@ -520,10 +561,10 @@ class Adapter:
         """What the client asks meanwhile. True: the program is to stand still."""
         while not self.asked.empty():
             message = self.asked.get()
-            if message is None or message.get("command") in ("disconnect", "terminate"):
+            if not isinstance(message, dict) or message.get("command") in ("disconnect", "terminate"):
                 self.later.append(message)
                 return True
-            self.answer(message)
+            self.answer(message, is_running=True)
             if message.get("command") == "pause":
                 return True
             self.next_action = None
@@ -598,9 +639,10 @@ class Adapter:
     # What there is
 
     def number(self, t: Thread) -> int:
-        if t.who not in self.threads:
+        if t.who not in self.numbers:
             self.threads.append(t.who)
-        return self.threads.index(t.who) + 1
+            self.numbers[t.who] = len(self.threads)
+        return self.numbers[t.who]
 
     def thread(self, number: int) -> Thread:
         if not 0 < number <= len(self.threads):
@@ -619,8 +661,9 @@ class Adapter:
         first = asked.get("startFrame", 0)
         found = []
         for i, c in calls[first:first + (asked.get("levels") or len(calls))]:
-            self.frames.append((t, i))
-            frame = {"id": len(self.frames), "name": f"{c.class_name}.{c.method}", "line": c.line or 0, "column": 0}
+            number = next(self.references)
+            self.frames[number] = t, i
+            frame = {"id": number, "name": f"{c.class_name}.{c.method}", "line": c.line or 0, "column": 0}
             path = self.sources.path_of(c)
             if path:
                 frame["source"] = {"name": pathlib.Path(path).name, "path": path}
@@ -636,10 +679,10 @@ class Adapter:
             chosen = Thread(self.world, self.chosen) if self.chosen else None
             if chosen is not None and not chosen.is_gone:
                 return chosen, 0
-            return next(iter(self.world.threads), self.debugger.thread), 0
-        if not 0 < number <= len(self.frames):
+            return next(iter(self.world.threads), None) or self.debugger.thread, 0
+        if number not in self.frames:
             raise Failed("the program has advanced since then")
-        return self.frames[number - 1]
+        return self.frames[number]
 
     def on_scopes(self, asked: dict) -> dict:
         t, i = self.looked = self.frame(asked["frameId"])
@@ -739,8 +782,9 @@ class Adapter:
 
     def new_list(self, contents: Callable[..., list[dict]], change: Optional[Callable[[str, object], None]] = None) -> int:
         """A list that is shown when it is opened, and how one of its variables gets another value."""
-        self.shown.append((contents, change))
-        return len(self.shown)
+        number = next(self.references)
+        self.shown[number] = contents, change
+        return number
 
     def variable(self, name: str, v: object, place: Optional[str] = None, was: Optional[dict[str, str]] = None) -> dict:
         """`was` has the values as text that the variables of this list had before the last move: one that differs is
@@ -769,10 +813,10 @@ class Adapter:
 
     def on_variables(self, asked: dict) -> dict:
         of = asked["variablesReference"]
-        if not 0 < of <= len(self.shown):
+        if of not in self.shown:
             raise Failed("the program has advanced since then")
         some = {k: asked[k] for k in ("start", "count") if asked.get(k)}
-        found = self.shown[of - 1][0](**some)
+        found = self.shown[of][0](**some)
         for v in found:
             if place := v.pop("place"):
                 self.places[of, v["name"]] = place
@@ -780,9 +824,9 @@ class Adapter:
 
     def on_set_variable(self, asked: dict) -> dict:
         of, name = asked["variablesReference"], asked["name"]
-        if not 0 < of <= len(self.shown):
+        if of not in self.shown:
             raise Failed("the program has advanced since then")
-        contents, change = self.shown[of - 1]
+        contents, change = self.shown[of]
         if change is None:
             raise Failed("this only shows per-thread values; modify the field itself")
         t, call = self.looked
@@ -816,6 +860,15 @@ class Adapter:
             unknown = f"unknown command {name!r}; near matches: {', '.join(found)}"
             raise Refused(f"{unknown}; as an expression: {e}" if " " in words else f"{e}; {unknown}") from None
         return {"result": shown["value"], **{k: v for k, v in shown.items() if k in ("type", "variablesReference", "indexedVariables")}}
+
+    def moves(self, asked: dict) -> bool:
+        """Whether what was typed is a command that moves the program or goes back in it."""
+        words = str(asked.get("expression", "")).split()
+        name = full_name(words[0]) if words else ""
+        if asked.get("context") != "repl" or name not in COMMANDS:
+            return False
+        # `undo` changes nothing in a world: it takes up an earlier one.
+        return name == "undo" or effect_of(COMMANDS[name], words[1:]) in (Effect.WORLD, Effect.HISTORY)
 
     def do_command(self, words: str, name: str, t: Thread, call: int) -> dict:
         """One of determino's own debugger commands."""
@@ -852,7 +905,18 @@ class Adapter:
 
     def forget(self) -> None:
         """What was shown is no longer so."""
-        self.frames, self.shown, self.places = [], [], {}
+        self.frames, self.shown, self.places = {}, {}, {}
+
+
+def reason_of(e: BaseException) -> str:
+    """What a client is told of an error."""
+    if isinstance(e, NotModelled):
+        return f"not modelled: {e}"
+    if isinstance(e, KeyError):
+        return f"{e} is missing"
+    if isinstance(e, (Failed, Refused, NativeMemoryError, NotReached, ValueError, TypeError, OverflowError, IndexError, OSError)):
+        return str(e)
+    return f"internal error: {type(e).__name__}: {e}"
 
 
 def line_of(t: Thread) -> Optional[tuple]:

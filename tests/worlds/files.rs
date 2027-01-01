@@ -2,7 +2,8 @@
 
 use crate::support::*;
 use determino::disk::Disk;
-use determino::drive::{java_machine_on, Point, Run, Who};
+use determino::drive::{empty_machine, java_machine_on, Point, Run, Who};
+use determino::guest::scripted::{Call, CallResult};
 use determino::guest::Request;
 use determino::jvm::image::Image;
 use determino::memory::mapped::FILES;
@@ -455,6 +456,42 @@ fn symbolic_links_are_followed_or_not_as_on_a_real_machine() {
     let mut w = start(w);
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/Links.expected"));
+}
+
+/// As when another program deletes them.
+#[test]
+fn files_that_are_replaced_stay_for_who_has_them_open() {
+    let mut w = World::default();
+    let mut m = empty_machine("m");
+    m.add_scripted("p", vec![]);
+    m.disk.put("/data/log", b"old".to_vec()).unwrap();
+    w.add(m);
+    let does = |w: &mut World, name: &str, words: &[&str]| {
+        w.scripted_call(0, 0, Call::parse(name, words).unwrap()).unwrap().unwrap()
+    };
+    assert_eq!(does(&mut w, "open", &["/data/log", "r+"]), CallResult::Open(3));
+    let files = w.machines[0].disk.nodes.len();
+    w.machines[0].replace_files("/data", [("/data/log".to_string(), Some(b"new".to_vec()))].into()).unwrap();
+    assert_eq!(does(&mut w, "write", &["3", "O", "0"]), CallResult::Number(1));
+    assert_eq!(does(&mut w, "read", &["3", "9", "0"]), CallResult::Bytes(b"Old".into()));
+    assert_eq!(w.machines[0].disk.bytes(&w.machines[0].disk.find("/data/log").unwrap()).unwrap(), b"new");
+    assert_eq!(w.machines[0].disk.nodes.len(), files + 1);
+    does(&mut w, "close", &["3"]);
+    assert_eq!(w.machines[0].disk.nodes.len(), files, "the last who had it has closed it");
+}
+
+#[test]
+fn a_file_that_is_put_there_is_seen_by_who_has_it_mapped() {
+    let mut w = pages(Memory::plain(), "meet");
+    while byte(&w, 0) == 0 {
+        w.run(&Run { most: 10_000, time: 0, ..Run::default() }).unwrap();
+    }
+    assert_eq!((w.console(0).as_str(), byte(&w, 0)), ("", 1));
+    let mut two = vec![0; 8192];
+    two[0] = 2;
+    w.machines[0].put_file("/data/pages", Some(two)).unwrap();
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), "both are here\n");
 }
 
 fn pages(memory: Memory, what: &str) -> World {

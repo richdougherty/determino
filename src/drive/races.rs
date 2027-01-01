@@ -500,9 +500,9 @@ impl World {
     /// same steps as another, more slowly: its threads go one step at a time.
     pub fn detect_races(&mut self, on: bool) {
         match on {
-            true if self.outside.races.is_none() => self.outside.races = Some(Arc::default()),
+            true if self.outside.notes.races.is_none() => self.outside.notes.races = Some(Arc::default()),
             true => {}
-            false => self.outside.races = None,
+            false => self.outside.notes.races = None,
         }
     }
 
@@ -510,13 +510,13 @@ impl World {
     /// volatile accesses still order the threads. It takes much less memory: a note stays of each value that was ever touched.
     pub fn detect_races_in(&mut self, packages: &[String]) {
         let packages = packages.iter().map(|p| p.replace('.', "/")).collect();
-        self.outside.races = Some(Arc::new(Races { packages, ..Races::default() }));
+        self.outside.notes.races = Some(Arc::new(Races { packages, ..Races::default() }));
     }
 
     /// From now on also those pairs that only a lock put in order, though it guards at most one of them: [`World::races_through_locks`].
     /// After [`World::detect_races`]. It takes more memory, and with packages also a note of each value that is used under a lock.
     pub fn detect_races_through_locks(&mut self) {
-        if let Some(races) = self.outside.races.as_mut().map(Arc::make_mut) {
+        if let Some(races) = self.outside.notes.races.as_mut().map(Arc::make_mut) {
             races.through_locks.get_or_insert_default();
         }
     }
@@ -524,7 +524,7 @@ impl World {
     /// Pairs of accesses that are no race in this run, as a thread took a lock after the other had let it go, but that no lock
     /// guards. In another order of the threads they can race. None that [`World::races`] has.
     pub fn races_through_locks(&self) -> Vec<&Race> {
-        let Some(races) = self.outside.races.as_ref() else { return vec![] };
+        let Some(races) = self.outside.notes.races.as_ref() else { return vec![] };
         let places = |r: &Race| {
             let mut places = [(r.first.origin.place, r.first.stores), (r.second.origin.place, r.second.stores)];
             places.sort();
@@ -537,7 +537,7 @@ impl World {
     /// The races found since then, the first first; of the same two places in the code one. Those within the parts of the JDK that
     /// race on purpose, as `String.hashCode` does, aren't among them.
     pub fn races(&self) -> &[Race] {
-        self.outside.races.as_ref().map_or(&[], |r| &r.found)
+        self.outside.notes.races.as_ref().map_or(&[], |r| &r.found)
     }
 
     /// How many steps this world and those that it was copied from have done: the number of the last one, as an [`Origin`] has it.
@@ -607,7 +607,7 @@ impl World {
             Does::Takes(_) | Does::Tells(_) => true,
             _ => false,
         } && process.loads_or_links(t);
-        let asks = self.outside.races.as_ref().is_some_and(|r| r.through_locks.is_some());
+        let asks = self.outside.notes.races.as_ref().is_some_and(|r| r.through_locks.is_some());
         let is_chance = asks
             && match does {
                 Does::Access { is_plain, .. } => process.is_order_by_chance(t, !is_plain),
@@ -623,7 +623,7 @@ impl World {
             Does::Takes(_) | Does::Tells(_) | Does::Starts => true,
             Does::Initializes(_) => false,
         };
-        let is_followed = self.outside.races.as_ref().is_some_and(|r| r.follows.is_some());
+        let is_followed = self.outside.notes.races.as_ref().is_some_and(|r| r.follows.is_some());
         let shown = (is_followed && orders && !links).then(|| Shown {
             name: self.own_name((m, p, t)).or_else(|| self.thread_name((m, p, t))).unwrap_or_default(),
             what: match machine.next_request(p, t) {
@@ -635,7 +635,7 @@ impl World {
             },
             location: self.location_shown((m, p), place, own),
         });
-        let notes_locks = self.outside.races.as_ref().is_some_and(|r| r.locks.is_some());
+        let notes_locks = self.outside.notes.races.as_ref().is_some_and(|r| r.locks.is_some());
         let owns = || place.is_some_and(|at| process.method_name(at.0).starts_with(OWNS));
         let is_a_lock = match does {
             Does::Access { stores, .. } => stores && owns(),
@@ -662,7 +662,7 @@ impl World {
         let lets_go = done == Carried::PutOff;
         let (m, p, t) = l.who;
         let Some(process) = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize)) else { return };
-        let Some(races) = self.outside.races.as_mut().map(Arc::make_mut) else { return };
+        let Some(races) = self.outside.notes.races.as_mut().map(Arc::make_mut) else { return };
         let (of, thread) = ((m, p), races.number(l.who));
         let step = self.outside.steps;
         if races.follows.as_mut().is_some_and(|f| f.counts(l.who, step)) {
@@ -844,7 +844,7 @@ impl World {
     /// run would keep something of each value that it ever had. Says how many values there were and are. Simple: a load that
     /// gives an older reference than memory has can still lead to such an object; its race is not found then.
     pub fn sweep_races(&mut self) -> (usize, usize) {
-        let Some(races) = self.outside.races.as_mut().map(Arc::make_mut) else { return (0, 0) };
+        let Some(races) = self.outside.notes.races.as_mut().map(Arc::make_mut) else { return (0, 0) };
         let mut live: BTreeMap<(u32, u32), Vec<bool>> = BTreeMap::new();
         for (m, machine) in (0..).zip(&self.machines) {
             for (p, process) in (0..).zip(&machine.processes) {
@@ -1029,11 +1029,22 @@ impl Process {
     /// Whether the JVM is loading a class or linking a lambda, a string concatenation or a constant for the thread. A program
     /// that calls a class loader itself doesn't count, nor does the initialization of a class, which others wait for.
     fn loads_or_links(&self, t: u32) -> bool {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return false };
-        let mut names = b.frames.iter().rev().map(|f| self.method_name(f.method));
-        // The first that isn't the JDK's is the program's, or stands for what the JVM does.
-        let first = names.find(|name| !OF_THE_JDK.iter().any(|of| name.starts_with(of)));
+        let first = self.first_own(t);
         first.is_some_and(|name| JVM_LOADS_OR_LINKS.iter().any(|does| name.starts_with(does)))
+    }
+
+    /// Whether it does that, or initializes a class of the JDK: work that the program doesn't know of.
+    pub(super) fn prepares_classes(&self, t: u32) -> bool {
+        let of_the_jdk = |class: &str| OF_THE_JDK.iter().any(|of| class.starts_with(of));
+        self.loads_or_links(t)
+            || self.first_own(t).and_then(|name| name.strip_prefix(INITIALIZES)).is_some_and(of_the_jdk)
+    }
+
+    /// The innermost that isn't the JDK's: a method of the program, or what stands for the JVM's own work.
+    fn first_own(&self, t: u32) -> Option<&str> {
+        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
+        let mut names = b.frames.iter().rev().map(|f| self.method_name(f.method));
+        names.find(|name| !OF_THE_JDK.iter().any(|of| name.starts_with(of)))
     }
 
     /// Whether the thread is within a class loader, whoever called it; or, if it `orders` others by a value, within a

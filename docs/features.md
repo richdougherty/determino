@@ -20,7 +20,7 @@
 | [Network, clocks, and processes](#network-clocks-and-processes) | 10 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 13 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 27 | 1 | 3 |  |  |
-| [Debuggers](#debuggers) | 15 | 3 | 1 |  |  |
+| [Debuggers](#debuggers) | 16 | 2 | 1 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
 
 ## What comes next
@@ -303,7 +303,7 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Breakpoints on a field's writes and on thrown exceptions | `watch` and `catch`. [How](guides/debugger.md#set-breakpoints) |
 | ✅ | Hold each thread that reaches a point while the others go on | `world.run(hold_at=...)`. [How](guides/tests.md#hold-each-thread-at-a-point) |
 | ✅ | Breakpoints on a thread blocking, and on a field's value changing | `break blocked` and `watch changes` |
-| 🟡 | Java expressions in watches, breakpoint conditions, and scripts | no assignments, lambdas, or `new int[3]`. [How](guides/debugger.md#evaluate-a-java-expression) |
+| ✅ | Java expressions in watches, breakpoint conditions, and scripts | compiled by the Eclipse compiler for Java, a separate download. Only `super.method()` is not supported. [How](guides/debugger.md#evaluate-a-java-expression) |
 | ✅ | Listing and doing faults: network, system calls, threads, processes, machines | `faults`, `partition`, and `heal`. `World.faults()`. [How](guides/debugger.md#inject-faults) |
 | ✅ | A documented protocol, and a program kept for one client after another | `--serve`. [The requests](reference/debug-protocol.md) |
 | ✅ | Faults that take time: latency of a link, slow disk, slow system calls such as name lookups |  |

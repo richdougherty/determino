@@ -72,7 +72,7 @@ impl World {
             let to = socket.remote.and_then(|r| self.machine_at(m, r.ip));
             return match to {
                 Some(_) if socket.remote.is_some_and(|r| self.is_outside(m, r)) => Next::Nothing,
-                Some(to) if !self.is_apart(m, to) && self.takes_request(to, socket.remote) => {
+                Some(to) if !self.is_apart(m, to) && !self.takes_request(to, socket.remote).is_empty() => {
                     // There, and the answer back.
                     let took = self.network.takes(m, to) + self.network.takes(to, m);
                     match socket.since.saturating_add(took) {
@@ -193,13 +193,56 @@ impl World {
         }
     }
 
+    /// Nothing gets through from there to there any more. A kernel's patience begins with that: before, it had its answers.
+    pub(crate) fn cuts(&mut self, from: u32, to: u32) -> bool {
+        let is_new = (from.max(to) as usize) < self.machines.len() && from != to;
+        let was_apart = self.is_apart(from, to);
+        if !is_new || !self.network.cut.insert((from, to)) {
+            return false;
+        }
+        if !was_apart {
+            self.hears_again(from, to, false);
+        }
+        true
+    }
+
+    /// Things get through again; once both ways are whole, each end hears of all that has arrived.
+    pub(crate) fn mends(&mut self, from: u32, to: u32) -> bool {
+        let was_cut = self.network.cut.remove(&(from, to));
+        if was_cut && !self.is_apart(from, to) {
+            self.hears_again(from, to, true);
+            self.notice(&[from, to]);
+        }
+        was_cut
+    }
+
+    /// The connections between the two: their patience begins now, if they have sent something; and, or not, it is answered.
+    fn hears_again(&mut self, a: u32, b: u32, is_answered: bool) {
+        for (m, other) in [(a, b), (b, a)] {
+            let machine = &mut self.machines[m as usize];
+            let now = machine.clocks.read(&machine.counter, Clock::Monotonic);
+            let is_theirs = |s: &Socket| {
+                let is_connected = s.kind == Kind::Stream && s.state != State::Connecting;
+                is_connected && s.peer.is_some_and(|p| p.0 == other) && !s.way.is_answered()
+            };
+            let all: Vec<u32> = machine.sockets.sockets.iter().filter(|s| is_theirs(s.1)).map(|s| *s.0).collect();
+            for s in all {
+                match is_answered {
+                    true => machine.sockets.ack_sent(s, now),
+                    false => machine.sockets.at(s).since = now,
+                }
+            }
+        }
+    }
+
     /// Asking and answering needs both ways.
     fn is_apart(&self, a: u32, b: u32) -> bool {
         self.network.is_cut(a, b) || self.network.is_cut(b, a)
     }
 
-    fn takes_request(&self, to: u32, address: Option<Address>) -> bool {
-        address.is_some_and(|a| self.machines[to as usize].sockets.takes_request(a))
+    /// The listeners there that it can come to.
+    fn takes_request(&self, to: u32, address: Option<Address>) -> Vec<u32> {
+        address.map_or(vec![], |a| self.machines[to as usize].sockets.takes_request(a))
     }
 
     /// Whether a reset that is on its way to this socket can arrive.
@@ -221,12 +264,16 @@ impl World {
         let until = |time: i64| Some(Deadline { clock: Clock::Monotonic, at: socket.since.saturating_add(time) });
         if socket.state == State::Connecting {
             return if matches!(self.next_of(m, s), Next::Nothing | Next::Later(_)) {
-                until(machine.sockets.next_id())
+                until(machine.sockets.request_time())
             } else {
                 None
             };
         }
-        let (to, _) = socket.peer.filter(|_| !socket.way.is_empty() && !socket.way.reset)?;
+        if let (Some(time), Some((to, other))) = (machine.sockets.answer_time(socket), socket.peer) {
+            let is_gone = !self.machines[to as usize].sockets.sockets.contains_key(&other);
+            return if is_gone || self.is_apart(m, to) { until(time) } else { None };
+        }
+        let (to, _) = socket.peer.filter(|_| !socket.way.is_answered() && !socket.way.reset)?;
         // Who has no room for more answers all the same.
         if self.is_apart(m, to) {
             until(REPEATS)
@@ -256,6 +303,9 @@ impl World {
                     Next::More(..) if !socket.way.greeting && self.ready(m, s).min(socket.way.bytes.len()) > 1 => {
                         out.extend([Step::Arrive(m, s, 0), Step::Arrive(m, s, 1)]);
                     }
+                    Next::Request(to) => {
+                        out.extend(self.takes_request(to, socket.remote).into_iter().map(|l| Step::Arrive(m, s, l)));
+                    }
                     _ => out.push(Step::Arrive(m, s, 0)),
                 }
                 if self.reset_comes(m, s) {
@@ -275,9 +325,13 @@ impl World {
     /// The first arrival that can be, if there is any.
     pub(crate) fn arriving(&self) -> Option<Step> {
         for (m, machine) in (0..).zip(&self.machines) {
-            for s in machine.sockets.sockets.keys() {
-                if !matches!(self.next_of(m, *s), Next::Nothing | Next::Later(_)) {
-                    return Some(Step::Arrive(m, *s, 0));
+            for (s, socket) in &machine.sockets.sockets {
+                match self.next_of(m, *s) {
+                    Next::Nothing | Next::Later(_) => {}
+                    Next::Request(to) => {
+                        return self.takes_request(to, socket.remote).first().map(|l| Step::Arrive(m, *s, *l));
+                    }
+                    Next::More(..) => return Some(Step::Arrive(m, *s, 0)),
                 }
                 if self.reset_comes(m, *s) {
                     return Some(Step::Reset(m, *s));
@@ -287,7 +341,7 @@ impl World {
         None
     }
 
-    /// The next of what this socket has sent arrives: so many bytes, or all that the other end has room for; and with
+    /// The next of what this socket has sent arrives. Of a request `n` says at which listener of that port. Of the rest: so many bytes, or all that the other end has room for; and with
     /// the last of them the end, if that is next.
     pub(crate) fn arrives(&mut self, m: u32, s: u32, n: u32) -> bool {
         let next = self.next_of(m, s);
@@ -297,13 +351,19 @@ impl World {
             Next::Request(to) => {
                 let caller = &self.machines[m as usize].sockets.sockets[&s];
                 let (from, there) = (caller.local, caller.remote.expect("it asks for one"));
-                let came = self.machines[to as usize].sockets.request(from, there, (m, s));
+                if !self.takes_request(to, Some(there)).contains(&n) {
+                    return false;
+                }
+                let came = self.machines[to as usize].sockets.request(from, there, (m, s), n);
                 let machine = &mut self.machines[m as usize];
                 let time = now(machine);
                 match came {
                     Err(_) => return false,
                     Ok(None) => machine.sockets.reset(s),
                     Ok(Some(new)) => {
+                        let there = &mut self.machines[to as usize];
+                        there.sockets.at(new).since = now(there);
+                        let machine = &mut self.machines[m as usize];
                         let caller = machine.sockets.at(s);
                         (caller.state, caller.peer) = (State::Connected, Some((to, new)));
                         caller.way.greeting = true;
@@ -316,7 +376,9 @@ impl World {
                 let ready = self.ready(m, s);
                 let most = self.machines[to as usize].taken_in(other, n as usize).min(ready);
                 let is_there = self.machines[to as usize].sockets.sockets.contains_key(&other);
-                let way = &mut self.machines[m as usize].sockets.at(s).way;
+                let is_heard = !self.network.is_cut(to, m);
+                let socket = self.machines[m as usize].sockets.at(s);
+                let (has_ended, way) = (socket.end, &mut socket.way);
                 if way.reset && !is_there {
                     // Both ends have gone, and nobody asks what the reset was about.
                     *way = Default::default();
@@ -326,14 +388,20 @@ impl World {
                 let is_ready = way.bytes.is_empty() && ready > bytes.len();
                 let end = !greeting && is_ready && n == 0 && std::mem::take(&mut way.end);
                 way.due.took(greeting as usize + bytes.len() + end as usize);
-                let had = greeting || !bytes.is_empty();
+                let sent = bytes.len() + end as usize;
+                // Who has had the other's end knows that it went in order, and then it has nothing to say to ours.
+                let had = greeting || !bytes.is_empty() || (end && !has_ended);
                 let is_there = self.machines[to as usize].sockets.deliver(other, greeting, bytes, &urgent, end);
                 let machine = &mut self.machines[m as usize];
                 if !is_there && had {
                     machine.sockets.at(s).refused = true;
                 }
-                let time = now(machine);
-                machine.sockets.ack_sent(s, time);
+                if is_heard {
+                    let time = now(machine);
+                    machine.sockets.ack_sent(s, time);
+                } else {
+                    machine.sockets.at(s).way.unanswered += sent;
+                }
                 self.notice(&[m, to]);
             }
         }
@@ -349,8 +417,7 @@ impl World {
         self.machines[m as usize].sockets.reset(s);
         let there = &mut self.machines[from as usize].sockets;
         if there.sockets.contains_key(&other) {
-            there.at(other).way = Default::default();
-            there.ack_sent(other, 0);
+            there.forgets_way(other);
         }
         self.notice(&[m, from]);
         true
@@ -388,7 +455,10 @@ impl World {
                 to.sockets.datagram_to_group(from, there, &bytes, p.from == p.to);
             }
             PacketKind::Datagram(from, there, bytes) => {
-                if !to.sockets.datagram(from, there, bytes) {
+                let is_there = to.sockets.datagram(from, there, bytes);
+                // An injected one can name a sender that no machine is, who can't be told.
+                let has_sent = from.ip.is_loopback() || self.machines[p.from as usize].sockets.is_known_as(from.ip);
+                if !is_there && has_sent {
                     self.network.send(p.to, p.from, PacketKind::Unreachable(from, there));
                 }
             }

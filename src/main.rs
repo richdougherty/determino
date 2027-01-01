@@ -292,17 +292,33 @@ fn size(text: &str) -> Result<u64, &'static str> {
     n.parse().map(|n: u32| n as u64 * unit).map_err(|_| USAGE)
 }
 
-fn main() -> Result<(), String> {
+fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match runs(&args) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(said) => {
+            eprintln!("{said}");
+            2.into()
+        }
+    }
+}
+
+/// Writes to the standard output at once. False: nobody reads it any more, as behind a `head`.
+fn says(text: &str) -> bool {
+    let mut out = std::io::stdout().lock();
+    out.write_all(text.as_bytes()).and_then(|()| out.flush()).is_ok()
+}
+
+fn runs(args: &[String]) -> Result<(), String> {
     if args == ["quirks"] {
-        print!("{}", determino::quirks::shown());
+        says(&determino::quirks::shown().to_string());
         return Ok(());
     }
     if args == ["versions"] {
-        print!("{}", determino::jvm::version::shown());
+        says(&determino::jvm::version::shown());
         return Ok(());
     }
-    let world = world_of(&args)?;
+    let world = world_of(args)?;
     if let Some(options) = args.iter().find_map(|a| a.strip_prefix(DEBUGGER)) {
         let open = determino::jdwp::connection::TransportConfig::of(options)?.open()?;
         if open.listens {
@@ -311,11 +327,9 @@ fn main() -> Result<(), String> {
         std::process::exit(open.serve(world, true)?);
     }
     let mut hand = Hand { world, steps: 0, counted: Default::default(), kept: Default::default(), last: String::new() };
-    let prompt = || {
-        print!("> ");
-        let _ = std::io::stdout().flush();
-    };
-    prompt();
+    if !says("> ") {
+        return Ok(());
+    }
     for line in std::io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let line = if line.trim().is_empty() { hand.last.clone() } else { line.trim().to_string() };
@@ -326,17 +340,23 @@ fn main() -> Result<(), String> {
             let before = hand.consoles();
             let answer = hand.command(&line);
             // Before the answer, and also when it is an error: what was said on the way there.
+            let mut said = String::new();
             for (m, (now, was)) in hand.consoles().iter().zip(before).enumerate() {
-                now.strip_prefix(&was).unwrap_or("").lines().for_each(|l| println!("console {m}: {l}"));
+                now.strip_prefix(&was).unwrap_or("").lines().for_each(|l| said += &format!("console {m}: {l}\n"));
             }
             match answer {
                 Ok(s) if s.is_empty() => {}
-                Ok(s) => println!("{s}"),
-                Err(s) => println!("error: {s}"),
+                Ok(s) => said += &format!("{s}\n"),
+                Err(s) => said += &format!("error: {s}\n"),
+            }
+            if !says(&said) {
+                break;
             }
         }
         hand.last = line;
-        prompt();
+        if !says("> ") {
+            break;
+        }
     }
     Ok(())
 }

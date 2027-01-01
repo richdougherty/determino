@@ -1,0 +1,51 @@
+a concatenation of a number: java.lang.BootstrapMethodError: java.lang.ClassCastException: java.lang.Integer incompatible with java.lang.String <- java.lang.ClassCastException: java.lang.Integer incompatible with java.lang.String
+a concatenation: gave ab
+a lambda of nothing: java.lang.BootstrapMethodError: java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(Lookup,String,MethodType,MethodType,MethodHandle,MethodType)CallSite to (Lookup,String,MethodType)Object <- java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(Lookup,String,MethodType,MethodType,MethodHandle,MethodType)CallSite to (Lookup,String,MethodType)Object
+a lambda of a number: java.lang.BootstrapMethodError: java.lang.ClassCastException: java.lang.Integer incompatible with java.lang.invoke.MethodHandle <- java.lang.ClassCastException: java.lang.Integer incompatible with java.lang.invoke.MethodHandle
+a descriptor with an odd letter: java.lang.ClassFormatError: JVMCFRE109 method signature invalid; class=OddLetter, offset=0
+a name with a slash: java.lang.ClassFormatError: JVMCFRE002 method name is invalid; class=OddName, offset=0
+code of no length: java.lang.ClassFormatError: JVMCFRE071 bytecode array is empty; class=NoLength, offset=83
+a descriptor with an odd letter by the JVM: java.lang.ClassFormatError: JVMCFRE109 method signature invalid; class=OddLetter, offset=0
+a name with a slash by the JVM: java.lang.ClassFormatError: JVMCFRE002 method name is invalid; class=OddName, offset=0
+code of no length by the JVM: java.lang.ClassFormatError: JVMCFRE071 bytecode array is empty; class=NoLength, offset=83
+code too long: java.lang.ClassFormatError: JVMCFRE042 bytecode array size > 65535; class=Made, offset=75
+no code: java.lang.ClassFormatError: JVMCFRE074 no Code attribute specified; class=Made, method=m()V, pc=0
+a constant that isn't there: java.lang.ClassFormatError: JVMCFRE024 class name must be a string; class=Made, offset=10
+a text that is none: java.lang.ClassFormatError: JVMCFRE111 malformed UTF8; class=Made, offset=12
+49, a switch to a place before its first: java.lang.VerifyError: JVMCFRE008 high < low in tableswitch bytecode; class=Made, method=m()V, pc=1
+49, a switch of very many: java.lang.VerifyError: JVMCFRE008 high < low in tableswitch bytecode; class=Made, method=m()V, pc=1
+49, a switch of less than none: java.lang.VerifyError: JVMCFRE010 negative count for match and offset pairs in lookupswitch bytecode; class=Made, method=m()V, pc=1
+49, a jump into an instruction: java.lang.VerifyError: JVMCFRE036 target not instruction in jump bytecode; class=Made, method=m()V, pc=0
+49, an instruction cut off: java.lang.VerifyError: JVMCFRE034 bytecode incomplete; class=Made, method=m()V, pc=1
+49, a handler of nothing: java.lang.ClassFormatError: JVMCFRE033 exception handler range is empty; class=Made, method=m()V, pc=0
+52, a switch to a place before its first: java.lang.VerifyError: JVMCFRE008 high < low in tableswitch bytecode; class=Made, method=m()V, pc=1
+52, a switch of very many: java.lang.VerifyError: JVMCFRE008 high < low in tableswitch bytecode; class=Made, method=m()V, pc=1
+52, a switch of less than none: java.lang.VerifyError: JVMCFRE010 negative count for match and offset pairs in lookupswitch bytecode; class=Made, method=m()V, pc=1
+52, a jump into an instruction: java.lang.VerifyError: JVMCFRE036 target not instruction in jump bytecode; class=Made, method=m()V, pc=0
+52, an instruction cut off: java.lang.VerifyError: JVMCFRE034 bytecode incomplete; class=Made, method=m()V, pc=1
+52, a handler of nothing: java.lang.ClassFormatError: JVMCFRE033 exception handler range is empty; class=Made, method=m()V, pc=0
+48, nothing to pop: java.lang.VerifyError: JVMVRFY036 stack underflow; class=Made, method=m()V, pc=0
+48, two heights of the stack: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=4
+48, off the end: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=0
+48, a number for an object: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()Ljava/lang/Object;, pc=1
+48, a loop: gave null
+48, a subroutine: gave null
+48, a subroutine left by a jump: gave null
+48, a subroutine in itself: java.lang.VerifyError: JVMVRFY010 multiple jsrs use single return; class=Made, method=m()V, pc=5
+49, nothing to pop: java.lang.VerifyError: JVMVRFY036 stack underflow; class=Made, method=m()V, pc=0
+49, two heights of the stack: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=4
+49, off the end: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=0
+49, a number for an object: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()Ljava/lang/Object;, pc=1
+49, a loop: gave null
+49, a subroutine: gave null
+49, a subroutine left by a jump: gave null
+49, a subroutine in itself: java.lang.VerifyError: JVMVRFY010 multiple jsrs use single return; class=Made, method=m()V, pc=5
+annotations cut off: has 10 methods
+a missing class in an array of arrays: java.lang.NoClassDefFoundError: Missing <- java.lang.ClassNotFoundException: null
+a missing class in an array: java.lang.NoClassDefFoundError: LMissing <- java.lang.ClassNotFoundException: null
+less than none of arrays: java.lang.NegativeArraySizeException: -1
+an interface's private method on a String: java.lang.IncompatibleClassChangeError: null
+an interface's public method on a String: java.lang.IncompatibleClassChangeError: null
+a wrong count of arguments: java.lang.VerifyError: JVMCFRE056 invokeinterface bytecode argument count wrong; class=Made, method=m()V, pc=1
+a lambda of A+B: gave A+B$$Lambda
+asked for by a String: false, and it is another's: false

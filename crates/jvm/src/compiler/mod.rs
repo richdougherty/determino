@@ -257,7 +257,8 @@ impl Writer<'_> {
         }
         let next = self.count;
         *self.locals.entry(n).or_insert_with(|| {
-            self.count += 1;
+            // Room for a long's other half, whatever it is.
+            self.count += 2;
             next
         })
     }

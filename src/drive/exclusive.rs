@@ -93,14 +93,14 @@ impl World {
     /// Also calls count from now on that only one thread at a time may make on an object: those of the methods of one group, each as
     /// `shop.Till.pay`, or as `shop.Till` for all methods of the class. After [`World::detect_races`], whose list they join.
     pub fn detect_races_of_calls(&mut self, groups: Vec<Vec<String>>) {
-        if let Some(races) = self.outside.races.as_mut().map(std::sync::Arc::make_mut) {
+        if let Some(races) = self.outside.notes.races.as_mut().map(std::sync::Arc::make_mut) {
             races.exclusive = Some(Exclusive::new(groups));
         }
     }
 
     /// The groups given to [`World::detect_races_of_calls`].
     pub fn exclusive_groups(&self) -> Vec<Vec<String>> {
-        let all = self.outside.races.as_ref().and_then(|r| r.exclusive.as_ref());
+        let all = self.outside.notes.races.as_ref().and_then(|r| r.exclusive.as_ref());
         all.map_or(vec![], |e| e.groups.clone())
     }
 
@@ -110,14 +110,14 @@ impl World {
     }
 
     pub(crate) fn counts_calls(&self) -> bool {
-        self.outside.races.as_ref().is_some_and(|r| r.exclusive.is_some())
+        self.outside.notes.races.as_ref().is_some_and(|r| r.exclusive.is_some())
     }
 
     /// After a step of a thread, if such calls count.
     pub(crate) fn notes_calls(&mut self, (m, p, t): Who) {
         let step = self.outside.steps;
         let Some(process) = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize)) else { return };
-        let Some(races) = self.outside.races.as_mut().map(std::sync::Arc::make_mut) else { return };
+        let Some(races) = self.outside.notes.races.as_mut().map(std::sync::Arc::make_mut) else { return };
         let Some(mut exclusive) = races.exclusive.take() else { return };
         races.notes_calls(&mut exclusive, process, (m, p, t), step);
         races.exclusive = Some(exclusive);
