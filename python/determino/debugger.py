@@ -18,6 +18,7 @@ import determino
 from determino import jdb
 from determino import Array, NativeMemoryError, NotModelled, NotReached, Object, Thread, World, address, fields
 from determino import _export, _state
+from determino._conditions import holds, message
 from determino._expressions import Refused, Scope
 from determino._names import Names, near
 from determino._options import add_machine_options, print_any_letter
@@ -122,6 +123,8 @@ changes and causes
 breakpoints
   a POINT is one of: Class.method   Class.method:12   Class:12   store Class.field   load Class.field   swap ...   lock Class   new Class
   break (b) [POINT]      set a breakpoint; without a point, list all. `delete N` removes one
+  break POINT if EXPR    stop there only when the Java expression is true
+  break POINT log TEXT   print the text there and go on, with the value of each {{expression}} in it; also after `if EXPR`
   watch Class.field      break before each write to a field, of any object; `watch changes Class.field`: only before
                          writes that change its value
   catch [CLASS]          break before an exception of this class or a subclass is thrown, or any exception; `catch off` ends this
@@ -201,6 +204,9 @@ class Debugger:
         self.kept: dict[str, tuple] = {}
         #: The classes of exceptions that `continue` stops before; an empty name is any class.
         self.catches: list[str] = []
+        #: What goes with a breakpoint, if anything.
+        self.conditions: dict[determino.Point, str] = {}
+        self.logs: dict[determino.Point, str] = {}
         self.names = Names()
         self.recorded: list[str] = []
         self.printed = {m.number: len(m.console) for m in world.machines}
@@ -587,15 +593,15 @@ class Debugger:
         value, was = (c["before_shown"], c["after_shown"]) if back else (c["after_shown"], c["before_shown"])
         of = tuple(c["of"])
         by = notes.origin(*of, c["at"], False)
-        text = self.named(f"  {c['name']} = {value} (was {was}){f'  by {by[4]}' if by else ''}", of)
-        jdk = is_the_jdks(c["name"], by[4] if by else None)
+        text = self.named(f"  {c['name']} = {value} (was {was}){f'  by {by[2]}' if by else ''}", of)
+        jdk = is_the_jdks(c["name"], by[2] if by else None)
         return {"text": text, "kind": "memory", "machine": of[0], "process": of[1], "address": c["at"], "jdk": jdk}
 
     def object_row(self, o: dict, notes) -> dict:
         of = tuple(o["of"])
         by = notes.origin(*of, o["at"], True)
-        text = self.named(f"  new {o['name']}{f'  by {by[4]}' if by else ''}", of)
-        jdk = is_the_jdks(o["name"], by[4] if by else None, made=True)
+        text = self.named(f"  new {o['name']}{f'  by {by[2]}' if by else ''}", of)
+        jdk = is_the_jdks(o["name"], by[2] if by else None, made=True)
         return {"text": text, "kind": "object", "machine": of[0], "process": of[1], "address": o["at"], "jdk": jdk}
 
     @staticmethod
@@ -612,7 +618,7 @@ class Debugger:
         """Who stored last to the value at an address, or who made the object there; or why that is not known."""
         found = self.notes.origin(*of, at, made)
         if found:
-            return f"{'made' if made else 'stored'} by {found[4]}"
+            return f"{'made' if made else 'stored'} by {found[2]}"
         if not self.observes:
             return "not recorded: `trace on` records from now on"
         return "allocated before tracing began" if made else "not written since tracing began"
@@ -761,7 +767,7 @@ class Debugger:
         it if that is known."""
         found = self.world._native.thing(of, at)
         made = (notes or self.notes).origin(*of, at, True)
-        return (found[1] if found else None, made[3] if made else None)
+        return (found[1] if found else None, made[1] if made else None)
 
     def named(self, text: str, of: Optional[tuple[int, int]] = None) -> str:
         """The text with the tag of each object in it after the object's address: `shop.Till@449696 (first)`. The addresses
@@ -910,7 +916,7 @@ class Debugger:
         self.names.notes.clear()
 
     def do_continue(self, words: list[str]) -> None:
-        self.run([*self.checked(self.points_in(words)), *self.points])
+        self.run(self.checked(self.points_in(words)), self.points)
 
     def do_chaos(self, words: list[str]) -> None:
         if len(words) != 1 or words[0] != "off" and not words[0].isdigit():
@@ -927,37 +933,53 @@ class Debugger:
             self.do_continue(words)
         self.say(str(p))
 
-    def run(self, points: list) -> None:
+    def run(self, until: list, breakpoints: list = []) -> None:
+        """Until a thread is at one of these points, or at a breakpoint whose condition holds."""
         t = self.thread
-        waits = []
+        # Those that stand at a point and were told of, each with where: it counts again once the thread has left.
+        waits: list[tuple[Thread, Optional[tuple]]] = []
         how: list[_export.How] = []
         throws = self.caught()
+        points = [*until, *breakpoints]
         if (points or throws) and t.who not in self.held and not t.is_gone and t.is_at(*points, *throws):
             # It was stopped here before.
             can_go = t.can_go
             if not leaves(t, [*points, *throws]):
-                waits.append(t)
+                waits.append((t, position(t)))
             if can_go:
                 how.append(_export.Steps(t.who, 1))
-        ended = self.world._run_to(points_by_thread([*points, *throws]), self.all_held, max_steps=MAX_STEPS, past=waits)
-        if not waits and ended.reason != "limit" and not throws:
+        is_plain, steps = not waits, 0
+        while True:
+            ended = self.world._run_to(points_by_thread([*points, *throws]), self.all_held, max_steps=MAX_STEPS - steps, past=[w for w, _ in waits])
+            steps += ended.steps
+            at = ended.thread
+            if not at or at.is_at(*until, *throws) or self.stops_at(at, breakpoints, self.say):
+                break
+            # A breakpoint that doesn't stop it. Who stands at one is passed over until it has left.
+            is_plain = False
+            waits = [(w, place) for w, place in waits if not w.is_gone and position(w) == place]
+            before = self.world._native.steps_done()
+            if not leaves(at, [*points, *throws]):
+                waits.append((at, position(at)))
+            steps += self.world._native.steps_done() - before
+        if is_plain and ended.reason != "limit" and not throws:
             found = ended.thread.who if ended.thread else None
             self.how = [*how, _export.Go(tuple(map(as_point, points)), tuple(self.held_now), str(self.world.policy), found)]
         if ended.thread:
             self.who, self.number, self.call = ended.thread.who, ended.thread.who[0], 0
-            self.say(f"after {ended.steps} steps")
+            self.say(f"after {steps} steps")
             self.show_place()
             if ended.point in throws:
                 thrown = ended.thread.process.object_at(self.world._native.throws(ended.thread.who)[0])
                 self.say(f"about to throw {determino.class_name(thrown)}")
         elif ended.reason == "limit":
-            self.say(f"still running after {ended.steps} steps; run `continue` again to continue, or `threads` to inspect threads")
+            self.say(f"still running after {steps} steps; run `continue` again to continue, or `threads` to inspect threads")
             self.say_diagnostics(ended)
         elif ended.reason == "scripted":
-            self.say(f"after {ended.steps} steps, {ended.woken} woke up with no script attached")
+            self.say(f"after {steps} steps, {ended.woken} woke up with no script attached")
         else:
             held = f"; held: {', '.join(map(str, self.all_held))}" if self.all_held else ""
-            self.say(f"after {ended.steps} steps, no more steps possible{held}")
+            self.say(f"after {steps} steps, no more steps possible{held}")
             self.say_diagnostics(ended)
             if why := self.rest_said():
                 self.say(why)
@@ -969,16 +991,39 @@ class Debugger:
         for d in ended.diagnostics:
             self.say(f"why: {d}")
 
+    def stops_at(self, t: Thread, points: list[Point], says: Callable[[str], None] = lambda _: None) -> Optional[Point]:
+        """The first of these breakpoints that stops the thread where it stands. One with a message gives that to `says` instead."""
+        found = None
+        for p in points:
+            if not t.is_at(p) or p in self.conditions and not holds(self.conditions[p], t, says):
+                continue
+            if p in self.logs:
+                says(message(self.logs[p], t))
+            else:
+                found = found or p
+        return found
+
     def caught(self) -> list[Point]:
         """Where the exceptions that `catch` named are thrown."""
         return [Point("throws", c) if c else Point("throws") for c in self.catches]
 
+    def past_points(self, words: list[str]) -> tuple[list[Point], list[Point]]:
+        """Where to go in what was done: the points in these words; or the breakpoints, and then also as those whose
+        conditions count. One with a message stops nothing."""
+        if points := [as_point(p) for p in self.checked(self.points_in(words))]:
+            return points, []
+        breakpoints = [p for p in self.points if p not in self.logs]
+        return breakpoints, breakpoints
+
     def do_reverse_continue(self, words: list[str]) -> None:
-        points = [as_point(p) for p in self.checked(self.points_in(words))] or self.points
+        points, breakpoints = self.past_points(words)
         if not points:
             raise Refused("missing target: specify a point or a breakpoint")
-        at = self.world.reverse_continue(*points)
+        before = self.world._native.steps_done()
+        while (at := self.world.reverse_continue(*points)) and breakpoints and not self.stops_at(at, breakpoints):
+            pass
         if at is None:
+            self.world.replay_steps(before - self.world._native.steps_done())
             raise Refused("no thread has reached that point")
         self.who, self.number, self.call = at.who, at.who[0], 0
         self.show_place()
@@ -1008,8 +1053,10 @@ class Debugger:
         self.show_place()
 
     def do_replay_continue(self, words: list[str]) -> None:
-        points = [as_point(p) for p in self.checked(self.points_in(words))] or self.points
+        points, breakpoints = self.past_points(words)
         at = self.world.replay_continue(*points) if points else None
+        while at and breakpoints and not self.stops_at(at, breakpoints):
+            at = self.world.replay_continue(*points)
         if at is not None:
             self.who, self.number, self.call = at.who, at.who[0], 0
         elif points:
@@ -1037,13 +1084,29 @@ class Debugger:
         self.run([determino.begins(" ".join(words))])
 
     def do_break(self, words: list[str]) -> None:
-        for p in self.checked(self.points_in(words)):
-            self.points.append(as_point(p))
+        # `break POINT if CONDITION log MESSAGE`, as typed: a condition can have quotes.
+        typed_words = self.last[len(self.last.split()[0]):]
+        m = re.fullmatch(r"(.*?)(?:\s+if\s+(.+?))?(?:\s+log\s+(.+))?", typed_words)
+        condition, log = m[2], m[3]
+        points = [as_point(p) for p in self.checked(self.points_in(words_of(m[1])))]
+        if (condition or log) and not points:
+            raise Refused("missing breakpoint: `break POINT if CONDITION`, `break POINT log MESSAGE`")
+        for p in points:
+            if p not in self.points:
+                self.points.append(p)
+            for given, kept in (condition, self.conditions), (log, self.logs):
+                kept.pop(p, None)
+                if given:
+                    kept[p] = given
         self.show_points()
+
+    def shown(self, p: Point) -> str:
+        """A breakpoint as `break` takes it."""
+        return typed(p) + (f" if {self.conditions[p]}" if p in self.conditions else "") + (f" log {self.logs[p]}" if p in self.logs else "")
 
     def show_points(self) -> None:
         for i, p in enumerate(self.points):
-            self.say(f"{i} {typed(p)}")
+            self.say(f"{i} {self.shown(p)}")
         for c in self.catches:
             self.say(f"catch {c or 'any exception'}")
         if not (self.points or self.catches):
@@ -1073,7 +1136,9 @@ class Debugger:
         self.show_points()
 
     def do_delete(self, words: list[str]) -> None:
-        del self.points[int(words[0])]
+        p = self.points.pop(int(words[0]))
+        self.conditions.pop(p, None)
+        self.logs.pop(p, None)
 
     def do_suspend(self, words: list[str]) -> None:
         # `pool-*` is every thread with such a name, including those that start later.

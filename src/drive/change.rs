@@ -29,6 +29,7 @@ impl World {
             place.at,
             &process.memory.byte_order().bytes(place.each.stored(v), place.each.size() as usize),
         );
+        self.is_changed(of, place.at, false);
         Ok(())
     }
 
@@ -190,6 +191,7 @@ impl World {
         }
         let (at, bytes) = jvm.new_text(text).map_err(|s| s.0)?.map_err(missing)?;
         process.memory.fill(at as u64, &bytes);
+        self.is_changed((m, p), at as u64, true);
         Ok(at)
     }
 
@@ -197,7 +199,9 @@ impl World {
     pub(crate) fn makes_array(&mut self, (m, p): (u32, u32), class: u32, length: u32) -> Result<i64, String> {
         let process = &mut self.machines[m as usize].processes[p as usize];
         let Program::Jvm(jvm) = &mut process.program else { return Err("there is no JVM".into()) };
-        jvm.new_array(class, length).ok_or_else(|| "not the class of an array, or no memory for one".into())
+        let array = jvm.new_array(class, length).ok_or("not the class of an array, or no memory for one")?;
+        self.is_changed((m, p), array as u64, true);
+        Ok(array)
     }
 
     /// A new array of bytes in a process's heap.
@@ -206,6 +210,7 @@ impl World {
         let Program::Jvm(jvm) = &mut process.program else { return Err("there is no JVM".into()) };
         let (array, first) = jvm.new_bytes(bytes.len() as u32).ok_or("byte[] does not exist yet")?;
         process.memory.fill(first, bytes);
+        self.is_changed((m, p), array as u64, true);
         Ok(array)
     }
 }

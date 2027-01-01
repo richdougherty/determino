@@ -5,7 +5,7 @@ use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::timeline::Did;
-use determino::drive::{java_machine, started, Who};
+use determino::drive::{java_machine, started, By, Who};
 use determino::drive::{Ended, Point, Policy, Run, StepScope, Value};
 use determino::memory::Memory;
 use determino::world::{Step, World};
@@ -174,11 +174,20 @@ fn what_was_not_noted_is_noted_by_doing_it_again() {
     let x = h.address_of_static((0, 0), "Buffers.x").unwrap();
     assert!(again.origin((0, 0), x).is_some() && again.origin((0, 0), x) == watched.origin((0, 0), x));
 
-    // A change by hand can't be done again: what was noted before it stays.
+    // A change by hand can't be done again: what was noted before it stays, and nobody else has stored the value.
     h.change((0, 0), x, Given::Value(Value::Whole(5))).unwrap();
     again = h.replay_with(notes).unwrap();
     assert!(again == *h.world());
     assert_eq!(again.races(), watched.races());
+    watched.change((0, 0), x, Given::Value(Value::Whole(5))).unwrap();
+    let steps = h.steps_done();
+    for w in [&again, &watched] {
+        let by = w.origin((0, 0), x).unwrap();
+        assert_eq!((by, by.origin(), by.step()), (By::Hand(steps), None, steps));
+        assert_eq!(w.by_shown(by), format!("the debugger or a script, after step {steps}"));
+    }
+    let y = h.address_of_static((0, 0), "Buffers.y").unwrap();
+    assert!(again.origin((0, 0), y).is_some_and(|by| by.origin().is_some()));
 }
 
 #[test]
@@ -297,7 +306,7 @@ fn what_was_done_by_hand_is_undone_and_done_again() {
 fn a_history_is_the_same_after_a_file() {
     let mut h = buffers("x86");
     h.run(&Run { most: 20_000, policy: Policy::with_quantum(7), ..Run::default() }).unwrap();
-    let at = h.address_of_static((0, 0), "Buffers.y").unwrap();
+    let at = h.address_of_static((0, 0), "Buffers.ra").unwrap();
     h.back_to(&stores("x")).unwrap();
     assert!(h.step(Step::Thread(0, 0, 1)).unwrap() && h.step(Step::Drain(0, 0, 1)).unwrap());
     h.change((0, 0), at, Given::Value(Value::Whole(9))).unwrap();
@@ -310,6 +319,8 @@ fn a_history_is_the_same_after_a_file() {
     let mut again = History::load(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
     assert!(*again.world() == *h.world() && again.steps() == h.steps());
+    let by = again.observed().unwrap().origin((0, 0), at).unwrap();
+    assert!(matches!(by, By::Hand(_)) && h.observed().unwrap().origin((0, 0), at) == Some(by));
     assert!(again.redo().unwrap() && *again.world() == end);
     let lines: Vec<String> = again.script().iter().map(Line::to_string).collect();
     assert!(lines[0].starts_with("run ") && lines[0].ends_with(" quantum=7"), "{lines:?}");
@@ -453,4 +464,26 @@ fn polled_for_done_again(w: World, first: u64) {
     let mut again = History::load(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
     assert!(*again.world() == end && again.undo().unwrap() && *again.world() == there);
+}
+
+/// A value that is changed by hand is no thread's access: no race is with it, and a load of it isn't stale.
+#[test]
+fn a_change_by_hand_is_no_access() {
+    let mut h = buffers("plain");
+    assert!(matches!(h.run(&Run { points: stores("x"), ..Run::default() }).unwrap().0, Ended::At(A, _)));
+    assert!(h.step(Step::Thread(A.0, A.1, A.2)).unwrap());
+    let x = h.address_of_static((0, 0), "Buffers.x").unwrap();
+    h.change((0, 0), x, Given::Value(Value::Whole(5))).unwrap();
+    h.run(&Run::default()).unwrap();
+    let log = h.access_log(&[Point::Place("Buffers.x".into(), String::new())]).unwrap();
+    let shown: Vec<_> = log.iter().map(|a| (a.kind, a.loaded.as_deref(), a.stored.as_deref(), a.is_stale)).collect();
+    assert_eq!(shown, [("store", None, Some("1"), false), ("load", Some("5"), None, false)]);
+    assert!(h.stale_loads().unwrap().iter().all(|l| l.name != "Buffers.x"));
+    // The two threads race as they do without the change.
+    let world = h.with_races(false).unwrap();
+    let races: Vec<_> = world.races().iter().filter(|r| r.name == "Buffers.x").collect();
+    assert_eq!(
+        races.iter().map(|r| (r.first.op(), r.second.op(), r.times)).collect::<Vec<_>>(),
+        [("store", "load", 1)]
+    );
 }

@@ -604,11 +604,11 @@ impl PyWorld {
         Ok(links.map(|all| all.into_iter().map(|l| (l.who, l.name, l.what, l.location, l.step)).collect()))
     }
 
-    /// Who stored last to the value at an address of a process, or who made the object there: machine, process,
-    /// thread, the step's number, and all of it in words.
-    fn origin(&self, m: u32, p: u32, address: u64, made: bool) -> Option<(u32, u32, u32, u64, String)> {
-        let o = if made { self.0.birth((m, p), address) } else { self.0.origin((m, p), address) }?;
-        Some((o.who.0, o.who.1, o.who.2, o.step, self.0.origin_shown(o)))
+    /// Who stored last to the value at an address of a process, or who made the object there: the thread, or None for the debugger or a
+    /// script, the step's number, and all of it in words.
+    fn origin(&self, m: u32, p: u32, address: u64, made: bool) -> Option<(Option<Who>, u64, String)> {
+        let by = if made { self.0.birth((m, p), address) } else { self.0.origin((m, p), address) }?;
+        Some((by.origin().map(|o| o.who), by.step(), self.0.by_shown(by)))
     }
 
     /// What threads read from connections and wrote to them while the world was observed, the oldest first: the

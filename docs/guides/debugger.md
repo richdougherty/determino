@@ -82,6 +82,16 @@ Most commands have a short form: `s`, `n`, `o`, `c`, `si`, `b`, `p`, `w`, `rn`, 
 
 `break` alone lists the breakpoints, and `delete N` removes one.
 
+A breakpoint can have a condition, a message, or both:
+
+| Command | Effect |
+|---|---|
+| `break Till.pay:6 if amount > 100` | Stops there only when the Java expression is true. An expression that cannot be evaluated stops the run, and the debugger says why |
+| `break Till.pay:6 log {amount} from {name}` | Prints the message, with the value of each `{expression}`, and continues |
+| `break Till.pay:6 if amount > 100 log {amount}` | Prints the message only when the expression is true |
+
+`reverse-continue` and `replay-continue` also stop only where the condition is true.
+
 The debugger checks each class, field, and method name against the loaded classes and the class files on the machine's disk. If a name is missing, it reports an error and lists the names near it:
 
 ```console
@@ -221,7 +231,7 @@ THREADS
 Till.balance = 20: stored by 0/0/1 "Ann" at Till.pay:6, step 1248
 ```
 
-Each changed value is followed by the thread that stored it last, the method and line of the store, and the step count of the run at that store.
+Each changed value is followed by the thread that stored it last, the method and line of the store, and the step count of the run at that store. For a value from `set`, or from `change` in a script, it says `the debugger or a script, after step 1248`.
 
 | Command | Purpose |
 |---|---|

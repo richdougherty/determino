@@ -44,6 +44,9 @@ The package includes TypeScript types. The API may still change. `determino.js` 
 | `machine.pendingViews({ limit, includeJdk })` | the same of every field and element that threads may see differently at this moment. With a large program, set a `limit`, and leave out the JDK's own with `includeJdk: false` |
 | `machine.readMemory(address, size)`, `.architecture`, `.memoryModel` | bytes as they are in memory; the kind of processor and its memory model |
 | `machine.viewsAt(address)`, `machine.referencesTo(object)` | the same of what is at an address; the addresses that have a reference to an object |
+| `machine.lastWriter(object, "field")`, `machine.allocationSite(object)` | who stored the value last, and who created the object, as `{thread, step, shown}` |
+| `machine.gcRootPath(object)` | what keeps an object from being collected, from a root to the object |
+| `machine.nativeBlocks`, `.nativeMemoryErrors`, `.checkNativeMemory({ onError })` | memory outside the heap: its blocks and where they were allocated, and wrong uses such as a use after free |
 | `world.history = true`, `.undo()`, `.redo()`, `.reverseContinue(point)`, `.replayContinue(point)`, `.reverseSteps(n)`, `.replaySteps(n)` | steps back and forward through execution |
 | `world.timeline()` | when each thread ran, and the state it was in otherwise, over the history |
 | `world.profile()` | where the steps of the history went: `by("self")`, `by("total")`, `by("thread")`, `by("kind")`, and the `samples` with their calls |

@@ -39,6 +39,8 @@ pub struct Outside {
     /// How many steps the world has done.
     pub(crate) steps: u64,
     real: Option<Box<Mutex<Real>>>,
+    /// What was changed by hand in this world so far, the first first. So a history that is done again can note it, as no step did it.
+    pub(crate) changed: std::sync::Arc<Vec<crate::drive::ByHand>>,
     /// What a run does here where nothing else is said ([`World::policy`]).
     pub(crate) policy: Policy,
     /// What is noted of each step while the world is observed. See [`crate::drive::Ledgers`].
@@ -66,6 +68,10 @@ impl Outside {
         self.files = other.files.take();
         self.notices = other.notices.take();
         self.unsynced = other.unsynced.take();
+        let known = other.changed.len().min(self.changed.len());
+        if let Some(ledgers) = &mut self.ledgers {
+            self.changed[known..].iter().for_each(|c| ledgers.notes_change(c));
+        }
     }
 }
 
@@ -79,6 +85,7 @@ impl Clone for Outside {
         Outside {
             steps: self.steps,
             real: real.map(|r| Box::new(Mutex::new(r))),
+            changed: self.changed.clone(),
             policy: self.policy.clone(),
             ledgers: self.ledgers.clone(),
             races: self.races.clone(),
@@ -92,20 +99,29 @@ impl Clone for Outside {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Written<R>(u64, Option<R>, String);
+struct Written<R>(u64, Option<R>, String, String);
 
 impl Serialize for Outside {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let real = self.real.as_ref().map(|r| has(r));
-        Written(self.steps, real.as_deref(), self.policy.to_string()).serialize(s)
+        // One text, and not a list in which each change would be looked at as a part of the world's state.
+        let changed = match self.changed.is_empty() {
+            true => String::new(),
+            false => serde_json::to_string(&*self.changed).map_err(serde::ser::Error::custom)?,
+        };
+        Written(self.steps, real.as_deref(), self.policy.to_string(), changed).serialize(s)
     }
 }
 
 impl<'d> Deserialize<'d> for Outside {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Outside, D::Error> {
-        let Written(steps, real, policy) = Written::<Real>::deserialize(d)?;
+        let Written(steps, real, policy, changed) = Written::<Real>::deserialize(d)?;
         Ok(Outside {
             steps,
+            changed: match &*changed {
+                "" => Default::default(),
+                all => serde_json::from_str::<Vec<_>>(all).map_err(serde::de::Error::custom)?.into(),
+            },
             policy: policy.parse().map_err(serde::de::Error::custom)?,
             real: real.map(|r| Box::new(Mutex::new(r))),
             ledgers: None,

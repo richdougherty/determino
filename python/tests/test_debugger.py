@@ -607,7 +607,7 @@ class Talks(unittest.TestCase):
         while w.redo():
             pass
         self.assertTrue(w.observed and w.state_equals(self.debugger.world))
-        self.assertTrue(said.endswith(w._native.origin(0, 0, at, False)[4]))
+        self.assertTrue(said.endswith(w._native.origin(0, 0, at, False)[2]))
 
     def test_a_tag_is_shown_with_its_object(self):
         self.till()
@@ -837,6 +837,33 @@ class Talks(unittest.TestCase):
         for command in "machine -1", "thread 99999999999", "hold 0/0/999999999999":
             self.assertNotEqual(self.say(command), "", command)
         self.assertIn("Corners.main", self.say("where"))
+
+    def test_a_breakpoint_with_a_condition_or_a_message(self):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertEqual(self.say('break shop.Till.pay:14 if amount >= 2 && who.equals("main")'),
+                         '0 shop.Till.pay:14 if amount >= 2 && who.equals("main")')
+        self.assertIn("main at shop.Till.pay:14", self.say("go"))
+        self.assertIn("2", self.say("print amount"))
+        # Back: 0 and 1 came by before, and don't count either.
+        self.say("bookmark here")
+        self.assertIn("no thread has reached that point", self.say("reverse-continue"))
+        self.assertIn("2", self.say("print amount"))
+        # A message stops nothing, and the one without a value says so.
+        said = self.say("delete 0", "break shop.Till.pay:17 log {who} paid {amount}, {nothing}", "go")
+        self.assertIn('"main" paid 2, <', said)
+        self.assertIn('"other" paid 10, <', said)
+        self.assertIn("no more steps possible", said)
+        self.assertIn("missing breakpoint", self.say("break if amount > 1"))
+
+    def test_a_condition_that_has_no_value_stops(self):
+        w = determino.World()
+        w.java(str(GUESTS / "debugged" / "files"), "shop.Till")
+        self.debugger = Debugger(w, None, self.said.append)
+        said = self.say("break shop.Till.pay:14 if nothing > 1", "go")
+        self.assertIn("the condition nothing > 1: ", said)
+        self.assertIn("main at shop.Till.pay:14", said)
 
     def test_who_waits_at_a_breakpoint_is_told_of_once(self):
         w = determino.World()

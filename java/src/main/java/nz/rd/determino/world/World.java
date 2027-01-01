@@ -1461,7 +1461,8 @@ public final class World implements AutoCloseable {
         if (found.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new Origin(new EmulatedThread(this, found.get(0)), Long.parseLong(found.get(1)), found.get(2)));
+        EmulatedThread thread = found.get(0).isEmpty() ? null : new EmulatedThread(this, found.get(0));
+        return Optional.of(new Origin(thread, Long.parseLong(found.get(1)), found.get(2)));
     }
 
     /** Gives the object at an address of the machine's first process a name; an empty name removes it. */

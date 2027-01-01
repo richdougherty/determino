@@ -25,6 +25,9 @@ ELSEWHERE = {"net": ("cut from ", "travelling: ")}
 #: The pages where a line that is not as it was before the last move is marked.
 MARKED = ("THREADS", "MEMORY", "HEAP", "OS", "DISK", "NETWORK", "CLOCK")
 
+#: The pages that are lists to choose from, for a client without lists of its own.
+LISTS = ("CHANGES", "FAULTS")
+
 #: The pages about the whole history. Each takes a replay of it.
 REPORTS = ("FINDINGS", "TIMELINE", "PROFILE")
 #: A page is asked for after each command. In a longer history than this it would hold up the next one for seconds.
@@ -46,6 +49,28 @@ def report_sections(page: str, world: World, width: int = 80) -> list[dict]:
     else:
         found = [profile_lines(group) for group in world.report("profile")["groups"]]
     return [{"title": title, "lines": [{"text": line, "changed": False} for line in lines]} for title, lines in found]
+
+
+def changes_sections(found: dict) -> list[dict]:
+    """What the last move changed, as `sections` has it. A line of a value or an object has `origin`: what to ask `worldOrigin` for it."""
+    sections_of_it: list[dict] = []
+    for row in found["rows"]:
+        if row["kind"] == "head" or not sections_of_it:
+            sections_of_it.append({"title": row["text"] if row["kind"] == "head" else "CHANGES", "lines": []})
+            if row["kind"] == "head":
+                continue
+        line = {"text": row["text"].strip(), "changed": False}
+        if row["kind"] in ("memory", "object"):
+            line["origin"] = {**{k: row[k] for k in ("machine", "process", "address")}, "made": row["kind"] == "object"}
+        sections_of_it[-1]["lines"].append(line)
+    return sections_of_it
+
+
+def faults_sections(faults: list[dict]) -> list[dict]:
+    """The faults that can be done now by the part of the world, as `sections` has them. A line has `words`: the command that does it."""
+    parts = {part: [f for f in faults if f["part"] == part] for part in dict.fromkeys(f["part"] for f in faults)}
+    return [{"title": part.upper(), "lines": [{"text": f"{f['step']}  {f['about']}".strip(), "changed": False, "words": f"faults {f['step']}"} for f in some]}
+            for part, some in parts.items()] or [{"title": "FAULTS", "lines": [{"text": "no fault can be injected now", "changed": False}]}]
 
 
 def findings_lines(findings: list[dict]) -> list[tuple[str, list[str]]]:

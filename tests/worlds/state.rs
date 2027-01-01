@@ -168,17 +168,17 @@ fn an_observed_world_knows_who_stored_a_value_and_where_an_object_was_made() {
     let changes = w.changes_since(&before);
     let balance = changes.cells.iter().find(|c| c.name.ends_with(".balance")).unwrap();
     let origin = w.origin((0, 0), balance.at).unwrap();
-    let shown = w.origin_shown(origin);
+    let shown = w.by_shown(origin);
     assert!(shown.starts_with("0/0/0 \"main\" at shop.Till.pay:15, step "), "{shown}");
     let thread = changes.created.iter().find(|m| m.name.starts_with("java.lang.Thread@")).unwrap();
-    let born = w.origin_shown(w.birth((0, 0), thread.at).unwrap());
+    let born = w.by_shown(w.birth((0, 0), thread.at).unwrap());
     assert!(born.contains(" at shop.Till.main:34, step "), "{born}");
     assert_eq!(before.origin((0, 0), balance.at), None);
     // A copy has the ledgers as they are, and its own from then on.
     let mut on = w.clone();
     on.tag((0, 0), thread.at, "other");
     on.run_cooperative(u64::MAX).unwrap();
-    assert!(on.origin((0, 0), balance.at).unwrap().step > origin.step);
+    assert!(on.origin((0, 0), balance.at).unwrap().step() > origin.step());
     assert_eq!(w.origin((0, 0), balance.at), Some(origin));
     assert_eq!((on.tags().len(), w.tags().len()), (1, 0));
     on.observe(false);

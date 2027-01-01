@@ -197,7 +197,7 @@ Page.close:19
 
 A block that is still listed when the program is done with it is a leak: compare the lists from two moments. `print(jvm.look("native"))` shows the blocks and the errors as text.
 
-In Java, use `machine.checkNativeMemory(goesOn, reuseAddresses, uninitializedReads)`, `machine.nativeBlocks()`, `Point.freesMemory(address)`, and catch `NativeMemoryException`. In the debugger, use `native-memory report reuse uninitialized`, `info native`, and `break frees memory`.
+In Java, use `machine.checkNativeMemory(goesOn, reuseAddresses, uninitializedReads)`, `machine.nativeBlocks()`, `Point.freesMemory(address)`, and catch `NativeMemoryException`. In JavaScript, use `machine.checkNativeMemory({ onError: "report" })`, `machine.nativeBlocks`, and `machine.nativeMemoryErrors`. In the debugger, use `native-memory report reuse uninitialized`, `info native`, and `break frees memory`.
 
 ## Free memory while a method still uses it
 

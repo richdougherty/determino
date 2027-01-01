@@ -428,9 +428,10 @@ compares equal to it. It runs a little slower, because each store and each new o
 
 **`last_writer(machine, address, process=0)`**
 
-Returns the step that last stored to the value at an address, if the world was observed then: `thread` (machine,
+Returns who last stored to the value at an address, if the world was observed then: `thread` (machine,
 process, thread), `step` (the world's step count) and `shown`, such as
-`0/0/1 "other" at shop.Till.pay:15, step 350102`. `Process.address_of` gives the address of a field or an element,
+`0/0/1 "other" at shop.Till.pay:15, step 350102`. `thread` is None if no step of the program did it, but `change` in a script
+or `set` in the debugger. `Process.address_of` gives the address of a field or an element,
 and `changes_since` gives that of each value that changed.
 
 **`traffic(port=None)`**
@@ -625,7 +626,7 @@ a glance. The history is replayed, and the world stays as it is.
 
 In a long history, the time at which another thread changed a state is rounded, by at most 1/5000 of its steps.
 
-**`analyze(*, races=False, potential_races=False, stale_loads=False, leaked_files=False, lock_order_inversions=False, missed_notifications=False, unsynced_outputs=False, access_log=())`**
+**`analyze(*, races=False, potential_races=False, stale_loads=False, leaked_files=False, lock_order_inversions=False, missed_notifications=False, unsynced_outputs=False, origins=False, access_log=())`**
 
 Starts a replay of the history up to now that records what is asked for, in parts. A long replay can then show its
 progress or be abandoned, and one replay serves several questions:
@@ -645,6 +646,7 @@ before the first run).
 - `lock_order_inversions`: for `lock_order_inversions`.
 - `missed_notifications`: for `missed_notifications`.
 - `unsynced_outputs`: for `unsynced_outputs`.
+- `origins`: for `last_writer` and `allocation_site`.
 - `access_log`: the places for `access_log`.
 
 **`happens_before(first, second)`**
@@ -754,7 +756,7 @@ world before it, and call `try_race` on the world that ran: it goes back to the 
 
 **`allocation_site(machine, address, process=0)`**
 
-Returns the step that made the object at an address, as `last_writer` does.
+Returns who made the object at an address, as `last_writer` does.
 
 **`tag(machine, address, name, process=0)`**
 

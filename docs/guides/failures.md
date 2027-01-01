@@ -642,7 +642,7 @@ Plugins$Clock of loader 1: its class
 Plugins$PluginLoader
 ```
 
-A static field holds a list, the list holds an object, and the object holds its class and so the loader. In Java, call `jvm.gcRootPath(object)`. In the debugger, enter `gcroot Plugins.last.referent`.
+A static field holds a list, the list holds an object, and the object holds its class and so the loader. In Java and JavaScript, call `jvm.gcRootPath(object)`. In the debugger, enter `gcroot Plugins.last.referent`.
 
 A test can collect and then check that nothing is left:
 

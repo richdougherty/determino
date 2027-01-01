@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns", "Plugins", "OffHeap"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -522,6 +522,52 @@ test("an analysis in parts has what the single calls have, whatever the world do
   analysis.free();
 });
 
+test("who stored a value and who created an object", () => {
+  const { world, machine } = start("Till");
+  world.run({ until: "Till.pay" });
+  assert.equal(machine.lastWriter("Till.balance"), null);
+  world.observe();
+  world.history = true;
+  world.run();
+  const writer = machine.lastWriter("Till.balance");
+  assert.match(writer.shown, /^0\/0\/\d+ ".*" at Till\.\w+:\d+, step \d+$/);
+  assert.ok(writer.shown.startsWith(writer.thread.id) && writer.shown.endsWith(` ${writer.step}`));
+  const analysis = world.analyze({ origins: true });
+  analysis.advance();
+  assert.equal(analysis.world.machines[0].lastWriter("Till.balance").shown, writer.shown);
+  analysis.free();
+  machine.change("Till.balance", 5);
+  const changed = machine.lastWriter("Till.balance");
+  assert.deepEqual(changed, { thread: null, step: changed.step, shown: `the debugger or a script, after step ${changed.step}` });
+});
+
+test("where an object was created, found in the history", () => {
+  const { world, machine } = start("Plugins");
+  world.history = true;
+  machine.main.until("java.lang.System.gc");
+  const loader = machine.staticField("Plugins.last").get("referent"), site = machine.allocationSite(loader);
+  assert.match(site.shown, /^0\/0\/0 "main" at Plugins\.load:\d+, step \d+$/);
+  assert.equal(site.thread, machine.main);
+});
+
+test("memory outside the heap: its blocks and a use after free", () => {
+  const { world, machine } = start("OffHeap", { arguments: ["load after free"] });
+  machine.main.until("allocates memory 24");
+  assert.ok(!machine.nativeBlocks.some((b) => b.size === 24));
+  assert.throws(() => world.run(), /^NativeMemoryError: native memory error: use after free: load of 4 bytes at \d+, offset 4 in the block of 24 bytes/);
+  const [found] = machine.nativeMemoryErrors;
+  assert.deepEqual([found.error, found.access, found.size, found.count, found.site.thread], ["use after free", "load", 4, 1, "main"]);
+  assert.deepEqual([found.block.size, found.block.isMapped, found.address - found.block.address], [24, false, 4]);
+  assert.ok(found.block.freed.calls.some((c) => c.startsWith("OffHeap.free")) && found.text.startsWith("native memory error: "));
+
+  const other = start("OffHeap", { arguments: ["double free"] });
+  assert.throws(() => other.machine.checkNativeMemory({ onError: "ignore" }), /onError/);
+  other.machine.checkNativeMemory({ onError: "report" });
+  other.world.run();
+  assert.equal(other.machine.console.trim(), "freed");
+  assert.deepEqual(other.machine.nativeMemoryErrors.map((e) => e.error), ["double free"]);
+});
+
 test("reports as plain data", () => {
   const { world } = start("Till");
   assert.throws(() => world.report("findings"), /history/);
@@ -770,6 +816,16 @@ test("monitors, heap and clock as data", () => {
   assert.ok(objects >= 1 && bytes > objects);
   assert.ok(machine.clock.cycles > 0);
   assert.equal(machine.diskLatency, 0);
+});
+
+test("what keeps an object from being collected", () => {
+  const { machine } = start("Plugins", { gc: true });
+  machine.main.until("java.lang.System.gc");
+  const loader = machine.staticField("Plugins.last").get("referent");
+  const path = machine.gcRootPath(loader).map((line) => line.replace(/@\d+/, ""));
+  assert.deepEqual(path, ["Plugins.atExit", "java.util.ArrayList.elementData", "java.lang.Object[][0]", "Plugins$Clock of loader 1: its class", "Plugins$PluginLoader"]);
+  machine.change(machine.staticField("Plugins.atExit").get("elementData"), 0, null);
+  assert.deepEqual(machine.gcRootPath(loader), []);
 });
 
 test("virtual threads that wait are told, with their calls", () => {

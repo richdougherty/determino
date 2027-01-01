@@ -1,5 +1,15 @@
 # Changes
 
+## 0.121.0, 1 January 2027
+
+- **Terminal debugger:** breakpoints can have a [condition or a message](docs/guides/debugger.md#set-breakpoints): `break Till.pay:6 if amount > 100`, `break Till.pay:6 log {amount}`. They also work in VS Code's debug console.
+- A value that `set` or a script's `change` stored, or an object that they created, is [told as such](docs/guides/debugger.md#see-what-changed-and-who-changed-it): `the debugger or a script, after step 1248`, also in a history that is replayed. Before, `last-write` and `world.last_writer` named the thread that stored before. The `thread` of the answer is then `None`, and `null` in Java.
+- **JavaScript:** `jvm.gcRootPath(object)` gives [what keeps an object](docs/guides/failures.md#find-what-keeps-a-class-loader) from being collected, as in Python and Java.
+- **JavaScript:** `jvm.allocationSite(object)` tells who created an object. It and `jvm.lastWriter` return `{thread, step, shown}`, where `lastWriter` returned text, and with `history = true` they work without `observe()`.
+- **JavaScript:** `jvm.nativeBlocks`, `jvm.nativeMemoryErrors` and `jvm.checkNativeMemory` [check off-heap memory](docs/guides/native-memory.md), as in Python and Java.
+- `world.analyze` replays the history for `last_writer` and `allocation_site`, too, in steps that can show progress: `origins=True` in Python, `origins()` in Java, `origins: true` in JavaScript.
+- **VS Code:** the World view has the pages CHANGES, with what the last command changed and who stored it, and FAULTS, with a button for each fault that can be injected now.
+
 ## 0.120.0, 1 January 2027
 
 - **Reports:** `world.report(name)` in Python, Java and JavaScript, and `worldReport` in the debugger's protocol, give the findings of all analyses, the timeline or the profile of a run as [JSON with the same fields everywhere](docs/reference/reports.md). The terminal debugger and VS Code's World view show them on the new pages FINDINGS, TIMELINE and PROFILE.

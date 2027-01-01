@@ -20,15 +20,15 @@ from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
 from . import Array, Call, NativeMemoryError, NotModelled, NotReached, Object, Point, Thread, View, Views, World, address, class_name, fields
 from ._export import Made
 from ._points import typed
-from ._expressions import LITERAL, PLACE, Refused, Scope, follow
+from ._conditions import holds, message, text, value
+from ._expressions import Refused
 from . import _reached
-from ._pages import LOOKS, REPORTS, report_sections, sections
+from ._pages import LISTS, LOOKS, REPORTS, changes_sections, faults_sections, report_sections, sections
 from ._picture import picture
 from ._sources import Sources
 from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, full_name, leaves, name_of, overrides, position
 
 #: What a client asks for that has no value.
-NO_VALUE = (NotModelled, Refused, ValueError, KeyError, IndexError, AttributeError, TypeError, OverflowError)
 
 #: The world goes on for so many steps, and then it is looked whether the client wants something.
 SLICE = 2_000_000
@@ -432,14 +432,14 @@ class Adapter:
     def reverse(self) -> None:
         """To the last time that it came to a breakpoint, or else to the beginning."""
         breaks = [b for some in self.breaks.values() for b in some if not b.log]
-        own = self.debugger.points
+        own = [p for p in self.debugger.points if p not in self.debugger.logs]
         points = [b.point for b in breaks] + own + ([Point("throws")] if self.filters or self.debugger.catches else [])
         while t := self.world.reverse_continue(*points) if points else None:
             for b in breaks:
                 # How often it came by isn't counted backwards.
                 if t.is_at(b.point) and (not b.condition or self.holds(b.condition, t)):
                     return self.stopped_earlier(b.reason, t, hitBreakpointIds=[b.id])
-            if own and t.is_at(*own):
+            if self.debugger.stops_at(t, own):
                 return self.stopped_earlier("breakpoint", t)
             if self.is_a_throw(t):
                 return self.stopped_earlier("exception", t)
@@ -551,13 +551,12 @@ class Adapter:
             if (b.condition and not self.holds(b.condition, t)) or (b.hits and not is_count(b.hits, b.count)):
                 continue
             if b.log:
-                words = re.sub(r"\{([^}]*)\}", lambda m: self.logged(m[1], t), b.log)
-                self.event("output", category="console", output=words + "\n")
+                self.says(message(b.log, t), "console")
                 continue
             hit.append(b)
         if hit:
             return hit[0].reason, {"hitBreakpointIds": [b.id for b in hit]}
-        if at := next((p for p in own if t.is_at(p)), None):
+        if at := self.debugger.stops_at(t, own, lambda line: self.says(line, "console")):
             return "breakpoint", {"text": typed(at)}
         if self.is_a_throw(t):
             return "exception", {"text": self.text(t.process.object_at(self.world._native.throws(t.who)[0]))}
@@ -565,23 +564,11 @@ class Adapter:
             return "step", {}
         return None
 
-    def logged(self, expression: str, t: Thread) -> str:
-        try:
-            return self.text(self.value(expression, t, 0))
-        except NO_VALUE as e:
-            return f"<{e}>"
-
     def holds(self, condition: str, t: Thread) -> bool:
-        m = re.fullmatch(r"(.+?)\s*(==|!=|<=|>=|<|>)\s*(.+)", condition)
-        try:
-            if not m or not all(re.fullmatch(f"{PLACE}|{LITERAL}", side) for side in (m[1], m[3])):
-                return self.value(condition, t, 0) is True
-            a, b = self.value(m[1], t, 0), self.value(m[3], t, 0)
-            return {"==": lambda: a == b, "!=": lambda: a != b, "<=": lambda: a <= b, ">=": lambda: a >= b,
-                    "<": lambda: a < b, ">": lambda: a > b}[m[2]]()
-        except NO_VALUE as e:
-            self.event("output", category="important", output=f"the condition {condition}: {e}\n")
-            return True
+        return holds(condition, t, self.says)
+
+    def says(self, line: str, category: str = "important") -> None:
+        self.event("output", category=category, output=line + "\n")
 
     def stopped(self, reason: str, t: Thread, **more: Any) -> None:
         self.report_changes()
@@ -817,27 +804,12 @@ class Adapter:
         shown = next(v for v in (contents(start=int(n[1]), count=1) if n else contents()) if v["name"] == name)
         return {k: v for k, v in shown.items() if k in ("value", "type", "variablesReference", "indexedVariables")}
 
-    @staticmethod
-    def text(v: object) -> str:
-        if isinstance(v, bool) or v is None:
-            return {True: "true", False: "false", None: "null"}[v]
-        if isinstance(v, str):
-            return json.dumps(v, ensure_ascii=False)
-        if isinstance(v, Array):
-            return f"{class_name(v).removesuffix('[]')}[{len(v)}]"
-        return f"{class_name(v)}@{address(v)}" if isinstance(v, Object) else str(v)
+    text = staticmethod(text)
 
     def value(self, words: str, t: Thread, call: int, is_kept: bool = False) -> object:
-        words = words.strip()
         if self.debugger is None:
             raise Failed("the program has not started yet")
-        first = re.match(r"\w+", words)
-        calls = t.calls
-        if first and calls and re.fullmatch(PLACE, words) and first[0] in calls[call].values:
-            found = calls[call].values[first[0]]
-            return follow(found, words[len(first[0]):])
-        scope = Scope(t, call)
-        return scope.evaluate_to_keep(words) if is_kept else scope.evaluate(words)
+        return value(words, t, call, is_kept)
 
     def on_evaluate(self, asked: dict) -> dict:
         t, call = self.frame(asked.get("frameId"))
@@ -910,18 +882,22 @@ class Adapter:
 
     def on_world_page(self, asked: dict) -> dict:
         """A page of the terminal's screen for one machine, such as HEAP: its headings with their lines, each with whether the last move
-        changed it. Without `page`, only the names of the pages."""
-        page = asked.get("page")
+        changed it. A line to choose has `words`, the command that it stands for, or `origin`, the arguments of `worldOrigin` for it.
+        Without `page`, only the names of the pages."""
+        page, pages = asked.get("page"), [*LISTS, *LOOKS, *REPORTS]
         if page is None:
-            return {"pages": [*LOOKS, *REPORTS]}
-        if page in REPORTS:
-            sections_of_it = report_sections(page, self.world) if self.debugger else [{"title": page, "lines": []}]
-            return {"pages": [*LOOKS, *REPORTS], "sections": sections_of_it}
+            return {"pages": pages}
+        if page in LISTS or page in REPORTS:
+            if self.debugger is None:
+                return {"pages": pages, "sections": [{"title": page, "lines": []}]}
+            if page == "CHANGES":
+                return {"pages": pages, "sections": changes_sections(self.debugger.changes())}
+            return {"pages": pages, "sections": faults_sections(self.debugger.faults()) if page == "FAULTS" else report_sections(page, self.world)}
         if page not in LOOKS:
-            raise Failed(f"there is no page {page!r}; the pages are {', '.join([*LOOKS, *REPORTS])}")
+            raise Failed(f"there is no page {page!r}; the pages are {', '.join(pages)}")
         about = {"machine": asked.get("machine", 0), "components": [component for _, component in LOOKS[page]]}
         now, before = self.on_world_look(about)["texts"], self.on_world_look({**about, "before": True})["texts"]
-        return {"pages": [*LOOKS, *REPORTS], "sections": sections(page, now, before)}
+        return {"pages": pages, "sections": sections(page, now, before)}
 
     def world_asked(self, asked: dict) -> Optional[World]:
         """The world, or with `before` the world as it was before the last move: None if nothing has moved yet. A client
@@ -955,7 +931,7 @@ class Adapter:
             raise Failed("the program has not started yet")
         of, at, made = (asked.get("machine", 0), asked.get("process", 0)), asked["address"], bool(asked.get("made"))
         found = self.debugger.notes.origin(*of, at, made)
-        known = {"thread": "/".join(map(str, found[:3])), "step": found[3]} if found else {}
+        known = {**({"thread": "/".join(map(str, found[0]))} if found[0] else {}), "step": found[1]} if found else {}
         return {"shown": self.debugger.origin_said(of, at, made), "observed": self.debugger.observes, **known}
 
     def on_world_faults(self, _: dict) -> dict:
@@ -993,7 +969,7 @@ class Adapter:
 
         def row(at: int) -> dict:
             made = notes.origin(*of, at, True)
-            return {"address": at, "shown": self.debugger.named(f"{name}@{at}", of), "made": made[4] if made else None}
+            return {"address": at, "shown": self.debugger.named(f"{name}@{at}", of), "made": made[2] if made else None}
 
         return {"objects": [row(at) for at in found[:MOST_OBJECTS]], "more": len(found) > MOST_OBJECTS}
 
@@ -1013,7 +989,7 @@ class Adapter:
         for n, point in enumerate(self.debugger.points if self.debugger else []):
             found = self.sources.place(point)
             path = found and self.sources.path(found[0])
-            rows.append({"number": n, "text": typed(point), **({"path": path, "line": found[1]} if path else {})})
+            rows.append({"number": n, "text": self.debugger.shown(point), **({"path": path, "line": found[1]} if path else {})})
         return {"breakpoints": rows}
 
     def on_world_steps(self, _: dict) -> dict:

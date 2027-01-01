@@ -120,7 +120,7 @@ class Commands(unittest.TestCase):
 
     def test_state_shows_a_place_as_lines(self):
         self.assertEqual(self.say("state machines/0/name"), '"m0"')
-        self.assertEqual(self.say("state").splitlines(), ["machines: 1 entry", "network: 7 entries", 'outside: [0, null, ""]', "real: null"])
+        self.assertEqual(self.say("state").splitlines(), ["machines: 1 entry", "network: 7 entries", 'outside: [0, null, "", ""]', "real: null"])
         counter = self.say("state machines/0/counter").splitlines()
         self.assertRegex("\n".join(counter[:2]), r"^cycles: (\d+)\nhertz: \1$")
         self.assertIn("  counter: 4 entries", self.say("state machines 2").splitlines())

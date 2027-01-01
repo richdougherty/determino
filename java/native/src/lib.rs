@@ -841,7 +841,8 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let w = again.as_ref().unwrap_or(w.world());
             let (p, at) = (of_process(w, p)?, number(at)?);
             let found = if what == "birth" { w.birth(p, at) } else { w.origin(p, at) };
-            found.map(|o| vec![thread_id(o.who), o.step.to_string(), w.origin_shown(o)]).unwrap_or_default()
+            let thread = |by: determino::drive::By| by.origin().map_or(String::new(), |o| thread_id(o.who));
+            found.map(|by| vec![thread(by), by.step().to_string(), w.by_shown(by)]).unwrap_or_default()
         }
         ("tag", [p, at, name]) => {
             w.tag(of_process(w, p)?, number(at)?, name);

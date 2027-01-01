@@ -25,6 +25,41 @@ pub struct Origin {
     pub thread: i64,
 }
 
+/// Who stored a value or made an object.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum By {
+    Step(Origin),
+    /// Whoever drives the world, with [`World::change`] or its like, after so many steps of the world.
+    Hand(u64),
+}
+
+impl By {
+    /// The step of a thread that it was.
+    pub fn origin(self) -> Option<Origin> {
+        match self {
+            By::Step(o) => Some(o),
+            By::Hand(_) => None,
+        }
+    }
+
+    /// How many steps the world had done then.
+    pub fn step(self) -> u64 {
+        match self {
+            By::Step(o) => o.step,
+            By::Hand(n) => n,
+        }
+    }
+}
+
+/// A value that was put into memory by hand, or an object that was made so.
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ByHand {
+    of: (u32, u32),
+    at: u64,
+    is_object: bool,
+    steps: u64,
+}
+
 /// A place in a process's memory: machine, process, address.
 type Place = ((u32, u32), u64);
 
@@ -82,15 +117,15 @@ const PART: usize = 256;
 struct Layers {
     /// The oldest first, and each more than twice as large as the next, so that there are few, and that copies made one after
     /// the other share the large ones. A later one's entry stands for an earlier one's of the same place.
-    old: Vec<Arc<BTreeMap<Place, Origin>>>,
-    new: BTreeMap<Place, Origin>,
+    old: Vec<Arc<BTreeMap<Place, By>>>,
+    new: BTreeMap<Place, By>,
 }
 
 /// So many new entries become a layer.
 const LAYER: usize = 4096;
 
 impl Layers {
-    fn note(&mut self, all: impl Iterator<Item = (Place, Origin)>) {
+    fn note(&mut self, all: impl Iterator<Item = (Place, By)>) {
         self.new.extend(all);
         if self.new.len() < LAYER {
             return;
@@ -114,11 +149,18 @@ impl Layers {
     }
 
     /// The entry of the last place from the one to the other.
-    fn last_in(&self, from: Place, to: Place) -> Option<Origin> {
+    fn last_in(&self, from: Place, to: Place) -> Option<By> {
         let layers = self.old.iter().map(|l| &**l).chain([&self.new]);
         // Of the same place the newest layer's counts.
         let found = (0..).zip(layers).filter_map(|(n, l)| l.range(from..=to).next_back().map(|(k, v)| (*k, n, *v)));
         found.max_by_key(|(k, n, _)| (*k, *n)).map(|f| f.2)
+    }
+}
+
+impl Ledgers {
+    pub(crate) fn notes_change(&mut self, c: &ByHand) {
+        let layers = if c.is_object { &mut self.births } else { &mut self.origins };
+        layers.note([((c.of, c.at), By::Hand(c.steps))].into_iter());
     }
 }
 
@@ -150,15 +192,24 @@ impl World {
         self.outside.ledgers.is_some()
     }
 
-    /// The step that last stored to the value at this address, if it was observed.
-    pub fn origin(&self, of: (u32, u32), address: u64) -> Option<Origin> {
+    /// Notes that no step stored this, or made this object: now, and whenever the history is done again.
+    pub(super) fn is_changed(&mut self, of: (u32, u32), at: u64, is_object: bool) {
+        let c = ByHand { of, at, is_object, steps: self.outside.steps };
+        if let Some(ledgers) = &mut self.outside.ledgers {
+            ledgers.notes_change(&c);
+        }
+        Arc::make_mut(&mut self.outside.changed).push(c);
+    }
+
+    /// Who last stored to the value at this address, if it was observed.
+    pub fn origin(&self, of: (u32, u32), address: u64) -> Option<By> {
         let from = self.process_of(of).map_or(address, |p| p.value(address).1);
         let ledgers = self.outside.ledgers.as_ref()?;
         ledgers.origins.last_in((of, from), (of, address.max(from)))
     }
 
-    /// The step that made the object at this address, if it was observed.
-    pub fn birth(&self, of: (u32, u32), object: u64) -> Option<Origin> {
+    /// Who made the object at this address, if it was observed.
+    pub fn birth(&self, of: (u32, u32), object: u64) -> Option<By> {
         self.outside.ledgers.as_ref()?.births.last_in((of, object), (of, object))
     }
 
@@ -230,6 +281,14 @@ impl World {
         let name = self.name_then(o).map_or(String::new(), |n| format!(" \"{n}\""));
         let place = self.place_then(o).map(|p| format!(" at {p}"));
         format!("{}/{}/{}{name}{}, step {}", o.who.0, o.who.1, o.who.2, place.unwrap_or_default(), o.step)
+    }
+
+    /// The same, or `the debugger or a script, after step 350102`.
+    pub fn by_shown(&self, by: By) -> String {
+        match by {
+            By::Step(o) => self.origin_shown(o),
+            By::Hand(steps) => format!("the debugger or a script, after step {steps}"),
+        }
     }
 
     /// Before a step, if the world is observed: what it will store, and how many objects there are.
@@ -380,9 +439,9 @@ impl World {
         let Some(ledgers) = &mut self.outside.ledgers else { return Ok(went) };
         for n in noted {
             let origin = Origin { who: (m, p, t), step: earlier + n.step, place: n.place, thread: n.thread };
-            ledgers.origins.note(n.stored.into_iter().map(|at| (((m, p), at), origin)));
+            ledgers.origins.note(n.stored.into_iter().map(|at| (((m, p), at), By::Step(origin))));
             let made = objects.into_iter().flat_map(|all| all.range(n.made.0, n.made.1));
-            ledgers.births.note(made.map(|(_, o)| (((m, p), o.at), origin)));
+            ledgers.births.note(made.map(|(_, o)| (((m, p), o.at), By::Step(origin))));
         }
         Ok(went)
     }
@@ -414,8 +473,8 @@ impl World {
             None => vec![],
         };
         let Some(ledgers) = &mut self.outside.ledgers else { return };
-        ledgers.origins.note(stored.into_iter().map(|at| ((of, at), origin)));
-        ledgers.births.note(made.into_iter().map(|at| ((of, at), origin)));
+        ledgers.origins.note(stored.into_iter().map(|at| ((of, at), By::Step(origin))));
+        ledgers.births.note(made.into_iter().map(|at| ((of, at), By::Step(origin))));
     }
 }
 
@@ -507,7 +566,7 @@ mod tests {
     /// However many entries there are, a copy shares all but the newest, and the newest entry of a place is found.
     #[test]
     fn a_ledger_of_many_entries_is_copied_by_its_newest_only() {
-        let origin = |step| Origin { who: (0, 0, 0), step, place: None, thread: 0 };
+        let origin = |step| By::Step(Origin { who: (0, 0, 0), step, place: None, thread: 0 });
         let mut all = Layers::default();
         for step in 0..200_000u64 {
             all.note([(((0, 0), 8 * (step % 50_000)), origin(step))].into_iter());
@@ -515,8 +574,8 @@ mod tests {
         assert!(all.old.windows(2).all(|w| w[0].len() > 2 * w[1].len()) && all.new.len() < LAYER);
         let copy = all.clone();
         assert!(copy.old.iter().zip(&all.old).all(|(a, b)| Arc::ptr_eq(a, b)));
-        assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 16)).map(|o| o.step), Some(150_002));
-        assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 23)).map(|o| o.step), Some(150_002));
+        assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 16)).map(By::step), Some(150_002));
+        assert_eq!(all.last_in(((0, 0), 16), ((0, 0), 23)).map(By::step), Some(150_002));
         assert_eq!(all.last_in(((0, 0), 400_000), ((0, 0), 400_007)), None);
         assert_eq!(all.last_in(((0, 1), 16), ((0, 1), 16)), None);
         // What comes later leaves the largest as it is.

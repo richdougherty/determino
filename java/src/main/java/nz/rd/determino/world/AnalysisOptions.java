@@ -55,6 +55,12 @@ public final class AnalysisOptions {
         return this;
     }
 
+    /** For {@link World#lastWriter} and {@link World#allocationSite}. */
+    public AnalysisOptions origins() {
+        words.add("origins");
+        return this;
+    }
+
     /** For {@link World#accessLog} of the same places. */
     public AnalysisOptions accessLog(String... places) {
         for (String place : places) {
@@ -65,7 +71,7 @@ public final class AnalysisOptions {
 
     Object[] words() {
         if (words.isEmpty()) {
-            throw new IllegalArgumentException("name what to analyze: races, potentialRaces, staleLoads, leakedFiles, lockOrderInversions, missedNotifications, unsyncedOutputs or accessLog");
+            throw new IllegalArgumentException("name what to analyze: races, potentialRaces, staleLoads, leakedFiles, lockOrderInversions, missedNotifications, unsyncedOutputs, origins or accessLog");
         }
         return words.toArray();
     }
