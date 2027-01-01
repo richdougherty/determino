@@ -79,9 +79,17 @@ impl AtOnce for Own<'_> {
         self.stores && self.memory.keeps_stores_in_order()
     }
 
+    fn has_nothing_to_fence(&self) -> bool {
+        self.stores && self.memory.has_nothing_to_fence(self.thread)
+    }
+
     #[inline]
     fn enters(&mut self, jvm: &Jvm, method: u32) -> bool {
         (self.through)(jvm, method)
+    }
+
+    fn copies(&mut self, from: u64, to: u64, bytes: u64) -> bool {
+        self.loads && self.stores && self.memory.copied_at_once(from, to, bytes)
     }
 }
 
@@ -108,6 +116,10 @@ impl AtOnce for Asking<'_> {
 
     fn has_ordered_stores(&self) -> bool {
         self.own.has_ordered_stores()
+    }
+
+    fn has_nothing_to_fence(&self) -> bool {
+        self.own.has_nothing_to_fence()
     }
 
     fn enters(&mut self, jvm: &Jvm, method: u32) -> bool {
@@ -252,6 +264,89 @@ mod tests {
         for line in [16, 17, 18] {
             assert_eq!(most_inner_steps("ScanningLoop", line), 5000, "{line}");
         }
+    }
+
+    /// A call of a method with code in its place, native or not, doesn't end it, nor does the beginning of a copy.
+    #[test]
+    fn a_threads_inner_loop_goes_on_past_calls_of_methods_with_intrinsics() {
+        // From the third time on: before, classes are loaded and calls resolved.
+        let steps = inner_steps("plain", "BriefCalls", &[7, 8, 7, 8, 7], &mut |_, _| true);
+        assert_eq!(steps, 5000);
+    }
+
+    /// The elements of a copy are moved all at once in the inner loop: it is the same run as one that does each step by itself.
+    #[test]
+    fn a_copy_of_many_elements_at_once_is_the_same_as_step_by_step() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let begun = || {
+            let mut w = World::default();
+            let m = java_machine("m0", Memory::plain(), &classes, "MovesWithin").unwrap();
+            w.add(started(m).unwrap());
+            w.run(&Run {
+                points: vec![(vec![], Point::Method("java.lang.System.arraycopy".into()))],
+                ..Run::default()
+            })
+            .unwrap();
+            w
+        };
+        let (mut one, mut many) = (begun(), begun());
+        // An odd number, so that a stretch ends between a load and its store too.
+        for _ in 0..60 {
+            let (_, steps) = many.run(&Run { most: 53, ..Run::default() }).unwrap();
+            for _ in 0..steps {
+                one.step(Step::Thread(0, 0, 0)).unwrap();
+            }
+            assert!(one == many);
+        }
+        many.run(&Run::default()).unwrap();
+        assert_eq!(many.console(0), include_str!("../../tests/guests/MovesWithin.expected"));
+    }
+
+    /// So many bytes take twice as many steps, and would take half a minute one by one.
+    #[test]
+    fn the_steps_of_a_long_copy_are_done_at_once() {
+        struct Counts<'a>(Own<'a>, &'a mut u64);
+        impl AtOnce for Counts<'_> {
+            fn loads(&self, at: u64, size: u8) -> Option<i64> {
+                self.0.loads(at, size)
+            }
+            fn stores(&mut self, at: u64, size: u8, value: i64) -> bool {
+                *self.1 += 1;
+                self.0.stores(at, size, value)
+            }
+            fn has_ordered_stores(&self) -> bool {
+                self.0.has_ordered_stores()
+            }
+            fn has_nothing_to_fence(&self) -> bool {
+                self.0.has_nothing_to_fence()
+            }
+            fn enters(&mut self, jvm: &Jvm, method: u32) -> bool {
+                self.0.enters(jvm, method)
+            }
+            fn copies(&mut self, from: u64, to: u64, bytes: u64) -> bool {
+                self.0.copies(from, to, bytes)
+            }
+        }
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let mut w = World::default();
+        w.add(started(java_machine("m0", Memory::plain(), &classes, "CopyingLoop").unwrap()).unwrap());
+        w.run(&Run { points: vec![(vec![], Point::Line("CopyingLoop".into(), 6))], ..Run::default() }).unwrap();
+        for _ in 0..100 {
+            w.step(Step::Thread(0, 0, 0)).unwrap();
+        }
+        let process = &mut w.machines[0].processes[0];
+        let (Program::Jvm(jvm), Body::Jvm(body)) = (&process.program, &mut process.threads[0].body) else { panic!() };
+        let own = Own {
+            memory: &mut process.memory,
+            thread: 0,
+            loads: true,
+            stores: true,
+            room: usize::MAX,
+            through: &mut |_, _| true,
+        };
+        let mut stores = 0;
+        assert_eq!(body.moves(jvm, 5000, Counts(own, &mut stores)), 5000);
+        assert!(stores < 5, "{stores} stores one by one");
     }
 
     /// The most that go in one, from some steps after this line on.

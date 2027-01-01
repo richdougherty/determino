@@ -1,14 +1,11 @@
 """Reports: what a debugger shows of a history, as plain data."""
 
 import json
-import re
 import unittest
-from unittest import mock
 
 from support import CLASSES, is_for_windows
 
 import determino
-from determino._pages import report_sections
 
 
 def ran(main, **settings):
@@ -72,18 +69,6 @@ class Reports(unittest.TestCase):
         self.assertEqual(sum(every["kinds"].values()), every["steps"])
         self.assertTrue(any(m["method"].startswith("Tills.") and not m["is_jdk"] for m in every["methods"]))
         json.dumps([timeline, profile])
-
-    def test_the_pages_list_what_the_reports_have(self):
-        world = ran("Tills")
-        findings = report_sections("FINDINGS", world)
-        self.assertEqual({s["title"] for s in findings}, {"DATA RACE", "LOST UPDATE"})
-        lines = [line["text"] for s in findings for line in s["lines"]]
-        self.assertIn("Tills.name", lines)
-        self.assertTrue(any(re.fullmatch(r"  ann: store at Tills\.lambda\$main\$0:22, step \d+", line) for line in lines), lines)
-        methods = [line["text"].split()[-1] for line in report_sections("PROFILE", world)[0]["lines"]]
-        self.assertIn("Tills.main", methods)
-        with mock.patch("determino._pages.MOST_STEPS", 10):
-            self.assertIn("not shown after", report_sections("FINDINGS", world)[0]["lines"][0]["text"])
 
     def test_what_is_wrong_is_named(self):
         world = ran("Tills")

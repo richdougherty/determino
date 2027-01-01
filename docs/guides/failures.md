@@ -320,7 +320,7 @@ No space left on device; kept: one
 - Faults that need a place or an amount are not listed: a full disk (`disk-space`), a limit on open files (`open-files`), time and the clocks, and the disk steps `refuse`, `tear`, and `rot`.
 - `world.partition([a, b], [c])` cuts every link between machines in different groups, and `world.heal()` mends every cut link: see [several machines](several-machines.md#cut-the-network).
 - In Java, `world.faults()` returns a list of `Fault` records, and `world.partition(List.of(a, b), List.of(c))` and `world.heal()` do the same.
-- In the debugger, [`faults`](debugger.md#inject-faults) prints the list and applies one of them. In the full-screen view, `F` opens the list.
+- In the debugger, [`faults`](debugger.md#inject-faults) prints the list and applies one of them.
 
 ## Fail a send when the send buffer is full
 

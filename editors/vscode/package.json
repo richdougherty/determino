@@ -1,8 +1,8 @@
 {
   "name": "determino",
   "displayName": "determino",
-  "description": "Deterministic Java debugger: step backwards in time, and control threads, memory, disk, and network",
-  "version": "0.121.0",
+  "description": "Deterministic Java debugger with forward and reverse stepping",
+  "version": "0.122.0",
   "publisher": "determino",
   "license": "Apache-2.0",
   "repository": "https://github.com/richdougherty/determino",
@@ -14,8 +14,7 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "onDebugResolve:determino",
-    "onCommand:determino.open"
+    "onDebugResolve:determino"
   ],
   "contributes": {
     "breakpoints": [
@@ -160,44 +159,6 @@
           }
         ]
       }
-    ],
-    "commands": [
-      {
-        "command": "determino.save",
-        "title": "Save This Debugging Session...",
-        "category": "determino",
-        "enablement": "debugType == 'determino' && debugState == 'stopped'"
-      },
-      {
-        "command": "determino.open",
-        "title": "Open a Saved Debugging Session...",
-        "category": "determino"
-      },
-      {
-        "command": "determino.world",
-        "title": "Show the World",
-        "category": "determino",
-        "enablement": "debugType == 'determino'"
-      }
-    ],
-    "viewsContainers": {
-      "panel": [
-        {
-          "id": "determino",
-          "title": "determino",
-          "icon": "world.svg"
-        }
-      ]
-    },
-    "views": {
-      "determino": [
-        {
-          "id": "determino.world",
-          "name": "World",
-          "type": "webview",
-          "when": "debugType == 'determino'"
-        }
-      ]
-    }
+    ]
   }
 }

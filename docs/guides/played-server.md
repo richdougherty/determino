@@ -497,7 +497,7 @@ print(server.on(late).transcript())
 
 Keep handler state on the server object (`server.seen = []`) rather than in variables that a lambda closes over, so each copy has its own state.
 
-`determino.debug(world)` opens the [debugger](debugger.md) on a world that a script built, with the played server attached. It opens the full-screen view in a terminal, and the line debugger when there is no terminal or with `line=True`. The thread list names the server as `server (played by the script)`, and the debugger starts on a thread of the program. `back` and `restore` work because the debugger goes back by copies. A world with a played server cannot rewind in itself (`world.undo()`, `world.back_to(...)`), because the script's state would not rewind with it. Keep a copy instead.
+`determino.debug(world)` opens the [debugger](debugger.md) on a world that a script built, with the played server attached. The thread list names the server as `server (played by the script)`, and the debugger starts on a thread of the program. `back` and `restore` work because the debugger goes back by copies. A world with a played server cannot rewind in itself (`world.undo()`, `world.back_to(...)`), because the script's state would not rewind with it. Keep a copy instead.
 
 ## Replay a recorded server
 

@@ -543,3 +543,27 @@ fn two_strings_are_compared_in_a_step_for_each_load() {
     assert!(own <= 4 + 8 + 20, "{own} steps");
     assert!(java > 40, "{java} steps");
 }
+
+/// `charAt` and `length`, by the machine's own code and by the JDK's: the same characters, and the same exceptions from the same
+/// methods. Of eight characters each takes its three loads, and what the loop and the calls need.
+#[test]
+fn the_parts_of_a_string_are_found_in_a_step_for_each_load() {
+    let real = include_str!("../guests/CharsAt.expected");
+    let steps = |way: &str, memory: &str| {
+        let mut w = start(from_the_start(CLASSES, "CharsAt", Memory::named(memory).unwrap()));
+        for method in ["charAt", "length"] {
+            w.must_step(format!("intrinsic 0/0/java.lang.String.{method}/{way}").parse().unwrap()).unwrap();
+        }
+        let until = |point: Point| Run { only: vec![MAIN], points: vec![(vec![], point)], ..Run::default() };
+        w.run(&until(Point::Method("CharsAt.eight".into()))).unwrap();
+        let steps = w.run(&until(Point::Method("java.io.PrintStream.println".into()))).unwrap().1;
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), real, "{way}");
+        steps
+    };
+    for memory in ["plain", "x86", "arm"] {
+        let (own, java) = (steps("element", memory), steps("off", memory));
+        assert!(own * 2 < java, "{own} and {java} steps");
+    }
+    assert!(steps("element", "plain") < 8 * 20 + 30);
+}

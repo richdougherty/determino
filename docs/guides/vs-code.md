@@ -42,7 +42,7 @@ You can also pass `args`, `vmArgs`, `env`, `jdk`, `jvm`, `seed`, `processors`, a
 ### Stepping and deadlocks
 
 - **Steps**: Step by line, into, and out. All threads continue to run during a step unless you tell one to run alone.
-- **When nothing advances**: When all threads wait for each other, VS Code shows the program as paused and shows where each thread waits.
+- **When nothing advances**: When all threads are waiting on each other, VS Code shows the program as paused and shows where each thread is waiting.
 
 ### Debug console and changing values
 
@@ -62,41 +62,14 @@ From an earlier point, the program can take a different path than before: let an
 
 ## Per-thread memory
 
-Beside **Locals**, each call has a **Memory, as each thread has it** list. It lists the fields of its object and its class, and each field expands to show the threads: what that thread's next load of the field may return, and its own stores that other threads do not see yet.
+Beside **Locals**, each call has a **Memory, as each thread has it** list. It lists the fields of its object and its class, and each field expands to show each thread: what its next load of the field may return, and its own stores that other threads do not see yet.
 
 Fields that differ across threads appear first. With plain `memory`, all fields are the same across threads; see [memory order](memory-order.md).
 
-## The World view
-
-Run **determino: Show the World**, or open the **determino** tab beside the Debug Console, to see all threads side by side with the memory each one sees.
-
-![The World view: the waiter has written 12 plates and rung the bell, and the cook's next load of plates may return 12 or 0](world-view.png)
-
-- **Columns** are threads: where each one stands, and the next load, store, lock, or system call it performs. Click the place to open the source.
-- **Rows** are fields: the value in memory, then what each thread's next load may return. Cells that differ from memory are highlighted, and a thread's own stores that other threads do not see yet appear in a dashed box. Fields of the objects and classes in the program's current calls are listed automatically; **Show a field…** adds any other field or element and keeps it at the top.
-- **Buttons** control what happens next. Every action is also a command in the [debug console](debugger.md).
-
-| Button | |
-|---|---|
-| **Step**, **Next** | Only this thread advances, by one step or to its next line |
-| **Suspend**, **Resume** | Stop running this thread with the others, or run it again |
-| **Load an older value**, **Put off** | On ARM and POWER: the load returns an older value, or the thread continues without it |
-| **Fail: EIO** | The system call that the thread stands before fails with this error |
-| **Store reaches memory**, **Data arrives**, **Write page** | A waiting store, network packet, or disk write goes ahead |
-| **Settle memory** | All stores reach memory, and all threads see them |
-| **Let time pass…**, **Cut the power** | Time advances, or the machine restarts with what its disk kept |
-| **Undo** | Goes back to before the last button or console command |
-
-The tabs above the table show one component of a machine each, as the [terminal debugger](debugger.md) does: **HEAP**, **COMPILER**, **OS**, **DISK**, **NETWORK**, **CLASSES**, **CLOCK** and others. **CHANGES** lists what the last command changed; click a value or an object to see who stored or created it. **FAULTS** has a button for each fault that can be injected now, such as a signal, a lost packet or a power failure. **FINDINGS**, **TIMELINE** and **PROFILE** are about the run so far: its data races and other findings, when each thread ran, and where the steps went. Lines that the last move changed are highlighted. With several machines, choose one in the list beside the tabs.
-
-The source editor marks every line where a thread stands with the thread's name and its next step.
-
-To make the thread in the picture read an old value: set breakpoints on the first line of both methods, press **Next** in the waiter's column until it has written both fields, press **Step** in the cook's column until it is about to load `plates`, and press **Load an older value**. The program prints `cooks 0`.
-
 ## Save and share a session
 
-- Run **determino: Save This Debugging Session** in the command palette to write a file containing the program, its current state, and the execution path to that point.
-- Run **Open a Saved Debugging Session** to resume from that file, forward or backward, including on a colleague's computer with the same version of determino and the same JDK.
+- Enter `save FILE` in the debug console to write a file containing the program, its current state, and the execution path to that point.
+- Set `"session": "FILE"` instead of `mainClass` in `.vscode/launch.json` to resume from that file, forward or backward, including on a colleague's computer with the same version of determino and the same JDK.
 
 ## Other editors
 

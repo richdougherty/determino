@@ -87,7 +87,10 @@ public final class Call {
         return operands.clone();
     }
 
-    /** The locals here that the class file has names for, if it was compiled with {@code -g}. */
+    /**
+     * The local variables by name, if the class was compiled with {@code -g}. In a method without names, such as the JDK's own,
+     * {@code this} and the parameters {@code arg0}, {@code arg1} and so on, with what is in their slots now.
+     */
     public Map<String, Long> rawLocals() {
         Map<String, Long> all = new LinkedHashMap<>();
         slots.forEach((name, slot) -> all.put(name, locals[slot]));

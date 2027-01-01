@@ -22,20 +22,14 @@ from ._export import Made
 from ._points import typed
 from ._conditions import holds, message, text, value
 from ._expressions import Refused
-from . import _reached
-from ._pages import LISTS, LOOKS, REPORTS, changes_sections, faults_sections, report_sections, sections
-from ._picture import picture
+from ._reached import is_jdk_class
 from ._sources import Sources
 from .debugger import COMMANDS, MAX_UNDO, Debugger, Effect, at_work, effect_of, full_name, leaves, name_of, overrides, position
-
-#: What a client asks for that has no value.
 
 #: The world goes on for so many steps, and then it is looked whether the client wants something.
 SLICE = 2_000_000
 #: So many elements of an array are shown if the client doesn't ask for others.
 SHOWN = 100
-#: So many objects of a class are listed.
-MOST_OBJECTS = 1000
 
 CAN = {
     "supportsConfigurationDoneRequest": True,
@@ -104,11 +98,9 @@ class Failed(Exception):
 class Adapter:
     """One client, and the program that it debugs."""
 
-    def __init__(self, wire: Optional[Wire], program: Optional[dict] = None, world: Optional[World] = None):
-        """`program` is what `launch` takes: with it, a client that sends `attach` gets this program. `world` is a world
-        that a script built: `launch` then takes it as it is, and starts nothing."""
+    def __init__(self, wire: Optional[Wire], program: Optional[dict] = None):
+        """`program` is what `launch` takes: with it, a client that sends `attach` gets this program."""
         self.program = program
-        self.given = world
         self.world = World()
         self.debugger: Optional[Debugger] = None
         self.sources = Sources("", [])
@@ -219,9 +211,7 @@ class Adapter:
         roots = asked.get("sourcePaths") or [asked["cwd"] if "cwd" in asked else "."]
         self.sources = Sources(files, [*roots, *files.split(os.pathsep)])
         session = asked.get("session")
-        if self.given is not None:
-            self.world, made = self.given, Made(files)
-        elif session:
+        if session:
             self.world = World.load(session)
             made = Made(session, is_saved=True)
             # Of a program that has ended nothing stands anywhere: to the last thing that one of its threads did.
@@ -236,7 +226,7 @@ class Adapter:
         self.main = main or None
         self.stops_first, self.stops_last = bool(asked.get("stopOnEntry")), bool(asked.get("stopAtEnd"))
         self.number(self.world.threads[0])
-        self.is_loaded = bool(session) or self.given is not None
+        self.is_loaded = bool(session)
         self.is_launched = True
         # Breakpoints that came before are put to the class files now.
         self.start_if_ready()
@@ -247,7 +237,7 @@ class Adapter:
         if self.debugger is None:
             if self.program is None:
                 raise Failed("this debugger was started without a program: send launch")
-            return self.on_launch({**self.program, **asked})
+            return self.on_launch({"stopOnEntry": True, **self.program, **asked})
         self.stops_first, self.stops_last = True, bool(asked.get("stopAtEnd"))
         self.is_launched = self.is_resumed = True
         self.start_if_ready()
@@ -274,7 +264,7 @@ class Adapter:
 
     def stop_where_saved(self) -> None:
         """Where the session was saved, with a thread that is in the program's own code, if one is."""
-        where = "At saved state" if self.given is None else "Where the script stands"
+        where = "At saved state"
         self.stopped("entry", at_work(self.world), description=where)
 
     def stop_where_left(self) -> None:
@@ -408,7 +398,7 @@ class Adapter:
         calls = [] if t.is_gone else t.calls
         if not calls:
             return False
-        is_jdks = not calls[0].class_name or _reached.is_jdk_class(calls[0].class_name)
+        is_jdks = not calls[0].class_name or is_jdk_class(calls[0].class_name)
         return is_jdks and not self.sources.path_of(calls[0])
 
     def or_forget(self, does: Callable[[], object]) -> None:
@@ -513,9 +503,6 @@ class Adapter:
                 return self.stopped_for_good()
             elif self.answer_waiting():
                 return None
-            else:
-                # It still goes on: so that a client can say how far it is.
-                self.event("worldProgress", steps=self.debugger.steps())
 
     def leave_points(self, points: list, only: list[Thread]) -> list[tuple[Thread, Optional[tuple]]]:
         """Whoever was stopped somewhere goes on from there first. Returns those that still stand there, each with where:
@@ -845,214 +832,6 @@ class Adapter:
             self.next_action = shows
         return {"result": said, "variablesReference": 0, "changed": self.next_action is not None}
 
-    # The view of the whole world: requests of our own extension
-
-    def on_world_picture(self, asked: dict) -> dict:
-        """All of it at a glance: threads, the memory that they see differently, and what can happen next."""
-        if self.debugger is None:
-            raise Failed("the program has not started yet")
-        def is_ours(c: Call) -> bool:
-            # Without debug information a class doesn't name its source.
-            return bool(self.sources.path(c.source)) if c.source else not (c.class_name or "java.").startswith(("java.", "jdk.", "sun."))
-
-        found = picture(self.world, self.debugger.held, asked.get("pinned", []), self.text, is_ours)
-        for t in found["threads"]:
-            t["path"] = t["source"] and self.sources.path(t["source"])
-        return found
-
-    def on_world_command(self, asked: dict) -> dict:
-        """A command of the debugger's, as if typed at the console: a button of the view was pressed."""
-        t = next((t for t in self.world.threads if "/".join(map(str, t.who)) == asked.get("thread")), None) or self.frame(None)[0]
-        words = asked["words"].strip()
-        name = full_name(words.split()[0]) if words else ""
-        if name not in COMMANDS:
-            found = difflib.get_close_matches(name, COMMANDS, n=3, cutoff=0.5)
-            raise Failed(f"unknown command {name!r}{'; near matches: ' + ', '.join(found) if found else ''}")
-        return self.do_command(words, name, t, 0)
-
-    def on_world_look(self, asked: dict) -> dict:
-        """Components of a machine as text, each as the debugger's `info` gives it."""
-        m = asked.get("machine", 0)
-        world = self.world_asked(asked)
-        if world is None:
-            return {"texts": None}
-        if not 0 <= m < len(world.machines):
-            raise Failed(f"there is no machine {m}")
-        return {"texts": [world.machines[m].look(c) for c in asked["components"]]}
-
-    def on_world_page(self, asked: dict) -> dict:
-        """A page of the terminal's screen for one machine, such as HEAP: its headings with their lines, each with whether the last move
-        changed it. A line to choose has `words`, the command that it stands for, or `origin`, the arguments of `worldOrigin` for it.
-        Without `page`, only the names of the pages."""
-        page, pages = asked.get("page"), [*LISTS, *LOOKS, *REPORTS]
-        if page is None:
-            return {"pages": pages}
-        if page in LISTS or page in REPORTS:
-            if self.debugger is None:
-                return {"pages": pages, "sections": [{"title": page, "lines": []}]}
-            if page == "CHANGES":
-                return {"pages": pages, "sections": changes_sections(self.debugger.changes())}
-            return {"pages": pages, "sections": faults_sections(self.debugger.faults()) if page == "FAULTS" else report_sections(page, self.world)}
-        if page not in LOOKS:
-            raise Failed(f"there is no page {page!r}; the pages are {', '.join(pages)}")
-        about = {"machine": asked.get("machine", 0), "components": [component for _, component in LOOKS[page]]}
-        now, before = self.on_world_look(about)["texts"], self.on_world_look({**about, "before": True})["texts"]
-        return {"pages": pages, "sections": sections(page, now, before)}
-
-    def world_asked(self, asked: dict) -> Optional[World]:
-        """The world, or with `before` the world as it was before the last move: None if nothing has moved yet. A client
-        asks for both to show what changed."""
-        if not asked.get("before"):
-            return self.world
-        return self.debugger.earlier() if self.debugger else None
-
-    def on_world_state(self, asked: dict) -> dict:
-        """The world's own state at a path, so many levels deep."""
-        world = self.world_asked(asked)
-        return {"value": world and world.state(asked.get("path", ""), asked.get("depth", 1))}
-
-    def on_world_report(self, asked: dict) -> dict:
-        """A report of the whole history, as `World.report` has it. Long ones are replayed before this answers."""
-        return self.world.report(asked["name"], **asked.get("options", {}))
-
-    def on_world_changes(self, asked: dict) -> dict:
-        """What the last move changed, or with `name` what differs from the moment kept under that name: `rows` for a
-        list, as the debugger's `changes` prints them, each with its `text` and `kind`. A row of the kind `memory` or
-        `object` has `machine`, `process` and `address` for `worldOrigin`. Without `all`, what the JDK's own code stored
-        and made in its own classes is counted in a row of the kind `more`, not listed."""
-        if self.debugger is None:
-            raise Failed("the program has not started yet")
-        return self.debugger.changes(asked.get("name"), bool(asked.get("all")))
-
-    def on_world_origin(self, asked: dict) -> dict:
-        """Who stored last to the value at an address of a process, or with `made` who made the object there: `thread`
-        and `step` if it was observed, and `shown` in words, which says why if it is not known."""
-        if self.debugger is None:
-            raise Failed("the program has not started yet")
-        of, at, made = (asked.get("machine", 0), asked.get("process", 0)), asked["address"], bool(asked.get("made"))
-        found = self.debugger.notes.origin(*of, at, made)
-        known = {**({"thread": "/".join(map(str, found[0]))} if found[0] else {}), "step": found[1]} if found else {}
-        return {"shown": self.debugger.origin_said(of, at, made), "observed": self.debugger.observes, **known}
-
-    def on_world_faults(self, _: dict) -> dict:
-        """The faults that can be done now: each with its `number` in the debugger's list `faults`, the `part` of the
-        world that it is one of (`network`, `call`, `thread`, `process` or `machine`), its `step`, and `about`, what
-        the step does. `worldCommand` with the words `faults STEP` does one."""
-        if self.debugger is None:
-            raise Failed("the program has not started yet")
-        return {"faults": self.debugger.faults()}
-
-    def on_world_memory(self, asked: dict) -> dict:
-        """What the program itself has in memory on a machine, as `parts`, each with a `heading` and a `text` of
-        lines: the static fields of the classes that are not the JDK's, and the objects that those fields and the
-        locals of a thread lead to, each with its fields. The thread is `threadId`, or the one that was looked at last.
-        With `before`, as it was before the last move, or None for the parts if nothing has moved yet."""
-        world = self.world_asked(asked)
-        if world is None:
-            return {"parts": None}
-        m = asked.get("machine", 0)
-        if not 0 <= m < len(world.machines):
-            raise Failed(f"there is no machine {m}")
-        who = self.thread(asked["threadId"]).who if asked.get("threadId") else self.chosen
-        found = _reached.parts(world.machines[m].processes, Thread(world, who) if who else None)
-        return {"parts": [{**part, "text": self.named(part["text"])} for part in found]}
-
-    def on_world_objects(self, asked: dict) -> dict:
-        """The objects of a class in a process, the oldest first: `className` is as the heap's list of classes has
-        it, `shop.Till` or `int[]`. Each has its `address`, `shown` as `shop.Till@449696` with its tag, and `made`,
-        who made it and where, if that was observed. `more` says that there are more than the thousand given."""
-        if self.debugger is None:
-            raise Failed("the program has not started yet")
-        of, name = (asked.get("machine", 0), asked.get("process", 0)), asked["className"]
-        found = self.world._native.objects(of, name, MOST_OBJECTS + 1)
-        notes = self.debugger.notes
-
-        def row(at: int) -> dict:
-            made = notes.origin(*of, at, True)
-            return {"address": at, "shown": self.debugger.named(f"{name}@{at}", of), "made": made[2] if made else None}
-
-        return {"objects": [row(at) for at in found[:MOST_OBJECTS]], "more": len(found) > MOST_OBJECTS}
-
-    def on_world_object(self, asked: dict) -> dict:
-        """The object at an `address` of a process as the debugger's `print` writes it, in `lines`: the object, and
-        each of its fields or its first elements."""
-        if self.debugger is None:
-            raise Failed("the program has not started yet")
-        of = (asked.get("machine", 0), asked.get("process", 0))
-        found = self.world._process(*of).object_at(asked["address"])
-        return {"lines": self.debugger.named(Debugger.described(found), of).split("\n")}
-
-    def on_world_breakpoints(self, _: dict) -> dict:
-        """The points that the debugger's own commands `break` and `watch` set, each with its `number` for `delete`
-        and its `text`. One that names a line or a method of a class whose source file is found has `path` and `line`."""
-        rows = []
-        for n, point in enumerate(self.debugger.points if self.debugger else []):
-            found = self.sources.place(point)
-            path = found and self.sources.path(found[0])
-            rows.append({"number": n, "text": self.debugger.shown(point), **({"path": path, "line": found[1]} if path else {})})
-        return {"breakpoints": rows}
-
-    def on_world_steps(self, _: dict) -> dict:
-        """Each thing that can happen next, what it does, and what it is a step of: a thread, or a part of the machines
-        (`memory`, `network`, `disk`, `time` or `other`)."""
-        names = {"/".join(map(str, t.who)): t.name or "" for t in self.world.threads}
-
-        def group(step: str) -> dict:
-            word, _, rest = step.rpartition(" ")
-            who = "/".join(rest.split("/")[:3])
-            if word in THREADS_STEPS and who in names:
-                return {"thread": who, "name": names[who]}
-            return {"part": next((part for part, words in MACHINES_STEPS.items() if word in words), "other")}
-
-        def about(step: str) -> str:
-            said = self.world.describe(step).removeprefix(step).strip()
-            return NOT_BEGUN if said == "own" else said
-
-        steps = self.world.possible_steps()
-        return {"steps": [{"step": s, "about": about(s), **group(s)} for s in steps]}
-
-    def on_world_threads(self, asked: dict) -> dict:
-        """Each thread with what a table of threads shows: its state as Java names it, what it waits on and who holds that,
-        how many of its stores are not in memory yet, where it is, and its next step. And how many steps were done so far.
-        With `before`, the threads as they were before the last move, or None for them if nothing has moved yet."""
-        world = self.world_asked(asked)
-        if world is None:
-            return {"threads": None}
-        waits = {w.thread.who: w for w in world.thread_states()}
-        held = self.debugger.held if self.debugger else set()
-
-        def row(t: Thread) -> dict:
-            w = waits.get(t.who)
-            calls = [c for c in t.calls if c.class_name]
-            owner = w.owner if w else None
-            return {"id": self.number(t), "who": "/".join(map(str, t.who)), "machine": t.machine.number, "name": name_of(t),
-                    "state": w.state if w else "RUNNABLE" if t.can_go else "WAITING", "canGo": t.can_go, "held": t.who in held,
-                    "on": self.named(w.on) if w and w.on else None, "owner": "/".join(map(str, owner.who)) if owner else None,
-                    "ownerName": name_of(owner) if owner else None, "stores": t.pending_stores,
-                    "at": f"{calls[0].class_name}.{calls[0].method}:{calls[0].line or 0}" if calls else self.end_of(t),
-                    "next": next_of(t)}
-
-        return {"threads": [row(t) for t in world.threads], "steps": self.debugger.steps() if self.debugger else 0}
-
-    @staticmethod
-    def end_of(t: Thread) -> str:
-        """Where a thread is that is in no method of a class: in the JVM's end, if it left `main` and waits for the others;
-        or nowhere yet, if it has not begun."""
-        return t.calls[0].method if t.ends_jvm and t.calls else "" if t.calls else NOT_BEGUN
-
-    def on_world_select(self, asked: dict) -> None:
-        """The client looks at this thread from now on: what it asks without a frame is about it."""
-        self.chosen = self.thread(asked["threadId"]).who
-
-    def on_world_places(self, _: dict) -> dict:
-        """The moments that `snapshot NAME` named, and how many steps each is from the beginning."""
-        kept = self.debugger.kept if self.debugger else {}
-        return {"places": [{"name": name, "steps": steps} for name, (_, _, steps) in kept.items()]}
-
-    def on_world_machines(self, _: dict) -> dict:
-        names = [self.world.state(f"machines/{m.number}/name", 0) for m in self.world.machines]
-        return {"machines": [{"number": m.number, "name": name} for m, name in zip(self.world.machines, names)]}
-
     def on_exception_info(self, asked: dict) -> dict:
         t = self.thread(asked["threadId"])
         found = self.world._native.throws(t.who)
@@ -1076,16 +855,6 @@ class Adapter:
         self.frames, self.shown, self.places = [], [], {}
 
 
-#: Where a thread is, and what its next step is, if it was started and has not done a step yet.
-NOT_BEGUN = "not begun yet"
-
-
-def next_of(t: Thread) -> str:
-    """A thread's next step in words; of one that has not begun, that it begins."""
-    found = t.next_step.strip()
-    return "begins" if found == "own" else found
-
-
 def line_of(t: Thread) -> Optional[tuple]:
     """The line that a thread stands in: how many calls deep, and which line of which method."""
     calls = [] if t.is_gone else t.calls
@@ -1095,12 +864,6 @@ def line_of(t: Thread) -> Optional[tuple]:
 def into(t: Thread) -> Point:
     """Where a thread stands once it is in another line, of the method that it is in or of one that it calls."""
     return Point("into", len(t.calls), t.calls[0].line or 0)
-
-
-#: The words before a step of a thread's own, and those of the machines' steps by the part that does them.
-THREADS_STEPS = ("", "older", "later", "over", "high", "element", "early", "wake", "short", "partly", "shut", "overlook", "forget", "fail")
-MACHINES_STEPS = {"memory": ("drain", "late", "reach"), "network": ("deliver", "lose", "twice", "damage", "arrive", "reset", "give-up"),
-                  "disk": ("send", "page", "commit", "written"), "time": ("tick",)}
 
 
 def is_split(v: Views) -> bool:

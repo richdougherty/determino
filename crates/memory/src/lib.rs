@@ -804,6 +804,18 @@ impl Memory {
         can
     }
 
+    /// Moves so many bytes, if memory has one value for each and a store is there for all at once, and both places are in the
+    /// process's own memory.
+    pub fn copied_at_once(&mut self, from: u64, to: u64, bytes: u64) -> bool {
+        let is_own = |a: u64| self.space.is_own(a) && self.space.is_own(a + bytes) && self.space.is_there(a, bytes);
+        let can = matches!(self.backend, Backend::Plain) && is_own(from) && is_own(to);
+        if can {
+            let moved = self.bytes(from, bytes as usize);
+            self.space.put(to, &moved);
+        }
+        can
+    }
+
     pub fn store(&mut self, thread: u32, a: u64, size: u8, value: i64, order: Order) {
         match &mut self.backend {
             Backend::Plain => {}
@@ -922,6 +934,15 @@ impl Memory {
     /// Whether stores never overtake each other, so that a fence of stores does nothing.
     pub fn keeps_stores_in_order(&self) -> bool {
         matches!(self.backend, Backend::Plain | Backend::StoreBuffers(_))
+    }
+
+    /// Whether a full fence of this thread does nothing now: no store of it waits, and no load can be early or late.
+    pub fn has_nothing_to_fence(&self, thread: u32) -> bool {
+        match self.backend {
+            Backend::Plain => true,
+            Backend::StoreBuffers(_) => self.waiting(thread).is_empty(),
+            _ => false,
+        }
     }
 
     /// Earlier stores stay before later ones, and maybe loads. Simple: with views they always do.

@@ -842,3 +842,35 @@ test("virtual threads that wait are told, with their calls", () => {
   assert.equal(machine.status, 0);
   assert.deepEqual(machine.virtualThreads, []);
 });
+
+test("compiled code, as the script has it", () => {
+  const { machine } = start("Compiles", { arguments: ["pair"] }), writer = machine.begin("writer");
+  assert.deepEqual(machine.compileVariants("Compiles.write", "next"), [0, 1]);
+  const compiled = machine.compile("Compiles.write", { next: 1 });
+  assert.equal(compiled.number, 1);
+  assert.ok(compiled.choices.some((c) => c.about === "next" && c.taken === 1 && c.of === 2 && c.what), JSON.stringify(compiled));
+  writer.until("store Compiles.b").step();
+  assert.deepEqual([machine.staticField("Compiles.a"), machine.staticField("Compiles.b")], [0, 1]);
+  // The same code by its number, or none.
+  assert.deepEqual(machine.compile("Compiles.write", { number: 1 }), compiled);
+  assert.match(machine.code("Compiles.write"), /compiled from 0 with 1\n/);
+  machine.compileQuickly("Compiles.write");
+  assert.match(machine.code("Compiles.write"), /compiled from 0 quickly\n/);
+  machine.discard("Compiles.write");
+
+  assert.throws(() => machine.compile("Compiles.write", { nothing: 1 }), /"nothing" is not one of .*next/);
+  assert.throws(() => machine.compile("Compiles.write", { number: 0, next: 1 }), /omit the other options/);
+  assert.throws(() => machine.compile("Compiles.count"), /there are 2 methods matching Compiles\.count\n {2}Compiles\.count\(/);
+  assert.throws(() => machine.code(5), /expected the name of a method, .* not number/);
+  assert.throws(() => machine.disassemble("Compiles.none"), /there are 0 methods matching/);
+});
+
+test("a loop that a thread is in, compiled", () => {
+  const { world, machine } = start("Compiles", { arguments: ["stop"] }), [counter] = machine.beginAll(["counter", "stopper"]);
+  counter.until("load Compiles.stop").step(200);
+  const compiled = counter.compileLoop();
+  assert.ok(compiled.choices.length >= 0 && typeof compiled.number === "number");
+  // The compiler loads what isn't volatile once, before the loop.
+  assert.equal(world.run({ maxSteps: 1_000_000 }).reason, "limit");
+  assert.deepEqual([machine.staticField("Compiles.stop"), machine.console], [true, ""]);
+});

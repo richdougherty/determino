@@ -138,4 +138,6 @@ HotSpot also copies arrays with vector instructions. `jvm.intrinsic("java.lang.S
 - Call `print(jvm.code("Pair.write"))` to see a method's instructions before and after compilation.
 - Print what `compile` returns to see each choice there was. `determino.CHOICES` has their names, and [compiler](../reference/emulated/compiler.md) explains what they are.
 
+The JavaScript library has the same calls: `machine.compile(method, {next: 1})`, `compileQuickly`, `compileVariants`, `discard`, and `thread.compileLoop()`. `World.compileChoices` lists the choices.
+
 Not everything C2 does is here. A fault that does not appear with these choices may still appear on a real JVM.

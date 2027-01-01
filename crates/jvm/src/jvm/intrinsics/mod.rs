@@ -19,6 +19,7 @@ pub(crate) mod digests;
 pub(crate) mod numbers;
 pub(crate) mod openj9;
 pub(crate) mod rows;
+pub(crate) mod string_parts;
 pub(crate) mod strings;
 pub(crate) mod text_copies;
 
@@ -87,6 +88,9 @@ pub enum Intrinsic {
     PutChar,
     /// `String.equals` as a whole. HotSpot has none for it: it is the JDK's code with its loads alone as steps.
     WholeStringEquals,
+    /// `String.charAt` and `String.length`, in the same way.
+    WholeCharAt,
+    WholeLength,
     /// What only calculates, and HotSpot has no code of its own for: the JDK's Java code unless somebody asks for whole ones.
     Arithmetic,
     Calculation(Calculation),
@@ -148,8 +152,12 @@ pub struct About {
     code: Option<fn(&mut Jvm, &str) -> Vec<Ins>>,
 }
 
-/// The name of the one that is ours: its method's.
-const EQUALS: &str = "java.lang.String.equals";
+/// Those that are ours, and not HotSpot's: the JDK's code with its loads alone as steps. Each has its method's name.
+const OURS: [(Intrinsic, &str, &[&str]); 3] = [
+    (Intrinsic::WholeStringEquals, "java.lang.String.equals", &["java/lang/String.equals(Ljava/lang/Object;)Z"]),
+    (Intrinsic::WholeCharAt, "java.lang.String.charAt", &["java/lang/String.charAt(I)C"]),
+    (Intrinsic::WholeLength, "java.lang.String.length", &["java/lang/String.length()I"]),
+];
 
 pub const INTRINSICS: [About; 46] = [
     About {
@@ -494,9 +502,8 @@ pub const INTRINSICS: [About; 46] = [
 fn all() -> impl Iterator<Item = (Intrinsic, &'static str, &'static [&'static str])> {
     let calculations =
         CALCULATIONS.iter().map(|(c, name, method)| (Intrinsic::Calculation(*c), *name, std::slice::from_ref(method)));
-    let ours = (Intrinsic::WholeStringEquals, EQUALS, &["java/lang/String.equals(Ljava/lang/Object;)Z"][..]);
     let arithmetic = (Intrinsic::Arithmetic, "bignum", arithmetic::METHODS);
-    INTRINSICS.iter().map(|a| (a.intrinsic, a.name, a.methods)).chain(calculations).chain([ours, arithmetic])
+    INTRINSICS.iter().map(|a| (a.intrinsic, a.name, a.methods)).chain(calculations).chain(OURS).chain([arithmetic])
 }
 
 impl Intrinsic {
@@ -554,16 +561,18 @@ impl Intrinsic {
             _ => return None,
         };
         let has_option = !text.starts_with("DisableIntrinsic=");
-        let found = all().find(|a| a.1 == name && a.1 != EQUALS && a.1.starts_with('_') != has_option)?.0;
+        let found = all().find(|a| a.1 == name && !a.0.is_ours() && a.1.starts_with('_') != has_option)?.0;
         (!matches!(found, Intrinsic::ArrayCopy | Intrinsic::Zlib)).then_some((found, way))
     }
 
     /// Whether compiled code has it in place, or what comes to the same: the compiler looks at the JDK's Java code then.
     pub(crate) fn is_seen_through(self) -> bool {
-        matches!(
-            self,
-            Intrinsic::Calculation(_) | Intrinsic::WholeStringEquals | Intrinsic::GetChar | Intrinsic::PutChar
-        )
+        matches!(self, Intrinsic::Calculation(_) | Intrinsic::GetChar | Intrinsic::PutChar) || self.is_ours()
+    }
+
+    /// Whether HotSpot has none for it.
+    fn is_ours(self) -> bool {
+        OURS.iter().any(|o| o.0 == self)
     }
 }
 
@@ -601,10 +610,7 @@ impl Jvm {
     pub fn can_have(&self, i: Intrinsic, way: Way) -> bool {
         match way {
             Way::Compiled => self.own_way(i) == Way::Compiled,
-            _ => {
-                i.has(way)
-                    && (i != Intrinsic::WholeStringEquals || self.flavour == Flavour::HotSpot || way == Way::Java)
-            }
+            _ => i.has(way) && (!i.is_ours() || self.flavour == Flavour::HotSpot || way == Way::Java),
         }
     }
 
@@ -673,7 +679,7 @@ impl Jvm {
         let is_openj9 = self.flavour == Flavour::OpenJ9;
         let more = openj9::MORE.iter().find(|a| is_openj9 && a.0 == &*name).map(|a| a.1);
         // Those that are ours are no methods that a JVM may have code for, and the others are.
-        let is_ours = |i: Intrinsic| matches!(i, Intrinsic::WholeStringEquals | Intrinsic::Arithmetic);
+        let is_ours = |i: Intrinsic| i.is_ours() || i == Intrinsic::Arithmetic;
         let found = || all().find(|a| marked != is_ours(a.0) && a.2.contains(&&*name)).map(|a| a.0);
         let Some(which) = more.or_else(found) else { return };
         if !self.is_jdks(m.class) || which == Intrinsic::Arithmetic && self.width == Width::Bits32 {
@@ -688,7 +694,9 @@ impl Jvm {
         let code = match which {
             Intrinsic::Calculation(c) => Some(c.code(self, id)),
             // Another JVM's class library compares in another way.
-            Intrinsic::WholeStringEquals if !is_openj9 => self.same_text(id),
+            i if i.is_ours() && is_openj9 => None,
+            Intrinsic::WholeStringEquals => self.same_text(id),
+            Intrinsic::WholeCharAt | Intrinsic::WholeLength => self.part_of_string(id, which == Intrinsic::WholeCharAt),
             Intrinsic::Arithmetic => Some(self.calculated_alone(&name, is_static)),
             i => INTRINSICS.iter().find(|a| a.intrinsic == i).and_then(|a| a.code).map(|code| code(self, &name)),
         };

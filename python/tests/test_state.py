@@ -134,16 +134,16 @@ class Commands(unittest.TestCase):
 
     def test_the_program_is_named_as_for_java(self):
         with mock.patch.object(determino.World, "java", side_effect=ValueError("enough")) as java, mock.patch("sys.stderr"):
-            self.assertEqual(main(["--line", "--memory", "x86", "-cp", "a:b", "Main", "-v", "--seed", "3"]), 2)
+            self.assertEqual(main(["--memory", "x86", "-cp", "a:b", "Main", "-v", "--seed", "3"]), 2)
         self.assertEqual(java.call_args.args, ("a:b", "Main"))
         self.assertEqual((java.call_args.kwargs["arguments"], java.call_args.kwargs["memory"]), (["-v", "--seed", "3"], "x86"))
         self.assertNotIn("seed", java.call_args.kwargs)
         with mock.patch.object(determino.World, "java", side_effect=ValueError("enough")) as java, mock.patch("sys.stderr"):
-            main(["--line", "-classpath=classes", "--seed=3", "Main"])
+            main(["-classpath=classes", "--seed=3", "Main"])
         self.assertEqual((java.call_args.args, java.call_args.kwargs["seed"]), (("classes", "Main"), 3))
         with mock.patch.object(determino.World, "load", side_effect=ValueError("enough")) as load, mock.patch("sys.stderr"):
-            main(["--line", "--load", "saved"])
-            main(["--line", "saved", "--load"])
+            main(["--load", "saved"])
+            main(["saved", "--load"])
         self.assertEqual(load.call_args_list, [mock.call("saved"), mock.call("saved")])
 
 

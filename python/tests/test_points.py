@@ -41,6 +41,28 @@ class Points(unittest.TestCase):
         self.assertEqual([c.method for c in main.calls[:2]], ["add", "pay"])
         self.assertEqual(main.calls[1].values["amount"], 1)
 
+    def test_a_call_without_variable_names_has_this_and_its_parameters(self):
+        w, m = world("Unnamed")
+        main = m.thread("main")
+        main.until("Thread.onSpinWait")
+        call = main.calls[1]
+        unnamed, values = call.values["this"], call.values
+        self.assertEqual((determino.class_name(unnamed), unnamed.seen), ("Unnamed", 5))
+        self.assertEqual([values[f"arg{n}"] for n in (0, 1, 2, 3, 5)], [1 << 40, "four", 2.5, "x", True])
+        self.assertEqual(len(values["arg4"]), 3)
+        # A long and a double take two slots each.
+        self.assertEqual(call.names_and_slots, list(zip(["this", *(f"arg{n}" for n in range(6))], [0, 1, 3, 4, 6, 7, 8])))
+        self.assertEqual(main.evaluate("seen + arg1.length()", call=1), 9)
+        # What the method stored there since is there, and a change takes effect.
+        main.until("Thread.onSpinWait", next_hit=True)
+        self.assertEqual(main.calls[1].values, {"arg0": 42})
+        main.calls[1].change("arg0", 43)
+        # The JDK's classes have names in some builds and none in others.
+        main.until("PrintStream.println")
+        self.assertEqual(list(main.calls[0].values.values())[1], (1 << 40) + 4 + 2 + ord("x") + 3 + 5 + 43)
+        w.run()
+        self.assertEqual(m.console.strip(), f"{(1 << 40) + 177}")
+
     def test_a_thread_stops_before_it_throws_an_exception_of_a_class_or_of_one_below_it(self):
         w, _ = till()
         self.assertFalse(w.copy().run(until=throws("java.io.IOException")))

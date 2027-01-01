@@ -5,10 +5,10 @@ Use determino's interactive debugger, similar to `jdb` and `gdb`, to inspect bot
 Start the debugger on `Till`, the program from the [tutorial](../tutorial.md):
 
 ```sh
-python3 -m determino --line -cp classes Till
+python3 -m determino -cp classes Till
 ```
 
-`--line` selects the line debugger that this page describes first. Without it, on a terminal, the same command opens the [full-screen view](#full-screen-terminal-view), where every command here works after `:`. A session starts at the first line of `main`.
+A session starts at the first line of `main`.
 
 Run these commands to reach the same point as in the tutorial:
 
@@ -46,7 +46,7 @@ Each command produces this effect or output:
 | `stepi`, `next`, `step`, `finish` | Execute a single step; step over to the next line; step into calls; run until the current method returns |
 | `break POINT`, `continue` | Set a breakpoint and run, as in any debugger |
 | `watch Till.balance`, `catch [CLASS]` | Stop before each write of a field; stop before an exception is thrown. See [breakpoints](#set-breakpoints) |
-| `stop-reason` | Say [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread waits on |
+| `stop-reason` | Explain [why nothing more can happen](#see-why-a-run-stops), and what each waiting thread is waiting on |
 | `changes`, `last-write Till.balance` | Show [what the last command changed](#see-what-changed-and-who-changed-it), and which thread stored a value |
 | `timeline` | Draw [when each thread ran](tests.md#see-when-each-thread-ran), and when it was runnable, blocked, or waiting |
 | `profile` | Run like `continue`, then show which methods took the steps |
@@ -57,7 +57,7 @@ Each command produces this effect or output:
 | `info memory` | Inspect a machine part: `machines`, `os`, `processors`, `clock`, `threads`, `memory`, `stores`, `locks`, `jvm`, `heap`, `native`, `compiler`, `gone`, `disk`, `writes`, `console`, `net`, `links` |
 | `state machines/0/disk 2` | Show the world's own state at a path, two levels deep: every field by the name it has in determino's code |
 | `undo`, `snapshot NAME`, `restore NAME` | Undo the last command, or save and return to a named point. `snapshot` alone lists the named points with their step counts |
-| `bookmark NAME [NOTE]`, `goto-bookmark NAME` | [Name a moment of the history](#save-and-replay-a-session), which `save` keeps, and return to it |
+| `bookmark NAME [NOTE]`, `goto-bookmark NAME` | [Name a point in the history](#save-and-replay-a-session), which `save` keeps, and return to it |
 | `save-commands FILE` | Write the commands that led to the current point into `FILE` |
 | `export-test FILE` | [Write a Python or JUnit test](#turn-a-session-into-a-test) that repeats the session |
 
@@ -387,7 +387,7 @@ You also control external inputs to the current machine:
 | `gc`, `fail` | Run the garbage collector now (when `gc=True`); cause what the current thread is about to do to fail |
 | `faults`, `faults 3`, `faults kill 0/0` | List the [faults that can be done now](#inject-faults); do one by its number or its step |
 
-You can undo any of these commands with `undo`. They also work in the [VS Code](vs-code.md) debug console and after `:` in the full-screen view below.
+You can undo any of these commands with `undo`. They also work in the [VS Code](vs-code.md) debug console.
 
 ## Inject faults
 
@@ -480,9 +480,9 @@ Each line is either a single step or a run of steps listing the threads that wer
 
 If you see `changed`, it marks an action that is not a step, such as `set`. A session containing `changed` can only be replayed by loading the saved session file.
 
-## Full-screen terminal view
+## Command-line options
 
-On a terminal, `determino` shows the whole machine in one screen, a page for each part. The [tour](debugger-tour.md) walks through a session with its screens. Name the program as for `java`:
+Name the program as for `java`:
 
 ```sh
 python3 -m determino --source src --memory x86 -cp classes Till
@@ -494,136 +494,9 @@ Installed with `pip`, the same command is `determino`: `determino --source src -
 - `--source` takes the directories of the source files. If a class is compiled with line numbers and without its source file name, the debugger looks for it under the name of its outermost class, `Till.java` for `Till$1`.
 - `--world FILE` starts the program of a [world file](../reference/world-file.md), a JSON file with the main class, class path, options, and files. Options given on the command line override it.
 - `--load FILE` opens a saved session instead of a program.
-- `--line` selects the line debugger. It also runs when input or output is not a terminal, and with `--commands FILE`.
-- `--no-observe` starts without [observing](#see-what-changed-and-who-changed-it). `:trace on` switches it on later.
-- `--serve PORT` and `--attach PORT` run the debugger and the view in [two processes](#run-the-view-apart-from-the-debugger).
-
-Each page has a key. `Tab` and `Shift-Tab` go to the next and the previous page.
-
-| Key | Page | Shows |
-|---|---|---|
-| `1` | SOURCE | Source code, with THREADS, STACK, VARIABLES and MEMORY beside it. MEMORY lists the fields where a thread's view differs from memory, with each thread's value |
-| `2` | THREADS | A table of the current machine's threads: id, name, state, what the thread waits on and which thread holds it, the number of buffered stores, and method and line. Below it, the call stack of the thread under the cursor. `Enter` makes that thread the current one. Then locks and machines |
-| `3` | STEPS | Every step that can happen next, with what it does: the steps of threads first, then buffered stores, the network, the disk, and time. `Enter` executes the step under the cursor |
-| `4` | MEMORY | The processor and its memory model; stores that not every thread has yet (a store buffer on `x86`, stores put off or on their way on `arm` and `power`); the static fields of the program's classes; the objects that the current thread's locals and the static fields lead to, a line for each field. `J` adds every value in memory, the JDK's included, and `J` again leaves them out |
-| `5` | HEAP | Objects and bytes by class, and what a collection can let go of. `Enter` on a class lists its objects, each with its address, where it was made, and its tag. `Enter` on an object opens and closes its fields. `Esc` goes back to the classes |
-| `6` | COMPILER | Which methods are compiled, by which compiler, with which choices, and the compiled code |
-| `7` | OS | Processes, their file descriptors and signals, open files |
-| `8` | DISK | What is written and not safe yet, each with the step that makes it safe; files; file locks |
-| `9` | NETWORK | Each link between two machines, open or cut; datagrams on their way, and whether a cut link holds them; sockets and pipes |
-| `0` | STATE | The world's own state as a tree: every field of every part. `Enter` opens and closes a line. A field that an operating system or a JVM has under another name shows that name in brackets: `numbers (fd_table)` |
-| `Tab` | CLASSES, CLOCK, CONSOLE | Loaded classes; the machine's counter and clocks; console output and the log of commands |
-| `Tab` | FINDINGS, TIMELINE, PROFILE | Data races, leaked files, lock order inversions and the other findings of the run so far; when each thread ran; and the steps spent in each method. They replay the run, so after 5 million steps the page names the commands that do it on request |
-
-A part of a page that has nothing in it says `none`. Where the names of the pages do not fit the width of the terminal, the pages without a key of their own are left out of the top line, and `tab: more` stands for them.
-
-The last line names the keys of the current page, the most common first, and ends with `? keys  q quit`. `?` shows all keys on one page, in the groups RUN, REVERSE, VIEW, BREAKPOINTS, FAULTS, and OTHER.
-
-The line above the keys is the status line. After each move it shows why the program stopped, the current thread, and its method and line. It shows the thread's next step if other threads can see that step: a load, a store, a lock. A thread that was started and has not run yet reads `not begun yet`. After a single step the line also shows what that step did:
-
-```text
- step  |  Ann at Till.pay:6  |  did: load Till.balance  |  next: store Till.balance = 20
-```
-
-When nothing more can happen, the status line [says why](#see-why-a-run-stops), for example which threads are deadlocked. The title line shows how many steps the run has taken.
-
-After each move, the lines that differ from the stop before are highlighted: in bold on a terminal, and with `*` at the start of the line with `--print`. This applies to VARIABLES and MEMORY beside the source, and to the pages THREADS, MEMORY, HEAP, OS, DISK, NETWORK, CLOCK, and STATE. On STATE, a line is highlighted when its own text differs.
-
-`D` opens CHANGES, the list of [what the last move changed](#see-what-changed-and-who-changed-it), under the headings MEMORY, OBJECTS, THREADS, and CONSOLE. `Enter` on a value shows who stored it, and on an object where it was made. Values and objects of the JDK's own classes are counted in one line, and `J` lists them. `D` or `Esc` closes the list.
-
-`F` opens FAULTS, the list of [faults that can be done now](#inject-faults), under the headings NETWORK, CALL, THREAD, PROCESS, and MACHINE. `Enter` does the fault under the cursor. The status line shows what was done, and the list shows what can be done after it. `Backspace` undoes the fault. `F` or `Esc` closes the list.
-
-```text
- FAULTS  available now  line 2 of 13
- NETWORK  packets, connections and links
->  lose 1         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{1}"
-   lose 2         from 10.0.0.2:7000 to 10.0.0.1:7000 "\u{2}"
-   mend 0/1       packets from machine 0 reach machine 1 again
-   cut 1/0        no packets from machine 1 reach machine 0
- THREAD  spurious wakeup, failed call or allocation
-   wake 0/0/1     spurious wakeup
- PROCESS  signal or kill
-   signal 0/0/15  the process receives the signal
-   kill 0/0       the process is killed (SIGKILL)
- MACHINE  power failure
-   power 0        power failure
-   power 1        power failure
-```
-
-After a fault, NETWORK and DISK show its effect. A cut link reads `link 0 m0 to 1 m1: cut`, and a datagram that it holds reads `held by the cut link`. A lost datagram is gone from the page. Lines that the fault changed are highlighted.
-
-Step with single keys, as in an IDE:
-
-| Key | Forwards | Key | Backwards |
-|---|---|---|---|
-| `i` | Step: one instruction or memory access | `I` | Back one step |
-| `n` | Next: to the next line, over calls | `N` | Back to the line before |
-| `s` | Step into a call. Steps over a call to a JDK method with no source file | | |
-| `o` | Step out of the call | | |
-| `c` | Continue to a breakpoint or the end | `C` | Back to the previous breakpoint, or to the start of `main` |
-| `r` | Run to the line of the cursor (on SOURCE) | `R` | Back to the last time at the line of the cursor |
-| | | `Backspace`, `U` | Undo: back to before the last key or command that moved the program |
-
-There is no key that steps backwards into or out of a call. `a` switches between running all threads and running the current thread alone. `n` on a thread that has not begun takes it to its first line.
-
-While a program runs, the status line counts its steps: `running: 4000000 steps so far`. `p`, `Esc`, or `Ctrl-C` pauses it, and the status line reads `paused after 4000000 steps`. The debugger looks for the key every two million steps, which is a fraction of a second. `Backspace` after a pause goes back to before the whole run.
-
-A move that is refused changes nothing and leaves nothing to undo: `Backspace` after it undoes the move before. At the start of the session `Backspace` answers `already at the start of the session`.
-
-Other keys:
-
-- `b`: set or remove a breakpoint at the line of the cursor (on SOURCE). `:watch Till.balance`, `:catch`, and `:break POINT` set the [other kinds](#set-breakpoints), and `c` and `C` stop at them too. `●` in the margin marks the line of a breakpoint, including one set with `:break Till.pay` or `:break Till:15`.
-- `t`, `T`: make the next or the previous thread the current one.
-- `u`, `d`: look at the caller of the current call, or back.
-- `K`: save a snapshot under the next free number. `:snapshot NAME` gives it a name.
-- `k`: list the kept moments with their step counts. `Enter` returns to the one under the cursor and closes the list. `k` or `Esc` closes it without going anywhere.
-- `D`: list what the last move changed. `:last-write`, `:allocation-site`, and `:tag` work as in the line debugger.
-- `J`: show the JDK's own classes too, on MEMORY and CHANGES, or leave them out again.
-- `F`: list the faults that can be done now. `Enter` does the one under the cursor. `:partition 0,1 2`, `:heal`, and `:flip-bit FILE BYTE` work as in the line debugger.
-- `M`: go to the next machine. Every page except SOURCE shows the current machine.
-- Arrow keys, `Page Up`, `Page Down`, `Home`, `End`: move the cursor.
-- `/`: show only the lines of the page that contain a text. `/` and `Enter` shows all lines again. On SOURCE and on a page where the cursor chooses a line (THREADS, STEPS, STATE, and the lists CHANGES, FAULTS, and SNAPSHOTS), all lines stay and the cursor goes to the next line with the text.
-- `:`: enter any debugger command from above. A command typed without a call selected applies to the current thread.
-- `?`: show all keys on one page. `?` or `Esc` goes back.
-
-The stepping keys work on every page, so you can watch a page change as the program runs.
-
-On Windows, install `windows-curses` first (`pip install windows-curses`).
-
-### Print the screen without a terminal
-
-`--print` prints the screen as plain text after the keys in `--keys`, and exits:
-
-```sh
-python3 -m determino --print --keys "n n 3 down enter :look disk" --size 120x40 -cp classes Till
-```
-
-Keys are separated by spaces: single letters, and `up`, `down`, `left`, `right`, `pgup`, `pgdn`, `home`, `end`, `enter`, `tab`, `shift-tab`, `esc`. A word that begins with `:` starts a command, which runs to the next `enter` or to the end. A word that begins with `/` is a text to find, in the same way: `/Till enter`. `--frames` prints the screen after each key. The debugger pauses a program that is still running 20 seconds after a key.
-
-### Run the view apart from the debugger
-
-The view is a client of the debugger, and the two can run in separate processes. Start the debugger with `--serve` and a port. It has the program and shows nothing:
-
-```sh
-python3 -m determino --serve 4711 --source src -cp classes Till
-```
-
-```console
-Listening at 4711
-```
-
-Attach the view from another terminal:
-
-```sh
-python3 -m determino --attach 4711
-```
-
-- `q` leaves the view, and the debugger keeps the program. Attach again to continue from the same step, with the same kept moments and the same history to go back over. Breakpoints set with `b` belong to the view and are gone.
-- Ctrl-C in the debugger's terminal ends it.
-- Port 0 selects a free port. The port is on this computer and cannot be reached from other computers.
-- `--attach` works with `--print` and `--keys`.
-
-The two processes communicate using the Debug Adapter Protocol with requests of determino's own. [The debugger's protocol](../reference/debug-protocol.md) lists them, for anyone who writes another view.
+- `--commands FILE` runs the commands in a file first.
+- `--no-observe` starts without [observing](#see-what-changed-and-who-changed-it). `trace on` switches it on later.
+- `--serve PORT` listens for an editor that speaks the [Debug Adapter Protocol](../reference/debug-protocol.md).
 
 ## Debug with jdb or an IDE
 

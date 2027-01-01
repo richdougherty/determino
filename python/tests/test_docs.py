@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from support import ROOT, environment, is_for_windows
+from support import ROOT, environment
 
 import determino
 from determino._export import Made
@@ -143,22 +143,6 @@ class Samples(unittest.TestCase):
                 done = subprocess.run([JAVAC, "-cp", JUNIT, "-sourcepath", str(ROOT / "java" / "src" / "main" / "java"), "-d", at, str(pathlib.Path(at, "TillTest.java"))],
                                       capture_output=True, text=True)
                 self.assertEqual(done.returncode, 0, done.stderr)
-
-    def test_the_screens_of_the_tour_are_what_its_keys_draw(self):
-        if is_for_windows():
-            self.skipTest("a machine with Windows has no signal among its faults")
-        spec = importlib.util.spec_from_file_location("debugger_tour", ROOT / "scripts" / "debugger_tour.py")
-        tour = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(tour)
-        page = tour.PAGE.read_text(encoding="utf-8")
-        self.assertGreater(len(tour.SCREEN.findall(page)), 15)
-        self.assertEqual(tour.stale(page), [])
-        # A screen that is not as its keys draw it is found, and what another JDK numbers differently is not.
-        self.assertEqual(len(tour.stale(page.replace("* i = 1", "* i = 2"))), 1)
-        self.assertEqual(tour.stale(re.sub(r"@449\d+", "@77", page).replace("after 229 steps", "after 9 steps")), [])
-        # Nothing on the page is of the machine that wrote it.
-        for word in ("Linux", "hertz", str(ROOT)):
-            self.assertNotIn(word, page)
 
     def test_the_notes_of_a_release_are_its_changes_with_links_that_work_anywhere(self):
         spec = importlib.util.spec_from_file_location("release_notes", ROOT / "scripts" / "release_notes.py")

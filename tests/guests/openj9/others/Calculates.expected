@@ -25,6 +25,12 @@ negate long abd62f6da4ad8d27 and threw 1
 high a54fbf62e705cfc4
 unsigned high c8dbe6e98a687a3c
 sqrt 29baa7bfb9c3a767
+strict max 1e3efe1941ddde74
+strict min a4f9df85d7a9ef4
+strict max float 28eed6696ee94bb5
+strict min float 2b2d49b9eee94bb5
+strict max double e0a016fc631ced01
+strict min double a40d98196686f231
 strict sqrt 29baa7bfb9c3a767
 floor 6e7fb1eaea6d8194
 ceil 60efb1eaea6d8194

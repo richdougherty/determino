@@ -185,6 +185,7 @@ Methods that only calculate take one step each, besides loading their parameters
 | `_iabs`, `_labs`, `_fabs`, `_dabs`, `_max`, `_min`, `_maxL`, `_minL`, `_maxF`, `_minF`, `_maxD`, `_minD` | `Math.abs`, `max`, `min` |
 | `_addExactI`, `_subtractExactI`, `_multiplyExactI`, `_incrementExactI`, `_decrementExactI`, `_negateExactI`, and the same ending with `L` | `Math.addExact` and the others that throw on overflow |
 | `_multiplyHigh`, `_unsignedMultiplyHigh`, `_fmaD`, `_fmaF`, `_dsqrt`, `_dsqrt_strict` | `Math.multiplyHigh`, `unsignedMultiplyHigh`, `fma`, `sqrt`, `StrictMath.sqrt` |
+| `_max_strict`, `_min_strict`, `_maxF_strict`, `_minF_strict`, `_maxD_strict`, `_minD_strict` | `StrictMath.max`, `min`, except those of `long` |
 | `_floor`, `_ceil`, `_rint`, `_roundD`, `_roundF`, `_dsignum`, `_fsignum`, `_dcopySign`, `_fcopySign` | `Math.floor`, `ceil`, `rint`, `round`, `signum`, `copySign` |
 | `_dsin`, `_dcos`, `_dtan`, `_dtanh`, `_dlog`, `_dlog10`, `_dexp`, `_dpow`, `_dcbrt` | `Math.sin`, `cos`, `tan`, `tanh` (JDK 25), `log`, `log10`, `exp`, `pow`, `cbrt` (JDK 25) |
 | `_float16ToFloat`, `_floatToFloat16` | `Float.float16ToFloat`, `floatToFloat16` |
@@ -196,7 +197,7 @@ Methods that only calculate take one step each, besides loading their parameters
 
 A name starting with `_` belongs to a method without an option: it is the name used with `-XX:DisableIntrinsic=`.
 
-The machine also has code of its own for `String.equals`, which HotSpot does not replace as a whole. It makes the loads of the Java code (both coders, both arrays, then the bytes) and nothing else takes a step. Its name in `machine.intrinsic` is `"java.lang.String.equals"`.
+The machine also has code of its own for `String.equals`, `String.charAt`, and `String.length`, which HotSpot does not replace as a whole. Each makes the loads of the Java code in its order (the coders, the arrays, then the bytes) and nothing else takes a step: 3 loads for `charAt`. Their names in `machine.intrinsic` are those of the methods, such as `"java.lang.String.charAt"`. They are not there with OpenJ9, whose class library has other code.
 
 - Intrinsics are on from the first call for every thread, whether interpreted or compiled. Nothing counts calls. A real JVM runs the Java code until its compiler compiles the method or its caller (seen on JDK 21 on x86-64 after 0.5 to 1 MB hashed).
 - Each array element loaded or stored by an intrinsic (each byte of the message block, each word of the digest state) is its own step, an ordinary access in the [memory model](memory.md). One step performs the computation between the loads and the stores. As a result, the digest can observe part of a concurrent store by another thread into the block, as on a real JVM. HotSpot loads the block 16 bytes at a time with vector instructions; no manual promises that such a load is one access.
@@ -205,7 +206,7 @@ The machine also has code of its own for `String.equals`, which HotSpot does not
 - No garbage collection and no thread dump can occur in the middle of an intrinsic, because HotSpot has no safepoint there. In the Java code, one can occur.
 - When a calculation or a check would throw, the JDK's Java code runs instead and throws, with its own message and stack trace.
 - `Math.sin`, `cos`, `tan`, `tanh`, `log`, `log10`, `exp`, `pow`, and `cbrt` give the results of `StrictMath`. HotSpot's own versions can differ from it in the last digit.
-- When the machine [compiles](#how-it-works) a method, calls to methods that only calculate, to `getChar` and `putChar`, and to `String.equals` are inlined from the JDK's Java code.
+- When the machine [compiles](#how-it-works) a method, calls to methods that only calculate, to `getChar` and `putChar`, and to the three methods of `String` are inlined from the JDK's Java code.
 - Results, exceptions, and messages are the same both ways, compared with real JDKs 21 and 25 at lengths around a block's end.
 - The field `W` of the JDK's digest objects, a work array of the Java code, stays null when the intrinsic runs, as it does with HotSpot's.
 - HotSpot's intrinsics for several blocks of a cipher at once are not implemented: the JDK's Java code loops from block to block. Intrinsics for ML-KEM and ML-DSA, for sorting, and for the [Vector API](jvm.md#the-vector-api) are not implemented either.

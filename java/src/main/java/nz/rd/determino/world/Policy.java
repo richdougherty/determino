@@ -33,7 +33,9 @@ public final class Policy {
     /**
      * {@code "round-robin"}: the first thread that can run, then the next, and so on. {@code "random"}: a random order with a fixed
      * quantum. {@code "random-quantum"}: a random order with quanta of random length, which can starve a thread for long
-     * stretches.
+     * stretches. {@code "random-priority"}: random priorities; the runnable thread with the highest one runs,
+     * including immediately when another thread wakes it, and at random points, a quantum apart on average, the running thread drops
+     * to the lowest priority.
      */
     public Policy threads(String order) {
         return with("threads", order);

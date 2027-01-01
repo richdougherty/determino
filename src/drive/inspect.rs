@@ -3,6 +3,7 @@
 use super::*;
 use crate::drive::Who;
 use crate::guest::Stop;
+use crate::jvm::link::{descriptor_of, types};
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::thread::Frame;
 use crate::jvm::{Element, Field, Jvm, Kind};
@@ -39,7 +40,7 @@ pub struct Call {
     pub instruction: String,
     pub locals: Vec<i64>,
     pub operands: Vec<i64>,
-    /// The names that the class file has for locals here, if it has any, and which local each is.
+    /// The names that the class file has for locals here, and which local each is. Without any: `this`, `arg0` and so on.
     pub names: Vec<(String, u16)>,
     /// These locals' types, as descriptors, and their values by them.
     pub descriptors: Vec<String>,
@@ -287,6 +288,12 @@ pub(super) fn calls_in(jvm: &Jvm, frames: &[Frame], slots: &[i64]) -> Vec<Call> 
         let here = |from: u16, n: u16| bytecode.is_some_and(|b| b >= from && b as u32 <= from as u32 + n as u32);
         let named: Vec<_> = code.into_iter().flat_map(|c| &c.names).filter(|n| here(n[0], n[1])).collect();
         let text = |i: u16| file.and_then(|f| f.text(i).ok()).unwrap_or_default().to_string();
+        let mut names: Vec<_> = named.iter().map(|n| (text(n[2]), n[4])).collect();
+        let mut descriptors: Vec<_> = named.iter().map(|n| text(n[3])).collect();
+        if method.member.is_some() && code.is_none_or(|c| c.names.is_empty()) {
+            (names, descriptors) = parameters(jvm, method, class, descriptor, &slots[base..operands]);
+        }
+        let values = names.iter().zip(&descriptors).map(|(n, d)| typed(d, slots[base + n.1 as usize])).collect();
         all.push(Call {
             class: shown(class),
             loader: class.rsplit_once("//").and_then(|c| c.1.parse().ok()),
@@ -297,12 +304,37 @@ pub(super) fn calls_in(jvm: &Jvm, frames: &[Frame], slots: &[i64]) -> Vec<Call> 
             instruction: method.code.get(at).map_or(String::new(), |i| jvm.named(*i)),
             locals: slots[base..operands].to_vec(),
             operands: slots[operands..end].to_vec(),
-            names: named.iter().map(|n| (text(n[2]), n[4])).collect(),
-            descriptors: named.iter().map(|n| text(n[3])).collect(),
-            values: named.iter().map(|n| typed(&text(n[3]), slots[base + n[4] as usize])).collect(),
+            names,
+            descriptors,
+            values,
             source: jvm.source(method.class),
         });
         end = base;
+    }
+    all
+}
+
+/// `this`, `arg0`, `arg1` and so on, with their locals and types. As for variables with names, what the method stored there since
+/// counts. One that has no object any more is left out: a collection can take what the method no longer uses.
+fn parameters(
+    jvm: &Jvm,
+    method: &crate::jvm::Method,
+    class: &str,
+    descriptor: &str,
+    locals: &[i64],
+) -> (Vec<(String, u16)>, Vec<String>) {
+    let this = (method.flags & 0x8 == 0).then(|| ("this".to_string(), descriptor_of(class)));
+    let given = types(descriptor).0.into_iter().enumerate().map(|(i, t)| (format!("arg{i}"), t.to_string()));
+    let mut slot = 0;
+    let mut all = (vec![], vec![]);
+    for (name, t) in this.into_iter().chain(given) {
+        let (e, at) = (Element::of(&t), slot);
+        slot += 1 + matches!(&*t, "J" | "D") as u16;
+        let Some(v) = locals.get(at as usize) else { break };
+        if e != Element::Reference || *v == 0 || jvm.object(*v).is_ok() {
+            all.0.push((name, at));
+            all.1.push(t);
+        }
     }
     all
 }

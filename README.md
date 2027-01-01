@@ -60,7 +60,7 @@ Determino reads your compiled `.class` files and the JDK's class files, and inte
 | [Trigger OOM errors](docs/guides/failures.md) or GC pauses at arbitrary points | `thread.fail()` |
 | [Simulate JIT compilation](docs/guides/compiled-code.md) and C2-style load/store reordering on a method | `jvm.compile("Cache.get")` |
 | [Run a program as `java` does](docs/guides/java-command.md), with your real files, network and clock, and record it to step back through | `determino-java --save run.json -jar app.jar` |
-| [Step through execution interactively](docs/guides/debugger.md), including stepping backwards. The [tour](docs/guides/debugger-tour.md) shows a session screen by screen | `python3 -m determino classes Till` |
+| [Step through execution interactively](docs/guides/debugger.md), including stepping backwards. | `python3 -m determino classes Till` |
 
 Control scripts can be written in Python or [in Java](docs/guides/java.md).
 

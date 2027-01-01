@@ -36,7 +36,8 @@ class Call:
 
     @property
     def raw_locals(self) -> dict[str, int]:
-        """Local variables by name, where the class file includes them (javac -g). References are numbers here:
+        """Local variables by name, where the class file includes them (javac -g). In a method without them, such as the JDK's own,
+        `this` and the parameters `arg0`, `arg1` and so on, with what is in their slots now. References are numbers here:
         `thread.process.object_at(number)` returns the referenced object."""
         return {name: self.locals[slot] for name, slot in self._names}
 

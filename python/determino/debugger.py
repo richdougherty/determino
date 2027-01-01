@@ -564,7 +564,7 @@ class Debugger:
             if shown and (more := len(shown) - MAX_CHANGES + rest) > 0:
                 rows.append({"text": f"  ... and {more} more {of}", "kind": "more"})
             if hidden := len(some) - len(shown):
-                rows.append({"text": f"  and {hidden} in the JDK's own classes: `changes all` lists them, or J on the screen", "kind": "more"})
+                rows.append({"text": f"  and {hidden} in the JDK's own classes: `changes all` lists them", "kind": "more"})
 
         notes = self.notes if found["cells"] or found["created"] and not back else None
         memory = [self.cell_row(c, back, notes) for c in found["cells"]]
@@ -1685,34 +1685,8 @@ def overrides(path: str, names: list[str]) -> str:
     return f"{path}: overridden by options: {', '.join(names)}" if names else ""
 
 
-def show(a: argparse.Namespace, address: Optional[tuple[str, int]] = None, **launch: object) -> int:
-    """The screen: on the terminal, or with --print as text. With an address, of the debugger that listens there."""
-    from determino import screen
-    try:
-        if a.print:
-            width, height = map(int, a.size.split("x"))
-            # The screen's lines and arrows are no part of what a Windows console writes by itself.
-            if hasattr(sys.stdout, "reconfigure"):
-                sys.stdout.reconfigure(encoding="utf-8")
-            print(screen.printed(a.keys, width, height, a.frames, address, **launch))
-            return 0
-        return screen.run(address, **launch)
-    except (ValueError, OSError, screen.Refusal) as e:
-        print(e, file=sys.stderr)
-        return 2
-
-
-def attach(a: argparse.Namespace) -> int:
-    """The screen for a debugger in another process, which has the program."""
-    host, _, port = a.attach.rpartition(":")
-    if not port.isdigit():
-        print(f"--attach takes a port, or a host and a port as in localhost:4711, not {a.attach!r}", file=sys.stderr)
-        return 2
-    return show(a, (host or "127.0.0.1", int(port)))
-
-
 def serve(port: int, launch: dict) -> int:
-    """No screen: the program waits at a port for screens and editors, one after the other, until Ctrl-C."""
+    """The program waits at a port for editors, one after the other, until Ctrl-C."""
     from determino import dap
     try:
         return dap.serve(port, launch, lambda words: print(words, flush=True))
@@ -1731,10 +1705,9 @@ def command() -> int:
 def main(args: list[str]) -> int:
     p = argparse.ArgumentParser(
         prog="determino", allow_abbrev=False,
-        usage="determino [OPTION...] -cp CLASSPATH MAIN [ARGUMENT...]\n       determino [OPTION...] --world FILE\n       determino [OPTION...] --load FILE\n"
-              "       determino --attach PORT",
-        description="A debugger for a Java program and the machine it is on. On a terminal it is one screen with a page for "
-                    "each part of the machine; with --line, or without a terminal, it reads commands line by line.")
+        usage="determino [OPTION...] -cp CLASSPATH MAIN [ARGUMENT...]\n       determino [OPTION...] --world FILE\n       determino [OPTION...] --load FILE",
+        description="A debugger for a Java program and the machine it is on. It reads commands from a prompt or "
+                    "standard input.")
     p.add_argument("files", nargs="?", help="without -cp: directory of classes or JAR file")
     p.add_argument("main", nargs="?", default="", help="main class name")
     p.add_argument("arguments", nargs="*", help="arguments passed to main; after -cp MAIN, all that follows")
@@ -1754,20 +1727,13 @@ def main(args: list[str]) -> int:
     p.add_argument("--source", help="root directories of Java source packages")
     p.add_argument("--no-observe", action="store_true",
                    help="do not record writes and allocations, which `last-write` and `allocation-site` show")
-    p.add_argument("--screen", action="store_true", help="full-screen debugger; the default in a terminal")
-    p.add_argument("--line", action="store_true", help="line debugger: reads commands from a prompt or standard input")
-    p.add_argument("--commands", help="file of initial commands for the line debugger")
-    p.add_argument("--print", action="store_true", help="print the screen as text after applying --keys, without a terminal")
-    p.add_argument("--keys", default="", help="keys for --print, as in \"n n 3 down enter :look disk\"")
-    p.add_argument("--size", default="120x40", metavar="WIDTHxHEIGHT", help="size of the screen for --print (default 120x40)")
-    p.add_argument("--frames", action="store_true", help="with --print: print the screen after each key")
+    p.add_argument("--commands", help="file of initial commands")
     p.add_argument("--jdb", action="store_true", help="use the JDK's jdb instead of the built-in debugger")
     p.add_argument("--listen", type=int, metavar="PORT",
                    help="listen on this port for a JDWP debugger (such as an IDE)")
     p.add_argument("--serve", type=int, metavar="PORT",
-                   help="without a screen: listen on this local port for a debugger started with --attach, or for an "
-                        "editor that speaks the Debug Adapter Protocol; 0 selects a free port")
-    p.add_argument("--attach", metavar="[HOST:]PORT", help="connect the full-screen debugger to one started with --serve")
+                   help="listen on this local port for an editor that speaks "
+                        " the Debug Adapter Protocol; 0 selects a free port")
     # So that an option that was given is told from one that wasn't.
     p.set_defaults(memory=None, jvm=None)
     ours, java = java_way(p, args)
@@ -1778,26 +1744,19 @@ def main(args: list[str]) -> int:
         a.files = a.path
     if a.load is True:
         a.load = a.files
-    if a.attach:
-        if a.load or a.files or a.serve is not None:
-            p.error("--attach takes the program of the debugger that it attaches to: do not specify one here")
-        return attach(a)
     if not (a.load or a.files or a.world):
         p.error("a class path (-cp), a world file (--world) or a saved world (--load) is required")
     if a.world and (a.load or a.files):
         p.error("--world names the file that has the class path and the main class: do not specify --load or a class path as well")
     print_any_letter()
     quirks = {q.removesuffix(":off"): not q.endswith(":off") for q in a.quirk}
-    is_line = a.line or a.commands or a.jdb or a.listen is not None
-    if a.serve is not None or a.screen or a.print or not is_line and sys.stdin.isatty() and sys.stdout.isatty():
+    if a.serve is not None:
         given = {"jdk": a.jdk, "args": a.arguments, "vmArgs": a.option, "seed": a.seed, "processors": a.processors, "bits": a.bits,
                  "gc": True if a.gc else None, "quirks": quirks, "classPathWithin": a.class_path, "ipv6": a.ipv6 or None,
                  "observe": not a.no_observe}
         launch = dict(mainClass=a.main, classPath=a.files or ".", sourcePaths=[a.source or "."], memory=a.memory, jvm=a.jvm,
                       session=a.load, worldFile=a.world, **given)
-        if a.serve is not None:
-            return serve(a.serve, launch)
-        return show(a, **launch)
+        return serve(a.serve, launch)
     try:
         if a.load:
             world = World.load(a.load)
@@ -1829,7 +1788,7 @@ def main(args: list[str]) -> int:
             return 2
     d = Debugger(world, a.source, made=made, observes=not a.no_observe)
     if not a.load:
-        # As on the full screen: a session begins at the program's first line, not at the JVM's first step.
+        # A session begins at the program's first line, not at the JVM's first step.
         d.command(f"until {a.main}.main")
     if a.commands:
         with open(a.commands, encoding="utf-8") as f:
