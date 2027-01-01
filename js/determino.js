@@ -388,18 +388,18 @@ export class World {
   }
 
   /**
-   * The history up to now, replayed in parts with `races`, `potentialRaces`, `staleLoads`, `leakedFiles`, `lockOrderInversions`, `missedNotifications`, `unsyncedOutputs` or the `accessLog` of these places recorded.
+   * The history up to now, replayed in parts with `races`, `potentialRaces`, `staleLoads`, `leakedFiles`, `lockOrderInversions`, `missedNotifications`, `unsyncedOutputs`, `origins` (for `lastWriter` and `allocationSite`) or the `accessLog` of these places recorded.
    * So a page can show the progress, cancel, and use this world meanwhile, which does not change the result. Needs `history = true`.
    *
    *     const analysis = world.analyze({ races: true });
    *     while (!analysis.advance(1_000_000)) console.log(analysis.steps / analysis.totalSteps);
    *     console.log(analysis.world.conflicts());
-   * @param {{races?: boolean, potentialRaces?: boolean, staleLoads?: boolean, leakedFiles?: boolean, accessLog?: string | string[] | string[][]}} [options]
+   * @param {{races?: boolean, potentialRaces?: boolean, staleLoads?: boolean, leakedFiles?: boolean, lockOrderInversions?: boolean, missedNotifications?: boolean, unsyncedOutputs?: boolean, origins?: boolean, accessLog?: string | string[] | string[][]}} [options]
    */
-  analyze({ races = false, potentialRaces = false, staleLoads = false, leakedFiles = false, lockOrderInversions = false, missedNotifications = false, unsyncedOutputs = false, accessLog = [] } = {}) {
-    const named = { races, "potential races": potentialRaces, "stale loads": staleLoads, "leaked files": leakedFiles, "lock order inversions": lockOrderInversions, "missed notifications": missedNotifications, "unsynced outputs": unsyncedOutputs };
+  analyze({ races = false, potentialRaces = false, staleLoads = false, leakedFiles = false, lockOrderInversions = false, missedNotifications = false, unsyncedOutputs = false, origins = false, accessLog = [] } = {}) {
+    const named = { races, "potential races": potentialRaces, "stale loads": staleLoads, "leaked files": leakedFiles, "lock order inversions": lockOrderInversions, "missed notifications": missedNotifications, "unsynced outputs": unsyncedOutputs, origins };
     const names = Object.keys(named).filter((name) => named[name]);
-    if (!names.length && !list(accessLog).length) throw new Error("name what to analyze: races, potentialRaces, staleLoads, leakedFiles, lockOrderInversions, missedNotifications, unsyncedOutputs or accessLog");
+    if (!names.length && !list(accessLog).length) throw new Error("name what to analyze: races, potentialRaces, staleLoads, leakedFiles, lockOrderInversions, missedNotifications, unsyncedOutputs, origins or accessLog");
     return new Analysis(this.#native.analyze(names, list(accessLog)));
   }
 
@@ -1547,6 +1547,47 @@ export class Machine {
     return this.world.native.referencesTo(this.number, this.processNumber, object.address, most);
   }
 
+  /**
+   * Sets what happens from now on with the memory outside the heap of the machine's JVMs. A call replaces the whole setting.
+   *
+   * onError: with `"stop"`, a run throws an error whose name is `NativeMemoryError` when a thread is about to use memory after it was freed or unmapped, to access memory beside a
+   * block, or to free what is no block. With `"report"`, the run goes on with the old bytes, and `nativeMemoryErrors` has the error.
+   * reuseAddresses: an allocation gets the block of about the same size that was freed last, with its old bytes, as from a usual `malloc`.
+   * uninitializedReads: reading a byte that nobody has written is an error, too, in blocks allocated from now on.
+   * @param {{onError?: "stop" | "report", reuseAddresses?: boolean, uninitializedReads?: boolean}} [options]
+   */
+  checkNativeMemory({ onError = "stop", reuseAddresses = false, uninitializedReads = false } = {}) {
+    if (onError !== "stop" && onError !== "report") throw new Error(`onError is "stop" or "report", not ${JSON.stringify(onError)}`);
+    this.world.step(`native-memory ${this.number}/${Number(onError === "report") + 2 * Number(reuseAddresses) + 4 * Number(uninitializedReads)}`);
+  }
+
+  /**
+   * The live blocks of memory outside the heap, by address, and then the mapped files: `[{address, size, isMapped, allocated, freed}]`.
+   * `allocated` is `{thread, calls}`, with the innermost call first. The JDK has some of its own.
+   */
+  get nativeBlocks() {
+    return this.world.native.nativeBlocks(this.number, this.processNumber);
+  }
+
+  /**
+   * What the program did wrong with native memory so far, oldest first: `[{error, access, address, size, site, block, count, text}]`.
+   * `error` is `use after free`, `out of bounds`, `double free`, `invalid free`, `use after unmap` or `uninitialized read`; `text` is the
+   * message that a stopped run has; `count` is how often a loop did the same.
+   */
+  get nativeMemoryErrors() {
+    return this.world.native.nativeErrors(this.number, this.processNumber);
+  }
+
+  /**
+   * What keeps an object from being collected: the shortest chain of references from a root to it. Each line is one holder, such
+   * as a static field, a local, a field, an array element or a class loader; the last line is the object. Empty if a collection can
+   * take it. Weak references do not count; soft references do.
+   * @returns {string[]}
+   */
+  gcRootPath(object) {
+    return this.world.native.gcRootPath(this.number, this.processNumber, object.address);
+  }
+
   #seen(v) {
     const threads = v.threads.map((t) => ({
       thread: this.world.thread(t.id),
@@ -1562,10 +1603,23 @@ export class Machine {
     this.world.native.change(this.number, this.processNumber, name, at, rest.at(-1));
   }
 
-  /** Who stored it last, if the world was observed then. */
+  /**
+   * Who last stored a static field, or an object's field or element: `{thread, step, shown}`, such as `0/0/1 "other" at Till.pay:15, step
+   * 350102`. `thread` is null if no step of the program did it, but `change`. Null if it is not known. With `history = true` the history is
+   * replayed for it, and a later call goes on from there; else the world must have been observed (`observe`) then.
+   */
   lastWriter(of, part) {
     const [name, at] = this.#place(of, part);
-    return this.world.native.lastWriter(this.number, this.processNumber, name, at) ?? null;
+    return this.#origin(this.world.native.lastWriter(this.number, this.processNumber, name, at));
+  }
+
+  /** The same of who created an object. */
+  allocationSite(object) {
+    return this.#origin(this.world.native.allocationSite(this.number, this.processNumber, object.address));
+  }
+
+  #origin(found) {
+    return found && { ...found, thread: found.thread && this.world.thread(found.thread) };
   }
 
   /**

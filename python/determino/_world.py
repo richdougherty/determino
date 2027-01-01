@@ -1048,9 +1048,10 @@ class World(Renamed):
         return self._native.is_observed()
 
     def last_writer(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
-        """Returns the step that last stored to the value at an address, if the world was observed then: `thread` (machine,
+        """Returns who last stored to the value at an address, if the world was observed then: `thread` (machine,
         process, thread), `step` (the world's step count) and `shown`, such as
-        `0/0/1 "other" at shop.Till.pay:15, step 350102`. `Process.address_of` gives the address of a field or an element,
+        `0/0/1 "other" at shop.Till.pay:15, step 350102`. `thread` is None if no step of the program did it, but `change` in a script
+        or `set` in the debugger. `Process.address_of` gives the address of a field or an element,
         and `changes_since` gives that of each value that changed."""
         return self._origin(machine, address, process, False)
 
@@ -1279,7 +1280,7 @@ class World(Renamed):
         return timeline(self, width)
 
     def analyze(self, *, races: bool = False, potential_races: bool = False, stale_loads: bool = False, leaked_files: bool = False, lock_order_inversions: bool = False, missed_notifications: bool = False, unsynced_outputs: bool = False,
-                access_log: Iterable[Union[Point, str]] = ()) -> Analysis:
+                origins: bool = False, access_log: Iterable[Union[Point, str]] = ()) -> Analysis:
         """Starts a replay of the history up to now that records what is asked for, in parts. A long replay can then show its
         progress or be abandoned, and one replay serves several questions:
 
@@ -1298,13 +1299,14 @@ class World(Renamed):
         lock_order_inversions: for `lock_order_inversions`.
         missed_notifications: for `missed_notifications`.
         unsynced_outputs: for `unsynced_outputs`.
+        origins: for `last_writer` and `allocation_site`.
         access_log: the places for `access_log`."""
         places = [as_place(p).words for p in ([access_log] if isinstance(access_log, (str, Point)) else access_log)]
         named = {"races": races, "potential races": potential_races, "stale loads": stale_loads, "leaked files": leaked_files, "lock order inversions": lock_order_inversions,
-                 "missed notifications": missed_notifications, "unsynced outputs": unsynced_outputs}
+                 "missed notifications": missed_notifications, "unsynced outputs": unsynced_outputs, "origins": origins}
         names = [name for name, is_wanted in named.items() if is_wanted]
         if not names and not places:
-            raise ValueError("name what to analyze: races, potential_races, stale_loads, leaked_files, lock_order_inversions, missed_notifications, unsynced_outputs or access_log")
+            raise ValueError("name what to analyze: races, potential_races, stale_loads, leaked_files, lock_order_inversions, missed_notifications, unsynced_outputs, origins or access_log")
         return Analysis(self._native.analyze(names, places))
 
     def happens_before(self, first: Access, second: Access) -> Optional[HappensBeforeChain]:
@@ -1414,12 +1416,12 @@ class World(Renamed):
         return try_race(self, race, outcome, max_steps)
 
     def allocation_site(self, machine: Machine, address: int, process: int = 0) -> Optional[dict]:
-        """Returns the step that made the object at an address, as `last_writer` does."""
+        """Returns who made the object at an address, as `last_writer` does."""
         return self._origin(machine, address, process, True)
 
     def _origin(self, machine: Machine, address: int, process: int, made: bool) -> Optional[dict]:
         found = self._native.origin(machine.number, process, address, made)
-        return found and {"thread": found[:3], "step": found[3], "shown": found[4]}
+        return found and {"thread": found[0], "step": found[1], "shown": found[2]}
 
     def tag(self, machine: Machine, address: int, name: str, process: int = 0) -> None:
         """Gives the object at an address a name; an empty name removes it."""

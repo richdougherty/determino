@@ -17,6 +17,7 @@
   .waits { opacity: .6; }
   button { font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 0; border-radius: 2px; padding: 1px 7px; margin: 2px 4px 2px 0; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+  pre button.link { text-align: left; }
   button.link { background: none; color: var(--vscode-textLink-foreground); padding: 0; margin: 0; }
   nav { border-bottom: 1px solid var(--vscode-panel-border); margin-bottom: 6px; }
   nav button { background: none; color: var(--vscode-panelTitle-inactiveForeground); }
@@ -82,9 +83,27 @@
     return node("nav", {}, tab("WORLD", undefined), ...(w.pages || []).map(p => tab(p, p)), choice || null);
   }
 
+  // The lines whose origin can be asked for. The answer is shown below the line.
+  let asked = [];
+  function lineOf(l) {
+    if (l.words) return node("div", {}, does(l.text, l.words, "Inject this fault"));
+    const line = node("div", { className: l.changed ? "changed" : "" }, l.text || " ");
+    if (!l.origin) return line;
+    const n = asked.push(line) - 1;
+    line.replaceChildren(node("button", { className: "link", textContent: l.text, title: l.origin.made ? "Who created this object" : "Who stored this value",
+      onclick: () => host.postMessage({ kind: "origin", of: l.origin, line: n }) }));
+    return line;
+  }
   function pageOf(w) {
-    return w.sections.map(s => node("section", {}, w.sections.length > 1 ? node("h2", {}, s.title) : null,
-      node("pre", {}, ...(s.lines.length ? s.lines : [{ text: "none" }]).map(l => node("div", { className: l.changed ? "changed" : "" }, l.text || " ")))));
+    asked = [];
+    return w.sections.map(s => node("section", {}, w.sections.length > 1 || ["CHANGES", "FAULTS"].includes(w.page) ? node("h2", {}, s.title) : null,
+      node("pre", {}, ...(s.lines.length ? s.lines : [{ text: "none" }]).map(lineOf))));
+  }
+  function answer({ origin, line }) {
+    const at = asked[line];
+    if (!at) return;
+    at.querySelector(".quiet")?.remove();
+    at.append(node("div", { className: "quiet" }, `  ${origin}`));
   }
 
   function draw(w) {
@@ -109,7 +128,7 @@
     all.replaceChildren(tabs(w), bar, table, ...parts.filter(Boolean));
   }
 
-  window.addEventListener("message", e => draw(e.data));
+  window.addEventListener("message", e => "origin" in e.data ? answer(e.data) : draw(e.data));
   draw({});
   host.postMessage({ kind: "ready" });
 </script>

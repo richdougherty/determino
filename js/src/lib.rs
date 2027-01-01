@@ -15,6 +15,7 @@ use determino::jvm::classfile::ClassFile;
 use determino::jvm::image::{Image, Jdk as _};
 use determino::memory::Memory;
 use determino::net::sockets::State;
+use determino::os::native_memory::{BlockShown, SiteShown};
 use determino::os::Process;
 use determino::world::{Step, World as Machines};
 use js_sys::{Array, Uint8Array};
@@ -61,6 +62,20 @@ pub fn class_file(bytes: &[u8]) -> Result<JsValue> {
 pub struct Jdk(Image);
 
 /// Calls as plain objects, the innermost first.
+fn site(s: &SiteShown) -> JsValue {
+    object([("thread", (&s.thread).into()), ("calls", list(&s.calls))])
+}
+
+fn block(b: &BlockShown) -> JsValue {
+    object([
+        ("address", whole(b.at as i64)),
+        ("size", whole(b.size as i64)),
+        ("isMapped", b.mapped.into()),
+        ("allocated", site(&b.allocated)),
+        ("freed", b.freed.as_ref().map_or(JsValue::NULL, site)),
+    ])
+}
+
 fn calls(all: Vec<determino::drive::Call>) -> JsValue {
     list(all.into_iter().map(|c| {
         let locals = c.names.iter().zip(c.values).map(|((name, _), v)| {
@@ -117,6 +132,15 @@ impl World {
         self.has(m)?;
         let found = self.0.machines[m as usize].processes.get(p as usize);
         found.ok_or_else(|| wrong(format!("there is no process {p} on machine {m}")))
+    }
+
+    fn origin_of(&mut self, asks: impl Fn(&Machines) -> Option<determino::drive::By>) -> Result<JsValue> {
+        let again = if self.0.is_kept() { Some(self.0.observed().map_err(stopped)?) } else { None };
+        let w = again.as_ref().unwrap_or(self.0.world());
+        Ok(asks(w).map_or(JsValue::NULL, |by| {
+            let thread = by.origin().map_or(JsValue::NULL, |o| id(o.who));
+            object([("thread", thread), ("step", whole(by.step() as i64)), ("shown", w.by_shown(by).into())])
+        }))
     }
 
     fn place(&self, of: (u32, u32), name: &str, object: Option<f64>) -> Option<u64> {
@@ -458,6 +482,35 @@ impl World {
         list(self.0.references_to((m, p), object as i64, most as usize).into_iter().map(|at| whole(at as i64)))
     }
 
+    /// What keeps an object from being collected, from a root to the object.
+    #[wasm_bindgen(js_name = gcRootPath)]
+    pub fn gc_root_path(&self, m: u32, p: u32, object: f64) -> Result<Vec<String>> {
+        Ok(self.of(m, p)?.gc_root_path(object as i64))
+    }
+
+    /// The blocks of memory outside the heap that are not freed: `[{address, size, isMapped, allocated, freed}]`.
+    #[wasm_bindgen(js_name = nativeBlocks)]
+    pub fn native_blocks(&self, m: u32, p: u32) -> Result<JsValue> {
+        Ok(list(self.of(m, p)?.native_blocks().iter().map(block)))
+    }
+
+    /// The wrong uses of such memory so far: `[{error, access, address, size, site, block, count, text}]`.
+    #[wasm_bindgen(js_name = nativeErrors)]
+    pub fn native_errors(&self, m: u32, p: u32) -> Result<JsValue> {
+        Ok(list(self.of(m, p)?.native_errors().iter().map(|e| {
+            object([
+                ("error", e.fault.into()),
+                ("access", (&e.does).into()),
+                ("address", whole(e.at as i64)),
+                ("size", whole(e.size as i64)),
+                ("site", site(&e.by)),
+                ("block", e.block.as_ref().map_or(JsValue::NULL, block)),
+                ("count", whole(e.count as i64)),
+                ("text", e.to_string().into()),
+            ])
+        })))
+    }
+
     /// Of a static field, or of an object's field or element: `{name, isVolatile, inMemory, threads}`, where each thread has
     /// what it may load and its stores that are on their way.
     pub fn views(&self, m: u32, p: u32, name: &str, object: Option<f64>) -> JsValue {
@@ -718,16 +771,25 @@ impl World {
         Ok(self.0.disassemble(m, p, method).map_err(stopped)?.into_iter().map(one).collect())
     }
 
-    /// Notes from now on who stores where and who makes which object, for `last_writer`.
+    /// Notes from now on who stores where and who makes which object, for `origin`.
     pub fn observe(&mut self, on: bool) {
         self.0.observe(on);
     }
 
-    /// Who stored last to a static field, or to an object's field or element, in words.
+    /// Who stored last to a static field, or to an object's field or element: `{thread, step, shown}`, where the thread is null for a
+    /// change by hand. With a history, that is done again for it. Null if it isn't known.
     #[wasm_bindgen(js_name = lastWriter)]
-    pub fn last_writer(&self, m: u32, p: u32, name: &str, object: Option<f64>) -> Option<String> {
-        let at = self.place((m, p), name, object)?;
-        self.0.origin((m, p), at).map(|o| self.0.origin_shown(o))
+    pub fn last_writer(&mut self, m: u32, p: u32, name: &str, object: Option<f64>) -> Result<JsValue> {
+        match self.place((m, p), name, object) {
+            Some(at) => self.origin_of(|w| w.origin((m, p), at)),
+            None => Ok(JsValue::NULL),
+        }
+    }
+
+    /// The same of who made an object.
+    #[wasm_bindgen(js_name = allocationSite)]
+    pub fn allocation_site(&mut self, m: u32, p: u32, object: f64) -> Result<JsValue> {
+        self.origin_of(|w| w.birth((m, p), object as u64))
     }
 
     /// The data races and the updates that can be lost: `{races, potentialRaces, lostUpdates}`. With a history they are those of all of it up to

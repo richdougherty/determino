@@ -85,6 +85,9 @@ class World {
       this.page = m.page;
       this.machine = m.machine;
       if (session) await this.refresh();
+    } else if (m.kind === "origin") {
+      const { shown } = await session.customRequest("worldOrigin", m.of);
+      if (this.view) this.view.webview.postMessage({ origin: shown, line: m.line });
     } else if (m.kind === "ask") {
       const said = await vscode.window.showInputBox({ title: m.title, value: m.value });
       if (said) await this.command(`${m.words} ${said}`, m.thread);

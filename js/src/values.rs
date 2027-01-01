@@ -13,10 +13,10 @@ pub fn wrong(s: impl AsRef<str>) -> JsValue {
     Error::new(s.as_ref()).into()
 }
 
-/// The program did what isn't modelled: told from other errors by its name.
+/// The program did what isn't modelled, or something wrong with native memory: told from other errors by its name.
 pub fn stopped(s: Stop) -> JsValue {
     let e = Error::new(&s.0);
-    e.set_name("NotModelled");
+    e.set_name(if s.is_an_error_of_the_program() { "NativeMemoryError" } else { "NotModelled" });
     e.into()
 }
 

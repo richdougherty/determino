@@ -44,6 +44,7 @@ impl Wanted {
                 "lock order inversions" => &mut wanted.lock_order_inversions,
                 "missed notifications" => &mut wanted.signals,
                 "unsynced outputs" => &mut wanted.unsynced_outputs,
+                "origins" => &mut wanted.observe,
                 name => return Err(format!("no analysis is called {name:?}")),
             } = true;
         }

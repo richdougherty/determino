@@ -43,6 +43,12 @@ class Changes(unittest.TestCase):
         origin = w.last_writer(m, balance["at"])
         self.assertEqual(origin["thread"], (0, 0, 0))
         self.assertRegex(origin["shown"], r'^0/0/0 "main" at shop\.Till\.pay:15, step \d+$')
+        # A change by hand is no step of a thread's, neither now nor when the history is replayed.
+        by_hand = w.copy()
+        by_hand.machines[0].change(by_hand.machines[0].main.calls[0].local("till"), "balance", 5)
+        changed = by_hand.last_writer(by_hand.machines[0], balance["at"])
+        self.assertEqual(changed,
+                         {"thread": None, "step": changed["step"], "shown": f"the debugger or a script, after step {changed['step']}"})
         thread = next(o for o in changes["created"] if o["name"].startswith("java.lang.Thread@"))
         self.assertRegex(w.allocation_site(m, thread["at"])["shown"], r" at shop\.Till\.main:34, step \d+$")
         self.assertIsNone(plain.last_writer(plain.machines[0], balance["at"]))
@@ -51,6 +57,16 @@ class Changes(unittest.TestCase):
         w.observe(False)
         self.assertIsNone(w.last_writer(m, balance["at"]))
 
+
+    def test_who_stored_a_value_is_found_by_an_analysis_of_the_history(self):
+        w, m, main = till()
+        w.history = True
+        main.until("shop.Till:36")
+        analysis = w.analyze(origins=True)
+        self.assertTrue(analysis.advance())
+        found = analysis.world
+        at = m.address_of(main.calls[0].local("till"), "balance")
+        self.assertRegex(found.last_writer(found.machines[0], at)["shown"], r' at shop\.Till\.pay:15, step \d+$')
 
     def test_a_changed_value_is_written_by_its_kind_and_a_place_has_an_address(self):
         w, m, main = till()

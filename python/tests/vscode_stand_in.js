@@ -182,6 +182,21 @@ async function main() {
   assert.ok((await picture(p => p.page === "CLOCK")).sections[0].lines.some(l => l.changed));
   await button({ kind: "page", page: "TIMELINE", machine: 0 });
   assert.ok((await picture(p => p.page === "TIMELINE")).sections[0].lines.some(l => /main/.test(l.text)));
+  // What the last command changed, with who stored it, and the faults, each a button.
+  await button({ kind: "page", page: "CHANGES", machine: 0 });
+  await picture(p => p.page === "CHANGES");
+  await button({ kind: "command", words: "set this.plates = 7" });
+  const changes = await picture(p => p.page === "CHANGES" && p.sections.some(s => s.lines.some(l => l.origin)));
+  await button({ kind: "origin", of: changes.sections.flatMap(s => s.lines).find(l => l.origin).origin, line: 0 });
+  assert.match((await picture(p => p.origin)).origin, /^(stored by|not ) ?/);
+  await button({ kind: "page", page: "FAULTS", machine: 0 });
+  const faults = (await picture(p => p.page === "FAULTS")).sections;
+  // Windows has no signals.
+  const fault = faults.flatMap(s => s.lines).find(l => /^signal /.test(l.text)) || faults.flatMap(s => s.lines).find(l => l.words);
+  assert.match(fault.words, /^faults /);
+  await button({ kind: "command", words: fault.words });
+  await picture(p => p.page === "FAULTS");
+  await button({ kind: "command", words: "back" });
   // The user goes to another page while the contents of one are on their way: no page shows another's.
   posted.length = 0;
   let other;

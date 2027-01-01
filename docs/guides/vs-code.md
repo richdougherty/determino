@@ -49,8 +49,6 @@ You can also pass `args`, `vmArgs`, `env`, `jdk`, `jvm`, `seed`, `processors`, a
 - **Debug console**: Enter an expression such as `till.names[0]` or `list.size() + 1`, or a [command of determino's debugger](debugger.md) such as `threads`, `visibility com.acme.Till.balance`, `suspend 1`, `drain 1`, or `steps`. After a command that changes state, VS Code updates to show the new state.
 - **Set Value**: Change a local, a field, or an element to a number, quoted text, `true`, `false`, `null`, or another variable. The program continues with that value, even though no step of the program set it.
 
-The extension does not have the FAULTS list of the [full-screen view](debugger.md#full-screen-terminal-view) yet. The commands behind it, such as `faults` and `partition`, work in the debug console.
-
 ## Step back in time
 
 - **Step Back** goes back one line.
@@ -89,7 +87,7 @@ Run **determino: Show the World**, or open the **determino** tab beside the Debu
 | **Let time pass…**, **Cut the power** | Time advances, or the machine restarts with what its disk kept |
 | **Undo** | Goes back to before the last button or console command |
 
-The tabs above the table show one component of a machine each, as the [terminal debugger](debugger.md) does: **HEAP**, **COMPILER**, **OS**, **DISK**, **NETWORK**, **CLASSES**, **CLOCK** and others. **FINDINGS**, **TIMELINE** and **PROFILE** are about the run so far: its data races and other findings, when each thread ran, and where the steps went. Lines that the last move changed are highlighted. With several machines, choose one in the list beside the tabs.
+The tabs above the table show one component of a machine each, as the [terminal debugger](debugger.md) does: **HEAP**, **COMPILER**, **OS**, **DISK**, **NETWORK**, **CLASSES**, **CLOCK** and others. **CHANGES** lists what the last command changed; click a value or an object to see who stored or created it. **FAULTS** has a button for each fault that can be injected now, such as a signal, a lost packet or a power failure. **FINDINGS**, **TIMELINE** and **PROFILE** are about the run so far: its data races and other findings, when each thread ran, and where the steps went. Lines that the last move changed are highlighted. With several machines, choose one in the list beside the tabs.
 
 The source editor marks every line where a thread stands with the thread's name and its next step.
 
