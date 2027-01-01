@@ -497,6 +497,70 @@ classes load for themselves is not listed, but the values of `AtomicInteger` and
 
 The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
 
+**`unpaired_calls(acquire, release)`**
+
+Lists the calls of a method that should be followed by a call of another and are not, such as a connection that is borrowed
+from a pool and never given back, and the calls of the other that come once too often:
+
+    for call in world.unpaired_calls("shop.Pool.borrow", "shop.Pool.giveBack"):
+        print(call)
+
+- `acquire`: the method that acquires something: `Class.method`, or with a descriptor for one of several.
+- `release`: the method that releases it.
+
+The calls belong together by the object that `acquire` returned: `release` is called on it or has it as an argument. If `acquire`
+returns no object, it is the one that `acquire` was called on, as for a semaphore. A call of `acquire` that returns null or
+false, or throws an exception, acquires nothing.
+
+What a thread still uses is listed too, so look at the end of the run. The world needs a history (`world.history = True` before
+the first run), which is replayed; the world stays as it is. If no call of `acquire` returned, it raises `DeterminoError`.
+
+**`unsynced_outputs()`**
+
+Lists the output of threads that had changed a file before, when a power failure would still have undone that change. If the
+output says that something is saved, such as a reply to a client, it says so too early: the program has to call
+`FileChannel.force` first, also for the directory of a new file.
+
+Whether the output says anything about the file is for the reader to judge: a log message after a write to a cache is listed too.
+Only what one thread does itself is compared, not what it asks another thread to write. Output is what the program sends over a
+socket or writes to the console.
+
+The machine needs a file system with rules for power failures (`disk="ext4"`); without them every write is durable at
+once. The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
+
+**`missed_notifications(*, include_jdk=False)`**
+
+Lists the threads that wait for a notification that was already sent: the last `notify`, `notifyAll` or `signal` of the monitor
+came when no thread was waiting, and nothing records it for a thread that waits later. Usually the program does not check its
+condition before it waits, or checks it outside the lock.
+
+Covered are `Object.wait` and `Condition.await` without a time limit. An `unpark` is not lost: the next `park` returns at once.
+A thread is not listed if a later notification reached a waiting thread. Whether the thread should have had the notification is
+for the reader to judge.
+
+A run that ends with such a thread says so itself for `notify` and `notifyAll`. For `signal`, and for this list, the world needs
+a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
+
+- `include_jdk`: also threads that wait inside a class of the JDK, such as a worker at an empty queue.
+
+**`lock_order_inversions(*, include_guarded=False)`**
+
+Lists the lock order inversions of the run: threads that acquire the same locks in different orders. If each thread gets its
+first lock before another gets its second, they deadlock. This finds them in a run that did not deadlock:
+
+    world.history = True
+    world.run()
+    print(*world.lock_order_inversions(), sep="\n")
+
+Covered are monitors (`synchronized`), `ReentrantLock`, and the write lock of `ReentrantReadWriteLock`. A lock acquired with
+`tryLock` counts as held, but no thread waits for it, so it is never the second one. Threads that cannot run at the same time,
+because one starts after the other was joined, are left out. Other means that keep threads apart, such as a queue or a latch,
+are not considered: an inversion is a potential deadlock, not a certain one.
+
+The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
+
+- `include_guarded`: also inversions that cannot deadlock because the threads hold a common lock around both.
+
 **`leaked_files(*, include_reachable=False, include_jdk=False)`**
 
 Lists the files, sockets, selectors, and pipes that the program can no longer close: they are open, and nothing that a thread or
@@ -541,7 +605,7 @@ a glance. The history is replayed, and the world stays as it is.
 
 In a long history, the time at which another thread changed a state is rounded, by at most 1/5000 of its steps.
 
-**`analyze(*, races=False, potential_races=False, stale_loads=False, leaked_files=False, access_log=())`**
+**`analyze(*, races=False, potential_races=False, stale_loads=False, leaked_files=False, lock_order_inversions=False, missed_notifications=False, unsynced_outputs=False, access_log=())`**
 
 Starts a replay of the history up to now that records what is asked for, in parts. A long replay can then show its
 progress or be abandoned, and one replay serves several questions:
@@ -558,6 +622,9 @@ before the first run).
 - `potential_races`: for `potential_races`, and all that `races` records.
 - `stale_loads`: for `stale_loads`.
 - `leaked_files`: for `leaked_files`.
+- `lock_order_inversions`: for `lock_order_inversions`.
+- `missed_notifications`: for `missed_notifications`.
+- `unsynced_outputs`: for `unsynced_outputs`.
 - `access_log`: the places for `access_log`.
 
 **`happens_before(first, second)`**

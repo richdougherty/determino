@@ -3,8 +3,9 @@
 //!
 //! The step is that of a collector that stops the program (HotSpot's Serial): every thread has stopped, and what it stored
 //! before is seen by all after. It happens only when it is asked for: by the program with `System.gc()`, by whoever
-//! drives, or by a thread that finds the heap full, if that has a limit (`jvm/limits.rs`). Nothing is given back: a cleared
-//! object's room isn't used again.
+//! drives, or by a thread that finds the heap full, if that has a limit (`jvm/limits.rs`). What nobody can reach any more is
+//! given back: the JVM and its memory forget it (`Jvm::gives_back`). So no thread may read an older value of a field afterwards,
+//! which could lead there: a collection settles memory first, as a real one does by stopping all threads.
 //!
 //! What a collection may do in more than one way, whoever drives can choose before it ([`GcPlan`]): which objects it
 //! leaves though nobody can reach them, as one of a part of the heap does, and which references come first. And a thread
@@ -13,12 +14,14 @@
 //! The classes of a program's own loader go with it, all at once: whoever has one of them, an object of one, or a frame of
 //! one's method, has the loader, and that has all its classes and what is in their static fields (`Homes`).
 
+use crate::jvm::heap::word_of;
 use crate::jvm::link::{call, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::safepoints::Safepoint;
-use crate::jvm::{Class, Element, First, Flavour, If, Ins, Jvm, Kind, Ref, Thread};
+use crate::jvm::{Class, Element, First, Flavour, If, Ins, Jvm, Kind, Object, Ref, Thread};
 use crate::memory::{Memory, Order};
+use crate::pieces::{Numbers, PIECE};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use Ins::*;
@@ -121,7 +124,7 @@ impl Homes {
         for (c, home) in jvm.classes.iter().zip(&homes.of) {
             for f in c.statics.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference) {
                 let at = c.statics_at + f.at as u64;
-                homes.has[*home as usize].push((How::At(at), memory.at(at, 4)));
+                homes.has[*home as usize].push((How::At(at), Element::Reference.loaded(memory.at(at, 4))));
             }
         }
         homes
@@ -213,6 +216,27 @@ impl Found<'_> {
         self.mark_home(self.jvm.methods[m as usize].class, how);
     }
 
+    /// Finds what else has to stay in memory, though a collection counts it as gone: what somebody has the address of. If nothing is
+    /// `cleared`, each reference still has its object.
+    fn follow_leftovers(&mut self, threads: &[(u32, &Thread)], cleared: bool) {
+        for (_, t) in threads {
+            t.slots.iter().for_each(|v| self.mark(*v, How::Jvm));
+        }
+        self.jvm.compiled.values().for_each(|c| c.sites.iter().for_each(|v| self.mark(*v, How::Jvm)));
+        for m in self.jvm.compiled.keys() {
+            let constants = self.jvm.methods[*m as usize].code.iter().filter_map(|i| match i {
+                Const(v) => Some(*v),
+                _ => None,
+            });
+            constants.for_each(|v| self.mark(v, How::Jvm));
+        }
+        self.jvm.compiled.values().flat_map(|c| c.constants()).for_each(|v| self.mark(v, How::Jvm));
+        self.follow_all();
+        while let Some(n) = if cleared { None } else { self.references.pop().or_else(|| self.late.pop()) } {
+            self.from(self.referent(n));
+        }
+    }
+
     /// Finds what is held from outside the heap, and all that it leads to.
     fn follow_roots(&mut self, threads: &[(u32, &Thread)], held: &[i64], kept: &BTreeSet<u32>) {
         // What the JDK's own classes have. Simple: they stay, and so do all texts that are constants.
@@ -223,6 +247,7 @@ impl Found<'_> {
             self.mark(self.load(at), How::Jvm);
         }
         held.iter().for_each(|v| self.mark(*v, How::Jvm));
+        self.jvm.kept_for_debugger.keys().for_each(|v| self.mark(*v, How::Jvm));
         self.jvm.stub_targets().for_each(|v| self.mark(v, How::Jvm));
         for (n, t) in threads {
             // OpenJ9's interpreter knows what is read again as well as its compiled code does.
@@ -235,6 +260,14 @@ impl Found<'_> {
                 self.mark(*v, How::Slot(*n, i));
             }
             t.values().for_each(|v| self.mark(v, How::Jvm));
+            // A new String and its array, where neither has its bytes yet: the one doesn't lead to the other.
+            if let Some(First::Fill { at, bytes, .. }) = &t.first {
+                let (mut next, end) = (*at, *at + bytes.len() as i64);
+                while let Some(o) = self.jvm.object_number(next).filter(|_| next < end).map(|n| self.jvm.object_of(n)) {
+                    self.mark(next, How::Jvm);
+                    next += 8 * o.words as i64;
+                }
+            }
             t.frames.iter().for_each(|f| self.mark_method(f.method, How::Runs(*n, f.method)));
         }
         let kept = kept.iter().filter_map(|n| self.jvm.objects.get(*n as usize));
@@ -243,7 +276,7 @@ impl Found<'_> {
     }
 
     fn load(&self, at: u64) -> i64 {
-        self.memory.at(at, 4)
+        Element::Reference.loaded(self.memory.at(at, 4))
     }
 
     fn fields(&mut self, class: &Class, at: u64, except: Option<u64>) {
@@ -256,7 +289,7 @@ impl Found<'_> {
 
     fn follow(&mut self, n: u32) {
         let jvm = self.jvm;
-        let o = &jvm.objects[n as usize];
+        let o = jvm.object_of(n);
         let class = &jvm.classes[o.class as usize];
         self.mark_home(o.class, How::ItsClass);
         if let Some(home) = self.homes.by_object.get(&n) {
@@ -313,15 +346,21 @@ impl Found<'_> {
     fn lost(&self, class: &str) -> Vec<u32> {
         let (Some(c), Some(f)) = (self.jvm.class_names.get(class), &self.fields) else { return vec![] };
         let is = |n: &&u32| {
-            let o = &self.jvm.objects[**n as usize];
+            let o = self.jvm.object_of(**n);
             self.jvm.classes[o.class as usize].all.contains(c) && !self.has(self.load(o.at + f.referent))
         };
         self.references.iter().filter(is).copied().collect()
     }
 
     fn referent(&self, n: u32) -> i64 {
-        self.fields.as_ref().map_or(0, |f| self.load(self.jvm.objects[n as usize].at + f.referent))
+        self.fields.as_ref().map_or(0, |f| self.load(self.jvm.object_of(n).at + f.referent))
     }
+}
+
+/// Whether nothing is at this address any more, where something was. What the JVM has at the lowest is no object.
+fn was_let_go(owners: &Numbers, at: i64) -> bool {
+    let word = word_of(at);
+    at > TIME as i64 + 7 && word < owners.len() && owners.get(word) == 0
 }
 
 /// What a collection finds.
@@ -334,13 +373,21 @@ pub struct Collection {
     pub goes: Vec<GcAction>,
     /// The classes that go or have gone before.
     pub unloaded: BTreeSet<u32>,
+    /// By number: what memory still has to have. That is more than what is found, by what nobody will read, or nobody could tell
+    /// from what will be read: a local that is dead, a constant in compiled code.
+    pub stays: Vec<bool>,
 }
 
 impl Jvm {
     /// The number of the object that begins there.
     pub fn object_number(&self, value: i64) -> Option<u32> {
-        let n = self.owners.get(usize::try_from(value).ok()? / 8)?.checked_sub(1)?;
-        (self.objects[n as usize].at == value as u64).then_some(n)
+        let n = self.owners.get(usize::try_from(value).ok()? / 8).checked_sub(1)?;
+        self.objects.get(n as usize).filter(|o| o.at == value as u64).map(|_| n)
+    }
+
+    /// One that is there, by its number.
+    fn object_of(&self, n: u32) -> &Object {
+        self.objects.get(n as usize).expect("what has a reference is there")
     }
 
     /// Where an object is: what a reference to it is.
@@ -399,7 +446,7 @@ impl Jvm {
 
     /// Of a Class object: which class.
     fn object_shown(&self, n: u32) -> String {
-        let o = &self.objects[n as usize];
+        let o = self.object_of(n);
         match o.kind {
             Kind::Mirror(c) => format!("class {}", told(&self.classes[c as usize].name)),
             _ => self.place(o.at).unwrap_or_default(),
@@ -465,14 +512,14 @@ impl Jvm {
         finals.iter().for_each(|n| found.from(found.referent(*n)));
         cleared.extend(found.lost("java/lang/ref/PhantomReference"));
 
-        let ends = self.objects.iter().skip(1).map(|o| o.at).chain([8 * self.owners.len() as u64]);
-        let stays =
-            self.objects.iter().zip(ends).zip(&found.seen).filter(|((o, _), seen)| **seen && o.kind.is_in_heap());
-        let used = stays.map(|((o, end), _)| end - o.at).sum();
+        let all = self.objects.range(0, self.objects.len());
+        let stays = all.filter(|(n, o)| found.seen[*n] && o.kind.is_in_heap());
+        let used = stays.map(|(_, o)| 8 * o.words as u64).sum();
         let Some(f) = found.fields.as_ref().filter(|_| self.collects != Collects::Never) else {
-            return Collection { stores: vec![], used, goes: vec![], unloaded: BTreeSet::new() };
+            found.follow_leftovers(threads, false);
+            return Collection { stores: vec![], used, goes: vec![], unloaded: BTreeSet::new(), stays: found.seen };
         };
-        let at = |n: u32| self.objects[n as usize].at;
+        let at = |n: u32| self.object_of(n).at;
         let mut stores: Vec<_> = cleared.iter().chain(&found.late).map(|n| (at(*n) + f.referent, 0)).collect();
         // One for a finalizer keeps its object, and its next is itself: it has been dealt with.
         stores.extend(finals.iter().map(|n| (at(*n) + f.next, at(*n) as i64)));
@@ -498,7 +545,59 @@ impl Jvm {
             home > 0 && !found.has(homes.objects[home])
         };
         let unloaded = (0..self.classes.len() as u32).filter(is_gone).collect();
-        Collection { stores, used, goes, unloaded }
+        found.follow_leftovers(threads, true);
+        Collection { stores, used, goes, unloaded, stays: found.seen }
+    }
+
+    /// Forgets what doesn't stay. What the JVM keeps by the address of such an object goes with it. Class objects stay, as their
+    /// classes do, and so does what isn't in the heap. Gives the parts of memory that nothing is in any more, in whole pages.
+    pub fn gives_back(&mut self, stays: &[bool]) -> Vec<(u64, u64)> {
+        // Blocks outside the heap that were freed are known until their addresses are needed.
+        let again = self.addresses.are_used_again && !self.reuses_native();
+        let goes = |n: usize, o: &Object| match o.kind {
+            Kind::Instance | Kind::Array(_) | Kind::Lambda(_) => !stays[n],
+            Kind::Bytes(n) => again && n == 0,
+            _ => false,
+        };
+        let gone: Vec<(usize, usize)> = self
+            .objects
+            .range(0, stays.len())
+            .filter(|(n, o)| goes(*n, o))
+            .map(|(_, o)| (word_of(o.at as i64), o.words as usize))
+            .collect();
+        if gone.is_empty() && !self.addresses.are_used_again {
+            return vec![];
+        }
+        for (at, words) in &gone {
+            self.owners.set(*at, at + words, 0);
+        }
+        self.objects.retain(|n, o| n >= stays.len() || !goes(n, o));
+        // Those of its loaders that went, with all their classes.
+        let loaders: Vec<i64> = self.loaders.iter().map(|l| if self.was_collected(*l) { 0 } else { *l }).collect();
+        self.loaders = loaders;
+        let owners = &self.owners;
+        let is_there = |at: &i64| !was_let_go(owners, *at);
+        self.frozen.retain(|at, _| is_there(at));
+        self.walks.retain(|at, _| is_there(at));
+        self.traces.retain(|at, _| is_there(at));
+        self.reports.retain(|at, _| is_there(at));
+        self.waits.retain(|at, _| is_there(at));
+        self.threads.retain(|at, _| is_there(at));
+        self.kept_bytes.retain(|at, _| is_there(at));
+        self.hidden_tops.retain(is_there);
+        // The first page has words of the JVM's own.
+        let pages: Vec<(usize, usize)> = self.owners.pieces_of(0).filter(|(_, to)| *to > PIECE).collect();
+        let pages = pages.into_iter().map(|(from, to)| (from.max(PIECE), to));
+        if self.addresses.are_used_again {
+            self.forgets_freed_blocks();
+            self.addresses.are_free(pages.clone());
+        }
+        pages.map(|(from, to)| (8 * from as u64, 8 * to as u64)).collect()
+    }
+
+    /// Whether there was an object that a collection has let go of.
+    pub fn was_collected(&self, at: i64) -> bool {
+        was_let_go(&self.owners, at)
     }
 
     /// What the JVM itself holds, each with the home that it is held for.
@@ -525,10 +624,10 @@ impl Jvm {
                 _ => 0,
             };
             let made = homes.objects[home(self.methods[*m as usize].class) as usize];
-            out.extend([(of, *with as i64), (of, made)]);
+            out.extend([(of, *with), (of, made)]);
         }
         // A lambda that captures nothing is made once, for the instruction.
-        let is = |o: &&crate::jvm::Object| matches!(&o.kind, Kind::Lambda(v) if v.is_empty());
+        let is = |o: &&Object| matches!(&o.kind, Kind::Lambda(v) if v.is_empty());
         out.extend(self.objects.iter().filter(is).map(|o| (home(o.class), o.at as i64)));
         // What a loader has found elsewhere stays with it.
         for (name, c) in self.class_names.iter() {
@@ -650,7 +749,15 @@ impl Jvm {
     }
 }
 
+/// The name of the method by which a debugger or a script has a thread call something.
+pub const DEBUGGERS_CALL: &str = "debugger call";
+
 impl Thread {
+    /// Whether a debugger or a script has it call something now.
+    pub fn is_in_a_debuggers_call(&self, jvm: &Jvm) -> bool {
+        self.frames.iter().any(|f| *jvm.methods[f.method as usize].name == *DEBUGGERS_CALL)
+    }
+
     /// The locals that hold an object and that nothing reads any more.
     pub fn idle(&self, jvm: &Jvm) -> Vec<DeadLocal> {
         self.unread(jvm).into_iter().filter(|i| !jvm.is_extra(i)).collect()

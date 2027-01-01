@@ -1,5 +1,5 @@
 # determino-memory
 
-The memory of a process that [determino](https://github.com/richdougherty/determino) emulates: which value each load may give by the rules of x86, ARM and POWER processors, and how HotSpot and OpenJ9 use their barriers.
+Emulated virtual memory and weak memory models for [determino](https://github.com/richdougherty/determino): which values a load can return on x86-64, ARM, POWER, RISC-V, and s390x processors, and the memory barriers that HotSpot and OpenJ9 use.
 
-This crate is an inner part of determino. Its interface can change with each version. Use the `determino` crate instead.
+This crate is an internal part of determino. Its interface can change with each version. Use the `determino` crate instead.

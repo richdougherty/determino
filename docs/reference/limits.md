@@ -23,8 +23,8 @@ These items were tested with JDK 21.0.13 and 25.0.5 for Linux, with the same beh
 - **Missing array element class**: the `NoClassDefFoundError` message names that class, whereas HotSpot names the array.
 - `HotSpotDiagnosticMXBean.getVMOption` recognises about 50 of HotSpot's options: those that a program can set, such as `HeapDumpOnOutOfMemoryError`, those that programs commonly read, such as `MaxHeapSize` and `UseCompressedOops`, and those that choose a collector. For any other option, `SoftMaxHeapSize` and `G1HeapRegionSize` included, it reports that the option does not exist, as HotSpot does for an invalid name. A program can set an option with `setVMOption` and read it back, but only `ShowCodeDetailsInExceptionMessages` has an effect. That one can also be given at the start, on both JVMs: `options=["-XX:-ShowCodeDetailsInExceptionMessages"]` leaves out what was `null` from the message of a `NullPointerException`. No heap dump is written. With `jvm="openj9"` no option exists; a Semeru JDK has OpenJ9's words for that.
 - Garbage collection completes all of its work in one step.
-- On [32 bits](emulated/jvm.md#32-bits), `-XX:+AlwaysAtomicAccesses` is not read, and a program's objects can take more than 2 to 4 GB.
-  Mapped files use the addresses from 2 GB to 3.75 GB, and no address is assigned twice, unless a script [allows it for off-heap memory](../guides/native-memory.md#show-what-the-program-reads-instead).
+- On [32 bits](emulated/jvm.md#32-bits), `-XX:+AlwaysAtomicAccesses` is not read.
+  Mapped files use the addresses from 2 GB to 3.75 GB, and no address is assigned twice while unused ones are left, unless a script [allows it for off-heap memory](../guides/native-memory.md#show-what-the-program-reads-instead).
 - 32-bit Windows is not available.
 - On Windows, writing through a mapping does not update the file's timestamp.
 

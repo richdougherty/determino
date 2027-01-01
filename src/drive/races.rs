@@ -16,6 +16,7 @@
 //! that readers come after writers, and writers after readers.
 
 use super::ledgers::Origin;
+use super::lock_order::{Does as Lock, LockOrder, Stands};
 use super::notes::{Few, Note, Shared};
 use super::quick_map::QuickMap;
 use super::shards::Shards;
@@ -165,6 +166,10 @@ pub struct Races {
     pub(super) exclusive: Option<super::exclusive::Exclusive>,
     /// Whom an access is before, if somebody asked.
     pub(super) follows: Option<super::order::Follows>,
+    /// Which locks are taken while others are held, if somebody asked.
+    pub(super) locks: Option<LockOrder>,
+    /// Nobody asked for anything else: accesses aren't noted.
+    is_of_locks: bool,
 }
 
 /// The accesses that only the order in which a lock was taken put in order, though it guards at most one of them. Nothing but
@@ -197,6 +202,8 @@ pub(crate) struct Looks {
     is_chance: bool,
     /// What it does and where, if it is followed who comes after whom.
     shown: Option<Shown>,
+    /// Who takes a lock and where, if that is noted.
+    stands: Option<Stands>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -239,6 +246,19 @@ fn joins(clock: &mut Clock, other: &Clock) {
 }
 
 impl Races {
+    /// One that notes the locks alone.
+    pub(super) fn only_of_locks() -> Races {
+        Races { is_of_locks: true, ..Races::default() }
+    }
+
+    pub(super) fn number_of(&self, who: Who) -> Option<usize> {
+        self.numbers.get(&who).copied()
+    }
+
+    pub(super) fn family(&self, thread: usize) -> Arc<Clock> {
+        self.threads[thread].family.clone()
+    }
+
     pub(super) fn number(&mut self, who: Who) -> usize {
         let threads = &mut self.threads;
         *self.numbers.entry(who).or_insert_with(|| {
@@ -348,6 +368,9 @@ impl Races {
 
     /// Whether an access to this object, by this step, is one to note.
     fn counts(&mut self, process: &Process, of: (u32, u32), l: &Looks) -> bool {
+        if self.is_of_locks {
+            return false;
+        }
         if self.packages.is_empty() {
             return true;
         }
@@ -573,7 +596,15 @@ impl World {
             },
             location: self.location_shown((m, p), place, own),
         });
-        Some(Looks { who: (m, p, t), does, place, own, object, links, locks, is_chance, shown })
+        let notes_locks = self.outside.races.as_ref().is_some_and(|r| r.locks.is_some());
+        let owns = || place.is_some_and(|at| process.method_name(at.0).starts_with(OWNS));
+        let is_a_lock = match does {
+            Does::Access { stores, .. } => stores && owns(),
+            Does::Takes(_) | Does::Tells(_) => !links,
+            _ => false,
+        };
+        let stands = if notes_locks && is_a_lock { process.stands_for_locks(t) } else { None };
+        Some(Looks { who: (m, p, t), does, place, own, object, links, locks, is_chance, shown, stands })
     }
 
     /// After the step was done.
@@ -585,6 +616,20 @@ impl World {
         let step = self.outside.steps;
         if races.follows.as_mut().is_some_and(|f| f.counts(l.who, step)) {
             races.passes_on(process, of, &l, step);
+        }
+        if let Some(stands) = &l.stands {
+            let lock = match l.does {
+                Does::Takes(at) => Some((at, if process.has_mutex(t, at) { Lock::Has } else { Lock::Waits })),
+                Does::Tells(at) if !process.has_mutex(t, at) => Some((at, Lock::LetsGo)),
+                Does::Access { at, value, .. } => Some((at, if value != 0 { Lock::Has } else { Lock::LetsGo })),
+                _ => None,
+            };
+            let number = |at: u64| process.jvm().map(|j| j.number(at as i64));
+            if let Some((lock, does)) = lock.and_then(|(at, does)| Some((number(at)?, does))) {
+                let origin = Origin { who: l.who, step, place: l.own.or(l.place), thread: process.thread_object(t) };
+                let by = (origin, stands, races.family(thread));
+                races.locks.as_mut().expect("it was looked for").notes(process, of, thread, by, lock, does);
+            }
         }
         match l.does {
             Does::Takes(at) => {
@@ -699,6 +744,19 @@ impl World {
         }
         if races.cells >= races.sweeps_at.max(CELLS) {
             self.sweep_races();
+        }
+    }
+}
+
+impl Races {
+    /// What was at these addresses has gone, and something else will be there.
+    pub(super) fn forgets(&mut self, went: impl Fn(&At) -> bool) {
+        self.words.retain(|at, _| !went(at));
+        self.cells = self.words.values().map(|w| w.cells.len()).sum();
+        self.told.retain(|at, _| !went(at));
+        self.read.retain(|at, _| !went(at));
+        if let Some(l) = &mut self.through_locks {
+            l.told.retain(|at, _| !went(at));
         }
     }
 }
@@ -841,7 +899,7 @@ impl Process {
         })
     }
 
-    fn method_name(&self, method: u32) -> &str {
+    pub(super) fn method_name(&self, method: u32) -> &str {
         self.jvm().and_then(|j| j.methods.get(method as usize)).map_or("", |m| &m.name)
     }
 
@@ -873,7 +931,7 @@ impl Process {
         let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
         let own = |method: u32| {
             let name = self.method_name(method);
-            !OF_THE_JDK.iter().any(|of| name.starts_with(of))
+            name != WAITS_FOR_A_MONITOR && !OF_THE_JDK.iter().any(|of| name.starts_with(of))
         };
         // A method that has called another stands after its call.
         let last = b.frames.len().saturating_sub(1);
@@ -922,6 +980,9 @@ impl Process {
         })
     }
 }
+
+/// The JVM's own code, which a thread that waits runs on top of the method that it is in.
+const WAITS_FOR_A_MONITOR: &str = "the JVM's wait for a monitor";
 
 /// The packages of the JDK that a program's classes call. Not all of `javax` and `com/sun`: libraries have classes there, too.
 const OF_THE_JDK: [&str; 10] = [

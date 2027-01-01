@@ -1,5 +1,5 @@
 # determino-jvm
 
-The JVMs that [determino](https://github.com/richdougherty/determino) emulates, HotSpot and OpenJ9: class files, bytecode, objects, native methods and garbage collection, and what the JIT compilers may reorder.
+Emulated HotSpot and OpenJ9 JVMs for [determino](https://github.com/richdougherty/determino): class files, bytecode interpreter, objects, native methods, garbage collection, and the reorderings of the JIT compilers.
 
-This crate is an inner part of determino. Its interface can change with each version. Use the `determino` crate instead.
+This crate is an internal part of determino. Its interface can change with each version. Use the `determino` crate instead.

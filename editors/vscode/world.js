@@ -15,6 +15,9 @@ class World {
   constructor(context) {
     this.context = context;
     this.pinned = context.workspaceState.get("determino.pinned", []);
+    /** The page of a machine's component, such as DISK. None: the threads beside the memory. */
+    this.page = undefined;
+    this.machine = 0;
     this.marks = vscode.window.createTextEditorDecorationType({ after: { margin: "0 0 0 2em", color: new vscode.ThemeColor("editorCodeLens.foreground") } });
   }
 
@@ -39,9 +42,15 @@ class World {
     for (const editor of vscode.window.visibleTextEditors) this.mark(editor);
   }
 
+  /** Shows the world as it is now. Of several of these on their way at once, only the last one shows something. */
   async refresh() {
-    const session = this.session;
-    this.show(session && (await session.customRequest("worldPicture", { pinned: this.pinned })));
+    const { session } = this, turn = (this.turn = (this.turn || 0) + 1);
+    if (!session) return this.show();
+    const picture = await session.customRequest("worldPicture", { pinned: this.pinned });
+    const { machines } = await session.customRequest("worldMachines");
+    const shown = { page: this.page, machine: this.machine < machines.length ? this.machine : 0 };
+    const page = await session.customRequest("worldPage", shown);
+    if (turn === this.turn && session === this.session) this.show({ ...picture, ...page, ...shown, machines });
   }
 
   /** Beside each line that a thread stands at: which thread, and what it does next. */
@@ -72,6 +81,10 @@ class World {
         await this.context.workspaceState.update("determino.pinned", this.pinned);
         await this.refresh();
       }
+    } else if (m.kind === "page") {
+      this.page = m.page;
+      this.machine = m.machine;
+      if (session) await this.refresh();
     } else if (m.kind === "ask") {
       const said = await vscode.window.showInputBox({ title: m.title, value: m.value });
       if (said) await this.command(`${m.words} ${said}`, m.thread);

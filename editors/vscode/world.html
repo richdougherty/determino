@@ -18,6 +18,11 @@
   button { font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 0; border-radius: 2px; padding: 1px 7px; margin: 2px 4px 2px 0; cursor: pointer; }
   button:hover { background: var(--vscode-button-secondaryHoverBackground); }
   button.link { background: none; color: var(--vscode-textLink-foreground); padding: 0; margin: 0; }
+  nav { border-bottom: 1px solid var(--vscode-panel-border); margin-bottom: 6px; }
+  nav button { background: none; color: var(--vscode-panelTitle-inactiveForeground); }
+  nav button.chosen { color: var(--vscode-panelTitle-activeForeground); border-bottom: 1px solid var(--vscode-panelTitle-activeBorder); }
+  pre { font-family: var(--vscode-editor-font-family); margin: 0; white-space: pre-wrap; }
+  .changed { background: var(--vscode-diffEditor-insertedTextBackground, rgba(200, 160, 0, .25)); }
   h2 { font-size: 1em; margin: 8px 0 2px; }
 </style>
 </head>
@@ -67,10 +72,26 @@
     return node("tr", {}, name, node("td", {}, p.memory === null ? "not there yet" : p.memory), ...cells);
   }
 
+  // The tabs: the threads beside the memory, and a page for each component, of the machine that is chosen if there are several.
+  function tabs(w) {
+    const to = (page, machine) => host.postMessage({ kind: "page", page, machine });
+    const tab = (label, page) => node("button", { textContent: label, className: page === w.page ? "chosen" : "", onclick: () => to(page, w.machine) });
+    const several = w.machines && w.machines.length > 1 && w.page;
+    const choice = several && node("select", { title: "Machine", onchange: e => to(w.page, Number(e.target.value)) },
+      ...w.machines.map(m => node("option", { value: m.number, textContent: m.name, selected: m.number === w.machine })));
+    return node("nav", {}, tab("WORLD", undefined), ...(w.pages || []).map(p => tab(p, p)), choice || null);
+  }
+
+  function pageOf(w) {
+    return w.sections.map(s => node("section", {}, w.sections.length > 1 ? node("h2", {}, s.title) : null,
+      node("pre", {}, ...(s.lines.length ? s.lines : [{ text: "none" }]).map(l => node("div", { className: l.changed ? "changed" : "" }, l.text || " ")))));
+  }
+
   function draw(w) {
     document.body.className = w.runs ? "runs" : "";
     const all = document.getElementById("all");
     if (!w.threads) return all.replaceChildren(node("p", { className: "quiet" }, "The world shows here when the program stops."));
+    if (w.sections) return all.replaceChildren(tabs(w), ...pageOf(w));
     // Threads of the JVM's own that only wait come last.
     const threads = [...w.threads].sort((a, b) => (a.state === "waits") - (b.state === "waits"));
     const bar = node("div", {}, does("Undo", "back", "Back to before the last button or console command"),
@@ -85,7 +106,7 @@
       return steps.length ? node("section", {}, node("h2", {}, title),
         ...steps.map(s => node("div", {}, does(s.label, `execute ${s.step}`, s.step), node("span", { className: "place" }, s.about)))) : null;
     });
-    all.replaceChildren(bar, table, ...parts.filter(Boolean));
+    all.replaceChildren(tabs(w), bar, table, ...parts.filter(Boolean));
   }
 
   window.addEventListener("message", e => draw(e.data));

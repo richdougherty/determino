@@ -4,7 +4,7 @@
 //! An access that is wrong, or that may be, gets an address with [`SUSPECT`] in it. So whoever does many steps in one go
 //! leaves it to the machine, which looks at it: it knows the thread. See `os::native_memory`.
 
-use crate::jvm::heap::Kind;
+use crate::jvm::heap::{word_of, Kind};
 use crate::jvm::layout::OUTSIDE;
 use crate::jvm::native::foreign::C_FUNCTION;
 use crate::jvm::{Jvm, Thread};
@@ -222,7 +222,7 @@ impl Jvm {
         let at = match again.map(|i| self.native.free.remove(i)) {
             Some(at) => {
                 let object = self.number(at as i64) as usize - 1;
-                self.objects[object].kind = Kind::Bytes(n as u32);
+                self.block_has(object, n as u32);
                 at
             }
             None => {
@@ -247,15 +247,29 @@ impl Jvm {
         }
     }
 
+    /// How many bytes a program has of a block now.
+    fn block_has(&mut self, object: usize, bytes: u32) {
+        self.objects.get_mut(object).expect("a block stays known").kind = Kind::Bytes(bytes);
+    }
+
     pub(super) fn frees_native(&mut self, at: u64, by: Site) {
         let object = self.number(at as i64) as usize - 1;
-        self.objects[object].kind = Kind::Bytes(0);
+        self.block_has(object, 0);
         if let Some(b) = self.native.blocks.get_mut(&at) {
             b.freed = Some(by);
         }
         self.native.unwritten.remove(&at);
         if self.native.checks.reuses {
             self.native.free.push(at);
+        }
+    }
+
+    /// Those whose addresses can be used again.
+    pub(super) fn forgets_freed_blocks(&mut self) {
+        let (blocks, owners) = (&self.native.blocks, &self.owners);
+        let gone: Vec<u64> = blocks.keys().copied().filter(|at| owners.get(word_of(*at as i64)) == 0).collect();
+        if !gone.is_empty() {
+            gone.iter().for_each(|at| drop(self.native.blocks.remove(at)));
         }
     }
 
@@ -266,7 +280,7 @@ impl Jvm {
             return (size, false);
         }
         let object = self.number(at as i64) as usize - 1;
-        self.objects[object].kind = Kind::Bytes(n as u32);
+        self.block_has(object, n as u32);
         if let Some(b) = self.native.blocks.get_mut(&at) {
             (b.size, b.allocated) = (n, by);
         }

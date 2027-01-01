@@ -19,7 +19,7 @@
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
 | [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
-| [Automated schedule exploration](#automated-schedule-exploration) | 22 | 1 | 4 |  |  |
+| [Automated schedule exploration](#automated-schedule-exploration) | 26 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 16 | 3 | 2 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
 
@@ -255,6 +255,10 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | Races that the order of a lock hides | `world.potential_races()`. [How](guides/tests.md#list-races-that-a-lock-hides-by-chance) |
 | ✅ | Every load and store of a field, with its value | `world.access_log(field)`, from the history of the world. [How](guides/tests.md#list-every-access-to-a-field) |
 | ✅ | Analysis of a long run in parts, with its progress | `world.analyze(...)`. [How](guides/tests.md#show-the-progress-of-a-long-analysis) |
+| ✅ | Unpaired calls: what is acquired and not released, or released twice | `world.unpaired_calls(acquire, release)` for two methods that you name. [How](guides/tests.md#find-calls-that-are-not-paired) |
+| ✅ | Unsynced output: what a thread sends or prints while its last change of a file is not durable | `world.unsynced_outputs()`; within one thread, not across threads. [How](guides/power-cuts.md#find-output-that-comes-too-early) |
+| ✅ | Missed notifications: threads that wait for a `notify` or `signal` that came before | in the text of a run that ends so, and `world.missed_notifications()`; not for waits with a time limit. [How](guides/tests.md#find-missed-notifications) |
+| ✅ | Lock order inversions: threads that acquire the same locks in different orders | `world.lock_order_inversions()`, from the history of the world, for monitors, `ReentrantLock`, and write locks; not for read locks or `StampedLock`. [How](guides/tests.md#find-lock-order-inversions) |
 | ✅ | Files, sockets, and selectors that a program can no longer close | `world.leaked_files()`, from the history of the world, each with the stack that opened it. [How](guides/tests.md#find-files-and-connections-that-are-never-closed) |
 | ✅ | Loads that returned an older value, and the store that each missed | `world.stale_loads()`, from the history of the world. [How](guides/memory-order.md#find-the-loads-that-were-stale) |
 | ✅ | Updates that can be lost between a read and a write | `world.lost_updates()`. [How](guides/tests.md#list-the-updates-that-can-be-lost) |

@@ -96,6 +96,7 @@ class Session {
     const body = Buffer.from(JSON.stringify(m));
     this.adapter.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
     this.adapter.stdin.write(body);
+    this.told.emit(command);
     return new Promise((done, failed) => this.waiting.set(m.seq, [done, failed]));
   }
 
@@ -169,6 +170,27 @@ async function main() {
   assert.deepEqual(errors, []);
   await button({ kind: "command", words: "nothing" });
   assert.match(errors.pop(), /^determino: .*unknown command/);
+
+  // A page of one component, whose changed lines are marked, and back.
+  await button({ kind: "page", page: "HEAP", machine: 0 });
+  const heap = await picture(p => p.page === "HEAP");
+  assert.deepEqual(heap.sections.map(s => s.title), ["HEAP", "COLLECTABLE"]);
+  assert.ok(heap.sections[0].lines.some(l => /java\.lang\.String$/.test(l.text)), JSON.stringify(heap.sections[0].lines.slice(0, 9)));
+  assert.ok(heap.pages.includes("DISK") && heap.machines.length === 1);
+  await button({ kind: "command", words: "tick 1" });
+  await button({ kind: "page", page: "CLOCK", machine: 0 });
+  assert.ok((await picture(p => p.page === "CLOCK")).sections[0].lines.some(l => l.changed));
+  // The user goes to another page while the contents of one are on their way: no page shows another's.
+  posted.length = 0;
+  let other;
+  session.told.once("worldPage", () => (other = button({ kind: "page", page: "DISK", machine: 0 })));
+  await button({ kind: "page", page: "HEAP", machine: 0 });
+  await other;
+  for (const p of posted.filter(p => p.page)) assert.equal(p.sections[0].title, { HEAP: "HEAP", DISK: "UNSYNCED WRITES" }[p.page]);
+  assert.equal(posted.at(-1).page, "DISK");
+  posted.length = 0;
+  await button({ kind: "page", machine: 0 });
+  assert.equal((await picture(p => p.threads)).sections, undefined);
 
   // The session is saved, and opened with the paths of the program's own configuration.
   await commands["determino.save"]();

@@ -200,6 +200,10 @@ The table below maps Python calls to their Java equivalents:
 | `world.history_profile()` | `world.historyProfile()` |
 | `print(world.timeline())` | `System.out.println(world.timeline())`; `timeline().threads()` has the states of each thread |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
+| `world.unpaired_calls(acquire, release)` | `world.unpairedCalls(acquire, release)`: a list of `UnpairedCall` records |
+| `world.unsynced_outputs()` | `world.unsyncedOutputs()`: a list of `UnsyncedOutput` records |
+| `world.missed_notifications()` | `world.missedNotifications()`: a list of `MissedNotification` records. `world.allMissedNotifications()` also lists threads that wait inside the JDK |
+| `world.lock_order_inversions()` | `world.lockOrderInversions()`: a list of `LockOrderInversion` records. `world.guardedLockOrderInversions()` lists those under a common lock |
 | `world.leaked_files()` | `world.leakedFiles()`: a list of `LeakedFile` records. `world.openFiles()` also lists what the program can still close and what the JDK opened |
 | `world.stale_loads()` | `world.staleLoads()`: a list of `StaleLoad` records |
 | `world.detect_races()`, `world.races()`, `world.races_report()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records, `world.racesReport()` |

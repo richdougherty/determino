@@ -8,7 +8,7 @@
 pub mod compiler;
 pub mod jvm;
 
-use determino_base::{random, shared, zip};
+use determino_base::{pieces, random, shared, zip};
 use determino_disk as disk;
 use determino_guest::{guest, net, quirks};
 use determino_memory as memory;

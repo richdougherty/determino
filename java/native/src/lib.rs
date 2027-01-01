@@ -690,19 +690,74 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             w.access_log(&places)?.into_iter().flat_map(words).collect()
         }
         ("analyze", what) => {
-            let places = what.iter().filter_map(|w| w.strip_prefix("at "));
-            let wanted = Wanted {
-                races: what.contains(&"races"),
-                potential_races: what.contains(&"potential races"),
-                stale_loads: what.contains(&"stale loads"),
-                open_files: what.contains(&"leaked files"),
-                accesses: places.map(Point::of_place).collect(),
-                observe: false,
-            };
+            let (places, names): (Vec<&str>, Vec<&str>) = what.iter().partition(|w| w.starts_with("at "));
+            let places = places.iter().map(|w| Point::of_place(&w[3..])).collect();
+            let wanted = Wanted::of(&names, places).map_err(Stop)?;
             let analysis = w.analyze(&wanted)?;
             let number = MADE.fetch_add(1, Ordering::Relaxed);
             locked(&ANALYSES).insert(number, Arc::new(Mutex::new(analysis)));
             vec![number.to_string()]
+        }
+        // Of each: the object, whether it is a release, the call as in "races", and the earlier one or empty words.
+        ("unpaired calls", [acquire, release]) => {
+            let access = |c: Option<determino::drive::PairedCall>| match c {
+                Some(c) => [thread_id(c.origin.who), c.thread, "call".into(), c.location, c.origin.step.to_string()],
+                None => Default::default(),
+            };
+            let words = |c: determino::drive::UnpairedCall| {
+                let mut all = vec![c.object, c.is_release.to_string()];
+                all.extend(access(Some(c.call)));
+                all.extend(access(c.earlier));
+                all
+            };
+            w.unpaired_calls(acquire, release)?.into_iter().flat_map(words).collect()
+        }
+        // Of each: the file, the change to it as in "races", where the output went, that one in the same way, and how often.
+        ("unsynced outputs", _) => {
+            let words = |o: determino::drive::UnsyncedOutput| {
+                let access = |origin: determino::drive::Origin, does: &str, at: String| {
+                    [thread_id(origin.who), o.thread.clone(), does.to_string(), at, origin.step.to_string()]
+                };
+                let (wrote, sent) = (access(o.written, "write", o.written_at), access(o.sent, "write", o.sent_at));
+                let mut all = vec![o.path, o.does.to_string()];
+                all.extend(wrote);
+                all.push(o.to);
+                all.extend(sent);
+                all.push(o.times.to_string());
+                all
+            };
+            w.unsynced_outputs()?.into_iter().flat_map(words).collect()
+        }
+        // Of each: the thread that waits, on what, where; and who notified, as in "races".
+        ("missed notifications", [all]) => {
+            let words = |n: determino::drive::MissedNotification| {
+                let by = [thread_id(n.origin.who), n.notified_by, n.does.into(), n.location, n.origin.step.to_string()];
+                [thread_id(n.who), n.on, n.waits_at].into_iter().chain(by).collect::<Vec<_>>()
+            };
+            w.missed_notifications(*all == "true")?.into_iter().flat_map(words).collect()
+        }
+        // Of each inversion: how many threads, the common lock or nothing, how often; and of each thread two locks, each with where
+        // it was taken as in "races", and the calls on a line each.
+        ("lock order inversions", _) => {
+            let mut words = vec![];
+            for i in w.lock_inversions(true)? {
+                words.extend([i.acquisitions.len().to_string(), i.guard.unwrap_or_default(), i.times.to_string()]);
+                for n in i.acquisitions {
+                    for t in [n.held, n.acquired] {
+                        let step = t.origin.step.to_string();
+                        words.extend([
+                            t.lock,
+                            thread_id(t.origin.who),
+                            n.thread.clone(),
+                            "acquire".into(),
+                            t.location,
+                            step,
+                        ]);
+                        words.push(t.stack.join("\n"));
+                    }
+                }
+            }
+            words
         }
         // Of all that is open: its process and number, what it is, who opened it as in "races", three flags, and the calls on a line each.
         ("leaked files", _) => {

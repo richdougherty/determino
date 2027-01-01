@@ -66,7 +66,7 @@ jobs:
           echo "seed $SEED"
           python3 scripts/nightly.py ${{ matrix.part }}
 
-  # A small program for each of many libraries, held against what a real JVM prints.
+  # A small program for each of many libraries, held against what a real JVM prints, and once against a second run in determino.
   libraries:
     strategy:
       fail-fast: false
@@ -90,7 +90,7 @@ jobs:
           path: ~/.m2/repository
           key: libraries-${{ matrix.part }}-${{ hashFiles('tests/libraries/libraries.txt') }}
           restore-keys: libraries-${{ matrix.part }}-
-      - run: PYTHONPATH=python python3 scripts/library_programs.py --jdk "${!JDK}" --part ${{ matrix.part }}
+      - run: PYTHONPATH=python python3 scripts/library_programs.py --jdk "${!JDK}" --part ${{ matrix.part }} ${{ matrix.jdk == 'LINUX_JDK21' && '--twice' || '' }}
         env:
           JDK: ${{ matrix.jdk }}
       - uses: actions/upload-artifact@v4

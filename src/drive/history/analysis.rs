@@ -21,8 +21,34 @@ pub struct Wanted {
     pub accesses: Vec<Point>,
     /// As [`History::leaked_files`].
     pub open_files: bool,
+    /// As [`History::lock_inversions`].
+    pub lock_order_inversions: bool,
+    /// As [`History::missed_notifications`].
+    pub signals: bool,
+    /// As [`History::unsynced_outputs`].
+    pub unsynced_outputs: bool,
     /// As [`World::observe`].
     pub observe: bool,
+}
+
+impl Wanted {
+    /// By their names, which are the same in each binding, and the places whose accesses are logged.
+    pub fn of(names: &[impl AsRef<str>], accesses: Vec<Point>) -> Result<Wanted, String> {
+        let mut wanted = Wanted { accesses, ..Wanted::default() };
+        for name in names {
+            *match name.as_ref() {
+                "races" => &mut wanted.races,
+                "potential races" => &mut wanted.potential_races,
+                "stale loads" => &mut wanted.stale_loads,
+                "leaked files" => &mut wanted.open_files,
+                "lock order inversions" => &mut wanted.lock_order_inversions,
+                "missed notifications" => &mut wanted.signals,
+                "unsynced outputs" => &mut wanted.unsynced_outputs,
+                name => return Err(format!("no analysis is called {name:?}")),
+            } = true;
+        }
+        Ok(wanted)
+    }
 }
 
 /// The history as it was when this was made, done again as far as [`Analysis::advance`] was asked to. Nothing that is done to the
@@ -59,6 +85,15 @@ impl History {
         }
         if wanted.open_files {
             world.log_open_files();
+        }
+        if wanted.lock_order_inversions {
+            world.log_lock_order();
+        }
+        if wanted.signals {
+            world.log_signals();
+        }
+        if wanted.unsynced_outputs {
+            world.log_unsynced_outputs();
         }
         if wanted.observe {
             world.observe(true);
@@ -206,6 +241,23 @@ mod tests {
             }
         }
         assert!(pauses > 40, "{pauses}");
+    }
+
+    /// The history stands exactly between two things that were done; and nothing is asked for.
+    #[test]
+    fn an_analysis_ends_after_the_last_thing_that_was_done_and_not_after_the_next() {
+        let mut h = begun("Formats", "plain");
+        for _ in 0..3 {
+            h.run(&Run { most: 10_000, ..Run::default() }).unwrap();
+        }
+        h.back_by(10_000).unwrap();
+        assert_eq!(h.steps(), 20_000);
+        for part in [3_000, 10_000, u64::MAX] {
+            let mut a = h.analyze(&Wanted::default()).unwrap();
+            while !a.advance(part).unwrap() {}
+            assert_eq!((a.steps(), a.total_steps()), (20_000, 20_000));
+            assert!(a.is_done() && *a.world() == *h.world() && a.world().races().is_empty());
+        }
     }
 
     /// The session goes on, or back, while an analysis is under way.

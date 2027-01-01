@@ -68,6 +68,15 @@ pub struct Monitors {
 }
 
 impl Monitors {
+    /// Those of objects that were collected: nobody can have them.
+    pub(super) fn forgets(&mut self, was_collected: impl Fn(u64) -> bool) {
+        self.locks.retain(|at, _| !was_collected(*at));
+        self.waiting.retain(|at, _| !was_collected(*at));
+        self.queues.retain(|at, _| !was_collected(*at));
+        self.contended.retain(|at| !was_collected(*at));
+        self.reservations.forgets(was_collected);
+    }
+
     pub fn is_held_by(&self, a: u64, who: Owner) -> bool {
         self.locks.get(&a).is_some_and(|l| l.0 == who)
     }

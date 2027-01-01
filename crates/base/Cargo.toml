@@ -1,6 +1,6 @@
 [package]
 name = "determino-base"
-description = "What the parts of determino's emulated world share"
+description = "Shared utilities of determino: ZIP compression, clocks, IP addresses, JDK files, and StrictMath functions"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

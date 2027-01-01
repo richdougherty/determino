@@ -115,6 +115,7 @@ impl World {
             Step::Thread(m, p, t) | Step::Older(m, p, t, _) if self.counts_calls() => Some((m, p, t)),
             _ => None,
         };
+        let used_again = self.addresses_used_again();
         let done = self.try_step(s);
         self.stamps_what_was_sent();
         self.outside.steps += matches!(done, Ok(true)) as u64;
@@ -128,6 +129,9 @@ impl World {
         }
         if let (Some(who), Ok(true)) = (who, &done) {
             self.notes_calls(who);
+        }
+        if self.addresses_used_again() != used_again {
+            self.forgets_what_went();
         }
         done
     }
@@ -150,7 +154,15 @@ impl World {
         if self.outside.files.is_some() {
             self.before_an_end((m, p, t), &r);
         }
+        let notice = self.may_notify(&r).then(|| r.clone());
+        let sees = if self.outside.unsynced.is_some() { self.sees_output((m, p, t), &r) } else { None };
         let answer = self.answer_to((m, p, t), r, way)?;
+        if let Some(sees) = sees {
+            self.notes_output((m, p, t), sees, &answer);
+        }
+        if let Some(r) = notice {
+            self.notes_notice((m, p, t), &r, &answer);
+        }
         if self.outside.files.is_some() {
             self.notes_open_files((m, p, t));
         }

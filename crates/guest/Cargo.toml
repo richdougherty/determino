@@ -1,6 +1,6 @@
 [package]
 name = "determino-guest"
-description = "What a program asks of determino's emulated machines, and the network between them"
+description = "System call interface and emulated network sockets for determino"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -956,7 +956,7 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Room(size) => {
-                Ok(Answer::Word(process.looks_for(size, self.clocks.read(&self.counter, Clock::Real)) as i64))
+                Ok(Answer::Word(process.looks_for(size, self.clocks.read(&self.counter, Clock::Real))? as i64))
             }
             Request::NewVersions => {
                 process.changes(t);

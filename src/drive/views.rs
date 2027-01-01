@@ -49,7 +49,7 @@ impl World {
         let place = jvm.typed(at)?;
         let (at, size) = (place.at, place.each.size());
         let order = if place.is_volatile { Order::Volatile } else { Order::Plain };
-        let value = |v: i64| read(place.each, &place.descriptor, place.each.cut(v));
+        let value = |v: i64| read(place.each, &place.descriptor, place.each.loaded(v));
         let threads = (0..process.threads.len() as u32).filter(|t| !process.threads[*t as usize].gone);
         let view = |t| View {
             who: (m, p, t),

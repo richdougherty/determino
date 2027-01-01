@@ -27,7 +27,7 @@ impl World {
     /// - A struct or a map is an object, a list an array, an enum's variant with something in it an object of one key.
     /// - What is deeper than asked is `{"...": "12 entries"}`, or `{"...": "4096 bytes"}`; an array of a few plain
     ///   values is given all the same.
-    /// - Of more than [`MOST`] elements the first are given: `{"...": "5000 entries", "first": [...]}`. A last part
+    /// - Of more than [`MOST`] elements of an array or a map the first are given: `{"...": "5000 entries", "first": [...]}`. A last part
     ///   of the path like `200..300` gives those elements.
     /// - A path that leads nowhere is an error that names the keys where it went wrong.
     pub fn state(&self, path: &str, depth: usize) -> Result<Value, String> {
@@ -329,6 +329,9 @@ impl<'a> ser::Serializer for Pick<'a> {
         self.within(true, len)
     }
     fn serialize_struct(self, _: &'static str, len: usize) -> Result<Way<'a>, Not> {
+        if self.rest.is_empty() {
+            return Ok(Way::Here(self.here().fields(len, None)?));
+        }
         self.within(true, Some(len))
     }
     fn serialize_struct_variant(
@@ -462,6 +465,13 @@ struct Cut<'c> {
 }
 
 impl Cut<'_> {
+    /// All fields are given, however many there are: code has written each of them down.
+    fn fields(self, len: usize, variant: Option<&'static str>) -> Result<Made, Not> {
+        let mut m = self.made(true, Some(len), variant)?;
+        m.to = if self.depth > 0 { len.max(1) } else { m.to };
+        Ok(m)
+    }
+
     fn made(self, is_map: bool, len: Option<usize>, variant: Option<&'static str>) -> Result<Made, Not> {
         let mut m = Made::new(self.depth, self.most, is_map, len);
         m.variant = variant;
@@ -674,10 +684,10 @@ impl ser::Serializer for Cut<'_> {
         self.made(true, len, None)
     }
     fn serialize_struct(self, _: &'static str, len: usize) -> Result<Made, Not> {
-        self.made(true, Some(len), None)
+        self.fields(len, None)
     }
     fn serialize_struct_variant(self, _: &'static str, _: u32, variant: &'static str, len: usize) -> Result<Made, Not> {
-        self.made(true, Some(len), Some(variant))
+        self.fields(len, Some(variant))
     }
 }
 
@@ -717,6 +727,23 @@ mod tests {
         assert_eq!(machines[1]["name"], json!("second"));
         assert_eq!(machines[1]["counter"], json!({"...": "4 entries"}));
         assert_eq!(w.state("machines/1/counter", 1).unwrap()["hertz"], json!(1_000_000_000));
+    }
+
+    #[test]
+    /// Only what can be long is cut: a list or a map, not the fields that a struct has.
+    fn a_struct_of_many_fields_is_whole() {
+        struct Many;
+        impl Serialize for Many {
+            fn serialize<S: ser::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                use ser::SerializeStruct;
+                let mut s = to.serialize_struct("Many", MOST + 5)?;
+                for n in 0..MOST + 5 {
+                    s.serialize_field(Box::leak(format!("f{n}").into_boxed_str()), &n)?;
+                }
+                s.end()
+            }
+        }
+        assert_eq!(state_of(&Many, "", 1).unwrap().as_object().map(|o| o.len()), Some(MOST + 5));
     }
 
     #[test]

@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 from . import _state
+from ._pages import ELSEWHERE, LOOKS, MARKED
 from .client import Client, Refusal
 
 if TYPE_CHECKING:
@@ -24,27 +25,10 @@ if TYPE_CHECKING:
 #: The pages in their order. The first ten have the keys 1 to 9 and 0.
 PAGES = ("SOURCE", "THREADS", "STEPS", "MEMORY", "HEAP", "COMPILER", "OS", "DISK", "NETWORK", "STATE", "CLASSES", "CLOCK",
          "CONSOLE")
-#: What a page shows of the current machine: headings, and under each a component as `info` gives it.
-LOOKS = {
-    "THREADS": (("LOCKS", "locks"), ("MACHINES", "machines")),
-    "MEMORY": (("PROCESSORS", "processors"), ("PENDING STORES", "stores")),
-    "HEAP": (("HEAP", "heap"), ("COLLECTABLE", "gone")),
-    "COMPILER": (("COMPILER", "compiler"),),
-    "OS": (("OS", "os"),),
-    "DISK": (("UNSYNCED WRITES", "writes"), ("FILES", "disk")),
-    "NETWORK": (("LINKS AND PACKETS", "links"), ("SOCKETS", "net")),
-    "CLASSES": (("CLASSES", "jvm"),),
-    "CLOCK": (("CLOCK", "clock"),),
-    "CONSOLE": (("CONSOLE", "console"),),
-}
-#: Lines of a component that begin so are left out: another component of its page has what they say.
-ELSEWHERE = {"net": ("cut from ", "travelling: ")}
 #: What MEMORY shows besides, when the JDK's own is asked for.
 ALL_MEMORY = ("ALL VALUES IN MEMORY", "memory")
 #: A line of the heap's list of classes: objects, bytes and the class.
 HEAP_CLASS = re.compile(r"\s*(\d+)\s+(\d+)\s+(\S.*)")
-#: The pages where a line that is not as it was before the last move is marked.
-MARKED = ("THREADS", "MEMORY", "HEAP", "OS", "DISK", "NETWORK", "CLOCK")
 #: The keys that the last line names on each page, the commonest first: as many as fit, and then `? keys  q quit`.
 GO_KEYS = "n,s,o,c,i go  N,I,C back  bksp undo  t thread  M machine  / find  : command"
 PAGE_KEYS = {

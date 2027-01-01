@@ -22,9 +22,13 @@ To [steer a program to a fault](tests.md), you must know the fault: which thread
 | Does one thread keep the others waiting? | [`world.timeline()`](tests.md#see-when-each-thread-ran) |
 | Does each wait check its condition and its time limit again when the thread wakes too early? | [`world.each_spurious_wakeup(outcome)`](tests.md#wake-each-waiting-thread-for-no-reason) |
 | Does it matter if this file call fails, or the power goes? | [`world.each_failed_syscall`](failures.md#fail-each-file-call-in-turn), [power cuts](power-cuts.md) |
+| Does the program say that something is saved before it is? | [`world.unsynced_outputs()`](power-cuts.md#find-output-that-comes-too-early) |
 | Does it matter if somebody sets the clock: a lease, a token, an id made of the time? | [`world.each_clock_shift`](failures.md#shift-the-clock-at-each-read-in-turn) |
 | Does it matter if this answer is lost, or arrives in pieces? | [`server.each_dropped_reply`](played-server.md#drop-each-reply-in-turn), [`socket.each_split`](played-server.md#split-a-request-at-every-byte) |
 | Does a thread wait for something that can never happen, such as a future nobody completes? | [`world.leaked_threads()`](tests.md#find-threads-that-nothing-can-wake) |
+| Which threads wait for a notification that already came? | [`world.missed_notifications()`](tests.md#find-missed-notifications) |
+| Can two locks deadlock, though this run did not? | [`world.lock_order_inversions()`](tests.md#find-lock-order-inversions) |
+| Is each connection given back to the pool, and only once? | [`world.unpaired_calls(acquire, release)`](tests.md#find-calls-that-are-not-paired) |
 | Which files or connections does the program never close? | [`world.leaked_files()`](tests.md#find-files-and-connections-that-are-never-closed) |
 | Why does the run not end? | [What a run at its limit says](tests.md#find-out-why-a-run-does-not-end) |
 

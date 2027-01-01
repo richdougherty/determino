@@ -1,6 +1,10 @@
 # determino for Python
 
-An emulated machine for testing concurrent Java code. It runs real class files a step at a time. Your script decides what happens next.
+Deterministic JVM for reproducible Java testing and debugging.
+
+determino runs compiled Java programs on an emulated JVM and machine, with its own operating system, memory model, disk, network, and clock. The same program takes the same steps on every run. Run it as you would with `java`, debug it forwards and backwards in time, or control threads, memory, and I/O from a test in Python, Java, or JavaScript. Use it to reproduce race conditions, weak-memory reorderings, and data loss after a crash, and keep them as regression tests.
+
+In this script, Ann checks the balance of a till, Bob pays, and then Ann pays too:
 
 ```python
 import determino
@@ -17,7 +21,7 @@ print(jvm.console)
 pip install determino
 ```
 
-The programs run on the class library of a JDK 17, 21, or 25, which `JAVA_HOME` names. `python3 -m determino CLASSES MAIN` runs the debugger. PyPI has some of the versions; the [releases page](https://github.com/richdougherty/determino/releases) has the wheels of each. To build it from the sources, run `pip install ./python` in the repository, which requires Rust.
+Programs run on the class library of a JDK 17, 21, or 25 specified by `JAVA_HOME`. `python3 -m determino CLASSES MAIN` runs the debugger. PyPI has some of the versions; the [releases page](https://github.com/richdougherty/determino/releases) has the wheels of each. To build it from the sources, run `pip install ./python` in the repository, which requires Rust.
 
 The [tutorial](https://github.com/richdougherty/determino/blob/main/docs/tutorial.md) starts with this program. See [all documentation](https://github.com/richdougherty/determino/tree/main/docs).
 

@@ -118,7 +118,7 @@ impl Space {
     /// How many more come with it is as they happen to be kept.
     #[inline]
     pub fn from(&self, at: u64) -> &[u8] {
-        match self.own.from(at as usize) {
+        match self.own.from(at) {
             Some(b) => b,
             None => self.of_file(at),
         }
@@ -136,7 +136,7 @@ impl Space {
         if at >= self.from {
             return self.put_in_file(at, bytes);
         }
-        self.own.put(at as usize, bytes);
+        self.own.put(at, bytes);
     }
 
     #[cold]

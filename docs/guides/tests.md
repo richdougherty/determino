@@ -1007,6 +1007,165 @@ idle main
 
 `print(ended)` and `print(world.stop_reason())` show the object that the thread waits for. A thread is not reported while another thread or a static field still refers to that object, even if nothing would use it. An interrupt can still wake a leaked thread, if the program kept its `Thread` object.
 
+### Find calls that are not paired
+
+What a program acquires, it should release, and only once. You name the two methods, and `world.unpaired_calls(acquire, release)` lists the calls of one without the other:
+
+```java
+import java.util.ArrayDeque;
+
+class Desk {
+    static class Key {}
+
+    static final ArrayDeque<Key> board = new ArrayDeque<>();
+
+    static synchronized Key take() { return board.poll(); }
+    static synchronized void hangUp(Key key) { board.add(key); }
+
+    static void clean(boolean isLocked) {
+        Key key = take();
+        if (isLocked) {
+            return;  // the key is not hung up
+        }
+        hangUp(key);
+    }
+
+    public static void main(String[] args) {
+        board.add(new Key());
+        board.add(new Key());
+        clean(false);
+        clean(true);
+    }
+}
+```
+
+```python
+world = determino.World()
+world.history = True
+world.java("classes", "Desk")
+world.run()
+for unpaired in world.unpaired_calls("Desk.take", "Desk.hangUp"):
+    print("released twice" if unpaired.is_release else "not released", "by", unpaired.call.name, "at", unpaired.call.location)
+```
+
+```text
+not released by main at Desk.clean:12
+```
+
+- Calls are paired by the object returned by `acquire`. `release` is called on that object or has it as an argument. If `acquire` returns no object, it is the one that `acquire` was called on, as for a semaphore.
+- A call of `acquire` that returns null or false, or throws an exception, acquires nothing.
+- Resources still held by a thread are also reported, so inspect `unpaired_calls` after the run finishes.
+
+### Find missed notifications
+
+A `notify` that no thread waits for is lost. If a thread begins to wait afterwards, it waits forever. A run that ends in this way says which notification was last:
+
+```java
+public class Letterbox {
+    static final Object flap = new Object();
+
+    static void post() {
+        synchronized (flap) {
+            flap.notifyAll();
+        }
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        Thread carrier = new Thread(Letterbox::post, "carrier");
+        carrier.start();
+        carrier.join();
+        synchronized (flap) {
+            flap.wait();  // no condition is checked before
+        }
+    }
+}
+```
+
+```python
+world = determino.World()
+world.history = True
+world.java("classes", "Letterbox")
+ended = world.run()
+print(ended.reason)
+for missed in world.missed_notifications():
+    print(missed.thread.name, "waits at", missed.location)
+    print(missed.notification.name, "notified at", missed.notification.location)
+```
+
+```text
+idle
+main waits at Letterbox.main:15
+carrier notified at Letterbox.post:6
+```
+
+`print(ended)` and `print(world.stop_reason())` show the same one-line summary even without recorded history. `world.missed_notifications` covers `Condition.signal`, too, and needs a history.
+
+- A thread is listed only if no later notification reached a waiting thread. Whether it should have had the notification is for you to judge.
+- Waits with a time limit are not covered. A `LockSupport.unpark` is not lost: the next `park` returns at once.
+- Threads that wait inside a class of the JDK are left out, such as a worker at an empty queue. `include_jdk=True` lists them.
+
+### Find lock order inversions
+
+`world.lock_order_inversions` lists the threads that acquire the same locks in different orders. If each thread gets its first lock before another gets its second, they deadlock. One run without a deadlock is enough to find this:
+
+```java
+public class Transfer {
+    static class Account {
+        int balance = 100;
+    }
+
+    static void transfer(Account from, Account to, int amount) {
+        synchronized (from) {
+            synchronized (to) {
+                from.balance -= amount;
+                to.balance += amount;
+            }
+        }
+    }
+
+    public static void main(String[] args) throws InterruptedException {
+        Account a = new Account(), b = new Account();
+        Thread rent = new Thread(() -> transfer(a, b, 50), "rent");
+        Thread refund = new Thread(() -> transfer(b, a, 20), "refund");
+        rent.start();
+        refund.start();
+        rent.join();
+        refund.join();
+        System.out.println(a.balance + " " + b.balance);
+    }
+}
+```
+
+```python
+world = determino.World()
+world.history = True
+machine = world.java("classes", "Transfer")
+world.run()
+print(machine.console, end="")
+for inversion in world.lock_order_inversions():
+    for acquisition in inversion.acquisitions:
+        print(acquisition.acquired.access.name, "holds the lock from", acquisition.held.access.location)
+        print("  and acquires the next at", acquisition.acquired.access.location)
+```
+
+```text
+70 130
+rent holds the lock from Transfer.transfer:7
+  and acquires the next at Transfer.transfer:8
+refund holds the lock from Transfer.transfer:7
+  and acquires the next at Transfer.transfer:8
+```
+
+`print(inversion)` shows all of it on one line, with the locks. To see the deadlock itself, [hold each thread](#hold-each-thread-at-a-point) before it acquires its second lock.
+
+An inversion is a potential deadlock, not a certain one:
+
+- Inversions under a common lock cannot deadlock and are left out. `include_guarded=True` lists them, with the common lock as `guard`.
+- Threads that cannot run at the same time, because one starts after the other was joined, are left out too.
+- Other synchronization that prevents concurrent execution, such as a queue or a latch, is not considered.
+
+This check covers `synchronized`, `ReentrantLock`, and the write lock of `ReentrantReadWriteLock`. Because no thread waits for a lock in `tryLock`, a lock acquired with `tryLock` is never reported as the second lock in an inversion.
+
 ### Find files and connections that are never closed
 
 `world.leaked_files` lists the files, sockets, selectors, and pipes that the program can no longer close, because it has lost the object:

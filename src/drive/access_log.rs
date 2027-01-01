@@ -43,6 +43,12 @@ pub struct AccessLog {
     pub(super) places: Option<(Vec<Point>, NearBy)>,
 }
 
+impl AccessLog {
+    pub(super) fn forgets(&mut self, went: impl Fn(&((u32, u32), u64)) -> bool) {
+        self.last.retain(|at, _| !went(at));
+    }
+}
+
 /// An access that a step is about to do.
 pub(crate) struct Logged {
     origin: Origin,
@@ -130,7 +136,7 @@ impl World {
         if let Some(new) = stored {
             log.last.insert((of, l.at), (new, l.origin.who.2));
         }
-        let cut = |v: i64| process.jvm().and_then(|j| j.typed(l.at)).map_or(v & low, |place| place.each.cut(v));
+        let cut = |v: i64| process.jvm().and_then(|j| j.typed(l.at)).map_or(v & low, |place| place.each.loaded(v));
         let shown = |v: i64| shown(process, l.at, cut(v));
         log.all.push(LoggedAccess {
             origin: l.origin,

@@ -92,7 +92,7 @@ impl Jvm {
 
     /// The code of a library allocates a block.
     pub fn allocates_in_native(&mut self, size: u64, by: Site) -> Result<i64, Stop> {
-        match self.addresses(size) {
+        match self.addresses_outside(size) {
             Err(Trouble::Stop(s)) => Err(s),
             _ => Ok(self.allocates_native(size, by)),
         }

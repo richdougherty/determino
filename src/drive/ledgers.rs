@@ -104,6 +104,15 @@ impl Layers {
         self.old.push(layer);
     }
 
+    fn forgets(&mut self, went: impl Fn(&Place) -> bool) {
+        for layer in &mut self.old {
+            if layer.keys().any(&went) {
+                *layer = Arc::new(layer.iter().filter(|(at, _)| !went(at)).map(|(k, v)| (*k, *v)).collect());
+            }
+        }
+        self.new.retain(|at, _| !went(at));
+    }
+
     /// The entry of the last place from the one to the other.
     fn last_in(&self, from: Place, to: Place) -> Option<Origin> {
         let layers = self.old.iter().map(|l| &**l).chain([&self.new]);
@@ -151,6 +160,39 @@ impl World {
     /// The step that made the object at this address, if it was observed.
     pub fn birth(&self, of: (u32, u32), object: u64) -> Option<Origin> {
         self.outside.ledgers.as_ref()?.births.last_in((of, object), (of, object))
+    }
+
+    /// How often a JVM began to use addresses again. Nobody asks if nothing is noted by them.
+    pub(crate) fn addresses_used_again(&self) -> u64 {
+        let o = &self.outside;
+        if o.ledgers.is_none() && o.races.is_none() && o.accesses.is_none() && o.stale.is_none() {
+            return 0;
+        }
+        let all = self.machines.iter().flat_map(|m| &m.processes).filter_map(|p| p.jvm());
+        all.map(|j| j.addresses.times).sum()
+    }
+
+    /// Drops what is noted of the objects whose addresses others are going to have.
+    pub(crate) fn forgets_what_went(&mut self) {
+        let machines = &self.machines;
+        let went = |(of, at): &Place| {
+            let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
+            process.and_then(|p| p.jvm()).is_some_and(|j| j.was_collected(*at as i64))
+        };
+        if let Some(l) = &mut self.outside.ledgers {
+            l.origins.forgets(went);
+            l.births.forgets(went);
+            l.tags.retain(|at, _| !went(at));
+        }
+        if let Some(r) = &mut self.outside.races {
+            Arc::make_mut(r).forgets(went);
+        }
+        if let Some(l) = &mut self.outside.accesses {
+            l.forgets(went);
+        }
+        if let Some(l) = &mut self.outside.stale {
+            l.forgets(went);
+        }
     }
 
     /// A name for an object, which [`World::tags`] lists; an empty one takes it away.
@@ -308,6 +350,7 @@ impl World {
         if self.counts_calls() {
             return Ok(0);
         }
+        let has_signals = self.logs_signals();
         let Some(machine) = self.machines.get_mut(m as usize) else { return Ok(0) };
         let mut noted = vec![];
         let Stretch { most, memory, room, defines, through, before, .. } = of;
@@ -315,7 +358,8 @@ impl World {
         let log = &mut self.outside.accesses;
         let logged = log.as_mut().and_then(|l| l.places.take());
         let is_free = log.is_none() || logged.is_some();
-        let memory = memory && is_free && self.outside.stale.is_none() && self.outside.races.is_none();
+        let looks = self.outside.stale.is_some() || self.outside.races.is_some() || has_signals;
+        let memory = memory && is_free && !looks;
         let notes = self.outside.ledgers.is_some().then_some(&mut noted);
         let through = &mut |j: &Jvm, method: u32| through(j, method);
         let went = match logged {
@@ -337,8 +381,8 @@ impl World {
         for n in noted {
             let origin = Origin { who: (m, p, t), step: earlier + n.step, place: n.place, thread: n.thread };
             ledgers.origins.note(n.stored.into_iter().map(|at| (((m, p), at), origin)));
-            let made = objects.map_or(&[][..], |o| &o[n.made.0.min(o.len())..n.made.1.min(o.len())]);
-            ledgers.births.note(made.iter().map(|o| (((m, p), o.at), origin)));
+            let made = objects.into_iter().flat_map(|all| all.range(n.made.0, n.made.1));
+            ledgers.births.note(made.map(|(_, o)| (((m, p), o.at), origin)));
         }
         Ok(went)
     }
@@ -366,7 +410,7 @@ impl World {
             }
         }
         let made: Vec<u64> = match process.jvm() {
-            Some(j) => j.objects[seen.objects.min(j.objects.len())..].iter().map(|o| o.at).collect(),
+            Some(j) => j.objects.range(seen.objects, usize::MAX).map(|(_, o)| o.at).collect(),
             None => vec![],
         };
         let Some(ledgers) = &mut self.outside.ledgers else { return };

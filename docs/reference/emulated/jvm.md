@@ -448,7 +448,8 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 **Execution**
 
 - No method is compiled unless the script requests it: see [compiler.md](compiler.md).
-- No address is reused, except those of [memory outside the heap](#memory-outside-the-heap) on request, so a run can allocate at most 4 GB in total; exceeding this stops by name.
+- Objects and memory outside the heap have 32 GB of addresses together, as with HotSpot's compressed references; on 32 bits it is 2 GB. Each new object gets an address that no object had before, so an address identifies an object for the whole run. Only when no unused addresses are left are those of collected objects and freed blocks used again. If all addresses are still in use at that point, the run stops with a message that says so.
+- References are always 4 bytes. A real JVM uses 8 bytes with a heap of 32 GB or more, and with `-XX:-UseCompressedOops`. In memory, a reference is the address divided by 8, as in HotSpot with a heap of 4 GB or more; with a smaller heap HotSpot stores the address itself. Only a program that reads a reference as an `int` through `Unsafe` sees the difference.
 - Native code via JNI cannot be loaded (`UnsatisfiedLinkError`), but [a script can supply a library's methods](../../guides/native-libraries.md). `java.awt` images work as long as nothing is drawn on them.
 - Programs can call C functions via `java.lang.foreign` if they are in the built-in part of the C library or [a script supplies them](../../guides/native-libraries.md#supply-c-functions-for-javalangforeign).
 - `ProcessBuilder` and `Runtime.exec` start only [`java`, the JDK's tools, and scripted programs](#processes-and-signals).
@@ -464,7 +465,9 @@ With `setThreadContentionMonitoringEnabled(true)`, `ThreadInfo` reports how long
 
 - Concurrent collectors are not modelled.
 - Stack and local slots do not distinguish numbers from references, so a number equal to an object's address keeps that object alive. Java allows any object to stay alive, so this only omits outcomes.
-- The JDK's own classes and interned strings are never collected. Space is never reused, so a collection frees no memory.
+- The JDK's own classes and interned strings are never collected.
+- A collection releases the memory of the objects that no thread can reach, in pages of 4 KB. Before collecting, it flushes every thread's pending stores to memory so no thread can subsequently load a stale field value. On a real JVM, stopping all threads has the same effect. There is no separate young-generation (minor) collection, so without `-Xmn`, a run that never fills its heap and never calls `System.gc()` frees no memory.
+- Memory that was never written consumes no memory of your computer. `new long[Integer.MAX_VALUE - 2]` (16 GB) works with `-Xmx31g`, so you can test code that calculates offsets into very large arrays.
 - The management beans report the memory pools and garbage collectors for the chosen GC, using HotSpot's names. Choose one with `-XX:+UseSerialGC`, `UseParallelGC`, `UseG1GC`, `UseShenandoahGC`, `UseZGC` (with `-XX:+ZGenerational` on JDK 21), or `UseEpsilonGC`. The default is G1, or Serial on a machine with one processor. The choice changes only what the beans report: every collection is the same single step. With `UseEpsilonGC` nothing is ever collected.
 - Objects allocated since the last collection are counted in the young-object pool, and objects surviving a collection are counted in the old-object pool. `getCollectionCount` increases with each collection of the whole heap, as after `System.gc()` on a real JVM. Collections of the new objects alone do not occur. `getCollectionTime` is always 0, and the pools outside the heap report 0 bytes used.
 - A program is notified when a collection ends (`GarbageCollectionNotificationInfo`) and when a usage threshold is exceeded (`MemoryNotificationInfo`), with the names, actions, causes, counts, and order of a real JVM. Each collector's `getLastGcInfo` returns its last collection. A collection takes no time here, so its duration is 0.

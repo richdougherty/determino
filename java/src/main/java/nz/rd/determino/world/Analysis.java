@@ -51,7 +51,7 @@ public final class Analysis implements AutoCloseable {
 
     /**
      * Returns a world at the point that the replay has reached, without a history. Its {@link World#races}, {@link World#potentialRaces},
-     * {@link World#lostUpdates}, {@link World#staleLoads}, {@link World#leakedFiles} and {@link World#accessLog} (with the same places) return what the replay has
+     * {@link World#lostUpdates}, {@link World#staleLoads}, {@link World#leakedFiles}, {@link World#lockOrderInversions}, {@link World#missedNotifications}, {@link World#unsyncedOutputs} and {@link World#accessLog} (with the same places) return what the replay has
      * recorded. It is closed by the next {@link #advance} and with this analysis.
      */
     public World world() {

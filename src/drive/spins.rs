@@ -66,7 +66,10 @@ impl World {
             reads_clock |= matches!(request, Some(Request::Clock(_)));
             let process = self.process(who);
             let Some(Request::Load { at, size, .. }) = request else { continue };
-            let shown = || shown(process, at, process.memory.latest_value(who.2, at, size));
+            let shown = || {
+                let v = process.memory.latest_value(who.2, at, size);
+                shown(process, at, process.jvm().map_or(v, |j| j.value_of(at, v)))
+            };
             read.entry(at).or_insert_with(|| (process.place(at), shown()));
         }
         // A reference on the way to another value that it reads says nothing.

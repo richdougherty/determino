@@ -91,9 +91,11 @@ Run **determino: Show the World**, or open the **determino** tab beside the Debu
 | **Let time pass…**, **Cut the power** | Time advances, or the machine restarts with what its disk kept |
 | **Undo** | Goes back to before the last button or console command |
 
+The tabs above the table show one component of a machine each, as the [terminal debugger](debugger.md) does: **HEAP**, **COMPILER**, **OS**, **DISK**, **NETWORK**, **CLASSES**, **CLOCK** and others. Lines that the last move changed are highlighted. With several machines, choose one in the list beside the tabs.
+
 The source editor marks every line where a thread stands with the thread's name and its next step.
 
-To make the thread in the picture read an old value: set breakpoints on the first line of both methods, press **Line** in the waiter's column until it has written both fields, press **Step** in the cook's column until it is about to load `plates`, and press **Load an older value**. The program prints `cooks 0`.
+To make the thread in the picture read an old value: set breakpoints on the first line of both methods, press **Next** in the waiter's column until it has written both fields, press **Step** in the cook's column until it is about to load `plates`, and press **Load an older value**. The program prints `cooks 0`.
 
 ## Save and share a session
 

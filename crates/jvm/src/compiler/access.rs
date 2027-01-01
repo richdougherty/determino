@@ -124,14 +124,14 @@ pub(super) fn field(jvm: &Jvm, memory: &Memory, object: i64, name: &str) -> Opti
     let o = jvm.object(object).ok()?;
     let f = jvm.classes[o.class as usize].fields.iter().find(|f| f.name == name)?;
     let e = Element::of(&f.descriptor);
-    Some(e.cut(memory.at(object as u64 + f.at as u64, e.size())))
+    Some(e.loaded(memory.at(object as u64 + f.at as u64, e.size())))
 }
 
 fn elements(jvm: &Jvm, memory: &Memory, array: i64) -> Option<Vec<i64>> {
     let Kind::Array(n) = jvm.object(array).ok()?.kind else { return None };
     let e = Element::Reference;
     let at = array as u64 + jvm.first(e);
-    Some((0..n as u64).map(|i| e.cut(memory.at(at + i * e.size() as u64, e.size()))).collect())
+    Some((0..n as u64).map(|i| e.loaded(memory.at(at + i * e.size() as u64, e.size()))).collect())
 }
 
 /// What the access that a site is linked to comes to, if the handle is this one.
@@ -216,7 +216,7 @@ impl Graph<'_> {
             return None;
         }
         // Simple: nothing is known of one that is 0, or whose value still waits in a thread.
-        Some(e.cut(self.memory.at(at, e.size()))).filter(|v| *v != 0)
+        Some(e.loaded(self.memory.at(at, e.size()))).filter(|v| *v != 0)
     }
 
     /// What C2 makes of a call of such a method, with these arguments: from which block it goes on. None: it stays a call. What the
@@ -236,7 +236,7 @@ impl Graph<'_> {
         let m = match ins {
             Ins::LinkedOn(_, with) if with != 0 => {
                 let Some(handle) = self.number(of[0]) else { return Ok(None) };
-                let Some(found) = by_handle(jvm, self.memory, handle, with as i64) else { return Ok(None) };
+                let Some(found) = by_handle(jvm, self.memory, handle, with) else { return Ok(None) };
                 return self.by_handle(jvm, b, found, &of[1..], at, before, depth);
             }
             Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) => m,

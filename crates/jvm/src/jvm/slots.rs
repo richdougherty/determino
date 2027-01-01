@@ -232,10 +232,11 @@ impl Slots {
         self.set(places[0], v);
     }
 
-    /// The load of this number has come with this: what it is as a value of its kind.
-    pub fn loaded(&mut self, number: u32, value: i64) -> Option<i64> {
+    /// The load of this number has come with this: its kind, and what it is as a value of that.
+    pub fn loaded(&mut self, number: u32, value: i64) -> Option<(Element, i64)> {
         let i = self.open.iter().position(|o| o.0 == number)?;
-        Some(self.open.remove(i).1.cut(value))
+        let kind = self.open.remove(i).1;
+        Some((kind, kind.loaded(value)))
     }
 
     /// The number of this number is known now, wherever it stands.

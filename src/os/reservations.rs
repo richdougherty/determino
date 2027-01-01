@@ -48,8 +48,8 @@ pub enum Word {
 pub struct Counters {
     reserved: u16,
     cancelled: u16,
-    /// From which address on its objects begin as something else than those before: no address is used again.
-    begins: Vec<(u64, Word)>,
+    /// From which of the objects on, by number, they begin as something else than those before.
+    begins: Vec<(i64, Word)>,
 }
 
 impl Counters {
@@ -64,14 +64,14 @@ impl Counters {
         }
     }
 
-    /// What the object at this address began as.
-    fn first_of(&self, at: u64) -> Word {
-        let begins = self.begins.iter().rev().find(|(from, _)| *from <= at);
+    /// What the object of this number began as.
+    fn first_of(&self, number: i64) -> Word {
+        let begins = self.begins.iter().rev().find(|(from, _)| *from <= number);
         begins.map_or(Counters::default().first(), |b| b.1)
     }
 
-    /// `next`: where the next object will be.
-    fn counts(&mut self, is_reserved: bool, next: u64) {
+    /// `next`: the number of the next object.
+    fn counts(&mut self, is_reserved: bool, next: i64) {
         let (own, other) = match is_reserved {
             true => (&mut self.reserved, &mut self.cancelled),
             false => (&mut self.cancelled, &mut self.reserved),
@@ -96,6 +96,10 @@ pub struct Reservations {
 }
 
 impl Reservations {
+    pub(super) fn forgets(&mut self, was_collected: impl Fn(u64) -> bool) {
+        self.words.retain(|at, _| !was_collected(*at));
+    }
+
     /// Those that are reserved or learnt about, with whom for.
     pub fn all(&self) -> impl Iterator<Item = (u64, Word)> + '_ {
         self.words.iter().map(|(a, w)| (*a, *w)).filter(|(_, w)| *w != Word::Flat)
@@ -134,7 +138,9 @@ impl Process {
         match has {
             Has::SomeClasses if j.is_one_of_the_boot_loaders(class, &ON_X86) => Word::Reserved { by: None },
             Has::SomeClasses => Word::Flat,
-            Has::Learns => own.counters.get(&class).map_or(Counters::default().first(), |c| c.first_of(a)),
+            Has::Learns => {
+                own.counters.get(&class).map_or(Counters::default().first(), |c| c.first_of(j.number(a as i64)))
+            }
         }
     }
 
@@ -149,7 +155,7 @@ impl Process {
             return;
         }
         if let Some(class) = j.class_with_a_lock_word(a) {
-            let next = j.next_address();
+            let next = j.next_number();
             self.monitors.reservations.counters.entry(class).or_default().counts(is_reserved, next);
         }
     }

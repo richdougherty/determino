@@ -66,7 +66,7 @@ impl World {
             }
         }
         let new: BTreeSet<u64> = match self.process_of((who.0, who.1)).and_then(|p| p.jvm()) {
-            Some(j) => j.objects[before.min(j.objects.len())..].iter().map(|o| o.at).collect(),
+            Some(j) => j.objects.range(before, usize::MAX).map(|(_, o)| o.at).collect(),
             None => BTreeSet::new(),
         };
         let jvm = self.process_of((who.0, who.1)).and_then(|p| p.jvm());

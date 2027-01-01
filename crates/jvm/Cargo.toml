@@ -1,6 +1,6 @@
 [package]
 name = "determino-jvm"
-description = "The JVMs that determino emulates, HotSpot and OpenJ9, with their compilers"
+description = "Emulated HotSpot and OpenJ9 JVMs for determino: bytecode interpreter, garbage collection, native methods, and JIT compiler reorderings"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

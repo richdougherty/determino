@@ -1,6 +1,6 @@
 [package]
 name = "determino-memory"
-description = "The memory of determino's emulated processes, by the rules of x86, ARM and POWER"
+description = "Emulated virtual memory and weak memory models for determino: x86-64, ARM, POWER, RISC-V, and s390x"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -55,6 +55,12 @@ test("a script makes the till pay twice", () => {
   assert.equal(ended.reason, "idle");
   assert.equal(machine.console, "left: -60\n");
   assert.equal(machine.status, 0);
+});
+
+test("arrays of more than 4 GB, though this memory has no more itself", () => {
+  const { world, machine } = start("Huge", { options: ["-Xmx31g"] });
+  world.run();
+  assert.equal(machine.console, fs.readFileSync(path.join(here, "../../tests/guests/Huge.expected"), "utf8"));
 });
 
 test("a program asks the terminal, whose screen can be read", () => {
@@ -474,6 +480,58 @@ test("an analysis in parts has what the single calls have, whatever the world do
   assert.deepEqual([found.conflicts(), found.staleLoads(), found.accessLog(["Till.balance"])], all);
   assert.ok(all[0].races.length);
   analysis.free();
+});
+
+test("output before the file is durable", () => {
+  const { world } = start("SaysSaved", { arguments: ["unsynced"], disk: "ext4" });
+  world.history = true;
+  world.run();
+  const [early] = world.unsyncedOutputs();
+  assert.deepEqual([early.path, early.write.op, early.write.location, early.destination, early.output.location, early.times], ["/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2]);
+  const analysis = world.analyze({ unsyncedOutputs: true });
+  analysis.advance();
+  assert.deepEqual(analysis.world.unsyncedOutputs(), [early]);
+  analysis.free();
+});
+
+test("calls of one method without the other", () => {
+  const { world } = start("Lending");
+  world.history = true;
+  world.run();
+  const [kept, twice] = world.unpairedCalls("Lending$Shelf.borrow", "Lending$Shelf.giveBack");
+  assert.deepEqual([kept.isRelease, kept.call.threadName, kept.call.location, kept.earlier], [false, "reader", "Lending.forgets:31", null]);
+  assert.deepEqual([twice.isRelease, twice.call.location, twice.earlier.location], [true, "Lending.returnsTwice:42", "Lending.returnsTwice:41"]);
+});
+
+test("a notification before the wait", () => {
+  const { world } = start("EarlyNotify", { arguments: ["condition"] });
+  world.history = true;
+  world.run();
+  const [missed] = world.missedNotifications();
+  assert.deepEqual([missed.threadName, missed.location, missed.notification.op, missed.notification.threadName], ["main", "EarlyNotify.awaits:35", "signal", "signaller"]);
+  const analysis = world.analyze({ missedNotifications: true });
+  analysis.advance();
+  assert.deepEqual(analysis.world.missedNotifications(), [missed]);
+  analysis.free();
+});
+
+test("locks in opposite orders, though the run ends", () => {
+  for (const how of ["monitors", "guarded"]) {
+    const { world } = start("LockOrder", { arguments: [how] });
+    world.history = true;
+    world.run();
+    const all = world.lockOrderInversions({ includeGuarded: true });
+    assert.equal(all.length, 1);
+    assert.deepEqual(world.lockOrderInversions(), how === "guarded" ? [] : all);
+    assert.equal(all[0].guard !== null, how === "guarded");
+    const [one, two] = all[0].acquisitions;
+    assert.deepEqual([one.held.lock, one.acquired.lock], [two.acquired.lock, two.held.lock]);
+    assert.deepEqual([one.held.threadName, one.held.location, two.acquired.location], ["one", "LockOrder.ledgerFirst:64", "LockOrder.journalFirst:73"]);
+    const analysis = world.analyze({ lockOrderInversions: true });
+    analysis.advance();
+    assert.deepEqual(analysis.world.lockOrderInversions({ includeGuarded: true }), all);
+    analysis.free();
+  }
 });
 
 test("files and connections that the program can no longer close", () => {

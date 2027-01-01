@@ -43,7 +43,10 @@ def parts(value: object) -> list[tuple[str, object]]:
         value = value.get(FIRST, [])
     if isinstance(value, str):
         return [("", value)]
-    return list(value.items()) if isinstance(value, dict) else [(str(i), v) for i, v in enumerate(value)]
+    if isinstance(value, dict):
+        # By their numbers, if that is what the keys are.
+        return sorted(value.items(), key=lambda kv: int(kv[0])) if all(map(str.isdigit, value)) else list(value.items())
+    return [(str(i), v) for i, v in enumerate(value)]
 
 
 def lines(value: object, indent: int = 0) -> Iterator[str]:

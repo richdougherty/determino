@@ -388,6 +388,9 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
         if PREVIEWS.contains(&main) {
             m.add_option("--enable-preview").unwrap();
         }
+        if main == "Huge" {
+            m.add_option("-Xmx31g").unwrap();
+        }
         w.add(started(m).unwrap());
         if main == "OpenLimit" {
             w.step(Step::OpenFiles(0, 64)).unwrap();

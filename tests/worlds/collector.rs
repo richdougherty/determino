@@ -3,6 +3,7 @@
 use crate::support::*;
 use determino::jvm::collect::Collects;
 use determino::memory::Memory;
+use determino::os::Program;
 use determino::world::{Step, World};
 
 #[test]
@@ -174,4 +175,106 @@ fn a_loader_that_was_collected_has_to_agree_with_nobody() {
     let mut w = start(w);
     w.run_cooperative(u64::MAX).unwrap();
     assert_eq!(w.console(0), include_str!("../guests/AgreesNoMore.expected"));
+}
+
+fn jvm(w: &mut World) -> &mut determino::jvm::Jvm {
+    match &mut w.machines[0].processes[0].program {
+        Program::Jvm(j) => j,
+        _ => panic!("the first process is no JVM"),
+    }
+}
+
+/// A process's own memory, as far as it takes any of this computer's.
+fn taken(w: &World) -> u64 {
+    w.machines[0].processes[0].memory.space.own.taken()
+}
+
+/// Ten times as much as there are addresses for, which are used again then.
+#[test]
+fn a_run_can_make_more_than_there_are_addresses_for_and_takes_no_more_memory_than_it_keeps() {
+    for (jvm_name, memory) in [("hotspot", "plain"), ("openj9", "x86"), ("hotspot", "arm"), ("openj9", "power")] {
+        let mut w = from_the_start(CLASSES, "Churns", Memory::named(memory).unwrap());
+        w.machines[0].set_jvm(jvm_name).unwrap();
+        w = start(w);
+        jvm(&mut w).addresses.below = Some(32 << 20);
+        w.observe(true);
+        let large = |w: &mut World| jvm(w).objects.iter().find(|o| o.words > 12_000).map(|o| o.at);
+        let tagged = loop {
+            w.run_cooperative(1000).unwrap();
+            if let Some(at) = large(&mut w) {
+                break at;
+            }
+        };
+        w.tag((0, 0), tagged, "the first large one");
+        let mut copy = None;
+        let mut most = 0;
+        while w.run_cooperative(200_000).unwrap() > 0 {
+            most = most.max(taken(&w));
+            if copy.is_none() && jvm(&mut w).addresses.times == 3 {
+                copy = Some(w.clone());
+            }
+        }
+        let expected = include_str!("../guests/Churns.expected");
+        assert_eq!(w.console(0), expected, "{jvm_name} on {memory}");
+        // Another object is there now.
+        assert_eq!(w.tags(), []);
+        // Each collection finds most of the room again, so there are only so many of them: that is counted, not timed.
+        assert!((9..=20).contains(&jvm(&mut w).addresses.times), "{} times", jvm(&mut w).addresses.times);
+        assert!(w.machines[0].processes[0].memory.space.own.len() <= 32 << 20 && most < 32 << 20, "{most} bytes");
+        // What was done since then to pages that both had is nothing to the copy, nor to one that was written and read.
+        let copy = copy.expect("addresses were used again");
+        for mut w in [World::read(&copy.written()).unwrap(), copy] {
+            w.run_cooperative(u64::MAX).unwrap();
+            assert_eq!(w.console(0), expected, "a copy of {jvm_name} on {memory}");
+        }
+    }
+}
+
+/// What nobody stored to takes no memory, however much of it there is.
+#[test]
+fn arrays_of_more_than_two_gigabytes_can_be_made() {
+    for jvm_name in ["hotspot", "openj9"] {
+        let mut w = from_the_start(CLASSES, "Huge", Memory::plain());
+        w.machines[0].set_jvm(jvm_name).unwrap();
+        w.machines[0].add_option("-Xmx31g").unwrap();
+        w = start(w);
+        until(&mut w, MAIN, "[2147483644] = 7");
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), include_str!("../guests/Huge.expected"), "{jvm_name}");
+        assert!(w.machines[0].processes[0].memory.space.own.len() > 22 << 30 && taken(&w) < 100 << 20);
+    }
+}
+
+/// A thread's older view of a field can't lead to an object that a collection let go of: all threads stand still for one, and
+/// see afterwards what was stored before.
+#[test]
+fn after_a_collection_no_thread_reads_an_older_reference() {
+    for memory in ["x86", "views", "arm", "power"] {
+        let mut w = from_the_start(CLASSES, "Replaced", Memory::named(memory).unwrap());
+        w.machines[0].set_collects(Collects::Always);
+        w = start(w);
+        // The class's own store, and then main's.
+        until(&mut w, MAIN, "Replaced.first = ");
+        w.must_step(step(MAIN)).unwrap();
+        until(&mut w, MAIN, "Replaced.first = ");
+        // The JVM's own threads came before.
+        let reads = (0, 0, w.machines[0].processes[0].threads.len() as u32 - 1);
+        until(&mut w, reads, "Replaced.first");
+        w.must_step(step(MAIN)).unwrap();
+        let ends = |mut w: World, way: Option<Step>| {
+            w.must_step(way.unwrap_or(step(reads))).unwrap();
+            w.run_cooperative(u64::MAX).unwrap();
+            w.console(0)
+        };
+        let older =
+            |w: &World| w.can().unwrap().into_iter().find(|s| matches!(s, Step::Older(0, 0, t, _) if *t == reads.2));
+        // Main's is still in its store buffer, or the reader can have the older one.
+        assert_eq!(ends(w.clone(), older(&w)), "seen 1, then 2\n", "{memory}");
+        // A thread stands still when its stores are in memory.
+        while !w.step(Step::Collect(0, 0, false)).unwrap() {
+            let goes = w.can().unwrap().into_iter().find(|s| matches!(s, Step::Drain(..) | Step::Late(..)));
+            w.must_step(goes.expect("a store of main's")).unwrap();
+        }
+        assert_eq!((older(&w), ends(w, None)), (None, "seen 3, then 4\n".into()), "{memory}");
+    }
 }

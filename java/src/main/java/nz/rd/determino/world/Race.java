@@ -13,7 +13,7 @@ import java.util.Locale;
  */
 public record Race(String name, Access first, Access second, long times) {
     /** What an access does: {@code SWAP} is a compare-and-swap, {@code CALL} a call of a method of {@link RaceOptions#exclusiveCalls}. */
-    public enum Op { LOAD, STORE, SWAP, CALL, OPEN }
+    public enum Op { LOAD, STORE, SWAP, CALL, OPEN, ACQUIRE, NOTIFY, SIGNAL, WRITE }
 
     /**
      * One of the two accesses.

@@ -193,3 +193,14 @@ fn an_exception_stops_its_thread_where_it_is_thrown() {
     let said = s.types("cont");
     assert!(said.contains("The application exited"), "{said}");
 }
+
+#[test]
+fn an_object_that_a_debugger_keeps_is_not_collected() {
+    let mut s = Session::begins("Dropped", Memory::plain());
+    s.types("stop in Dropped.rests");
+    s.types("run");
+    s.types("disablegc Dropped.now");
+    s.types("cont");
+    s.types("cont");
+    assert_eq!(s.debugger.world.console(0), "there\ngone\n", "{}", s.said());
+}

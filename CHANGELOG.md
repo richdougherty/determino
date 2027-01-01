@@ -1,5 +1,22 @@
 # Changes
 
+## 0.118.0, 1 January 2027
+
+- **Unpaired calls:** `world.unpaired_calls(acquire, release)` (`unpairedCalls` in Java and JavaScript, `unpaired-calls` in the debugger) [lists the calls of one method without the other](docs/guides/tests.md#find-calls-that-are-not-paired), such as a connection that is not given back to its pool, or given back twice.
+- **Unsynced output:** `world.unsynced_outputs()` (`unsyncedOutputs()` in Java and JavaScript, `unsynced-outputs` in the debugger) [lists what a thread sent or printed](docs/guides/power-cuts.md#find-output-that-comes-too-early) after it changed a file, while a power failure would still have undone that change.
+- **Missed notifications:** when a run ends with a waiting thread, the stop reason notes if the last `notify` occurred before the wait began. `world.missed_notifications()` (`missedNotifications()` in Java and JavaScript, `missed-notifications` in the debugger) [lists such threads](docs/guides/tests.md#find-missed-notifications), also for `Condition.signal`.
+- **Lock order inversions:** `world.lock_order_inversions()` (`lockOrderInversions()` in Java and JavaScript, `lock-order-inversions` in the debugger) lists [threads that acquire the same locks in different orders](docs/guides/tests.md#find-lock-order-inversions) and can deadlock, even in a run that did not deadlock.
+- **Long runs:** a run can allocate more than 4 GB in total. Garbage collection now [frees the memory](docs/reference/emulated/jvm.md#collection) of collected objects, so a long run uses roughly the memory retained by the program. Objects and native allocations share a 32 GB address space, and addresses of collected objects are reused once that space is exhausted. Step counts are unchanged.
+- **Huge arrays:** memory that a program has not written to takes almost no space. `new long[Integer.MAX_VALUE - 2]` works with a matching `-Xmx`, also in WebAssembly, so code that computes indices and offsets can be tested with arrays of that size.
+- A copy of a world shares the lists of objects with its original.
+- `World.state` gives a JVM's `objects` as a JSON object keyed by each object's number, because collected objects are no longer present, and a process's `memory/space/own` as `bytes` and `pages`. Any part with named fields includes all of them, regardless of count.
+- Sessions and worlds saved by an earlier version cannot be loaded.
+- The [JavaScript library](js/README.md) is distributed as a release archive that can be installed directly with `npm install`. It has TypeScript types. In Node.js, `load()` finds the WebAssembly file, `readJdk()` reads a JDK, and `readClasses(directory)` reads compiled classes.
+- The World view in [VS Code](docs/guides/vs-code.md#the-world-view) has tabs for the heap, compiler, operating system, disk, network, classes, and clock, highlighting the lines changed by the last step.
+- The README and the packages describe determino in the same words.
+- `pip install determino` installs from [PyPI](https://pypi.org/project/determino/), which has only some of the versions, the first of them 0.117.0.
+- `scripts/library_programs.py --twice` runs each program a second time in determino, and compares the output and the number of steps of the two runs. The nightly workflow does it on JDK 21.
+
 ## 0.117.0, 1 January 2027
 
 - **Leaked files:** `world.leaked_files()` (`leakedFiles()` in Java and JavaScript, `leaked-files` in the debugger) lists [the files, sockets, and selectors that the program can no longer close](docs/guides/tests.md#find-files-and-connections-that-are-never-closed), each with the stack that opened it.
