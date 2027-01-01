@@ -129,6 +129,19 @@ public final class Machine extends AbstractProcess {
             return with("processors", n);
         }
 
+        /** Sets the number of the user that programs run as. Defaults to 1000, on macOS to 501. 0 is root, whom file permissions don't bind. */
+        public Settings user(int number) {
+            return with("user", number);
+        }
+
+        /**
+         * Sets the directory that programs start in: an absolute path, created if missing. Defaults to {@code /app}, or
+         * {@code C:\app} on Windows, where their own files are.
+         */
+        public Settings workingDirectory(String path) {
+            return with("working_directory", path);
+        }
+
         /** Sets the call depth at which a StackOverflowError occurs. */
         public Settings stack(int calls) {
             return with("stack", calls);

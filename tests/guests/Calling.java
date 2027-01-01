@@ -45,6 +45,16 @@ public class Calling {
         public static void main(String[] args) throws Exception { new ByGetter().run(new ByGetter()); }
     }
 
+    /** They are in a record, which is the constant. */
+    static final class ByRecord extends Call {
+        record Both(MethodHandle x, MethodHandle y) { }
+        static final Both BOTH = new Both(getter("x"), getter("y"));
+        int b() {
+            try { int i = (int) BOTH.y.invokeExact((Shapes.Shape) this), j = (int) BOTH.x.invokeExact((Shapes.Shape) this); return 10 * i + j; } catch (Throwable t) { throw new Error(t); }
+        }
+        public static void main(String[] args) throws Exception { new ByRecord().run(new ByRecord()); }
+    }
+
     static final class ByMethod extends Call {
         static final MethodHandle X = method("loadsX"), Y = method("loadsY");
         int b() {

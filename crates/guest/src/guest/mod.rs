@@ -6,7 +6,7 @@ pub mod calls;
 pub mod scripted;
 pub mod toy;
 
-use crate::disk::Asked;
+use crate::disk::{About, Asked};
 use crate::guest::calls::{Address, Change, Kind, Launch, Report, SignalAction};
 use crate::memory::arm::Known;
 use crate::memory::hotspot::Stays;
@@ -280,6 +280,12 @@ pub enum Request {
     Mode {
         fd: u32,
         mode: u32,
+    },
+    /// Whose it is. None: as it was.
+    Owner {
+        fd: u32,
+        user: Option<u32>,
+        group: Option<u32>,
     },
     /// When its contents were changed, as its disk is to say.
     Changed {
@@ -673,6 +679,12 @@ pub enum PathCall {
     /// A new file with the contents of this one, all at once. On Windows a new link like this one.
     Clone(Bytes),
     Mode(u32),
+    /// Whose it is. None: as it was. `itself`: of a link, not of what it leads to.
+    Owner {
+        user: Option<u32>,
+        group: Option<u32>,
+        itself: bool,
+    },
     /// Windows's: what `SetFileAttributes` is told.
     Attributes(u32),
     /// When it was changed, in nanoseconds since 1970. `itself`: of a link, not of what it leads to.
@@ -752,6 +764,8 @@ pub enum Answer {
     Read(i64, Known),
     Swapped(Swapped),
     Words(Vec<i64>),
+    /// To `stat`.
+    About(About),
     Bytes(Vec<u8>),
     Names(Vec<String>, Vec<Vec<i64>>),
     /// Of a name; none if nobody has it.
@@ -768,7 +782,7 @@ pub enum Answer {
 impl From<Asked> for Answer {
     fn from(a: Asked) -> Answer {
         match a {
-            Asked::Words(w) => Answer::Words(w),
+            Asked::About(a) => Answer::About(a),
             Asked::Bytes(b) => Answer::Bytes(b),
         }
     }

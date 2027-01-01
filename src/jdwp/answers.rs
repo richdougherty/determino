@@ -2,7 +2,9 @@
 
 use super::values::{methods_of, methods_of_lambda, size};
 use super::wire::{In, Out, Refused};
-use super::wire::{ABSENT, NOT_HERE, NOT_READY, NOT_STOPPED, NO_ARRAY, NO_SLOT, NO_TEXT, PAST_ITS_END, WRONG};
+use super::wire::{
+    ABSENT, NOT_HERE, NOT_READY, NOT_STOPPED, NO_ARRAY, NO_OBJECT, NO_SLOT, NO_TEXT, PAST_ITS_END, WRONG,
+};
 use super::Debugger;
 use crate::drive::On;
 use crate::jvm::classfile::{ClassFile, Code, Member};
@@ -67,7 +69,7 @@ impl Debugger {
             16 => self.of_a_frame(what.1, data),
             17 if what.1 == 1 => {
                 let id = data.long()?;
-                let Ok(Kind::Mirror(c)) = self.jvm().object(id).map(|o| o.kind.clone()) else { return Err(WRONG) };
+                let c = self.class_of_object(id)?;
                 Ok(out(|o| o.byte(self.class_kind(c)).long(c as i64 + 1).end()))
             }
             18 => self.of_a_module(what.1, data),
@@ -249,10 +251,7 @@ impl Debugger {
                 k.interfaces.iter().for_each(|i| o.long(*i as i64 + 1).end());
             }
             11 => {
-                let (m, p) = self.of;
-                let process = &mut self.world.machines[m as usize].processes[p as usize];
-                let crate::os::Program::Jvm(jvm) = &mut process.program else { return Err(WRONG) };
-                o.long(jvm.mirror(c));
+                o.long(Self::class_object(c));
             }
             12 => return Err(ABSENT),
             16 => {
@@ -350,6 +349,11 @@ impl Debugger {
     fn of_an_object(&mut self, what: u8, data: &mut In) -> Answer {
         let id = data.long()?;
         let class = self.object_class(id);
+        // 0: nobody has needed it yet, and who only looks doesn't.
+        let id = match what {
+            3 | 6 | 7 => self.made(id)?,
+            _ => self.is_at(id).ok().flatten().unwrap_or(0),
+        };
         let mut o = Out::default();
         match what {
             1 => {
@@ -362,7 +366,8 @@ impl Debugger {
                 o.count(n);
                 for _ in 0..n {
                     let f = self.field_in(c, data.long()?)?;
-                    self.value_told(&f.descriptor, self.at(id as u64 + f.at as u64, &f.descriptor), &mut o);
+                    let v = if id == 0 { 0 } else { self.at(id as u64 + f.at as u64, &f.descriptor) };
+                    self.value_told(&f.descriptor, v, &mut o);
                 }
             }
             3 => {
@@ -405,7 +410,8 @@ impl Debugger {
                 class?;
                 let most = data.count()?;
                 let mut all = vec![];
-                for at in self.world.references_to(self.of, id, usize::MAX) {
+                let to_it = if id == 0 { vec![] } else { self.world.references_to(self.of, id, usize::MAX) };
+                for at in to_it {
                     let Ok(holder) = self.jvm().object(at as i64) else { continue };
                     // A static field is in its class.
                     let holder = match holder.kind {
@@ -483,7 +489,9 @@ impl Debugger {
             }
             10 => {
                 let error = data.long()?;
-                self.object_class(error)?;
+                if !self.is_of(error, "Ljava/lang/Throwable;")? {
+                    return Err(NO_OBJECT);
+                }
                 self.process_mut().is_stopped_with(t, error);
             }
             11 => self.process_mut().is_interrupted(t),

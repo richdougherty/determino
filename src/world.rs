@@ -170,6 +170,7 @@ impl World {
         for (_, b) in self.network.bandwidth.iter_mut().filter(|(link, _)| link.0 == m) {
             b.busy = b.busy.saturating_sub(before).saturating_add(after);
         }
+        self.is_out_of_reach(m);
         self.forgets_threads_of(m);
         true
     }

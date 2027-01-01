@@ -23,15 +23,27 @@ const TRUSTED: [&str; 3] = ["java/lang/invoke/", "java/lang/reflect/", "jdk/inte
 const TRUSTED_BY_C2: [&str; 4] =
     ["java/lang/", "jdk/internal/foreign/", "jdk/internal/foreign/layout/", "jdk/internal/vm/vector/"];
 
+/// And those of every record, and of what `newUpdater` of these gives.
+const UPDATERS: [&str; 4] = [
+    "java/util/concurrent/atomic/AtomicIntegerFieldUpdater$AtomicIntegerFieldUpdaterImpl",
+    "java/util/concurrent/atomic/AtomicLongFieldUpdater$CASUpdater",
+    "java/util/concurrent/atomic/AtomicLongFieldUpdater$LockedUpdater",
+    "java/util/concurrent/atomic/AtomicReferenceFieldUpdater$AtomicReferenceFieldUpdaterImpl",
+];
+
 impl Graph<'_> {
     /// The value of a final field of an object that the compiler knows.
     pub(super) fn constant_field(&self, jvm: &Jvm, s: Slice, e: Element, object: i64) -> Option<i64> {
         let Place::Field(k, at) = s.place else { return None };
         let class = &jvm.classes[k as usize];
         let is_in = |p: &&str| class.name.rfind('/').is_some_and(|n| class.name[..=n] == **p);
+        let by_class = || {
+            let is_known = class.is_hidden() || UPDATERS.contains(&&*class.name);
+            is_known || class.file.as_ref().is_some_and(|f| f.record)
+        };
         let is_trusted = TRUSTED.iter().any(is_in)
             || !self.by_statements
-                && (class.is_hidden() || &*class.name != "java/lang/System" && TRUSTED_BY_C2.iter().any(is_in));
+                && (by_class() || &*class.name != "java/lang/System" && TRUSTED_BY_C2.iter().any(is_in));
         let value = || e.loaded(self.memory.at(object as u64 + at as u64, e.size()));
         if s.fixed && is_trusted {
             return Some(value());

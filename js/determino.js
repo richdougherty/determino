@@ -94,7 +94,7 @@ export class World {
   /**
    * Adds a machine that runs a Java program, started up to its main class. `options`: `main`, `files` (`{"Till.class": bytes}`,
    * below /app), `classPath` (names among these; without it all of /app), `memory` (plain, x86, views, jam, arm, power...),
-   * `jvm`, `arguments`, `options`, `environment`, `processors`, `seed`, `gc`, `disk`, `pace`, `heap`, `stack`, `bits`, `ipv6`,
+   * `jvm`, `arguments`, `options`, `environment`, `processors`, `user`, `workingDirectory`, `seed`, `gc`, `disk`, `pace`, `heap`, `stack`, `bits`, `ipv6`,
    * `quirks`, `name`, `start`, `startTime` (what the wall clock says at first, a `Date` or text such as "2028-02-29T23:59:50Z"; by default
    * 2026-01-01T00:00:00Z, never the real time).
    * @param {Jdk} jdk

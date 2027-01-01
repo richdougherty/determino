@@ -254,7 +254,7 @@ def each_power_cut(machine: Machine, directory: str, outcome: Callable[[World], 
     before: list[Thread] = []
     left = seconds
     while True:
-        ended = world._run_to([([], changes_file(directory)), *ends], ["disk"], max_steps=100_000_000, seconds=left, past=before)
+        ended = world._run_to([([], changes_file(directory)), *ends], ["disk"], max_steps=1_000_000_000, seconds=left, past=before)
         left = None if left is None else max(left - ended.seconds, 0.0)
         if ended.reason == "limit":
             raise ValueError(f"the program did not end; give a stop condition with `until` or `seconds`: {ended}")

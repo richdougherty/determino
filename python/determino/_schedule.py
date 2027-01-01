@@ -101,7 +101,7 @@ class Schedule:
     `run_until_blocked`, `run_to_end`, and `release`. After `complete()`, `to_jdi()` and `to_latches()` write the order as Java code.
     `print(schedule)` shows the steps."""
 
-    def __init__(self, world: World, *threads: str, main: str, arguments: Iterable[str] = (), max_steps: int = 100_000_000):
+    def __init__(self, world: World, *threads: str, main: str, arguments: Iterable[str] = (), max_steps: int = 1_000_000_000):
         """threads: the names of the threads that are held from their beginning. All others run freely until they are held. Two threads that
             the schedule mentions must not have the same name.
         main, arguments: what `World.java` was given, for a JVM to start the same program."""

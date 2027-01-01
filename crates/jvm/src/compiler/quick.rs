@@ -601,6 +601,7 @@ impl Taken {
                 Ins::Call(_) if joins::changes_nothing(jvm, ins) => {}
                 Ins::New(_)
                 | Ins::NewArray(_)
+                | Ins::Lambda(..)
                 | Ins::Call(_)
                 | Ins::CallDirect(_)
                 | Ins::CallVirtual(..)
@@ -837,6 +838,7 @@ impl Jvm {
             Ins::PutElement(e) => (3 + e.wide(), 0),
             Ins::Length | Ins::Cast(_) | Ins::InstanceOf(_) | Ins::NewArray(_) => (1, 1),
             Ins::AreOfValues => (2, 1),
+            Ins::Lambda(_, n) => (n as usize, 1),
             Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::CallInterface(_, m, _) => {
                 (self.methods[m as usize].arguments as usize, gives(self, m).ok()? as usize)
             }

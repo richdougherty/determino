@@ -353,6 +353,13 @@ public class Moves {
         }
     }
 
+    /** The same with a monitor in the place of the second store. */
+    static final class LoadBeforeMonitor extends Move {
+        int a() { v = 1; int i = y; synchronized (this) { w = 1; } return i; }
+        int b() { y = 1; VarHandle.fullFence(); return v; }
+        public static void main(String[] args) throws Exception { new LoadBeforeMonitor().run(new LoadBeforeMonitor()); }
+    }
+
     /** Nobody takes the value of the volatile load. */
     static final class Unused extends Move {
         int a() { v = 1; int unused = w; return y; }

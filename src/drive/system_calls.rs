@@ -147,7 +147,7 @@ fn usual_errors(system: System, r: &Request) -> Vec<Error> {
         Request::Open { .. } => vec!["EACCES", "EMFILE", "ENOENT", "EIO"],
         Request::Read { .. } | Request::Scatter { .. } => vec!["EIO", "ECONNRESET", "ETIMEDOUT"],
         Request::Write { .. } => vec!["ENOSPC", "EIO", "EPIPE", "ECONNRESET", "EFBIG"],
-        Request::Seek { .. } | Request::Mode { .. } | Request::Changed { .. } => vec!["EIO"],
+        Request::Seek { .. } | Request::Mode { .. } | Request::Owner { .. } | Request::Changed { .. } => vec!["EIO"],
         Request::Resize { .. } => vec!["EIO", "ENOSPC", "EFBIG"],
         Request::Sync { .. } | Request::SyncMapped { .. } => vec!["EIO", "ENOSPC"],
         Request::Close { .. } => vec!["EIO", "ENOSPC"],

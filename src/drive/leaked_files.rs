@@ -224,7 +224,7 @@ mod tests {
     fn what_is_left_open_is_found_with_who_opened_it() {
         let mut h = left_open("leaks");
         h.run(&Run { points: vec![at("leakyAsk")], ..Run::default() }).unwrap();
-        let empty = "file /empty by main in leaky";
+        let empty = "file /app/empty by main in leaky";
         assert_eq!(said(&h.leaked_files(false).unwrap()), [empty]);
         h.run(&Run::default()).unwrap();
         assert_eq!(h.console(0), "first nothing 42\n");
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(found[0].location, "LeftOpen.leaky:30");
         assert_eq!(found[0].stack().last().unwrap(), "LeftOpen.main:21");
         // What a static field refers to is no leak, but it was open.
-        let log = |f: &LeakedFile| f.name == "/log" && f.is_reachable && !f.is_jdks;
+        let log = |f: &LeakedFile| f.name == "/app/log" && f.is_reachable && !f.is_jdks;
         assert!(h.leaked_files(true).unwrap().iter().any(log));
         let mut a = h.analyze(&Wanted { open_files: true, ..Wanted::default() }).unwrap();
         a.advance(u64::MAX).unwrap();

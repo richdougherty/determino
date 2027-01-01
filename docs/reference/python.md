@@ -101,7 +101,7 @@ Context manager that profiles steps executed by threads inside the block, howeve
 Samples one of every `every` steps. The run matches one without profiling, and identical runs produce the same profile.
 Steps run via `World.step` and `Thread.step` are excluded. For a run that is over, see `history_profile`.
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, start_time=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, start_time=None, options=(), arguments=(), environment={}, processors=None, user=None, working_directory=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
 
 Creates a machine that runs a Java program.
 
@@ -116,6 +116,9 @@ Creates a machine that runs a Java program.
 - `options`: options for the `java` command, such as -Dname=value and module options.
 - `arguments`: arguments passed to `main`.
 - `processors`: number of processors reported to the program (default 4).
+- `user`: number of the user that programs run as (default 1000, on macOS 501). 0 is root, whom file permissions don't bind.
+- `working_directory`: absolute path of the directory that programs start in, created if missing. By default `/app` (`C:\app` on
+    Windows), where their own files are.
 - `bits`: 32 for a 32-bit processor (x86 or ARM depending on `memory`). Forced to 32 with a 32-bit JDK or on armv7;
     requires a Linux JDK.
 ipv6: enables IPv6, as on most real machines: ::1 for localhost, and an address such as fd00::1 for other machines.
@@ -177,7 +180,7 @@ A machine that runs a program of the small assembler.
 
 Live threads across all machines.
 
-**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, policy=None, chaos=None, next_hit=False, hold_at=None, when=None)`**
+**`run(until=None, *, hold=(), only=(), max_steps=1000000000, seconds=None, policy=None, chaos=None, next_hit=False, hold_at=None, when=None)`**
 
 Runs, by the world's `policy`, until a thread stands at one of the points, or nothing else can happen.
 
@@ -231,7 +234,7 @@ for the same again at once. `determino.Server` is built on this.
 A world with something attached cannot rewind (`undo`, `reverse_continue`), since the script's state would
 not go back with it: keep a copy and go on from that.
 
-**`advance_time(seconds, hold=(), *, drift={}, max_steps=100000000)`**
+**`advance_time(seconds, hold=(), *, drift={}, max_steps=1000000000)`**
 
 Lets this much time go by on all machines, and runs the program meanwhile. Time stops at each event on the way
 (`pending_events`): threads run as in `run`, and time goes on when nothing else can happen. At the end, the clocks of all
@@ -749,7 +752,7 @@ as a program that stopped early has few races to show. For a first look at a lar
 
 - `package`: as for `races`.
 
-**`try_race(race, outcome, *, max_steps=100000000)`**
+**`try_race(race, outcome, *, max_steps=1000000000)`**
 
 Runs a copy of this world for each other order of the two accesses of a race or a lost update, and lists what the
 program came to. It tells whether an entry of `races` or `lost_updates` does harm:
@@ -845,7 +848,7 @@ program's own events, such as each sale a clerk records or each message an actor
     `each_delayed_hit`.
 - `most`: the number of hits listed at most. Other options are `run`'s (`hold`, `seconds`, `max_steps`).
 
-**`each_delayed_hit(point, outcome, *, when=None, show=None, seconds=None, detach=False, return_value=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_delayed_hit(point, outcome, *, when=None, show=None, seconds=None, detach=False, return_value=None, shard=(1, 1), on_run=None, most=100, max_steps=1000000000)`**
 
 Runs a copy of this world once for each time a thread reaches a point, and in that run holds the thread there until
 the others are idle; then it lets go, and `outcome` finishes the run. It lists the runs whose outcome differs. The
@@ -870,7 +873,7 @@ the store of a result:
 The times are counted in a plain run from here (`trace` lists them with the same numbers), so `outcome` should run the
 world plainly too. This is no search: as many runs as times at the point, each with one thread held once.
 
-**`each_altered_hit(point, change, outcome, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_altered_hit(point, change, outcome, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=1000000000)`**
 
 Runs a copy of this world once for each time a thread reaches a point. In that run, `change` does something to the thread there;
 then `outcome` finishes the run. It lists the runs whose outcome differs. `each_skipped_call`, `each_repeated_call`,
@@ -889,7 +892,7 @@ then `outcome` finishes the run. It lists the runs whose outcome differs. `each_
 - `on_run`: called with each entry as soon as its run has ended, such as `print`.
 - `most`: the number of times tried at most; `AlteredHits.cut` says whether there were more.
 
-**`each_skipped_call(method, outcome, *, return_value=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_skipped_call(method, outcome, *, return_value=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=1000000000)`**
 
 Runs a copy of this world once for each call of a method, and in that run the call does nothing and returns at once; then
 `outcome` finishes the run. It lists the runs whose outcome differs: what does the program do if one message is lost, or if
@@ -906,7 +909,7 @@ one store, notification or cleanup is left out?
 - `on_run`: called with each entry as soon as its run has ended, such as `print`.
 - `most`: the number of times tried at most; `AlteredHits.cut` says whether there were more.
 
-**`each_repeated_call(method, outcome, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_repeated_call(method, outcome, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=1000000000)`**
 
 Runs a copy of this world once for each call of a method, and in that run the call is made twice, one after the other, with
 the same arguments; then `outcome` finishes the run. It lists the runs whose outcome differs: is a message that arrives
@@ -922,7 +925,7 @@ twice handled once?
 - `on_run`: called with each entry as soon as its run has ended, such as `print`.
 - `most`: the number of times tried at most; `AlteredHits.cut` says whether there were more.
 
-**`each_thrown_exception(point, outcome, exception, message=None, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_thrown_exception(point, outcome, exception, message=None, *, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=1000000000)`**
 
 Runs a copy of this world once for each time a thread reaches a point, and in that run the thread throws an exception there;
 then `outcome` finishes the run. It lists the runs whose outcome differs. With a method as the point, one call of it
@@ -942,7 +945,7 @@ fails per run: a pool that refuses one task, a listener that throws for one mess
 
 The times are counted as in `trace` and `each_delayed_hit`.
 
-**`each_clock_shift(seconds, outcome, *, package=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_clock_shift(seconds, outcome, *, package=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=1000000000)`**
 
 Runs a copy of this world once for each time the program reads the wall clock, and in that run somebody sets the clock
 forward or back just before; then `outcome` finishes the run. It lists the runs whose outcome differs. A lease, a token's
@@ -962,7 +965,7 @@ go by this clock. Reads by the JDK or the JVM for itself are left out.
 - `shard`, `on_run`: as for `each_delayed_hit`.
 - `most`: the number of reads tried at most; `ClockShifts.cut` says whether there were more.
 
-**`each_spurious_wakeup(outcome, *, package=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=100000000)`**
+**`each_spurious_wakeup(outcome, *, package=None, when=None, show=None, shard=(1, 1), on_run=None, most=100, max_steps=1000000000)`**
 
 Runs a copy of this world once for each time a thread waits in `Object.wait` or `LockSupport.park`, and in that run the
 wait ends at once for no reason; then `outcome` finishes the run. It lists the runs whose outcome differs. Java allows such
@@ -1030,12 +1033,12 @@ The virtual threads of the JVM that were started and have not ended, oldest firs
 The live thread with this name. For a thread that has not started yet, see `begin`; if several share a name, select
 from `threads`, which lists the oldest first.
 
-**`begin(name, hold=(), *, max_steps=100000000)`**
+**`begin(name, hold=(), *, max_steps=1000000000)`**
 
 Returns the thread with this name at its very beginning. If it has not started yet, runs all non-held threads until it
 begins. For multiple threads, see `begin_all`.
 
-**`begin_all(*names, hold=(), max_steps=100000000)`**
+**`begin_all(*names, hold=(), max_steps=1000000000)`**
 
 Returns the threads with these names, each held at its very beginning until all have begun, in whatever order they
 start. If `max_steps` steps pass without one starting, none is assumed to start; a program with a large library may need more.
@@ -1443,7 +1446,7 @@ The working directory of the process.
 
 The environment variables that the process was started with.
 
-And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `virtual_threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=100000000)`, `begin_all(*names, hold=(), max_steps=100000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views(limit=None, *, include_jdk=True)`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_c1(method)`, `disassemble(method)`, `code(method)`, `code_variants(method, *about, max_variants=1000)`, `discard_code(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
+And, of this process, what a [machine](#machine) has: `heap_usage`, `main`, `threads`, `virtual_threads`, `thread(name)`, `begin(name, hold=(), *, max_steps=1000000000)`, `begin_all(*names, hold=(), max_steps=1000000000)`, `status`, `static_field(name)`, `static_fields(name)`, `views(of, part=None)`, `pending_views(limit=None, *, include_jdk=True)`, `read_memory(address, size)`, `architecture`, `memory_model`, `address_of(of, part=None)`, `references_to(object, limit=100)`, `native_blocks`, `native_memory_errors`, `object_at(at)`, `change(of, *rest)`, `compile(method, number=None, **ways)`, `compile_c1(method)`, `disassemble(method)`, `code(method)`, `code_variants(method, *about, max_variants=1000)`, `discard_code(method)`, `intrinsics`, `intrinsic(name, on=True, steps='element')`, `sequentially_consistent(on=True)`, `fast_forward()`, `gc_root_path(of)`, `clearable_references(soft=False)`, `collect(soft=False, *, keep=(), first=())`.
 
 ## ScriptedProcess
 
@@ -2947,6 +2950,22 @@ See [points and steps](points-and-steps.md).
 **`begins(name='')`**
 
 The very beginning of a thread with this name, or of any thread.
+
+**`parks(name='')`**
+
+Before `LockSupport.park` of the thread with this name, or of any thread. Includes those of `java.util.concurrent`.
+
+**`unparks(name='')`**
+
+Before `LockSupport.unpark` of the thread with this name, or of any thread. Includes those of `java.util.concurrent`.
+
+**`interrupts(name='')`**
+
+Before `Thread.interrupt` of the thread with this name, or of any thread.
+
+**`starts(name='')`**
+
+Before `Thread.start` of the thread with this name, or of any thread.
 
 **`outputs(words)`**
 

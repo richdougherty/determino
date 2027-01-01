@@ -132,6 +132,7 @@ same! {
     locks_on_17: "Locks",
     who_owns_a_monitor_on_17: "Owners",
     the_states_of_threads_on_17: "States",
+    a_pipe_that_has_nothing_now_on_17: "PipeTries",
     numbers_as_text_on_17: "Formats",
     files_on_17: "Paths",
     streams_of_bytes_on_17: "Streams",

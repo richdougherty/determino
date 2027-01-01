@@ -15,7 +15,7 @@
 //! tells its drive to write all wasn't seen there. That pages go one by one is an assumption.
 
 use crate::attributes::Attributes;
-use crate::{Contents, File, FileKind, Node};
+use crate::{Contents, File, FileKind, Node, Owner};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,6 +29,8 @@ struct Stored {
     names: Option<BTreeMap<String, Node>>,
     size: usize,
     mode: u32,
+    #[serde(default, skip_serializing_if = "Owner::is_root")]
+    owner: Owner,
     changed: i64,
     attributes: Attributes,
 }
@@ -72,7 +74,7 @@ impl Tree {
                 FileKind::Directory(names) => (Some(names.clone()), 0),
                 FileKind::File(b) => (None, b.len()),
             };
-            Stored { names, size, mode: f.mode, changed: f.changed, attributes: f.attributes.clone() }
+            Stored { names, size, mode: f.mode, owner: f.owner, changed: f.changed, attributes: f.attributes.clone() }
         };
         Tree { files: nodes.iter().map(|(n, f)| (*n, stored(f))).collect(), places: places.clone() }
     }
@@ -273,6 +275,7 @@ impl Apfs {
                     what,
                     names,
                     mode: f.mode,
+                    owner: f.owner,
                     changed: f.changed,
                     attributes: f.attributes.clone(),
                     streams: BTreeMap::new(),

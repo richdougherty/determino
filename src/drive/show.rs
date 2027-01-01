@@ -116,6 +116,7 @@ impl World {
             },
             Step::Reset(m, s) | Step::GiveUp(m, s) => match self.socket(m, s) {
                 Some(o) if matches!(step, Step::Reset(..)) => format!("from {} to {}", o.other(), o.local),
+                Some(o) if self.asks_in_vain(m, s) => format!("{} sends a keepalive probe to {}", o.local, o.other()),
                 Some(o) => format!("{} receives no response from {}", o.local, o.other()),
                 None => "no such socket".into(),
             },

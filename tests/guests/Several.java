@@ -28,7 +28,7 @@ public class Several {
     }
 
     public static void main(String[] args) throws IOException {
-        Path path = Path.of(args.length > 0 ? args[0] : "/several");
+        Path path = Path.of(args.length > 0 ? args[0] : "several");
         ByteBuffer[] parts = {ByteBuffer.wrap("one ".getBytes()), ByteBuffer.allocate(0), ByteBuffer.wrap("and two".getBytes())};
         try (FileChannel c = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
             System.out.println("wrote " + c.write(parts) + ", at " + c.position() + ", left " + parts[2].remaining());

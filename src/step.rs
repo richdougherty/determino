@@ -402,7 +402,7 @@ mod tests {
         let texts =
             "0/0/1|throw 0/0/1/java.io.IOException: a/b is gone|older 0/0/1/2|drain 0/0/1|later 0/0/1|late 0/0/1/2/0|reach 0/0/7/2|deliver 3|lose 3|twice 3|damage 3|processors 0/2|\
             arrive 0/4/0|reset 0/4|give-up 0/4|cut 0/1|mend 0/1|send 0/3|page 0/3/1|commit 0|written 0/3|settle 0|\
-            collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|shut 0/0/1|\
+            collect 0/0|collect 0/0/soft|keep 0/0/99|first 0/0/99|forget 0/0/1/2/3|fail 0/0/1|fail 0/0/1/EIO|short 0/0/1/9|early 0/0/1|wake 0/0/1|evict 0/3/1|shut 0/0/1|\
             partly 0/0/1/9|overlook 0/0/1|high 0/0/1|compile 0/0/12/0/5|quick 0/0/12/0|discard 0/0/12|over 0/0/1|\
             order 0/0/plain|order 0/0/own|intrinsic 0/0/all/off|power 0|kill 0/1|signal 0/1/15|tick 0/100|set 0/-5|\
             disk-space 0/-1|open-files 0/9|native-memory 0/5|disk-latency 0/5000000000|disk-bandwidth 0/1000000|delay 0/0/1/5000000000|refuse 0/3/1|tear 0/3/1/0/512|rot 0/3/9/7";

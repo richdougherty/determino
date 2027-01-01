@@ -14,7 +14,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns", "Plugins", "OffHeap", "Nans", "FloatingPoint", "SleepsOnce", "SpinsOn"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "FarOffsets", "Huge", "Vast", "Turns", "Plugins", "OffHeap", "Nans", "FloatingPoint", "SleepsOnce", "SpinsOn"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, ...["Virtuals", "Calculates"].map((name) => path.join(here, `../../tests/guests/${name}.java`))]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -62,6 +62,14 @@ test("arrays of more than 4 GB, though this memory has no more itself", () => {
   const { world, machine } = start("Huge", { options: ["-Xmx31g"] });
   world.run();
   assert.equal(machine.console, fs.readFileSync(path.join(here, "../../tests/guests/Huge.expected"), "utf8"));
+});
+
+test("places in a file that take more than 32 bits", () => {
+  const { world, machine } = start("FarOffsets");
+  world.run();
+  assert.equal(machine.console, fs.readFileSync(path.join(here, "../../tests/guests/FarOffsets.expected"), "utf8"));
+  const writes = start("FarOffsets", { arguments: ["writes"] });
+  assert.throws(() => writes.world.run(), /a file of more than 1 GiB in a 32-bit build/);
 });
 
 test("of an array, only what is asked for is read", () => {
@@ -473,6 +481,7 @@ test("the accesses to a field with their values", () => {
   assert.equal(stores[1].stored, "20");
   assert.ok(log.every((a) => a.place === "Till.balance" && !a.isStale));
   assert.deepEqual(world.accessLog(["store Till.balance"]), stores);
+  assert.throws(() => world.accessLog(["stores Till.balance"]), /unknown kind of step: "stores"/);
 });
 
 test("the loads that gave an older value, with the store that each missed", () => {
@@ -609,7 +618,7 @@ test("output before the file is durable", () => {
   world.history = true;
   world.run();
   const [early] = world.unsyncedOutputs();
-  assert.deepEqual([early.path, early.write.op, early.write.location, early.destination, early.output.location, early.times], ["/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2]);
+  assert.deepEqual([early.path, early.write.op, early.write.location, early.destination, early.output.location, early.times], ["/app/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2]);
   const analysis = world.analyze({ unsyncedOutputs: true });
   analysis.advance();
   assert.deepEqual(analysis.world.unsyncedOutputs(), [early]);
@@ -662,11 +671,11 @@ test("files and connections that the program can no longer close", () => {
   world.run();
   const found = world.leakedFiles();
   assert.deepEqual(found.map((f) => [f.kind, f.name, f.threadName, f.location, f.hasEnded]), [
-    ["file", "/empty", "main", "LeftOpen.leaky:30", true],
+    ["file", "/app/empty", "main", "LeftOpen.leaky:30", true],
     ["socket", "127.0.0.1:32768 -> 127.0.0.1:7000", "main", "LeftOpen.leakyAsk:47", true],
   ]);
   assert.equal(found[0].stack.at(-1), "LeftOpen.main:21");
-  assert.ok(world.leakedFiles({ all: true }).some((f) => f.name === "/log" && f.isReachable));
+  assert.ok(world.leakedFiles({ all: true }).some((f) => f.name === "/app/log" && f.isReachable));
   const analysis = world.analyze({ leakedFiles: true });
   analysis.advance();
   assert.deepEqual(analysis.world.leakedFiles(), found);

@@ -76,6 +76,56 @@ fn both_stores_wait_in_their_buffers_and_both_threads_read_zero() {
     assert_eq!(w.console(0), "0,0\n");
 }
 
+/// On ARM and POWER the store is put off or on its way; who asks waits until it isn't.
+#[test]
+fn who_asks_for_another_threads_stack_sees_what_that_one_stored() {
+    for memory in ["x86", "arm", "power"] {
+        for jvm in ["hotspot", "openj9"] {
+            let mut w = from_the_start(CLASSES, "LookedAt", Memory::named(memory).unwrap());
+            w.machines[0].set_jvm(jvm).unwrap();
+            let mut w = start(w);
+            until(&mut w, MAIN, "spawn");
+            w.must_step(step(MAIN)).unwrap();
+            until(&mut w, A, "store LookedAt.x");
+            w.must_step(if memory != "x86" { Step::Later(0, 0, 1) } else { step(A) }).unwrap();
+            until(&mut w, A, "load LookedAt.goesOn");
+            let others = |w: &World| {
+                let all = w.can().unwrap().into_iter();
+                all.filter(|s| matches!(s, Step::Late(..) | Step::Reach(..) | Step::Drain(..))).collect::<Vec<_>>()
+            };
+            assert!(!others(&w).is_empty(), "{memory}: nothing is on its way");
+            while w.console(0).is_empty() {
+                if !w.step(step(MAIN)).unwrap() {
+                    w.must_step(others(&w)[0]).unwrap();
+                }
+            }
+            assert_eq!(w.console(0), "1\n", "{memory}, {jvm}");
+        }
+    }
+}
+
+/// A number for each store that went out: the run stops with the reason before there are none left.
+#[test]
+fn a_run_with_more_stores_than_can_be_kept_in_order_says_so() {
+    for (memory, field, most) in [("arm", "now", 1u64 << 31), ("power", "next", 1 << 32)] {
+        let mut w = two_threads("Buffers", Memory::named(memory).unwrap());
+        until(&mut w, A, "store Buffers.x");
+        let mut all = serde_json::to_value(&w).unwrap();
+        fn of<'a>(v: &'a mut serde_json::Value, name: &str) -> Option<&'a mut serde_json::Value> {
+            let v = v.as_object_mut()?;
+            if v.contains_key(name) {
+                return v.get_mut(name);
+            }
+            v.values_mut().find_map(|v| of(v, name))
+        }
+        let memory_of = of(&mut all["machines"][0]["processes"][0]["memory"]["backend"], field);
+        *memory_of.expect(field) = (most - 100).into();
+        let mut w: World = serde_json::from_value(all).unwrap();
+        let said = w.step(step(A)).unwrap_err().to_string();
+        assert!(said.contains("more stores than this memory can keep in order"), "{memory}: {said}");
+    }
+}
+
 #[test]
 fn the_same_steps_on_plain_memory_read_one() {
     let mut w = two_threads("Buffers", Memory::plain());

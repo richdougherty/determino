@@ -189,7 +189,7 @@ fn of_access(l: &LoggedAccess) -> Event {
 #[cfg(test)]
 mod tests {
     use crate::drive::history::History;
-    use crate::drive::{java_machine, started, Run};
+    use crate::drive::{java_machine, started, Point, Run};
     use crate::memory::Memory;
     use crate::world::World;
     use serde_json::Value;
@@ -231,6 +231,23 @@ mod tests {
         let some = rows(&mut h, &format!(r#"{{"from": {}, "to": {}}}"#, steps[2], steps[2]));
         assert!(some.iter().all(|e| e["step"] == steps[2]) && !some.is_empty());
         assert!(h.report("interleaving", r#"{"form": 1}"#).is_err());
+    }
+
+    #[test]
+    fn a_step_of_a_thread_about_a_thread_is_a_point() {
+        let points = |guest: &str, points: &[&str]| {
+            let mut h = ran(guest, "park");
+            h.back_by(u64::MAX).unwrap();
+            let all: Vec<_> = points.iter().map(|p| (vec![], Point::read(p).unwrap())).collect();
+            let mut at = vec![];
+            h.for_each_hit(&all, &mut |w, who, i, _| at.push(format!("{} {}", w.thread_name(who).unwrap(), points[i])))
+                .unwrap();
+            at
+        };
+        let wanted = ["starts Thread-0", "interrupts Thread-0", "starts main", "parks main"];
+        assert_eq!(points("HandsOver", &wanted), ["main starts Thread-0", "main interrupts Thread-0"]);
+        assert_eq!(points("Parks", &["parks x", "parks", "starts", "unparks"]), ["main parks"]);
+        assert_eq!(points("Parks", &["parks main"]), ["main parks main"]);
     }
 
     /// Of 104 rows, 84 were of that.

@@ -1,7 +1,7 @@
 //! The kernel's calls about files, and what else changes when one is written.
 
 use super::*;
-use crate::disk::{Device, Error, Place};
+use crate::disk::{About, Device, Error, Owner, Place};
 use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request};
 use crate::memory::mapped::PAGE;
 use crate::net::sockets::happens;
@@ -77,6 +77,7 @@ impl Machine {
             }
             Request::Mode { fd, mode } => match self.open[&self.number(p, fd)?].place().cloned() {
                 Some(Place::Node(f)) => {
+                    self.has(f)?;
                     let by = self.open[&self.number(p, fd)?].by.clone();
                     self.disk.set_mode(f, mode);
                     self.tells_change(f, by, happens::ABOUT);
@@ -86,8 +87,19 @@ impl Machine {
                 None => Err("EINVAL"),
                 _ => Err("EROFS"),
             },
+            Request::Owner { fd, user, group } => {
+                let open = &self.open[&self.number(p, fd)?];
+                let (place, by) = (open.place().cloned(), open.by.clone());
+                match place {
+                    Some(place) => self.gives(&place, user, group, by)?,
+                    None if user.or(group).is_some() => return Err("EINVAL"),
+                    None => {}
+                }
+                Ok(Answer::Done)
+            }
             Request::Changed { fd, at } => match self.open[&self.number(p, fd)?].place().cloned() {
                 Some(Place::Node(f)) => {
+                    self.has(f)?;
                     let by = self.open[&self.number(p, fd)?].by.clone();
                     self.disk.set_time(f, at);
                     self.tells_change(f, by, happens::ABOUT);
@@ -167,8 +179,8 @@ impl Machine {
                     self.disk.asked_of(&place)?.into()
                 }
                 IoTarget::Number(fd) => match self.open[&self.number(p, fd)?].place() {
-                    None => Answer::Words(vec![0o020620, 0, 1, 0, 0]),
-                    Some(place) => Answer::Words(self.disk.stat(place)),
+                    None => Answer::About(About::of(vec![0o020620, 0, 1, 0, 0])),
+                    Some(place) => Answer::About(self.disk.about(place)),
                 },
             }),
             Request::List(path) => {
@@ -310,7 +322,7 @@ impl Machine {
         // Simple: all that there is and was asked for, never fewer; and a write writes all.
         let all = self.disk.bytes(place)?;
         let mut bytes = half.map_or(vec![], |h| h.read);
-        let from = (at.unwrap_or(o.at) as usize + bytes.len()).min(all.len());
+        let from = at.unwrap_or(o.at).saturating_add(bytes.len() as u64).min(all.len() as u64) as usize;
         bytes.extend_from_slice(&all[from..(from + max as usize - bytes.len()).min(all.len())]);
         if at.is_none() {
             self.open.get_mut(&n).expect("the same").at += bytes.len() as u64;
@@ -358,7 +370,7 @@ impl Machine {
                 let from = if ends { end } else { at.unwrap_or(o.at) };
                 let from = half.as_ref().map_or(from, |h| h.from);
                 let (f, was) = (*f, o.at);
-                let rest = match self.disk.available_bytes(f, from as usize + done, bytes.len() - done) {
+                let rest = match self.disk.available_bytes(f, from + done as u64, bytes.len() - done) {
                     Err(_) if done > 0 => 0,
                     fits => fits?,
                 };
@@ -707,12 +719,22 @@ impl Machine {
             PathCall::Real { .. } => unreachable!("answered already"),
             PathCall::Time { at, itself: true } => {
                 let Place::Node(n) = self.disk.find_nofollow(&path)? else { return Err("EROFS") };
+                self.has(n)?;
                 let by = self.disk.name(&path).ok().map(|(d, name)| (d, name.to_string()));
                 self.disk.set_time(n, at);
                 self.tells_change(n, by, happens::ABOUT);
             }
+            PathCall::Owner { user, group, itself } => {
+                let place = if itself { self.disk.find_nofollow(&path)? } else { self.disk.find(&path)? };
+                let by = match itself {
+                    true => self.disk.name(&path).ok().map(|(d, name)| (d, name.to_string())),
+                    false => self.name_in(&path),
+                };
+                self.gives(&place, user, group, by)?;
+            }
             PathCall::Mode(_) | PathCall::Attributes(_) | PathCall::Time { .. } => {
                 let Place::Node(n) = self.disk.find(&path)? else { return Err("EROFS") };
+                self.has(n)?;
                 let was = self.disk.nodes[&n].mode;
                 match call {
                     PathCall::Mode(mode) => self.disk.set_mode(n, mode),
@@ -731,6 +753,34 @@ impl Machine {
             }
         }
         Ok(Answer::Done)
+    }
+
+    /// `chown`, by Linux's rule, which is macOS's too: root may give a file to anyone; and whoever has it may say that it is
+    /// theirs, or of their group, or of the one that it is of. Simple: nobody is in a second group.
+    fn gives(
+        &mut self,
+        place: &Place,
+        user: Option<u32>,
+        group: Option<u32>,
+        by: Option<(crate::disk::Node, String)>,
+    ) -> Result<(), Error> {
+        if user.or(group).is_none() {
+            return Ok(());
+        }
+        let Place::Node(n) = *place else {
+            return Err(if matches!(place, Place::Device(_)) { "EPERM" } else { "EROFS" });
+        };
+        let (who, was) = (self.disk.user, self.disk.nodes[&n].owner);
+        let may = who.user == 0
+            || who.user == was.user
+                && user.is_none_or(|u| u == was.user)
+                && group.is_none_or(|g| g == was.group || g == who.group);
+        if !may {
+            return Err("EPERM");
+        }
+        self.disk.set_owner(n, Owner { user: user.unwrap_or(was.user), group: group.unwrap_or(was.group) });
+        self.tells_change(n, by, happens::ABOUT);
+        Ok(())
     }
 
     /// What `open` opens: finds it, or makes it.
@@ -811,18 +861,20 @@ impl Machine {
         Ok((d, name))
     }
 
-    /// Simple: every process is of the user who owns all files, and whom modes bind.
     pub(crate) fn may(&self, p: &Place, what: u32) -> Result<(), Error> {
-        let mode = match p {
-            Place::Node(n) => self.disk.nodes[n].mode >> 6,
-            Place::Jdk(_) | Place::Device(Device::Folder) => 5,
-            Place::Device(_) => 6,
+        let may = match p {
+            Place::Node(n) => self.disk.lets(*n, what),
+            Place::Jdk(_) | Place::Device(Device::Folder) => 5 & what == what,
+            Place::Device(_) => 6 & what == what,
         };
-        if mode & what == what {
-            Ok(())
-        } else {
-            Err("EACCES")
-        }
+        may.then_some(()).ok_or("EACCES")
+    }
+
+    /// Only whoever has a file, and root, may say who may do what with it, or when it was changed.
+    fn has(&self, n: crate::disk::Node) -> Result<(), Error> {
+        let user = self.disk.user.user;
+        let may = self.system.is_windows() || user == 0 || user == self.disk.nodes[&n].owner.user;
+        may.then_some(()).ok_or("EPERM")
     }
 
     /// A file that has lost a name goes, if that was the last and nobody has it open.

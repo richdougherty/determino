@@ -50,7 +50,7 @@ const JVM_PROPERTIES: [(&str, &str); 8] = [
 
 /// By the names that `SystemProps.Raw` has for their numbers. Those differ between versions and vendors, who add some.
 /// A name that a JDK doesn't have is left out.
-const PLATFORM_PROPERTIES: [(&str, &str); 12] = [
+const PLATFORM_PROPERTIES: [(&str, &str); 9] = [
     ("display_language", "en"),
     ("file_separator", "/"),
     ("line_separator", "\n"),
@@ -60,9 +60,6 @@ const PLATFORM_PROPERTIES: [(&str, &str); 12] = [
     ("sun_jnu_encoding", "UTF-8"),
     ("file_encoding", "UTF-8"),
     ("native_encoding", "UTF-8"),
-    ("user_dir", "/"),
-    ("user_home", "/"),
-    ("user_name", "user"),
 ];
 
 const OF_LINUX: [(&str, &str); 3] = [("java_io_tmpdir", "/tmp"), ("os_name", "Linux"), ("os_version", "6.18.44")];
@@ -71,7 +68,7 @@ const OF_MAC: [(&str, &str); 3] =
 
 /// Its users' folders are where the disk here has them, too. Its own letters are those of western Europe in a byte each,
 /// but the console has UTF-8, as code page 65001: letters that Cp1252 hasn't are seen, too.
-const OF_WINDOWS: [(&str, &str); 13] = [
+const OF_WINDOWS: [(&str, &str); 12] = [
     ("file_encoding", "Cp1252"),
     ("native_encoding", "Cp1252"),
     ("stdin_encoding", "UTF-8"),
@@ -84,7 +81,6 @@ const OF_WINDOWS: [(&str, &str); 13] = [
     ("sun_jnu_encoding", "Cp1252"),
     ("sun_os_patch_level", ""),
     ("user_dir", "C:\\"),
-    ("user_home", "C:\\Users\\user"),
 ];
 
 /// What is said to be free of a heap without a limit.

@@ -68,6 +68,8 @@ pub(super) enum Change {
         size: usize,
         name: (Node, String),
         mode: u32,
+        #[serde(default, skip_serializing_if = "Owner::is_root")]
+        owner: Owner,
         changed: i64,
     },
     /// Names go and come, at once; to nothing, or to a file.
@@ -82,6 +84,7 @@ pub(super) enum Change {
         changed: i64,
     },
     Mode(u32),
+    Owner(Owner),
     Attributes(Attributes),
     /// There is something in this place now: what arrived under this number.
     Placed(u32, u32),
@@ -94,6 +97,8 @@ pub(super) struct Safe {
     pub(super) streams: BTreeMap<String, Node>,
     pub(super) size: usize,
     pub(super) mode: u32,
+    #[serde(default, skip_serializing_if = "Owner::is_root")]
+    pub(super) owner: Owner,
     pub(super) changed: i64,
     pub(super) attributes: Attributes,
 }
@@ -127,7 +132,7 @@ impl Ext4 {
             }
         };
         match change {
-            Change::New { directory, size, name, mode, changed } => {
+            Change::New { directory, size, name, mode, owner, changed } => {
                 self.files.insert(
                     of,
                     Safe {
@@ -135,6 +140,7 @@ impl Ext4 {
                         streams: BTreeMap::new(),
                         size,
                         mode,
+                        owner,
                         changed,
                         attributes: vec![],
                     },
@@ -166,6 +172,7 @@ impl Ext4 {
                 (f.size, f.changed) = (size, changed);
             }
             Change::Mode(mode) => _ = self.files.get_mut(&of).map(|f| f.mode = mode),
+            Change::Owner(owner) => _ = self.files.get_mut(&of).map(|f| f.owner = owner),
             Change::Attributes(all) => _ = self.files.get_mut(&of).map(|f| f.attributes = all),
             Change::Placed(p, count) => {
                 let arrived = self.arrived.remove(&count).filter(|a| self.files.contains_key(&a.0));

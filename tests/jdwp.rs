@@ -334,7 +334,21 @@ fn what_does_not_fit_is_refused_and_changes_nothing() {
     }
     assert_eq!(p.asks((10, 1), &[L(one)]), Err(506), "no text");
     assert_eq!(p.asks((9, 6), &[L(one), L(thread), L(debugged), L(sum), I(0), I(1)]), Err(103), "no argument");
+    // Who asks for a class's Class object has none made.
+    let class_object = long(&p.asks((2, 11), &[L(debugged)]).unwrap(), 0);
+    let class_class = p.class("Ljava/lang/Class;");
+    let class_loader = p.member(4, class_class, "classLoader");
+    assert_eq!(long(&p.asks((9, 1), &[L(class_object)]).unwrap(), 1), class_class);
+    assert_eq!(long(&p.asks((17, 1), &[L(class_object)]).unwrap(), 1), debugged);
+    assert_eq!(p.asks((9, 9), &[L(class_object)]), Ok(vec![0]), "it isn't collected");
+    p.asks((9, 2), &[L(class_object), I(1), L(class_loader)]).unwrap();
+    p.asks((9, 10), &[L(class_object), I(0)]).unwrap();
     assert!(p.0.world == before, "nothing has changed");
+    let get_name = p.member(5, class_class, "getName");
+    let called = [L(class_object), L(thread), L(class_class), L(get_name), I(0), I(1)];
+    let text = long(&p.asks((9, 6), &called).unwrap(), 1);
+    assert_eq!(p.asks((10, 1), &[L(text)]).unwrap()[4..], *b"Debugged");
+    assert_eq!(long(&p.asks((2, 11), &[L(debugged)]).unwrap(), 0), class_object, "the same once it is there");
 
     // What fits is done.
     let made = long(&p.asks((1, 11), &[T("two")]).unwrap(), 0);

@@ -11,16 +11,16 @@ public class LeftOpen {
     static Writer log;
 
     public static void main(String[] args) throws Exception {
-        Files.writeString(Path.of("/full"), "first\nsecond\n");
-        Files.writeString(Path.of("/empty"), "");
-        log = new FileWriter("/log");
+        Files.writeString(Path.of("full"), "first\nsecond\n");
+        Files.writeString(Path.of("empty"), "");
+        log = new FileWriter("log");
         try (ServerSocket server = new ServerSocket(7000, 5, InetAddress.getLoopbackAddress())) {
             Thread answers = new Thread(() -> answer(server), "server");
             answers.start();
             if (args[0].equals("leaks")) {
-                System.out.println(leaky("/full") + " " + leaky("/empty") + " " + leakyAsk());
+                System.out.println(leaky("full") + " " + leaky("empty") + " " + leakyAsk());
             } else {
-                System.out.println(careful("/full") + " " + careful("/empty") + " " + carefulAsk());
+                System.out.println(careful("full") + " " + careful("empty") + " " + carefulAsk());
             }
             answers.join();
         }

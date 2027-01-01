@@ -174,6 +174,8 @@ pub trait Posix: Send {
     fn waits_to_lock(&mut self, file: Number, from: u64, count: u64, shared: bool) -> Number;
     fn stat(&mut self, of: FileTarget) -> Result<Stat, Error>;
     fn set_mode(&mut self, of: FileTarget, mode: u32) -> Result<(), Error>;
+    /// None: as it was.
+    fn set_owner(&mut self, of: FileTarget, user: Option<u32>, group: Option<u32>) -> Result<(), Error>;
     /// When it was changed.
     fn set_time(&mut self, of: FileTarget, at: i64) -> Result<(), Error>;
     fn list(&mut self, path: &[u8]) -> Result<Vec<String>, Error>;

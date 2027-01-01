@@ -64,6 +64,41 @@ const MOST_LINKS: usize = 40;
 /// The name POSIX gives an error.
 pub type Error = &'static str;
 
+/// Whose a file is, or a process: the numbers of a user and of a group. 0 is root.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Owner {
+    pub user: u32,
+    pub group: u32,
+}
+
+impl Owner {
+    pub const ROOT: Owner = Owner { user: 0, group: 0 };
+
+    pub fn is_root(&self) -> bool {
+        *self == Owner::ROOT
+    }
+
+    /// The first user of a machine.
+    pub fn first(system: System) -> Owner {
+        match system {
+            System::Linux => Owner::numbered(system, 1000),
+            System::Mac => Owner::numbered(system, 501),
+            // Simple: nobody is asked whose a file is there.
+            System::Windows => Owner::ROOT,
+        }
+    }
+
+    /// A user with a group of their own on Linux, and everybody's on a Mac.
+    pub fn numbered(system: System, user: u32) -> Owner {
+        let is_staff = system == System::Mac && user > 0;
+        Owner { user, group: if is_staff { 20 } else { user } }
+    }
+}
+
+/// What is root's of all that whoever sets a machine up puts in `/`.
+const OF_ROOT: [&str; 12] =
+    ["bin", "etc", "home", "lib", "opt", "private", "root", "run", "srv", "usr", "var", "Users"];
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct File {
     pub what: FileKind,
@@ -71,6 +106,9 @@ pub struct File {
     pub names: u32,
     /// Who may: the nine bits of POSIX's. On Windows also what else it keeps, above them.
     pub mode: u32,
+    /// On Windows nobody in particular.
+    #[serde(default, skip_serializing_if = "Owner::is_root")]
+    pub owner: Owner,
     /// When it was last changed, in nanoseconds since 1970.
     pub changed: i64,
     pub attributes: Attributes,
@@ -84,10 +122,27 @@ impl File {
     }
 }
 
-/// What a path that is only asked about gives: what `stat` says of a file (its mode, number, names, size and time), or a name.
+/// What `stat` says of a file.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct About {
+    /// Its mode, number, how many names, size and time.
+    pub words: Vec<i64>,
+    pub owner: Owner,
+    /// The number of the device that it is on: 0 but in the real world.
+    pub device: i64,
+}
+
+impl About {
+    /// Of something that isn't on the disk.
+    pub fn of(words: Vec<i64>) -> About {
+        About { words, owner: Owner::ROOT, device: 0 }
+    }
+}
+
+/// What a path that is only asked about gives.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Asked {
-    Words(Vec<i64>),
+    About(About),
     Bytes(Vec<u8>),
 }
 
@@ -109,8 +164,9 @@ const DEVICES: [(&str, Device); 5] = [
 ];
 
 /// The longest file that is modelled, and what the run stops with at a longer one.
-const MOST_BYTES: u64 = 16 << 30;
-pub const TOO_LONG: Error = "a file of more than 16 GiB";
+const MOST_BYTES: u64 = if usize::BITS < 64 { 1 << 30 } else { 16 << 30 };
+pub const TOO_LONG: Error =
+    if usize::BITS < 64 { "a file of more than 1 GiB in a 32-bit build" } else { "a file of more than 16 GiB" };
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Disk {
@@ -126,6 +182,9 @@ pub struct Disk {
     pub ext4: Option<Ext4>,
     pub btrfs: Option<Btrfs>,
     pub apfs: Option<Apfs>,
+    /// Whose the machine's processes are, and so the files that they make.
+    #[serde(default, skip_serializing_if = "Owner::is_root")]
+    pub user: Owner,
     /// None: always enough.
     pub room: Option<Room>,
     /// Pages that the drive won't write the next time that it gets them.
@@ -186,6 +245,7 @@ impl Default for Disk {
             what: FileKind::Directory(BTreeMap::new()),
             names: 1,
             mode: 0o755,
+            owner: Owner::ROOT,
             changed: BEGINNING,
             attributes: vec![],
             streams: BTreeMap::new(),
@@ -199,6 +259,7 @@ impl Default for Disk {
             ext4: None,
             btrfs: None,
             apfs: None,
+            user: Owner::ROOT,
             room: None,
             refuses: BTreeSet::new(),
             refused: BTreeMap::new(),
@@ -221,6 +282,50 @@ fn lengthen(bytes: &mut Vec<u8>, size: usize) {
 }
 
 impl Disk {
+    /// Whose the machine's processes are from now on, and the files that were their user's before, with a home.
+    pub fn is_for(&mut self, user: Owner) {
+        let was = std::mem::replace(&mut self.user, user);
+        if !was.is_root() {
+            self.nodes.values_mut().filter(|f| f.owner == was).for_each(|f| f.owner = user);
+        }
+        let home = self.home();
+        if !self.system.is_windows() {
+            let n = self.folder(home).expect("nothing else has that name");
+            self.nodes.get_mut(&n).expect("just made").owner = user;
+        }
+        self.settle();
+    }
+
+    /// Where the user of the machine's processes is at home.
+    pub fn home(&self) -> &'static str {
+        match (self.system, self.user.user) {
+            (System::Linux, 0) => "/root",
+            (System::Linux, _) => "/home/user",
+            (System::Mac, 0) => "/private/var/root",
+            (System::Mac, _) => "/Users/user",
+            (System::Windows, _) => "C:\\Users\\user",
+        }
+    }
+
+    /// May they read (4), write (2) or run (1) it? Root may always, but run only what somebody may.
+    pub fn lets(&self, n: Node, what: u32) -> bool {
+        let f = &self.nodes[&n];
+        let all = if matches!(f.what, FileKind::Directory(_)) { 7 } else { 6 | (f.mode & 0o111 != 0) as u32 };
+        let may = match self.user {
+            _ if self.system.is_windows() => f.mode >> 6,
+            Owner { user: 0, .. } => all,
+            Owner { user, .. } if user == f.owner.user => f.mode >> 6,
+            Owner { group, .. } if group == f.owner.group => f.mode >> 3,
+            _ => f.mode,
+        };
+        may & what == what
+    }
+
+    pub fn about(&self, place: &Place) -> About {
+        let owner = if let Place::Node(n) = place { self.nodes[n].owner } else { Owner::ROOT };
+        About { owner, ..About::of(self.stat(place)) }
+    }
+
     /// Its mode, number, how many names, size and time.
     pub fn stat(&self, place: &Place) -> Vec<i64> {
         let what = |directory| if directory { 0o040000 } else { 0o100000 };
@@ -268,9 +373,21 @@ impl Disk {
         for n in path.split('/').filter(|n| !n.is_empty()) {
             self.directory(d).ok_or("ENOTDIR")?;
             let there = self.entry(d, n).map(|e| e.1);
-            d = there.unwrap_or_else(|| self.make((d, n), true, 0o755, BEGINNING));
+            d = there.unwrap_or_else(|| self.put_new((d, n), true, 0o755));
         }
         Ok(d)
+    }
+
+    /// For whoever sets a machine up. It belongs to whom its directory belongs to; but what stands where everybody may make
+    /// files, or in `/`, is meant for the program, and so its user's.
+    fn put_new(&mut self, at: (Node, &str), directory: bool, mode: u32) -> Node {
+        let above = &self.nodes[&at.0];
+        let owner = match at {
+            (ROOT, name) if OF_ROOT.contains(&name) => Owner::ROOT,
+            (d, _) if d == ROOT || above.mode & 2 != 0 => self.user,
+            _ => above.owner,
+        };
+        self.make_of(owner, at, directory, mode, BEGINNING)
     }
 
     /// On a Mac `/tmp`, `/var` and `/etc` are links into `/private`. What is there already goes along.
@@ -306,7 +423,7 @@ impl Disk {
         if there.is_some_and(|n| self.directory(n).is_some()) {
             return Err("EISDIR");
         }
-        let f = there.unwrap_or_else(|| self.make((d, last), false, 0o644, BEGINNING));
+        let f = there.unwrap_or_else(|| self.put_new((d, last), false, 0o644));
         self.resize(f, 0, BEGINNING);
         self.write(f, 0, &bytes, BEGINNING);
         self.is_put(f);
@@ -409,10 +526,17 @@ impl Disk {
     }
 
     /// The name isn't there.
-    pub fn make(&mut self, (d, name): (Node, &str), directory: bool, mode: u32, now: i64) -> Node {
+    pub fn make(&mut self, at: (Node, &str), directory: bool, mode: u32, now: i64) -> Node {
+        // What BSD began: a new file is of its directory's group, whoever makes it.
+        let group = if self.system.is_mac() { self.nodes[&at.0].owner.group } else { self.user.group };
+        self.make_of(Owner { group, ..self.user }, at, directory, mode, now)
+    }
+
+    fn make_of(&mut self, owner: Owner, at: (Node, &str), directory: bool, mode: u32, now: i64) -> Node {
+        let (d, name) = at;
         if let Some((file, stream)) = self.stream(name) {
             let n = self.entry(d, file).map(|e| e.1);
-            let n = n.unwrap_or_else(|| self.make((d, file), false, mode, now));
+            let n = n.unwrap_or_else(|| self.make_of(owner, (d, file), false, mode, now));
             if stream.is_empty() {
                 return n;
             }
@@ -421,12 +545,13 @@ impl Disk {
         let n = self.next;
         self.next += 1;
         let what = if directory { FileKind::Directory(BTreeMap::new()) } else { FileKind::File(Shared::default()) };
-        self.nodes.insert(n, File { what, names: 1, mode, changed: now, attributes: vec![], streams: BTreeMap::new() });
+        let streams = BTreeMap::new();
+        self.nodes.insert(n, File { what, names: 1, mode, owner, changed: now, attributes: vec![], streams });
         if let (true, Some(r)) = (directory, &mut self.room) {
             r.new_directory();
         }
         self.point(d, name, Some(n), now);
-        self.journal(n, Change::New { directory, size: 0, name: (d, name.into()), mode, changed: now });
+        self.journal(n, Change::New { directory, size: 0, name: (d, name.into()), mode, owner, changed: now });
         if let Some(b) = &mut self.btrfs {
             b.created(d, n, directory);
         }
@@ -438,9 +563,10 @@ impl Disk {
         let n = self.next;
         self.next += 1;
         let what = FileKind::File(Shared::default());
-        self.nodes.insert(n, File { what, names: 1, mode, changed: now, attributes: vec![], streams: BTreeMap::new() });
+        let (owner, streams) = (self.nodes[&of].owner, BTreeMap::new());
+        self.nodes.insert(n, File { what, names: 1, mode, owner, changed: now, attributes: vec![], streams });
         self.point_stream(of, name, Some(n));
-        self.journal(n, Change::New { directory: false, size: 0, name: (of, name.into()), mode, changed: now });
+        self.journal(n, Change::New { directory: false, size: 0, name: (of, name.into()), mode, owner, changed: now });
         n
     }
 
@@ -465,11 +591,14 @@ impl Disk {
     }
 
     /// macOS's `clonefile`: a new file with the contents of that one, whose pages both have from now on, and its mode and
-    /// time; the JDK sets neither afterwards.
+    /// time; the JDK sets neither afterwards. Root's copy is whose that was.
     pub fn copy(&mut self, n: Node, to: (Node, &str), now: i64) {
         let File { what: FileKind::File(bytes), mode, changed, attributes, .. } = &self.nodes[&n] else { return };
         let (bytes, mode, changed, attributes) = (bytes.clone(), *mode, *changed, attributes.clone());
-        let new = self.make(to, false, mode, now);
+        let new = match self.user.user {
+            0 => self.make_of(self.nodes[&n].owner, to, false, mode, now),
+            _ => self.make(to, false, mode, now),
+        };
         self.has_attributes(new, attributes);
         let apfs = self.apfs.take();
         self.write(new, 0, &bytes, now);
@@ -480,7 +609,6 @@ impl Disk {
         }
     }
 
-    /// Bytes past the end leave noughts before them.
     /// Whether a file can have so many bytes. Simple: holes take memory here like all else, so there is an end to that.
     pub fn allows(&self, size: u64) -> Result<(), Error> {
         if i64::try_from(size).is_err() {
@@ -591,6 +719,14 @@ impl Disk {
         f.mode = f.mode & KIND | mode & MODE;
         let mode = f.mode;
         self.journal(n, Change::Mode(mode));
+        if let Some(b) = &mut self.btrfs {
+            b.mode_changed(n);
+        }
+    }
+
+    pub fn set_owner(&mut self, n: Node, owner: Owner) {
+        self.nodes.get_mut(&n).expect("it is there").owner = owner;
+        self.journal(n, Change::Owner(owner));
         if let Some(b) = &mut self.btrfs {
             b.mode_changed(n);
         }

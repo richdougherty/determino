@@ -213,7 +213,7 @@ impl PyWorld {
     }
 
     /// A machine with a JVM. Answers its number.
-    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, start_time, options, arguments, environment, processors, bits, ipv6, quirks, start, jvm))]
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, start_time, options, arguments, environment, processors, user, working_directory, bits, ipv6, quirks, start, jvm))]
     #[allow(clippy::too_many_arguments)]
     fn java(
         &mut self,
@@ -235,6 +235,8 @@ impl PyWorld {
         arguments: Vec<String>,
         environment: Vec<String>,
         processors: Option<u32>,
+        user: Option<u32>,
+        working_directory: Option<String>,
         bits: Option<u32>,
         ipv6: bool,
         quirks: Vec<(String, bool)>,
@@ -254,6 +256,8 @@ impl PyWorld {
             bits,
             ipv6,
             processors,
+            user,
+            working_directory,
             options,
             arguments,
             environment,
@@ -1755,6 +1759,12 @@ fn point_words(text: &str) -> PyResult<Vec<String>> {
     Point::words_of(text).map_err(wrong)
 }
 
+/// The other way round: what `point_words` reads as these words.
+#[pyfunction]
+fn point_text(words: Vec<String>) -> PyResult<String> {
+    point(words).map(|p| p.to_string())
+}
+
 /// A run's policy from its words, `(name, value)`, and its priorities, as text.
 #[pyfunction]
 fn policy(words: Vec<(String, String)>, priorities: Vec<(String, i32)>) -> PyResult<String> {
@@ -1835,6 +1845,7 @@ fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(policy, m)?)?;
     m.add_function(wrap_pyfunction!(lines_of, m)?)?;
     m.add_function(wrap_pyfunction!(point_words, m)?)?;
+    m.add_function(wrap_pyfunction!(point_text, m)?)?;
     m.add_function(wrap_pyfunction!(members_of, m)?)?;
     m.add_function(wrap_pyfunction!(first_lines_of, m)?)?;
     m.add_function(wrap_pyfunction!(use_expression_compiler, m)?)?;

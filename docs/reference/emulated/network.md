@@ -11,6 +11,7 @@ The JDK's networking runs unmodified over an emulated kernel. Sent data stays wi
 - A world can have multiple machines on one network.
 - Machines find each other by name (`m0`, `m1`, or `name=` in `world.java`), and each gets an address (10.0.0.1 and so on).
 - A machine that lost power answers an old connection with a reset.
+- An idle connection does not detect that the peer lost power or became unreachable unless `SO_KEEPALIVE` is set. With `SO_KEEPALIVE`, the connection ends with a reset or timeout after the system default intervals (two hours or more) or the socket's configured options (`ExtendedSocketOptions.TCP_KEEPIDLE` and related options).
 
 ## Names
 

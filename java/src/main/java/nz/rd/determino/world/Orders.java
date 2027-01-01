@@ -18,7 +18,7 @@ final class Orders<O> implements AutoCloseable {
     private static final String FAR = "until they all wait";
     /** So many steps of a thread between its load and its store are looked at. */
     private static final int MOST_BETWEEN = 100_000;
-    private static final long MOST_STEPS = 100_000_000;
+    private static final long MOST_STEPS = 1_000_000_000;
     private static final Pattern LOADER = Pattern.compile(" of loader \\d+");
     private static final Pattern PLACE = Pattern.compile("(.*):(\\d+)");
 

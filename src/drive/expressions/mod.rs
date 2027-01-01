@@ -466,7 +466,10 @@ fn tries(
         let job = Job { jdk, kind, view, version: program.jvm.version.0, name, around, source: &source };
         let errors = match compiler.compile(&job, &mut find)? {
             Ok(files) => {
-                let mut made = compiled::of(files, &scope.extends(name), &format!("{name}_it"))?;
+                let mut made =
+                    compiled::of(files, &scope.extends(name), &format!("{name}_it"), &|method, descriptor| {
+                        scope.above(program, method, descriptor)
+                    })?;
                 if form == Form::Void {
                     made.gives = VOID.into();
                 }

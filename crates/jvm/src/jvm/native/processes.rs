@@ -243,7 +243,7 @@ impl Jvm {
         }
         let mut all = vec![];
         if self.system.is_mac() {
-            let home = self.here.get("user_home").map_or("/", |h| h);
+            let home = self.here.get("user_home").unwrap_or(&self.home);
             all.extend(set("DYLD_LIBRARY_PATH").into_iter().chain(set("JAVA_LIBRARY_PATH")));
             all.push(format!("{home}/Library/Java/Extensions"));
             all.extend(["", "/Network", "/System"].map(|of| format!("{of}/Library/Java/Extensions")));

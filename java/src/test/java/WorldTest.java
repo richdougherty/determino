@@ -712,6 +712,7 @@ public class WorldTest {
             m.limitDiskBandwidth(1_000_000);
             same(java.util.OptionalLong.of(1_000_000), m.diskBandwidth());
             m.limitDiskBandwidth(0);
+            same("main", w.copy().run().until(Point.starts("Thread-0")).go().at().name().orElseThrow());
             EmulatedThread writer = w.run().until(Point.begins("Thread-0")).go().at();
             EmulatedThread reader = w.run().hold(writer).until(Point.begins("Thread-1")).go().at();
             same(Optional.empty(), writer.fileSyscall());
@@ -1025,7 +1026,7 @@ public class WorldTest {
             same(List.of("make directory", "create", "write", "sync"), sweep.calls().stream().map(Syscall::call).toList());
             same(List.of(3, 4), sweep.different().stream().map(r -> r.where().get().number()).filter(n -> n > 2).toList());
             same(true, sweep.toString().contains(" of 4 calls that change files, one per run, with ENOSPC; "));
-            same(true, sweep.toString().replace("C:", "").replace('\\', '/').contains("call 3, write of 6000 bytes, /data/report at Reports.main:"));
+            same(true, sweep.toString().replace("C:", "").replace('\\', '/').contains("call 3, write of 6000 bytes, /app/data/report at Reports.main:"));
             // What an assertion says is an outcome too.
             FaultSweep<Object> asserts = w.eachFailedSyscall(world -> {
                 same("saved", says.apply(world));
@@ -1965,7 +1966,7 @@ public class WorldTest {
             List<UnsyncedOutput> found = w.unsyncedOutputs();
             same(1, found.size());
             UnsyncedOutput early = found.get(0);
-            same(List.of("/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2L),
+            same(List.of("/app/orders", "write", "SaysSaved.save:15", "console", "SaysSaved.main:31", 2L),
                     List.of(early.path(), early.change(), early.write().location(), early.destination(), early.output().location(), early.times()));
             try (Analysis analysis = w.analyze(new AnalysisOptions().unsyncedOutputs())) {
                 analysis.advance(Long.MAX_VALUE);
@@ -2035,13 +2036,13 @@ public class WorldTest {
             w.run().go();
             List<LeakedFile> found = w.leakedFiles();
             // Which port a client gets depends on the operating system.
-            same(List.of("/empty", "127.0.0.1:PORT -> 127.0.0.1:7000"),
+            same(List.of("/app/empty", "127.0.0.1:PORT -> 127.0.0.1:7000"),
                     found.stream().map(f -> f.name().replaceFirst(":\\d+ ->", ":PORT ->")).toList());
             LeakedFile file = found.get(0);
             same(List.of("file", "main", "LeftOpen.leaky:30", true, false, false), List.of(file.kind(), file.opened().threadName(),
                     file.opened().location(), file.hasEnded(), file.isReachable(), file.isJdk()));
             same("LeftOpen.main:21", file.stack().get(file.stack().size() - 1));
-            same(true, w.openFiles().stream().anyMatch(f -> f.name().equals("/log") && f.isReachable()));
+            same(true, w.openFiles().stream().anyMatch(f -> f.name().equals("/app/log") && f.isReachable()));
             try (Analysis analysis = w.analyze(new AnalysisOptions().leakedFiles())) {
                 analysis.advance(Long.MAX_VALUE);
                 same(found.toString(), analysis.world().leakedFiles().toString());
@@ -2194,7 +2195,7 @@ public class WorldTest {
         }
         try (World w = new World()) {
             w.java(GUESTS, "Reports").start();
-            EmulatedThread main = w.run().until(Point.changesFile("/data/report")).go().at();
+            EmulatedThread main = w.run().until(Point.changesFile("/app/data/report")).go().at();
             same(true, main.onStack("Reports.main"));
         }
     }

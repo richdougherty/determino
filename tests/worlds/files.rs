@@ -768,10 +768,50 @@ fn a_program_that_ends_leaves_a_write_half_done() {
     until(&mut w, ONE, "write fd");
     w.must_step(half(ONE, 5)).unwrap();
     w.run_thread(TWO).unwrap();
-    let file = w.machines[0].disk.find("/shared.txt").unwrap();
+    let file = w.machines[0].disk.find("/app/shared.txt").unwrap();
     assert_eq!(w.machines[0].disk.bytes(&file).unwrap(), b"bbbbbaaaaaaa");
     assert_eq!(w.machines[0].processes[0].ended, Some(3));
     assert!(w.machines[0].open.is_empty());
+}
+
+/// `LeftOpen` makes its files by relative names.
+#[test]
+fn relative_paths_are_meant_from_the_programs_own_directory_or_the_one_that_is_set() {
+    for (set, file) in [(None, "/app/full"), (Some("/var/lib/shop"), "/var/lib/shop/full")] {
+        let mut w = from_the_start(CLASSES, "LeftOpen", Memory::plain());
+        set.into_iter().for_each(|d| w.machines[0].set_working_directory(d).unwrap());
+        w.machines[0].set_arguments(&["closes".into()]);
+        let mut w = start(w);
+        w.run_until(MAIN, "close fd").unwrap();
+        let d = &w.machines[0].disk;
+        assert_eq!(d.bytes(&d.find(file).unwrap()).unwrap(), b"first\nsecond\n");
+    }
+    let m = &mut from_the_start(CLASSES, "LeftOpen", Memory::plain()).machines[0];
+    assert!(m.set_working_directory("shop").unwrap_err().contains("absolute"));
+    assert!(m.set_working_directory("/app/LeftOpen.class").unwrap_err().contains("ENOTDIR"));
+}
+
+/// What a real JVM on Linux prints that root and user 1000 run.
+fn for_root_and_a_plain_user(main: &str) {
+    for (folder, user) in [("root/", Some(0)), ("", None)] {
+        let mut w = from_the_start(CLASSES, main, Memory::plain());
+        user.into_iter().for_each(|u| w.machines[0].set_user(u));
+        let mut w = start(w);
+        w.run_cooperative(u64::MAX).unwrap();
+        let expected = std::fs::read_to_string(format!("tests/guests/{folder}{main}.expected")).unwrap();
+        assert_eq!(w.console(0), expected, "{main}, user {user:?}");
+    }
+}
+
+#[test]
+fn root_gives_files_away_and_a_plain_user_only_keeps_them() {
+    for_root_and_a_plain_user("WhoseFiles");
+}
+
+/// Files of root's, `/`, and permission bits that the user took from their own files.
+#[test]
+fn a_plain_user_may_do_what_the_bits_say_and_root_everything() {
+    for_root_and_a_plain_user("Permitted");
 }
 
 /// What a real JVM printed on ext4, for a user who isn't root.
@@ -794,9 +834,9 @@ fn a_page_that_is_written_in_place_can_be_half_old_and_half_new_after_a_power_cu
     assert!(w.run_until(MAIN, "sync fd").unwrap());
     w.must_step(step(MAIN)).unwrap();
     assert!(w.run_until(MAIN, "sync fd").unwrap());
-    let Ok(determino::disk::Place::Node(file)) = w.machines[0].disk.find("/header") else { panic!() };
+    let Ok(determino::disk::Place::Node(file)) = w.machines[0].disk.find("/app/header") else { panic!() };
     let tears = |from, to| format!("tear 0/{file}/0/{from}/{to}").parse::<Step>().unwrap();
-    assert!(w.describe(tears(0, 512)).ends_with("the drive has written part of the page of /header"));
+    assert!(w.describe(tears(0, 512)).ends_with("the drive has written part of the page of /app/header"));
     assert!(!w.step(tears(0, 100)).unwrap(), "no whole sector");
     for (from, to, found) in [(0, 512, "found 2 and 1"), (512, 4096, "found 1 and 2")] {
         let mut w = w.clone();

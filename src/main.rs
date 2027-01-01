@@ -11,10 +11,12 @@ use std::path::Path;
 
 const USAGE: &str =
     "determino [x86 | s390x | arm[-8.0 | -neoverse][-interpreted | -mixed] | armv7[-interpreted | -mixed] | power[-interpreted | -mixed] | riscv[-interpreted | -mixed] | views | jam] [lossy] [ext4 | btrfs | apfs] [pace:N] [seed:N] [gc:off | gc:on] [stack:N] [heap:N] [jdk:DIRECTORY]
-            [processors:N] [jvm:openj9] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=... | --enable-native-access=...] MACHINE...
+            [processors:N] [user:N] [dir:PATH] [jvm:openj9] [bits:32] [ipv6] [quirk:NAME[:off]]... [give:ARGUMENT]... [-Dname=value | --add-exports=... | --add-opens=... | --add-reads=... | --add-modules=... | --enable-native-access=...] MACHINE...
   MACHINE: java:DIRECTORY:MAIN or toy:FILE; each is one machine, numbered from 0;
   java:FILE.jar[:MAIN], java:DIRECTORY:FILE.jar, java:DIRECTORY:PATH:MAIN with a class path as a.jar,lib/b.jar,. ;
   give: an argument for the main class, each with a give: of its own; processors: how many a program is told of (4);
+  user: the number of the user that programs run as: 1000 without it (501 on macOS), and 0 is root;
+  dir: the directory that programs start in, made if missing: /app without it, where their own files are;
   x86: stores wait in a buffer; s390x: the same, but a thread can't load what waits, and numbers have the highest byte first;
   arm: a 64-bit ARM processor, where loads and stores may act in another order than the program's: with the instructions
   that HotSpot's C2 makes; arm-interpreted: with its interpreter's; arm-8.0, arm-8.0-interpreted: for a processor
@@ -250,6 +252,8 @@ fn world_of(args: &[String]) -> Result<World, String> {
             ["stack", n] => settings.stack = size(n)?.try_into().map_err(|_| USAGE)?,
             ["heap", n] => settings.heap = size(n)?,
             ["processors", n] => settings.processors = Some(n.parse::<u32>().map_err(|_| USAGE)?.max(1)),
+            ["dir", path] => settings.working_directory = Some(path.into()),
+            ["user", n] => settings.user = Some(n.parse().map_err(|_| USAGE)?),
             ["gc", on @ ("on" | "off")] => settings.collects = Some(on == "on"),
             ["bits", "32"] => settings.bits = Some(32),
             ["jvm", name] => settings.jvm = Some(name.into()),

@@ -17,7 +17,7 @@ public class Mapped {
     }
 
     public static void main(String[] args) throws Exception {
-        Path path = Path.of(args.length > 0 ? args[0] : "/data");
+        Path path = Path.of(args.length > 0 ? args[0] : "mapped");
         Files.writeString(path, "a file as it was");
         try (RandomAccessFile f = new RandomAccessFile(path.toFile(), "rw"); FileChannel c = f.getChannel()) {
             MappedByteBuffer all = c.map(MapMode.READ_WRITE, 0, 24);

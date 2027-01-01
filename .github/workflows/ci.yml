@@ -63,7 +63,7 @@ jobs:
       - run: sh scripts/jdks.sh "$(cygpath -m "$HOME" 2>/dev/null || echo "$HOME")/jdks" >> "$GITHUB_ENV"
       - name: The compiler of Java expressions
         run: |
-          curl -sSfL --retry 8 --retry-all-errors -o ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+          sh scripts/from_maven.sh org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar 3f3b20eb897228435ed74d7f15de7a2ca637af3156a46e1000a61230bde70562 ecj.jar
           echo "DETERMINO_ECJ=$(pwd -W 2>/dev/null || pwd)/ecj.jar" >> "$GITHUB_ENV"
       - name: The machine
         run: |
@@ -73,7 +73,7 @@ jobs:
           ! grep 'not run: ' log
       - name: JUnit, for the docs' samples with it
         run: |
-          curl -sSfLo junit.jar https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar
+          sh scripts/from_maven.sh org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc junit.jar
           echo "JUNIT_CONSOLE=$(pwd -W 2>/dev/null || pwd)/junit.jar" >> "$GITHUB_ENV"
       - run: make python
       - name: The docs' samples with JDK 25
@@ -105,7 +105,7 @@ jobs:
           wasm-bindgen --version | grep -q "$version" || cargo install wasm-bindgen-cli --version "$version" --locked
       - name: The compiler of Java expressions
         run: |
-          curl -sSfL --retry 8 --retry-all-errors -o ecj.jar https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar
+          sh scripts/from_maven.sh org/eclipse/jdt/ecj/3.47.0/ecj-3.47.0.jar 3f3b20eb897228435ed74d7f15de7a2ca637af3156a46e1000a61230bde70562 ecj.jar
           echo "DETERMINO_ECJ=$(pwd -W 2>/dev/null || pwd)/ecj.jar" >> "$GITHUB_ENV"
       - run: make js
 

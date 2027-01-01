@@ -69,6 +69,7 @@ impl Disk {
                     streams: f.streams.clone(),
                     size,
                     mode: f.mode,
+                    owner: f.owner,
                     changed: f.changed,
                     attributes: f.attributes.clone(),
                 },
@@ -380,7 +381,7 @@ impl Disk {
         }
         // There is one journal for all: what was changed before, of any file, is safe with it.
         let counts = |e: &Entry| match e.change {
-            Change::Names(_) | Change::Mode(_) | Change::Attributes(_) => !contents_only,
+            Change::Names(_) | Change::Mode(_) | Change::Owner(_) | Change::Attributes(_) => !contents_only,
             _ => true,
         };
         let in_directory = |e: &Entry| match &e.change {
@@ -625,6 +626,7 @@ impl Disk {
                     what,
                     names: *names,
                     mode: f.mode,
+                    owner: f.owner,
                     changed: f.changed,
                     attributes: f.attributes.clone(),
                     streams: f.streams.clone(),

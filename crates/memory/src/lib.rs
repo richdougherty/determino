@@ -1656,6 +1656,15 @@ impl Memory {
         }
     }
 
+    /// Whether the order of stores can't be kept for many more: 2 billion of them on ARM, and 4 on POWER.
+    pub fn is_spent(&self) -> bool {
+        match &self.backend {
+            Backend::Arm { arm, .. } => arm.is_spent(),
+            Backend::Power { power, .. } => power.is_spent(),
+            _ => false,
+        }
+    }
+
     /// The machine by itself: the thread's oldest waiting store reaches memory.
     pub fn drain(&mut self, thread: u32) -> Option<u64> {
         let Backend::StoreBuffers(b) = &mut self.backend else { return None };

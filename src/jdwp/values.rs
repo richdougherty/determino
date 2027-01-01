@@ -21,6 +21,9 @@ pub(super) struct Standing {
     pub(super) at: u16,
 }
 
+/// This bit is in the numbers of Class objects, before the class's own number. No address has it.
+const CLASS_OBJECT: i64 = 1 << 62;
+
 impl Debugger {
     pub(super) fn class_of(&self, id: i64) -> Result<u32, Refused> {
         let there = |c: &u32| (*c as usize) < self.jvm().classes.len();
@@ -153,7 +156,48 @@ impl Debugger {
     }
 
     pub(super) fn object_class(&self, id: i64) -> Result<u32, Refused> {
+        if id & CLASS_OBJECT != 0 {
+            self.class_of(id & !CLASS_OBJECT).map_err(|_| NO_OBJECT)?;
+            return self.jvm().class_names.get("java/lang/Class").copied().ok_or(NO_OBJECT);
+        }
         self.jvm().object(id).ok().filter(|o| o.at == id as u64).map(|o| o.class).ok_or(NO_OBJECT)
+    }
+
+    /// The number of a class's Class object. The JVM makes that object when somebody first needs it, and a debugger that only asks for
+    /// it has none made: else the program would run on with another heap than without a debugger.
+    pub(super) fn class_object(class: u32) -> i64 {
+        CLASS_OBJECT | (class as i64 + 1)
+    }
+
+    /// Of which class this is the Class object.
+    pub(super) fn class_of_object(&self, id: i64) -> Result<u32, Refused> {
+        if id & CLASS_OBJECT != 0 {
+            return self.class_of(id & !CLASS_OBJECT).map_err(|_| NO_OBJECT);
+        }
+        match self.jvm().object(id).map(|o| &o.kind) {
+            Ok(Kind::Mirror(class)) => Ok(*class),
+            _ => Err(NO_OBJECT),
+        }
+    }
+
+    /// Where an object is that the debugger has named. None: it is a Class object that hasn't been made.
+    pub(super) fn is_at(&self, id: i64) -> Result<Option<i64>, Refused> {
+        self.object_class(id)?;
+        if id & CLASS_OBJECT == 0 {
+            return Ok(Some(id));
+        }
+        Ok(Some(self.class(self.class_of(id & !CLASS_OBJECT)?).mirror).filter(|at| *at != 0))
+    }
+
+    /// The same, and it is made if it hasn't been.
+    pub(super) fn made(&mut self, id: i64) -> Result<i64, Refused> {
+        match self.is_at(id)? {
+            Some(at) => Ok(at),
+            None => {
+                let class = self.class_of(id & !CLASS_OBJECT)?;
+                Ok(self.jvm_mut().mirror(class))
+            }
+        }
     }
 
     /// Its frames that a program has, the innermost first.
@@ -291,7 +335,10 @@ impl Debugger {
                 }
             }
         };
-        out.byte(letter).long(id);
+        out.byte(letter).long(match jvm.object(id).map(|o| &o.kind) {
+            Ok(Kind::Mirror(class)) => Self::class_object(*class),
+            _ => id,
+        });
     }
 
     /// A value of a type, with its letter.
@@ -333,7 +380,7 @@ impl Debugger {
     }
 
     /// A value for a place of this type, as the debugger gives it: of the type, and if it is an object, one that is there.
-    pub(super) fn given_for(&self, descriptor: &str, data: &mut In) -> Result<i64, Refused> {
+    pub(super) fn given_for(&mut self, descriptor: &str, data: &mut In) -> Result<i64, Refused> {
         let v = self.given(descriptor.as_bytes()[0], data)?;
         if matches!(descriptor.as_bytes()[0], b'L' | b'[') && v != 0 && !self.is_of(v, descriptor)? {
             return Err(MISMATCH);
@@ -342,7 +389,7 @@ impl Debugger {
     }
 
     /// The same with a letter before it that says what the debugger takes the place for.
-    pub(super) fn said_for(&self, descriptor: &str, data: &mut In) -> Result<i64, Refused> {
+    pub(super) fn said_for(&mut self, descriptor: &str, data: &mut In) -> Result<i64, Refused> {
         let (said, is) = (data.byte()?, descriptor.as_bytes()[0]);
         if said != is && !(is_reference(said) && is_reference(is)) {
             return Err(MISMATCH);
@@ -363,10 +410,10 @@ impl Debugger {
     }
 
     /// A value of this type that the debugger gives.
-    pub(super) fn given(&self, letter: u8, data: &mut In) -> Result<i64, Refused> {
+    pub(super) fn given(&mut self, letter: u8, data: &mut In) -> Result<i64, Refused> {
         let v = data.number(size(letter))?;
         if is_reference(letter) && v != 0 {
-            self.object_class(v)?;
+            return self.made(v);
         }
         Ok(match letter {
             b'C' => v as u16 as i64,
@@ -408,7 +455,7 @@ impl Debugger {
 
     /// A field of an object by its name, and 0 if it has none.
     pub(super) fn named(&self, object: i64, name: &str) -> i64 {
-        let Ok(c) = self.object_class(object) else { return 0 };
+        let (Ok(c), Ok(Some(object))) = (self.object_class(object), self.is_at(object)) else { return 0 };
         let f = self.class(c).fields.iter().find(|f| f.name == name);
         f.map_or(0, |f| self.at(object as u64 + f.at as u64, &f.descriptor))
     }

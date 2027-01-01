@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional, Union
 
-from ._determino import point_words
+from ._determino import point_text, point_words
 
 if TYPE_CHECKING:
     from ._values import Call
@@ -137,6 +137,26 @@ def begins(name: str = "") -> Point:
     return Point("begins", name)
 
 
+def parks(name: str = "") -> Point:
+    """Before `LockSupport.park` of the thread with this name, or of any thread. Includes those of `java.util.concurrent`."""
+    return Point("parks", name)
+
+
+def unparks(name: str = "") -> Point:
+    """Before `LockSupport.unpark` of the thread with this name, or of any thread. Includes those of `java.util.concurrent`."""
+    return Point("unparks", name)
+
+
+def interrupts(name: str = "") -> Point:
+    """Before `Thread.interrupt` of the thread with this name, or of any thread."""
+    return Point("interrupts", name)
+
+
+def starts(name: str = "") -> Point:
+    """Before `Thread.start` of the thread with this name, or of any thread."""
+    return Point("starts", name)
+
+
 def outputs(words: str) -> Point:
     """A machine has just written these words to its console during this run. For one machine, use `machine.outputs(words)`."""
     return Point("says", "", words)
@@ -156,7 +176,8 @@ def as_point(p: Union[Point, str]) -> Point:
     `begins NAME`, `ends` or `outputs WORDS`; `returns Class.method`, `throws` or `throws Class`, `Class.method from
     Class.caller`; `reads socket` or `writes socket`, and a port after it for the connections of that port; `changes file`,
     and the beginning of a path after it; `allocates memory`, `frees memory` or `uses memory`, and a number after it; `dead local`,
-    and a class after it; `stack depth`, and a number of calls after it; `blocked`, or `blocked on` and the class of a lock."""
+    and a class after it; `stack depth`, and a number of calls after it; `blocked`, or `blocked on` and the class of a lock;
+    `place Class.field`, any step there; `text WORDS`, a step whose description has these words; `machine 1 outputs WORDS`."""
     if isinstance(p, Point):
         return p
     return Point(*point_words(p))
@@ -171,23 +192,8 @@ def as_place(p: Union[Point, str]) -> Point:
 
 
 def typed(p: Point) -> str:
-    """A point as `as_point` reads it, where it can be written so: `store Till.balance`, `Till.pay:6`, `new Node`."""
-    kind, *words = p.words
-    if kind == "place":
-        return f"{words[1]} {words[0]}".strip()
-    if kind in ("line", "source"):
-        return f"{words[0]}:{words[1]}"
-    if kind == "instruction":
-        return f"{words[0]}@{words[1]}"
-    if kind == "socket":
-        return f"{words[0]}s socket {words[1]}".strip()
-    if kind == "says":
-        return f"outputs {words[1]}"
-    if kind == "blocks":
-        return f"blocked on {words[0]}" if words and words[0] else "blocked"
-    if kind == "file":
-        return f"changes file {words[0]}".strip()
-    return " ".join(w for w in ([] if kind == "method" else [kind]) + words if w)
+    """A point as `as_point` reads it: `store Till.balance`, `Till.pay:6`, `new Node`."""
+    return point_text(p.words)
 
 
 def as_points(until: Any) -> list[Point]:

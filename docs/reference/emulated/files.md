@@ -6,6 +6,9 @@ Each machine has a disk of inodes and an operating system that behaves like Linu
 
 - Inodes: a file lives as long as it has a name or is open.
 - Directories, hard links, rename, permission bits (only the owner's are checked; on Linux and macOS, directory search permission bits are also checked), and times of last change. A file larger than 16 GiB stops the run by name.
+- Each file has an owner and a group, exposed through `Files.getOwner` and the `posix` and `unix` attributes, and as safe as the permission bits. Programs run as `user` with UID 1000 (501 in group `staff` on macOS), or as the UID given by the `user` setting (`0` is root). The kernel enforces owner, group, and other permission bits; only the file's owner and root can change its permissions or timestamps. Root can read and write every file. On macOS, a new file inherits the group of its parent directory.
+- `/`, `/etc`, `/usr`, and the JDK files belong to root. The program's files live in `/app`, owned by the program's user. Programs start in `/app` (`C:\app` on Windows), so a relative path like `data/log` resolves to `/app/data/log`; use `working_directory` to override this. The home directory is `/home/user`. Files that a script places in `/tmp` or in a new directory under `/` belong to the program's user.
+- `chown` follows Linux rules: root can change ownership to any user or group, while an unprivileged user can only specify themselves and their own group. Set-user-ID bits are not preserved.
 - Named attributes kept beside a file (`UserDefinedFileAttributeView`), on Linux and macOS; on Windows, see [streams](windows.md#streams). They are as safe as the permission bits. ext4 has room for about 4,000 bytes per file, and btrfs has room for 16,000 in each attribute.
 - The JDK's classes are read-only under `/jdk`. The program's files are under `/app`.
 
@@ -62,7 +65,7 @@ Simplifications: all processes are in the foreground, Ctrl+Z and Ctrl+S do nothi
 
 Supported APIs: `FileInputStream`, `FileOutputStream`, `RandomAccessFile`, `File`, readers and writers, `Files` (read, write, copy, move, walk, list, links, temporary files), `FileChannel` with heap and direct buffers, asynchronous file channels, `SecureDirectoryStream` on Linux, file owners and file stores, `transferTo`, and `FileLock`. Bytes returned by a read are stored into Java's array one at a time, each as a step.
 
-- Users and groups: a machine has root and the user of the program, and with a disk of its own both have the number 0.
+- Users and groups: each machine defines only root and the program's user; other numeric IDs have no name.
 - Simplified: a file opened with `ExtendedOpenOption.DIRECT` is read and written through the page cache. The JDK checks sizes and positions as on a real system.
 - In [the real world](real-world.md), `Files.newDirectoryStream` returns an ordinary `DirectoryStream`, and looking up another user's name stops the run.
 
@@ -129,10 +132,10 @@ import java.io.*;
 import java.nio.file.*;
 
 public class Tail {
-    static final Path LOG = Path.of("/log");
+    static final Path LOG = Path.of("log");
 
     static void write() {
-        try (var log = new FileOutputStream("/log", true)) {
+        try (var log = new FileOutputStream("log", true)) {
             log.write(("x".repeat(5999) + "\n").getBytes());   // one line, one call
         } catch (IOException e) {
             e.printStackTrace();

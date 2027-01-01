@@ -481,7 +481,8 @@ impl Joins<'_> {
 
 pub(super) fn changes_nothing(jvm: &Jvm, ins: Ins) -> bool {
     match ins {
-        Ins::NewArray(_) | Ins::CurrentThread | Ins::Lambda(..) => true,
+        // Not a lambda with something captured: `Unsafe.allocateInstance` makes that, a native method to C1.
+        Ins::NewArray(_) | Ins::CurrentThread => true,
         Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) => {
             let name = &jvm.methods[m as usize].name;
             // What two values hold never changes, and there C1 has no call that could load anything else.

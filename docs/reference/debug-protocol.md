@@ -72,7 +72,7 @@ Supported events are `initialized`, `stopped`, `output`, `thread`, `breakpoint`,
 | `worldFile` | A [world file](world-file.md) with the main class, the class path and the machine's settings. The other attributes given override it |
 | `session` | A file written by `save FILE`, used instead of launching a program |
 | `stopOnEntry`, `stopAtEnd` | `stopOnEntry` stops at the start of `main`; `stopAtEnd` keeps the session stopped when the program ends so the client can go back |
-| `memory`, `jvm`, `jdk`, `seed`, `processors`, `bits`, `gc`, `disk`, `ipv6`, `quirks`, `classPathWithin` | Same as the options of [`World.java`](python.md) |
+| `memory`, `jvm`, `jdk`, `seed`, `processors`, `user`, `workingDirectory`, `bits`, `gc`, `disk`, `ipv6`, `quirks`, `classPathWithin` | Same as the options of [`World.java`](python.md) |
 | `observe` | Set to `false` to start without [observing](../guides/debugger.md#see-what-changed-and-who-changed-it) |
 
 ## Example session

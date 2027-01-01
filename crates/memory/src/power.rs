@@ -189,6 +189,11 @@ impl Power {
         Power { forwards: true, ..Power::default() }
     }
 
+    /// Whether hardly any numbers are left for stores and barriers.
+    pub fn is_spent(&self) -> bool {
+        self.next > Number::MAX - (1 << 20)
+    }
+
     pub fn several(&self) -> bool {
         self.several
     }

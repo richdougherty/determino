@@ -341,7 +341,7 @@ impl Jvm {
 
     /// Of what a call answered: the same, or the JDK's word for "nothing now" or "a signal came", or it throws. Of
     /// reading, nought is the end.
-    fn outcome(&mut self, thrower: u32, reads: bool) -> Ins {
+    pub(super) fn outcome(&mut self, thrower: u32, reads: bool) -> Ins {
         let name = format!("the status of an answer, {thrower} {reads}");
         if let Some(m) = self.method_names.get(name.as_str()) {
             return Call(*m);

@@ -1,0 +1,24 @@
+root true
+folder: own/own
+link itself: own/own
+to myself: own/own
+-1: own/own
+group 1234: own/1234
+still: own/1234
+user 4321: 4321/1234
+still: 4321/1234
+names: false false
+nobody's names: 4321 1234
+by the link: 77/1234 own/own
+the link itself: 77/1234 78/own
+still: 77/1234 78/own
+a copy: 77/1234
+a plain copy: own/own
+moved: 77/1234
+a second name: 77/1234
+a folder's: 5/own own/own
+null's: true
+give null: done
+one who isn't there: java.nio.file.attribute.UserPrincipalNotFoundException
+root: root
+nowhere: java.nio.file.NoSuchFileException: /tmp/whose/none

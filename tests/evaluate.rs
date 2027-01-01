@@ -327,7 +327,12 @@ fn names_are_those_of_the_place() {
         &[
             ("this instanceof Counted", "boolean true"),
             ("getClass() == Till.class", "boolean true"),
-            ("super.kind()", "super.kind() is not supported in an expression"),
+            ("super.kind()", "java.lang.String \"counted\""),
+            ("kind() + super.kind() + this.kind()", "java.lang.String \"till of countedcountedtill of counted\""),
+            ("((java.util.function.Supplier<String>) super::kind).get()", "java.lang.String \"counted\""),
+            ("super.toString().startsWith(\"watched.Shop$Till@\")", "boolean true"),
+            ("super.marks + 10 * marks + 100 * this.marks + super.secret", "int 298"),
+            ("super.takes(1, null)", "super.takes(): the class above has no such method"),
         ],
         // A class with no name, with a captured variable.
         &[

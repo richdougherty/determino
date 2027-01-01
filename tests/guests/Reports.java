@@ -11,7 +11,7 @@ import java.nio.file.StandardOpenOption;
  */
 public class Reports {
     public static void main(String[] args) throws IOException {
-        Path report = Path.of("/data/report");
+        Path report = Path.of("data/report");
         Files.createDirectories(report.getParent());
         ByteBuffer bytes = ByteBuffer.wrap("x".repeat(6000).getBytes());
         try (FileChannel out = FileChannel.open(report, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {

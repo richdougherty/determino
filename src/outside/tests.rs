@@ -179,6 +179,10 @@ impl Posix for Fake {
         self.asks(format!("mode {mode:o}"), Ok(()))
     }
 
+    fn set_owner(&mut self, _: FileTarget, user: Option<u32>, group: Option<u32>) -> Result<(), Error> {
+        self.asks(format!("owner {user:?} {group:?}"), Ok(()))
+    }
+
     fn set_time(&mut self, _: FileTarget, at: i64) -> Result<(), Error> {
         self.asks(format!("time {at}"), Ok(()))
     }

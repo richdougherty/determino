@@ -799,7 +799,8 @@ impl Writer<'_> {
 
 /// Leaves out a full barrier where another comes before the next volatile load, with no branch between. Behind a
 /// volatile store that is right, as only volatile loads have to stay behind that. A full fence of the program's (if `all`)
-/// goes too, and then the plain loads between the two aren't held.
+/// goes too, and then the plain loads between the two aren't held. Ahead of a monitor it stays: C2 looks for the lock, but
+/// comes to the branch on its outcome first, as the code of 21 and 25 shows.
 fn leaves_out_fences(code: &mut [Ins], switches: &[Switch], all: bool) {
     // How many ways lead to each.
     let mut ways = vec![0; code.len() + 1];
@@ -826,10 +827,9 @@ fn leaves_out_fences(code: &mut [Ins], switches: &[Switch], all: bool) {
                 return false;
             }
             match code[i] {
-                Ins::Fence
-                | Ins::PutStatic(_, Order::Volatile, _)
-                | Ins::PutField(_, Order::Volatile, _)
-                | Ins::Enter => return true,
+                Ins::Fence | Ins::PutStatic(_, Order::Volatile, _) | Ins::PutField(_, Order::Volatile, _) => {
+                    return true
+                }
                 Ins::Goto(to) => i = to as usize,
                 Ins::GetStatic(_, Order::Plain, _)
                 | Ins::GetField(_, Order::Plain, _)
