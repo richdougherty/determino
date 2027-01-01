@@ -6,41 +6,38 @@ import pathlib
 import subprocess
 import sys
 
-import breakpoints
-import latches
-from schedule import NotWritable, Schedule
-
 import determino
+from determino import NotExportable, Schedule
 
 HERE = pathlib.Path(__file__).parent
 JAVA = HERE / "java"
 
 
 def till(schedule):
-    schedule.go("ann", "store Till.balance")
-    schedule.finish("bob")
-    schedule.finish("ann")
+    schedule.run_to("ann", "store Till.balance")
+    schedule.run_to_end("bob")
+    schedule.run_to_end("ann")
 
 
 def counter(schedule):
-    schedule.go("ann", "store Counter.count")
-    schedule.go("ann", "store Counter.count")
-    schedule.finish("bob")
-    schedule.finish("ann")
+    schedule.run_to("ann", "store Counter.count")
+    schedule.run_to("ann", "store Counter.count")
+    schedule.run_to_end("bob")
+    schedule.run_to_end("ann")
 
 
 def price(schedule):
-    schedule.go("main", "Price.change")
-    schedule.go("reader", "store Price.cached")
+    schedule.run_to("main", "Price.change")
+    schedule.run_to("reader", "store Price.cached")
     schedule.release("main")
-    schedule.passes("main", "Price.main:26")
+    schedule.wait_for("main", "Price.main:26")
     schedule.release("reader")
 
 
 def transfer(schedule):
-    schedule.go("ann", "Transfer.move:10")
-    schedule.waits("bob")
-    schedule.waits("ann")
+    schedule.run_to("ann", "Transfer.move:10")
+    schedule.run_until_blocked("bob")
+    schedule.run_until_blocked("ann")
 
 
 #: The program, the threads that are held from their beginnings, the schedule, and what the program should print.
@@ -59,14 +56,14 @@ def main(folder: pathlib.Path) -> None:
         world.java(str(classes), program)
         schedule = Schedule(world, *threads, main=program)
         steer(schedule)
-        printed = schedule.done().strip()
+        printed = schedule.complete().strip()
         print(f"{program} {'never ends' if schedule.is_stuck else f'prints {printed!r}'} and should print {right.strip()!r}\n{schedule}")
         out = folder / program.rpartition(".")[2]
         out.mkdir(parents=True, exist_ok=True)
-        files = {"Replay.java": breakpoints.write(schedule, right)}
+        files = {"Replay.java": schedule.to_jdi(right)}
         try:
-            files |= latches.write(schedule, str(JAVA), right)
-        except NotWritable as e:
+            files |= schedule.to_latches(str(JAVA), right)
+        except NotExportable as e:
             print(f"No latches: {e}")
         for name, text in files.items():
             (out / name).write_text(text, encoding="utf-8", newline="\n")

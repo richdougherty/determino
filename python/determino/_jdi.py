@@ -6,22 +6,22 @@ import json
 import pathlib
 from typing import Optional
 
-from schedule import Schedule
+from ._schedule import Schedule
 
 ENGINE = pathlib.Path(__file__).with_name("Replay.java")
 BEGIN, END = "    // The schedule.\n", "    // The end of the schedule.\n"
 
 
-def write(schedule: Schedule, right: Optional[str] = None, shows: Optional[str] = None) -> str:
+def write(schedule: Schedule, right: Optional[str] = None, output_contains: Optional[str] = None) -> str:
     """The Java file.
 
     right: what the program should have printed, if this schedule shows a bug.
-    shows: a part of the console that shows the bug, for a program that also prints what differs from run to run, such as the time of day.
+    output_contains: a part of the console that shows the bug, for a program that also prints what differs from run to run, such as the time of day.
         Without it, the whole console is compared."""
     if schedule.console is None:
-        raise ValueError("call schedule.done() first")
-    if shows is not None and shows not in schedule.console:
-        raise ValueError(f"the program didn't print {shows!r}")
+        raise ValueError("call schedule.complete() first")
+    if output_contains is not None and output_contains not in schedule.console:
+        raise ValueError(f"the program didn't print {output_contains!r}")
     steps = []
     for number, step in enumerate(schedule.steps, 1):
         p = step.place
@@ -35,8 +35,8 @@ def write(schedule: Schedule, right: Optional[str] = None, shows: Optional[str] 
     static final Set<String> THREADS = Set.of({", ".join(map(json.dumps, schedule.names))});
     static final List<Step> STEPS = List.of(
 {listed});
-    static final String PRINTED = {json.dumps(schedule.console if shows is None else shows)};
+    static final String PRINTED = {json.dumps(schedule.console if output_contains is None else output_contains)};
     static final boolean STUCK = {json.dumps(schedule.is_stuck)};
-    static final boolean WHOLE = {json.dumps(shows is None)};
+    static final boolean WHOLE = {json.dumps(output_contains is None)};
     static final String RIGHT = {json.dumps(right)};
 ''' + END + rest.split(END)[1]

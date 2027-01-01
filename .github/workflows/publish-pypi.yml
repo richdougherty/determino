@@ -1,0 +1,55 @@
+# Puts the wheels of one GitHub release on PyPI. It runs only by hand, for the versions that are to be there, and waits for the approval
+# that the environment `pypi` asks for. The wheels are those of the release, which release.yml built and tried: nothing is built here.
+# PyPI knows this file by its name and takes no other's packages, so there is no password.
+name: Publish to PyPI
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version, such as 0.117.0. It must have a GitHub release'
+        required: true
+permissions:
+  contents: read
+concurrency: publish-pypi
+
+jobs:
+  wheels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern '*.whl' --pattern SHA256SUMS --dir release
+      # Each wheel as it was released, all five, and of this version.
+      - run: |
+          cd release
+          sha256sum --check --ignore-missing --strict SHA256SUMS
+          test "$(ls determino-"$VERSION"-*.whl | wc -l)" = 5
+          test "$(ls ./*.whl | wc -l)" = 5
+          mkdir ../dist && mv ./*.whl ../dist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: pip install twine && twine check --strict dist/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  publish:
+    needs: wheels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/determino/${{ inputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+      # v1.14.3
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086

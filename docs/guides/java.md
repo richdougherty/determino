@@ -200,6 +200,7 @@ The table below maps Python calls to their Java equivalents:
 | `world.history_profile()` | `world.historyProfile()` |
 | `print(world.timeline())` | `System.out.println(world.timeline())`; `timeline().threads()` has the states of each thread |
 | `world.access_log("Till.balance")` | `world.accessLog("Till.balance")`: a list of `LoggedAccess` records |
+| `world.leaked_files()` | `world.leakedFiles()`: a list of `LeakedFile` records. `world.openFiles()` also lists what the program can still close and what the JDK opened |
 | `world.stale_loads()` | `world.staleLoads()`: a list of `StaleLoad` records |
 | `world.detect_races()`, `world.races()`, `world.races_report()` | `world.detectRaces(true)`, `world.races()`: a list of `Race` records, `world.racesReport()` |
 | `world.monitors()` | `world.monitors()`: a list of `MonitorState` records |

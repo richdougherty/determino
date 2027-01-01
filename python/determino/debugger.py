@@ -98,6 +98,8 @@ changes and causes
   timeline [WIDTH]       draw when each thread ran since the run began, and when it was runnable, blocked, or waiting
   access-log FIELD [COUNT]   list the last 20 or COUNT loads and stores of a field such as Till.balance since the run began, with
                          thread, line and value, and whether a load was stale; `access-log store Till.balance` for stores only
+  leaked-files           list the files and sockets that the program can no longer close, with the line that opened each;
+                         `leaked-files all` lists all that are open
   stale-loads            list the loads since the run began that returned an older value than another thread had stored, each with
                          the store that it missed
   traffic [PORT [COUNT]]   list the last 20 or COUNT reads and writes on TCP connections, with thread and line; with PORT, only
@@ -633,6 +635,13 @@ class Debugger:
         if len(found) > count:
             self.say(f"the last {count} of {len(found)}:")
         for entry in found[-count:]:
+            self.say(str(entry))
+
+    def do_leaked_files(self, words: list[str]) -> None:
+        if words not in ([], ["all"]):
+            raise Refused("leaked-files, leaked-files all: files and sockets that the program can no longer close, or all that are open")
+        is_all = bool(words)
+        for entry in self.world.leaked_files(include_reachable=is_all, include_jdk=is_all) or ["no leaked files"]:
             self.say(str(entry))
 
     def do_stale_loads(self, words: list[str]) -> None:
@@ -1400,6 +1409,7 @@ COMMANDS = {
     "accesses": Command(Debugger.do_accesses),
     "access-log": Command(Debugger.do_access_log),
     "stale-loads": Command(Debugger.do_stale_loads),
+    "leaked-files": Command(Debugger.do_leaked_files),
     "timeline": Command(Debugger.do_timeline),
     "conflicts": Command(Debugger.do_conflicts),
     "tag": Command(Debugger.do_tag, Effect.SESSION),

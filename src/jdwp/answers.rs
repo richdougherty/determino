@@ -28,6 +28,11 @@ impl Debugger {
             1 => self.of_the_jvm(what.1, data),
             2 => self.of_a_type(what.1, data),
             3 => self.of_a_class(what.1, data),
+            4 if what.1 == 1 => {
+                let (c, length) = (self.class_of(data.long()?)?, data.count()?);
+                let made = self.world.makes_array(self.of, c, length as u32).map_err(|_| WRONG)?;
+                Ok(out(|o| self.object_told(made, o)))
+            }
             5 if what.1 == 1 => {
                 self.class_of(data.long()?)?;
                 self.calls(On::Nothing, false, data)
@@ -41,6 +46,7 @@ impl Debugger {
             11 => self.of_a_thread(what.1, data),
             12 => self.of_a_group(what.1, data),
             13 => self.of_an_array(what.1, data),
+            14 if what.1 == 1 => self.seen_by_loader(data),
             15 => match what.1 {
                 1 => self.wishes_for(data),
                 2 => {
@@ -126,7 +132,7 @@ impl Debugger {
                 let made = self.world.makes_text(self.of, &text).map_err(|_| Refused(112))?;
                 o.long(made);
             }
-            12 => [true, true, true, true, true, true, false].iter().for_each(|b| o.truth(*b).end()),
+            12 => [true; 7].iter().for_each(|b| o.truth(*b).end()),
             13 => {
                 let path = |p: &str| p.split(':').map(String::from).collect::<Vec<_>>();
                 let ours = path(&self.jvm().class_path);
@@ -137,8 +143,9 @@ impl Debugger {
             // Objects stay where they are until a collection: nothing has to be kept or let go.
             14..=16 => {}
             17 => {
-                // canGetInstanceInfo is the sixteenth.
-                let can = |n: usize| matches!(n, 1..=6 | 14 | 16);
+                // All but redefining classes, popping frames, the languages of other sources, the events of monitors, the constant
+                // pool, and returning early.
+                let can = |n: usize| matches!(n, 1..=7 | 12..=14 | 16 | 18);
                 (1..=32).for_each(|n| o.truth(can(n)).end());
             }
             19 => return Err(NOT_HERE),
@@ -146,7 +153,7 @@ impl Debugger {
                 let n = data.count()?;
                 let all: Vec<u32> = (0..n).map(|_| self.class_of(data.long()?)).collect::<Result<_, _>>()?;
                 o.count(n);
-                let count = |c: u32| self.jvm().objects.iter().filter(|x| x.class == c).count();
+                let count = |c: u32| self.instances(c).count();
                 all.into_iter().for_each(|c| o.long(count(c) as i64).end());
             }
             _ => return Err(NOT_HERE),
@@ -166,7 +173,7 @@ impl Debugger {
                     o.text(file.map_or("", |f| generic(f, f.signature)));
                 }
             }
-            2 => o.long(file.filter(|f| f.loader > 0).map_or(0, |f| self.jvm().loaders[f.loader as usize - 1])).end(),
+            2 => o.long(self.jvm().loader_told(c)).end(),
             3 => o.int(file.and_then(|f| f.inner_flags).unwrap_or(k.flags) as i32).end(),
             4 | 14 => {
                 let fields = file.map_or(&[][..], |f| &f.fields);
@@ -236,13 +243,16 @@ impl Debugger {
             12 => return Err(ABSENT),
             16 => {
                 let most = data.count()?;
-                let all = self.jvm().objects.iter().filter(|x| x.class == c && x.at != 0).map(|x| x.at as i64);
-                let all: Vec<i64> = all.take(if most == 0 { usize::MAX } else { most }).collect();
+                let all: Vec<i64> = self.instances(c).take(if most == 0 { usize::MAX } else { most }).collect();
                 o.count(all.len());
                 all.into_iter().for_each(|x| self.object_told(x, &mut o));
             }
             17 => o.int(file.ok_or(ABSENT)?.version as i32).int(0).end(),
-            19 => o.long(if k.mirror == 0 { 0 } else { self.named(k.mirror, "module") }).end(),
+            19 => {
+                let named = self.jvm().module_told(c);
+                let loader = self.jvm().loader_told(c);
+                o.long(if named != 0 { named } else { self.named(loader, "unnamedModule") });
+            }
             _ => return Err(NOT_HERE),
         }
         Ok(o)
@@ -360,6 +370,25 @@ impl Debugger {
             }
             7 | 8 => {}
             9 => o.truth(class.is_err()).end(),
+            10 => {
+                class?;
+                let most = data.count()?;
+                let mut all = vec![];
+                for at in self.world.references_to(self.of, id, usize::MAX) {
+                    let Ok(holder) = self.jvm().object(at as i64) else { continue };
+                    // A static field is in its class.
+                    let holder = match holder.kind {
+                        Kind::Statics => self.class(holder.class).mirror,
+                        _ => holder.at as i64,
+                    };
+                    if holder != 0 && !all.contains(&holder) {
+                        all.push(holder);
+                    }
+                }
+                all.truncate(if most == 0 { usize::MAX } else { most });
+                o.count(all.len());
+                all.into_iter().for_each(|x| self.object_told(x, &mut o));
+            }
             _ => return Err(NOT_HERE),
         }
         Ok(o)
@@ -406,7 +435,9 @@ impl Debugger {
                 let thread = self.thread(t).expect("it is there");
                 let ahead = thread.monitor_ahead(self.jvm());
                 let frames = self.frames(t);
-                let all: Vec<_> = thread.locked.iter().rev().filter(|l| l.1 != ahead).collect();
+                // The innermost call's first, and those of one call in the order in which it took them.
+                let mut all: Vec<_> = thread.locked.iter().filter(|l| l.1 != ahead).collect();
+                all.sort_by_key(|l| std::cmp::Reverse(l.0));
                 o.count(all.len());
                 for (frame, monitor) in all {
                     self.object_told(*monitor, &mut o);
@@ -545,6 +576,27 @@ impl Debugger {
             _ => return Err(NOT_HERE),
         }
         Ok(o)
+    }
+
+    /// The classes that a loader can find: its own, and those of the loaders above it.
+    fn seen_by_loader(&mut self, data: &mut In) -> Answer {
+        let mut loader = data.long()?;
+        let mut loaders = BTreeSet::from([0]);
+        while loader != 0 && loaders.insert(loader) {
+            self.object_class(loader)?;
+            loader = self.named(loader, "parent");
+        }
+        let of = |c: &u32| {
+            let element = self.class(*c).element.as_ref();
+            let element = element.map(|e| e.trim_start_matches('[').trim_start_matches('L').trim_end_matches(';'));
+            let defined = element.map_or(Some(*c), |e| self.jvm().class_names.get(e).copied());
+            defined.is_none_or(|c| loaders.contains(&self.jvm().loader_told(c)))
+        };
+        let all: Vec<u32> = self.classes().filter(of).collect();
+        Ok(out(|o| {
+            o.count(all.len());
+            all.iter().for_each(|c| o.byte(self.class_kind(*c)).long(*c as i64 + 1).end());
+        }))
     }
 
     fn of_a_module(&mut self, what: u8, data: &mut In) -> Answer {

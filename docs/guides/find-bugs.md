@@ -25,6 +25,7 @@ To [steer a program to a fault](tests.md), you must know the fault: which thread
 | Does it matter if somebody sets the clock: a lease, a token, an id made of the time? | [`world.each_clock_shift`](failures.md#shift-the-clock-at-each-read-in-turn) |
 | Does it matter if this answer is lost, or arrives in pieces? | [`server.each_dropped_reply`](played-server.md#drop-each-reply-in-turn), [`socket.each_split`](played-server.md#split-a-request-at-every-byte) |
 | Does a thread wait for something that can never happen, such as a future nobody completes? | [`world.leaked_threads()`](tests.md#find-threads-that-nothing-can-wake) |
+| Which files or connections does the program never close? | [`world.leaked_files()`](tests.md#find-files-and-connections-that-are-never-closed) |
 | Why does the run not end? | [What a run at its limit says](tests.md#find-out-why-a-run-does-not-end) |
 
 A large program can take 15 seconds to start. [Start it once](tests.md#start-once-copy-often) and start each attempt from the saved world.

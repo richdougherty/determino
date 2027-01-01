@@ -16,13 +16,14 @@ use crate::os::{Body, Machine};
 use crate::outside::Waited;
 use crate::world::{Step, World};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// Whoever is told where a run comes past: the world as it is there, which thread, which point, and after how many steps.
-pub type Tells<'t> = &'t mut dyn FnMut(&World, Who, usize, u64);
+pub type Tells<'t> = &'t mut (dyn FnMut(&World, Who, usize, u64) + Send);
 
 /// Whoever is told of each turn that a thread has had: the world after it, which thread, and after how many steps.
 pub(super) struct Turns<'t> {
-    pub tells: &'t mut dyn FnMut(&World, Who, u64),
+    pub tells: &'t mut (dyn FnMut(&World, Who, u64) + Send),
     /// Of a longer turn it is told about each time that the thread has done so many steps.
     pub each: u64,
 }
@@ -215,8 +216,8 @@ impl World {
 }
 
 /// What a run looks for at its points, and what it has seen so far.
-struct Watch<'r, 't> {
-    run: &'r Run,
+struct Watch<'t> {
+    run: Arc<Run>,
     /// If there is one, no point ends the run.
     tells: Option<Tells<'t>>,
     /// For each point.
@@ -230,8 +231,8 @@ struct Watch<'r, 't> {
     classes: HashMap<(u32, u32), usize>,
 }
 
-impl<'r, 't> Watch<'r, 't> {
-    fn new(world: &World, run: &'r Run, tells: Option<Tells<'t>>) -> Watch<'r, 't> {
+impl<'t> Watch<'t> {
+    fn new(world: &World, run: Arc<Run>, tells: Option<Tells<'t>>) -> Watch<'t> {
         let defines = run.points.iter().any(|p| matches!(p.1, Point::Defines(_)));
         let mut classes = HashMap::new();
         if defines {
@@ -239,10 +240,10 @@ impl<'r, 't> Watch<'r, 't> {
             classes.extend(all.filter_map(|of| Some((of, world.process_of(of)?.jvm()?.classes.len()))));
         }
         Watch {
-            run,
             tells,
             known: vec![Known::new(); run.points.len()],
             past: run.past.iter().map(|who| (*who, world.position(*who))).collect(),
+            run,
             consoles: world.machines.iter().map(|m| (m.console.len(), m.console.len())).collect(),
             defines,
             classes,
@@ -335,9 +336,9 @@ fn is_for(threads: &[Who], who: Who) -> bool {
 }
 
 /// A run while it goes on.
-struct Runner<'r, 't, 'p> {
-    run: &'r Run,
-    watch: Watch<'r, 't>,
+pub(super) struct Runner<'t, 'p> {
+    run: Arc<Run>,
+    watch: Watch<'t>,
     profile: Option<&'p mut Profile>,
     turns: Option<Turns<'t>>,
     /// What many steps may be done in one go for: those that are the thread's own, and loads and stores.
@@ -349,7 +350,9 @@ struct Runner<'r, 't, 'p> {
     /// Up to when time may go by, on each machine's counter.
     last: Vec<u64>,
     /// How many steps there were.
-    n: u64,
+    pub(super) n: u64,
+    /// Whether it has begun.
+    is_on_its_way: bool,
     /// How many of them in each thread's turns.
     took: BTreeMap<Who, u64>,
     chaos: Option<Chaos>,
@@ -393,18 +396,18 @@ fn is_among(c: char, set: &[char]) -> bool {
     }
 }
 
-impl<'r, 't, 'p> Runner<'r, 't, 'p> {
-    fn new(
+impl<'t, 'p> Runner<'t, 'p> {
+    pub(super) fn new(
         world: &World,
-        run: &'r Run,
+        run: &Run,
         profile: Option<&'p mut Profile>,
         tells: Option<Tells<'t>>,
-    ) -> Runner<'r, 't, 'p> {
+    ) -> Runner<'t, 'p> {
+        let run = Arc::new(run.clone());
         let marks = run.points.iter().map(|p| p.1.is_at_marks());
         let (own, memory) = marks.fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1));
         Runner {
-            run,
-            watch: Watch::new(world, run, tells),
+            watch: Watch::new(world, run.clone(), tells),
             profile,
             turns: None,
             own,
@@ -415,7 +418,9 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
             n: 0,
             took: BTreeMap::new(),
             chaos: run.chaos.map(|seed| Chaos::new(seed, world)),
-            calls: Calls::of(run),
+            calls: Calls::of(&run),
+            run,
+            is_on_its_way: false,
             held: vec![],
             asked: BTreeMap::new(),
             in_vain: vec![],
@@ -449,20 +454,35 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
     }
 
     fn goes(&mut self, world: &mut World) -> Result<Ended, Stop> {
-        world.machines.iter_mut().for_each(|m| m.served.1 = None);
-        // One that is gone already has no turn below.
-        for (i, (threads, _)) in self.run.points.iter().enumerate().filter(|p| p.1 .1 == Point::Ends) {
-            if let Some(who) = threads.iter().find(|t| self.watch.tells.is_none() && world.is_gone(**t)) {
-                return Ok(Ended::At(*who, i));
+        loop {
+            if let Some(ended) = self.goes_until(world, u64::MAX)? {
+                return Ok(ended);
+            }
+        }
+    }
+
+    /// As far as its end, or as the first place between two rounds of the threads after so many steps: then it is `None`, and can be
+    /// gone on with on the same world. It takes the same steps as in one go.
+    pub(super) fn goes_until(&mut self, world: &mut World, until: u64) -> Result<Option<Ended>, Stop> {
+        if !std::mem::replace(&mut self.is_on_its_way, true) {
+            world.machines.iter_mut().for_each(|m| m.served.1 = None);
+            // One that is gone already has no turn below.
+            for (i, (threads, _)) in self.run.points.iter().enumerate().filter(|p| p.1 .1 == Point::Ends) {
+                if let Some(who) = threads.iter().find(|t| self.watch.tells.is_none() && world.is_gone(**t)) {
+                    return Ok(Some(Ended::At(*who, i)));
+                }
             }
         }
         loop {
+            if self.n >= until {
+                return Ok(None);
+            }
             if world.hears(self.run.arrives)? {
-                return Ok(Ended::Interrupted);
+                return Ok(Some(Ended::Interrupted));
             }
             if self.chaos.is_some() {
                 if let Some(ended) = self.round_by_chance(world)? {
-                    return Ok(ended);
+                    return Ok(Some(ended));
                 }
                 continue;
             }
@@ -474,20 +494,20 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
                 }
                 threads += 1;
                 if let Some(ended) = self.turn(world, who, self.run.turn, &mut served)? {
-                    return Ok(ended);
+                    return Ok(Some(ended));
                 }
             }
             if self.n > before {
                 self.brings_what_waits(world, threads > 1)?;
             } else if let Some(ended) = self.rests(world)? {
-                return Ok(ended);
+                return Ok(Some(ended));
             }
         }
     }
 
     /// One turn of a thread by chance, and what comes between it and the next.
     fn round_by_chance(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
-        let (run, before) = (self.run, self.n);
+        let (run, before) = (self.run.clone(), self.n);
         let mut threads = self.who_takes_part(world);
         threads.retain(|who| !world.is_gone(*who));
         let Some(chaos) = &mut self.chaos else { return Ok(None) };
@@ -509,7 +529,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         };
         let Some(chaos) = &mut self.chaos else { return Ok(None) };
         while self.n < run.most {
-            let Some(s) = chaos.between(world, run, takes_part)? else { break };
+            let Some(s) = chaos.between(world, &run, takes_part)? else { break };
             self.n += world.step(s)? as u64;
         }
         for s in [chaos.wakes(world, &order)?, order.first().and_then(|who| chaos.collects(world, *who))] {
@@ -574,7 +594,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
         turn: u64,
         served: &mut Option<(u32, u64)>,
     ) -> Result<Option<Ended>, Stop> {
-        let run = self.run;
+        let run = self.run.clone();
         let at_once = run.arrives && self.chaos.is_none();
         let mut done = 0;
         while done < turn {
@@ -665,7 +685,7 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
 
     /// Many of a thread's steps in one go, as far as no point can be among them: how many. See [`Stretch`].
     fn goes_far(&mut self, world: &mut World, who: Who, turn: u64) -> Result<u64, Stop> {
-        let (run, is_in_none) = (self.run, &mut self.is_in_none);
+        let (run, is_in_none) = (self.run.clone(), &mut self.is_in_none);
         let mut through = |jvm: &Jvm, method: u32| {
             let m = &jvm.methods[method as usize];
             run.points.is_empty()
@@ -711,8 +731,8 @@ impl<'r, 't, 'p> Runner<'r, 't, 'p> {
 
     /// No thread can go: a step of the machines' own, or the end if there is none.
     fn rests(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
-        let run = self.run;
-        if run.ends_blocked && world.is_blocked(run) {
+        let run = self.run.clone();
+        if run.ends_blocked && world.is_blocked(&run) {
             return Ok(Some(Ended::Blocked));
         }
         let own = |s: &Step| match *s {

@@ -12,7 +12,9 @@ use determino::drive::profile::Profile;
 use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
-use determino::drive::{Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value};
+use determino::drive::{
+    Analysis, Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Run, Told, Value, Wanted,
+};
 use determino::guest::scripted;
 use determino::guest::Stop;
 use determino::jdwp::connection::{Open, TransportConfig};
@@ -57,6 +59,8 @@ fn told_call(call: FileSyscall) -> ToldCall {
 }
 
 /// A thread's name and its calls.
+type LeakedWords =
+    ((u32, u32), u32, &'static str, String, (Who, String, &'static str, String, u64), Vec<String>, (bool, bool, bool));
 type ToldSite = (String, Vec<String>);
 /// Address, size, whether it is of a file, who allocated it and who freed it.
 type ToldBlock = (u64, u64, bool, ToldSite, Option<ToldSite>);
@@ -730,6 +734,18 @@ impl PyWorld {
         Ok(all.into_iter().map(words).collect())
     }
 
+    /// All that programs have open, or had when they ended, with who opened it where, and whether each has ended, can come to it, and is
+    /// the JDK.
+    fn leaked_files(&mut self, py: Python<'_>) -> PyResult<Vec<LeakedWords>> {
+        let h = &mut self.0;
+        let all = py.detach(|| h.leaked_files(true)).map_err(stopped)?;
+        let words = |f: determino::drive::LeakedFile| {
+            let (stack, is) = (f.stack(), (f.has_ended, f.is_reachable, f.is_jdks));
+            (f.of, f.descriptor, f.kind, f.name, (f.opened.who, f.thread, "open", f.location, f.opened.step), stack, is)
+        };
+        Ok(all.into_iter().map(words).collect())
+    }
+
     /// The loads that gave an older value than another thread's last store, of the same places in the code one: the value, who loaded
     /// where and what, who had stored where and what, and how often.
     #[allow(clippy::type_complexity)]
@@ -754,6 +770,20 @@ impl PyWorld {
             (s.name, access(s.load), loaded, access(s.store), stored, s.times)
         };
         Ok(all.into_iter().map(words).collect())
+    }
+
+    /// The history up to now, to be done again in parts with these things noted.
+    fn analyze(
+        &mut self,
+        races: bool,
+        potential_races: bool,
+        stale_loads: bool,
+        leaked_files: bool,
+        places: Vec<Vec<String>>,
+    ) -> PyResult<PyAnalysis> {
+        let accesses = places.into_iter().map(point).collect::<PyResult<Vec<_>>>()?;
+        let wanted = Wanted { races, potential_races, stale_loads, open_files: leaked_files, accesses, observe: false };
+        self.0.analyze(&wanted).map(|a| PyAnalysis(Mutex::new(a))).map_err(stopped)
     }
 
     /// Where the steps of the whole history went.
@@ -1584,9 +1614,39 @@ fn members_of(bytes: &[u8]) -> PyResult<(String, String, Vec<String>, Vec<String
     Ok((file.name.to_string(), file.super_name.to_string(), names(&file.fields), names(&file.methods)))
 }
 
+/// A history that is done again in parts.
+#[pyclass(name = "Analysis", module = "determino")]
+struct PyAnalysis(Mutex<Analysis>);
+
+#[pymethods]
+impl PyAnalysis {
+    /// About so many more steps: true, once all are done.
+    fn advance(&self, py: Python<'_>, steps: u64) -> PyResult<bool> {
+        py.detach(|| self.lock().advance(steps)).map_err(stopped)
+    }
+
+    /// How many are done, and how many there are.
+    fn progress(&self) -> (u64, u64) {
+        let a = self.lock();
+        (a.steps(), a.total_steps())
+    }
+
+    /// The world as far as it is, without a history: it has what was noted.
+    fn world(&self) -> PyWorld {
+        PyWorld(self.lock().result(), Raised::default())
+    }
+}
+
+impl PyAnalysis {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Analysis> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 #[pymodule]
 fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_class::<PyWorld>()?;
+    m.add_class::<PyAnalysis>()?;
     m.add_class::<PyProfile>()?;
     m.add_class::<PyListener>()?;
     m.add_function(wrap_pyfunction!(lines_of, m)?)?;

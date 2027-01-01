@@ -5,6 +5,7 @@
 **To get something done**
 - [Write a test](guides/tests.md) that keeps a fault from returning
 - [Find a bug in a library](guides/find-bugs.md): which call answers which question
+- [Export a schedule to a real JVM](guides/export-schedule.md): reproduce a thread order without determino
 - [Run a program as `java` does](guides/java-command.md), with the same arguments, on this computer or in its own world
 - [Steer your existing JUnit tests](guides/junit.md)
 - [See memory out of order](guides/memory-order.md)

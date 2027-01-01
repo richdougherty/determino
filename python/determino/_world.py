@@ -17,6 +17,7 @@ from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTrans
 from ._machine import Machine, environment_lines, strings
 from ._names import near
 from ._network import InFlight, NetworkSummary, Sockets, SocketState
+from ._analysis import Analysis
 from ._altered import AlteredHit, AlteredHits, each_altered_hit
 from ._traced import DelayedHit, DelayedHits, ThrownException, ThrownExceptions, Hit, Sweep, each_delayed_hit, each_thrown_exception, in_package, races_report, trace, uncaught
 from ._happens_before import HappensBeforeChain, happens_before
@@ -205,6 +206,33 @@ class Bookmark(NamedTuple):
     thread: Optional[Thread]
 
 
+class LeakedFile(NamedTuple):
+    """A file, socket, selector, or pipe that a program left open: one entry of `World.leaked_files`.
+
+    kind: `file`, `socket`, `selector`, or `pipe`.
+    name: the path of a file, or the addresses of a socket, such as `10.0.0.1:40000 -> 10.0.0.2:80`.
+    opened: which thread opened it, where in the program, and at which step (`Access`).
+    stack: the calls that opened it, innermost first, each as `shop.Till.pay:15`.
+    process: the process, as (machine, process).
+    descriptor: the number that the process has for it.
+    has_ended: whether the process ended with it open.
+    is_reachable: whether the program could still close it, because it still has the object.
+    is_jdk: whether the JDK opened it for itself."""
+
+    kind: str
+    name: str
+    opened: Access
+    stack: list[str]
+    process: tuple[int, int]
+    descriptor: int
+    has_ended: bool
+    is_reachable: bool
+    is_jdk: bool
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.name}".rstrip() + f", opened by {self.opened.name} at {self.opened.location}, step {self.opened.step}"
+
+
 class StaleLoad(NamedTuple):
     """A load that returned an older value than another thread had stored by then: one entry of `World.stale_loads`.
 
@@ -273,6 +301,8 @@ class World(Renamed):
         self._follows: dict[tuple[int, int], Callable[[World], object]] = {}
         self._libraries: dict[tuple[int, int], list[NativeLibrary]] = {}
         self._native_calls = Calls()
+        # Whether an `Analysis` made it: it has no history, but what was asked for is noted.
+        self._is_analyzed = False
 
     @contextlib.contextmanager
     def profile(self, every: int = 1009) -> Iterator[Profile]:
@@ -956,9 +986,31 @@ class World(Renamed):
         classes load for themselves is not listed, but the values of `AtomicInteger` and similar classes are.
 
         The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is."""
-        self._require_history()
+        if not self._is_analyzed:
+            self._require_history()
         return [StaleLoad(name, Access(*load), loaded or "", Access(*store), stored or "", times)
                 for name, load, loaded, store, stored, times in self._native.stale_loads()]
+
+    def leaked_files(self, *, include_reachable: bool = False, include_jdk: bool = False) -> list[LeakedFile]:
+        """Lists the files, sockets, selectors, and pipes that the program can no longer close: they are open, and nothing that a thread or
+        a static field can reach has the object. Each entry has the stack that opened it:
+
+            world.history = True
+            world.run()
+            print(*world.leaked_files(), sep="\\n")
+
+        After a process has ended, the entries are what was open at its end. A `Cleaner` of the JDK may close such a file at a later
+        garbage collection, but until then it counts against the limit of open files.
+
+        The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
+
+        include_reachable: also what the program could still close, such as a log file in a static field.
+        include_jdk: also what the JDK opened for itself, such as the jars of the class path."""
+        if not self._is_analyzed:
+            self._require_history()
+        return [LeakedFile(kind, name, Access(*opened), stack, of, descriptor, *flags)
+                for of, descriptor, kind, name, opened, stack, flags in self._native.leaked_files()
+                if (include_reachable or not flags[1]) and (include_jdk or not flags[2])]
 
     def history_profile(self, every: int = 1009) -> Profile:
         """Returns the profile of everything that happened since the history began, including single steps:
@@ -988,6 +1040,29 @@ class World(Renamed):
         In a long history, the time at which another thread changed a state is rounded, by at most 1/5000 of its steps."""
         self._require_history()
         return timeline(self, width)
+
+    def analyze(self, *, races: bool = False, potential_races: bool = False, stale_loads: bool = False, leaked_files: bool = False,
+                access_log: Iterable[Union[Point, str]] = ()) -> Analysis:
+        """Starts a replay of the history up to now that records what is asked for, in parts. A long replay can then show its
+        progress or be abandoned, and one replay serves several questions:
+
+            analysis = world.analyze(races=True, stale_loads=True)
+            while not analysis.advance(1_000_000):
+                print(f"{analysis.steps:,} of {analysis.total_steps:,} steps")
+            print(*analysis.world.races(), sep="\\n")
+
+        What happens to this world in the meantime does not change the result. The world needs a history (`world.history = True`
+        before the first run).
+
+        races: for `races` and `lost_updates`, limited as in `detect_races` if that was called on this world.
+        potential_races: for `potential_races`, and all that `races` records.
+        stale_loads: for `stale_loads`.
+        leaked_files: for `leaked_files`.
+        access_log: the places for `access_log`."""
+        places = [as_place(p).words for p in ([access_log] if isinstance(access_log, (str, Point)) else access_log)]
+        if not (races or potential_races or stale_loads or leaked_files or places):
+            raise ValueError("name what to analyze: races, potential_races, stale_loads, leaked_files or access_log")
+        return Analysis(self._native.analyze(races, potential_races, stale_loads, leaked_files, places))
 
     def happens_before(self, first: Access, second: Access) -> Optional[HappensBeforeChain]:
         """Returns what orders two accesses of the runs so far: the locks, volatile accesses, compare-and-swaps and thread starts by

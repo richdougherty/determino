@@ -63,6 +63,11 @@ impl World {
         self.outside.accesses = Some(Box::new(AccessLog { points, places, ..Default::default() }));
     }
 
+    /// Whether just the accesses to these places are noted.
+    pub(crate) fn is_logging(&self, points: &[Point]) -> bool {
+        self.outside.accesses.as_ref().is_some_and(|l| l.points == points)
+    }
+
     /// The accesses that were noted, the first first.
     pub fn logged_accesses(&self) -> &[LoggedAccess] {
         self.outside.accesses.as_ref().map_or(&[], |l| &l.all)

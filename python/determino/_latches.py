@@ -7,7 +7,7 @@ import pathlib
 import re
 from typing import NamedTuple, Optional
 
-from schedule import Kind, NotWritable, Place, Schedule
+from ._schedule import Kind, NotExportable, Place, Schedule
 
 ORDER = '''\
 {package}import java.util.Set;
@@ -158,13 +158,13 @@ def write(schedule: Schedule, sources: str, right: Optional[str] = None) -> dict
     right: what the program should have printed. The test expects it and fails until the bug is fixed. Without it, the test expects what
         the program printed in this schedule."""
     if schedule.console is None:
-        raise ValueError("call schedule.done() first")
+        raise ValueError("call schedule.complete() first")
     kinds = {step.kind for step in schedule.steps}
     package, _, main = schedule.main.rpartition(".")
     name = f"{main}Order"
     gates = _gates(schedule, sources)
     if not package and any("." in gate.place.class_name for gate in gates):
-        raise NotWritable(f"{main} is in no package, and the latches would be neither, so code in a package can't call them. Use breakpoints.py")
+        raise NotExportable(f"{main} is in no package, and the latches would be neither, so code in a package can't call them. Use to_jdi()")
     named = _names(schedule)
     package = f"package {package};\n\n" if package else ""
     helpers = (AWAIT_END if schedule.names or Kind.END in kinds else "") + (AWAIT_WAITING if Kind.WAIT in kinds else "")
@@ -191,28 +191,28 @@ def _gates(schedule: Schedule, sources: str) -> list[Gate]:
     steps, gates = schedule.steps, []
     for name in schedule.names:
         begins, refusals = None, []
-        for place in schedule.lines_of(name):
+        for place in schedule._lines_of(name):
             if (refusal := _refusal(place, 1, sources)) is None:
                 begins = place
                 break
             refusals.append(refusal)
         if begins is None:
-            raise NotWritable(f"{name} comes to no line of the program's own where a call can be added, before it takes a lock or its first step "
-                              f"is over{''.join(f'; {r}' for r in dict.fromkeys(refusals))}. Use breakpoints.py")
-        if shared := schedule.before_line(name, begins):
-            raise NotWritable(f"{name} can first be held at {begins}, and before that it shares {'; '.join(shared)}. Use breakpoints.py")
+            raise NotExportable(f"{name} comes to no line of the program's own where a call can be added, before it takes a lock or its first step "
+                              f"is over{''.join(f'; {r}' for r in dict.fromkeys(refusals))}. Use to_jdi()")
+        if shared := schedule._before_line(name, begins):
+            raise NotExportable(f"{name} can first be held at {begins}, and before that it shares {'; '.join(shared)}. Use to_jdi()")
         first = next((n for n, step in enumerate(steps) if step.thread == name), len(steps))
         gates.append(Gate(name, begins, 1, None, None, _last_event(schedule, first)))
     for n, step in enumerate(steps):
         if n in schedule.woken:
-            raise NotWritable(f"step {n + 1}, {step}: another thread wakes it before its next step, and a latch can't hold it then. Use breakpoints.py")
+            raise NotExportable(f"step {n + 1}, {step}: another thread wakes it before its next step, and a latch can't hold it then. Use to_jdi()")
         if step.place is None:
             continue
         if step.line is None:
-            raise NotWritable(f"step {n + 1}, {step}: the thread touches shared memory earlier in the same line, and a latch can only "
-                              "stand before the line. Split the line in two, or use breakpoints.py")
+            raise NotExportable(f"step {n + 1}, {step}: the thread touches shared memory earlier in the same line, and a latch can only "
+                              "stand before the line. Split the line in two, or use to_jdi()")
         if refusal := _refusal(step.line, step.line_times, sources):
-            raise NotWritable(f"step {n + 1}, {step}: {refusal}. Use breakpoints.py")
+            raise NotExportable(f"step {n + 1}, {step}: {refusal}. Use to_jdi()")
         waits_for = None
         if step.kind is Kind.GO:
             goes_on = next((m for m in range(n + 1, len(steps)) if steps[m].thread == step.thread), len(steps))

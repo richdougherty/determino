@@ -67,6 +67,33 @@ class AccessLog(unittest.TestCase):
         entries = [e for e in w.access_log("Counter.without") if e.access.name == "Thread-1"]
         self.assertEqual(done(entries)[0], ("Thread-1", "load", "0", None, True))
 
+    def test_an_analysis_in_parts_has_what_the_single_calls_have(self):
+        w = determino.World()
+        with self.assertRaises(determino.NotModelled):
+            w.analyze(races=True)
+        w.history = True
+        main = w.java(CLASSES, "Counter", memory="arm").threads[0]
+        w.detect_races(include_potential=True)
+        a, _ = main.process.begin_all("Thread-0", "Thread-1")
+        a.until("store Counter.without").defer()
+        w.run()
+        analysis = w.analyze(potential_races=True, stale_loads=True, access_log=["Counter.without"])
+        self.assertFalse(analysis.advance(1))
+        self.assertFalse(analysis.is_done)
+        def found(world):
+            return [str(all) for all in (world.races(), world.potential_races(), world.lost_updates(), world.stale_loads(),
+                                         world.access_log("Counter.without"))]
+
+        before = found(w)
+        w.history = False
+        self.assertTrue(analysis.advance())
+        self.assertEqual((analysis.steps, analysis.is_done), (analysis.total_steps, True))
+        self.assertEqual(found(analysis.world), before)
+        self.assertTrue(all(".without" in before[i] for i in (0, 3, 4)), before)
+        for wrong in (lambda: w.analyze(), lambda: analysis.advance(0)):
+            with self.assertRaises(ValueError):
+                wrong()
+
     def test_stale_loads_are_found_without_naming_a_field(self):
         for memory in "x86", "arm", "power", "riscv", "plain":
             with self.subTest(memory):

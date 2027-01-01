@@ -147,7 +147,13 @@ impl World {
         let wakes = r == Request::Wakes;
         let logged = self.logs((m, p, t), &r);
         let before = self.before_an_access((m, p, t), &r);
+        if self.outside.files.is_some() {
+            self.before_an_end((m, p, t), &r);
+        }
         let answer = self.answer_to((m, p, t), r, way)?;
+        if self.outside.files.is_some() {
+            self.notes_open_files((m, p, t));
+        }
         if let Some(l) = logged {
             self.notes_access(l, Some(&answer));
         }

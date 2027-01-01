@@ -165,10 +165,8 @@ def in_determino(name: str, jdk: str) -> None:
 
 
 def compare(p: Program, jdk: str, label: str) -> Result:
-    try:
-        compile_one(p, jdk)
-    except (RuntimeError, OSError) as e:
-        return Result(p.name, str(e))
+    if not (p.folder / "complete").exists():
+        return Result(p.name, "doesn't compile, see above")
     out = AT / label
     out.mkdir(parents=True, exist_ok=True)
     environment = {**os.environ, "LC_ALL": "C.UTF-8"}
@@ -213,6 +211,7 @@ def compare(p: Program, jdk: str, label: str) -> Result:
 def main() -> int:
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--jdk", default=os.environ.get("JAVA_HOME"), help="the JDK to compare with and to run")
+    a.add_argument("--compile-with", default=os.environ.get("JAVA_HOME"), help="the JDK that compiles; Kotlin's compiler can't run on 25")
     a.add_argument("--part", default="1/1", help="2/3: the second of three parts, each about the same number of programs")
     a.add_argument("--jobs", type=int, default=3, help="programs at a time")
     a.add_argument("--in-determino", help=argparse.SUPPRESS)
@@ -231,7 +230,7 @@ def main() -> int:
     # One after the other, for Maven Central's sake.
     for p in chosen:
         try:
-            compile_one(p, given.jdk)
+            compile_one(p, given.compile_with or given.jdk)
         except (RuntimeError, OSError) as e:
             print(e, flush=True)
     label = pathlib.Path(given.jdk).name

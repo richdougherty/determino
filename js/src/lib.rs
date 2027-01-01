@@ -7,7 +7,7 @@ use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::{
     empty_machine, java_machine_of, started, Access, Ended, HeapObject, Java, Point, Race, Run, Settings, StepScope,
-    Told, Value, Who,
+    Told, Value, Wanted, Who,
 };
 use determino::guest::scripted;
 use determino::jvm::classfile::ClassFile;
@@ -739,6 +739,27 @@ impl World {
         Ok(object([("races", races), ("potentialRaces", through_locks), ("lostUpdates", list(lost))]))
     }
 
+    /// The history up to now, to be done again in parts, with the races, the stale loads, or the accesses to these places noted.
+    pub fn analyze(
+        &mut self,
+        races: bool,
+        potential: bool,
+        stale_loads: bool,
+        leaked_files: bool,
+        places: Vec<String>,
+    ) -> Result<Analysis> {
+        let accesses = places.iter().map(|p| Point::of_place(p)).collect();
+        let wanted = Wanted {
+            races,
+            potential_races: potential,
+            stale_loads,
+            open_files: leaked_files,
+            accesses,
+            observe: false,
+        };
+        self.0.analyze(&wanted).map(Analysis).map_err(stopped)
+    }
+
     /// What orders two accesses of the history, each by its thread and the number of its step: `[{thread, name, event, location,
     /// step}]`, or null if nothing does.
     #[wasm_bindgen(js_name = happensBefore)]
@@ -851,6 +872,29 @@ impl World {
                 ("load", access(s.load)),
                 ("store", access(s.store)),
                 ("times", (s.times as f64).into()),
+            ])
+        })))
+    }
+
+    /// What programs left open and can't close any more, or with `all` everything that they have open: `[{kind, name, thread, threadName,
+    /// location, step, stack, machine, process, descriptor, hasEnded, isReachable, isJdk}]`.
+    #[wasm_bindgen(js_name = leakedFiles)]
+    pub fn leaked_files(&mut self, all: bool) -> Result<JsValue> {
+        Ok(list(self.0.leaked_files(all).map_err(stopped)?.into_iter().map(|f| {
+            object([
+                ("stack", list(f.stack().into_iter().map(JsValue::from))),
+                ("kind", f.kind.into()),
+                ("name", f.name.into()),
+                ("thread", id(f.opened.who)),
+                ("threadName", f.thread.into()),
+                ("location", f.location.into()),
+                ("step", (f.opened.step as f64).into()),
+                ("machine", f.of.0.into()),
+                ("process", f.of.1.into()),
+                ("descriptor", f.descriptor.into()),
+                ("hasEnded", f.has_ended.into()),
+                ("isReachable", f.is_reachable.into()),
+                ("isJdk", f.is_jdks.into()),
             ])
         })))
     }
@@ -1176,4 +1220,36 @@ fn views(v: determino::drive::views::Views) -> JsValue {
 /// What came of a scripted process's call, as `{kind, words}`.
 fn worded<W: Into<JsValue>>((kind, words): (&str, Vec<W>)) -> JsValue {
     object([("kind", kind.into()), ("words", list(words))])
+}
+
+/// A history that is done again in parts.
+#[wasm_bindgen]
+pub struct Analysis(determino::drive::Analysis);
+
+#[wasm_bindgen]
+impl Analysis {
+    /// About so many more steps: true, once all are done.
+    pub fn advance(&mut self, steps: f64) -> Result<bool> {
+        self.0.advance(steps as u64).map_err(stopped)
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn steps(&self) -> f64 {
+        self.0.steps() as f64
+    }
+
+    #[wasm_bindgen(getter, js_name = totalSteps)]
+    pub fn total_steps(&self) -> f64 {
+        self.0.total_steps() as f64
+    }
+
+    #[wasm_bindgen(getter, js_name = isDone)]
+    pub fn is_done(&self) -> bool {
+        self.0.is_done()
+    }
+
+    /// The world as far as it is, without a history: it has what was noted.
+    pub fn world(&self) -> World {
+        World(self.0.result())
+    }
 }

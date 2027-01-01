@@ -44,8 +44,10 @@ console.log(machine.console);                 // left: -60
 | `world.potentialRaces()` | lists the pairs that a lock put in order only by chance |
 | `world.tryRace(race, outcome, {maxSteps})` | tries the other orders of a race or lost update in copies, and compares the outcomes |
 | `world.happensBefore(first, second)` | what orders two accesses, such as `unlock` and `lock` of a monitor; null if nothing does |
+| `world.leakedFiles()` | lists the files and sockets that the program can no longer close, each with the stack that opened it |
 | `world.staleLoads()` | lists the loads that gave an older value than another thread had stored, each with the store it missed |
 | `world.accessLog(places)` | lists each load and store of a field such as `Till.balance`: thread, line, value, and whether a load was stale |
+| `world.analyze({ races: true })` | replays the history in parts, to show progress or cancel: `analysis.advance(steps)`, then `analysis.world.conflicts()` |
 | `world.traffic()` | lists what threads read from connections and wrote to them |
 | `world.sockets()`, `world.inFlight()` | each socket with its buffers, accept queue, and blocked threads; what was sent and has not arrived |
 | `machine.listFiles(directory)` | each file with its links, dirty pages, and what a power failure would leave of it |

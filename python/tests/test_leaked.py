@@ -1,8 +1,9 @@
 """Threads that nothing can wake any more."""
 
+import re
 import unittest
 
-from support import CLASSES
+from support import CLASSES, is_for_windows
 
 import determino
 
@@ -27,6 +28,34 @@ class Leaked(unittest.TestCase):
             world.java(CLASSES, main)
             world.run()
             self.assertEqual(world.leaked_threads(), [], main)
+
+    def test_what_a_program_can_no_longer_close_is_listed_with_who_opened_it(self):
+        world = determino.World()
+        world.history = True
+        world.java(CLASSES, "LeftOpen", arguments=["leaks"])
+        world.run(until="LeftOpen.leakyAsk")
+        self.assertRegex("\n".join(map(str, world.leaked_files())), r"^file /empty, opened by main at LeftOpen\.leaky:30, step \d+$")
+        world.run()
+        found = world.leaked_files()
+        self.assertEqual([(f.kind, re.sub(r"(127.0.0.1:)\d+ ->", r"\1PORT ->", f.name), f.opened.location, f.has_ended) for f in found], [
+            ("file", "/empty", "LeftOpen.leaky:30", True),
+            ("socket", "127.0.0.1:PORT -> 127.0.0.1:7000", "LeftOpen.leakyAsk:47", True)])
+        self.assertEqual((found[0].stack[0], found[0].stack[-1]), ("java.io.FileInputStream.open0", "LeftOpen.main:21"))
+        self.assertIn("/log", [f.name for f in world.leaked_files(include_reachable=True)])
+        # The JDK keeps a socket of its own open, except on Windows.
+        self.assertEqual(any(f.is_jdk for f in world.leaked_files(include_reachable=True, include_jdk=True)), not is_for_windows())
+        analysis = world.analyze(leaked_files=True)
+        analysis.advance()
+        self.assertEqual(analysis.world.leaked_files(), found)
+
+    def test_what_is_closed_is_not_listed(self):
+        world = determino.World()
+        with self.assertRaises(ValueError):
+            world.leaked_files()
+        world.history = True
+        world.java(CLASSES, "LeftOpen", arguments=["closes"])
+        world.run()
+        self.assertEqual(world.leaked_files(), [])
 
 
 if __name__ == "__main__":
