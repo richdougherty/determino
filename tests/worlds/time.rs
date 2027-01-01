@@ -1,10 +1,11 @@
 //! Clocks, and waits that end by time.
 
 use crate::support::*;
-use determino::drive::toy_machine;
+use determino::drive::{toy_machine, Ended, Run};
 use determino::memory::Memory;
 use determino::os::clock::{Clock, Clocks};
 use determino::world::{Step, World};
+use std::collections::BTreeSet;
 
 #[test]
 fn a_wait_for_the_wall_clock_is_longer_if_that_is_set_back_and_a_sleep_isnt() {
@@ -40,14 +41,17 @@ fn a_coarse_clock_and_a_coarse_timer_are_what_java_sees() {
 }
 
 #[test]
-fn a_clock_that_goes_slower_than_the_counter_makes_a_sleep_longer() {
-    let mut w = java("Clocks", Memory::plain());
-    w.must_step(Step::Slew(0, -100_000_000)).unwrap();
-    let before = w.machines[0].counter.cycles;
-    w.run_cooperative(u64::MAX).unwrap();
-    assert!(w.console(0).contains("slept 10000000 10\n"), "{}", w.console(0));
-    // Two waits of 10 ms by a clock that is a tenth slow.
-    assert_eq!(w.machines[0].counter.cycles - before, 22_222_223);
+fn whoever_drives_can_let_one_machines_time_go_slower() {
+    let mut w = World::default();
+    for name in ["slow", "right"] {
+        w.add(toy_machine(name, Memory::plain(), "now r0\nadd r0 9500\nuntil r0\nprint awake"));
+    }
+    let run = Run { time: 10_000, drift: vec![-100_000_000], uses_up_time: true, ..Run::default() };
+    let before: Vec<u64> = w.machines.iter().map(|m| m.counter.cycles).collect();
+    assert_eq!(w.run(&run).unwrap().0, Ended::Rests);
+    let gone: Vec<u64> = w.machines.iter().zip(before).map(|(m, before)| m.counter.cycles - before).collect();
+    assert_eq!(gone, [9_000, 10_000]);
+    assert_eq!((w.console(0).as_str(), w.console(1).as_str()), ("", "awake\n"));
 }
 
 #[test]
@@ -101,4 +105,72 @@ fn time_goes_by_on_every_machine_though_one_never_rests() {
     let mut w = start(w);
     w.run_cooperative(300_000).unwrap();
     assert_eq!((w.console(0).as_str(), w.console(1).as_str()), ("", "awake\n"));
+}
+
+/// Everything that waits for a clock, by machine and nanoseconds.
+fn waits(w: &World) -> Vec<(u32, u64)> {
+    w.pending().unwrap().iter().map(|p| (p.machine, w.nanoseconds(p.machine, p.cycles))).collect()
+}
+
+#[test]
+fn what_is_pending_is_listed_by_time_and_moving_there_runs_nothing() {
+    let mut w = World::default();
+    w.add(toy_machine("a", Memory::plain(), "now r0\nadd r0 3000\nuntil r0\nprint a"));
+    w.add(toy_machine("b", Memory::plain(), "now r0\nadd r0 1000\nuntil r0\nprint b"));
+    // Of another frequency: the same time is another number of cycles.
+    w.machines[0].counter.hertz = 3_000_000_000;
+    w.run(&Run { time: 0, ..Run::default() }).unwrap();
+    assert_eq!(waits(&w), [(1, 1000), (0, 3000)]);
+    let before = w.clone();
+    let ticks = w.ticks_to_next().unwrap();
+    assert_eq!(ticks, [Step::Tick(0, 3000), Step::Tick(1, 1000)]);
+    for s in ticks {
+        w.must_step(s).unwrap();
+    }
+    assert_eq!((w.console(0), w.console(1)), (before.console(0), before.console(1)));
+    // What is due isn't pending any more, and the rest is nearer.
+    assert_eq!(waits(&w), [(0, 2000)]);
+    w.run(&Run { time: 0, ..Run::default() }).unwrap();
+    assert_eq!((w.console(0).as_str(), w.console(1).as_str()), ("", "b\n"));
+}
+
+#[test]
+fn a_busy_thread_takes_no_time_beyond_that_of_the_run_and_others_still_wake() {
+    let mut w = World::default();
+    w.add(toy_machine("busy", Memory::plain(), "again:\nadd r0 1\njmp again"));
+    w.add(toy_machine("sleeps", Memory::plain(), "now r0\nadd r0 600\nuntil r0\nprint awake"));
+    w.machines[0].counter.pace = 7;
+    let since: Vec<u64> = w.machines.iter().map(|m| m.counter.cycles).collect();
+    let run = Run { time: 1000, most: 100_000, ..Run::default() };
+    let (ended, _) = w.run(&run).unwrap();
+    assert_eq!(ended, Ended::Time);
+    assert_eq!(w.machines[0].counter.cycles - since[0], 1000, "its steps of 7, and the rest as the other wakes");
+    assert_eq!(w.console(1), "awake\n");
+    // The same again is over at once, if it counts from the same beginning.
+    assert_eq!(w.run(&Run { since, ..run }).unwrap(), (Ended::Time, 0));
+}
+
+/// Two lists of the same things, made apart: what the world can do next, and what whoever drives finds to wait for.
+#[test]
+fn what_is_pending_is_what_the_world_offers_to_tick_to() {
+    let mut w = World::default();
+    for (i, n) in [3000, 700, 1000].into_iter().enumerate() {
+        w.add(toy_machine(
+            &format!("m{i}"),
+            Memory::plain(),
+            &format!("now r0\nadd r0 {n}\nuntil r0\nadd r0 {n}\nuntil r0"),
+        ));
+    }
+    w.machines[2].counter.hertz = 2_998_500_000;
+    for _ in 0..6 {
+        w.run(&Run { time: 0, ..Run::default() }).unwrap();
+        let offered = w.can().unwrap().into_iter().filter_map(|s| match s {
+            Step::Tick(m, cycles) => Some((m, cycles)),
+            _ => None,
+        });
+        let pending: BTreeSet<_> = w.pending().unwrap().iter().map(|p| (p.machine, p.cycles)).collect();
+        assert_eq!(offered.collect::<BTreeSet<_>>(), pending);
+        w.ticks_to_next().unwrap().into_iter().for_each(|s| w.must_step(s).unwrap());
+    }
+    assert!(w.pending().unwrap().is_empty());
 }

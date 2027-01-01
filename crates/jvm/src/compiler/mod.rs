@@ -25,7 +25,7 @@ use crate::compiler::graph::{Draw, End, Exit, Graph, Op, Place, Slice, N};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
 pub use crate::jvm::compiled::{About, Choice, Compiled};
-use crate::jvm::compiled::{From, Ready, ReadyFrame};
+use crate::jvm::compiled::{From, Ready, ReadyFrame, Uncompiled};
 use crate::jvm::link::{Found, NATIVE};
 use crate::jvm::resolve::ABSTRACT;
 use crate::jvm::{Check, Element, Frame, Init, Ins, Jvm, Method, Switch, Thread, Trouble};
@@ -231,6 +231,7 @@ struct Writer<'a> {
     thrown: BTreeMap<u32, u32>,
     /// Of those, the ones that need monitors first: behind which instruction, where the program has it, and what it needs.
     waiting: Vec<(u32, (usize, u32), Exit)>,
+    uncompiled: BTreeSet<Uncompiled>,
 }
 
 /// The barrier behind an allocation, among what a block does.
@@ -755,6 +756,8 @@ impl Writer<'_> {
                 self.write(jvm, at, *ins);
             }
             End::Leaves(e) => {
+                let here = e.frames.last().zip(e.why);
+                self.uncompiled.extend(here.map(|(f, why)| Uncompiled { method: f.method, at: f.at, why }));
                 for n in &e.again {
                     self.push(jvm, at, *n);
                     self.write(jvm, at, Ins::Enter);
@@ -947,7 +950,19 @@ impl Jvm {
         let count = self.methods[method as usize].locals;
         let (locals, begins) = (BTreeMap::new(), BTreeMap::new());
         let (code, bytecode, exits, thrown) = Default::default();
-        let mut w = Writer { g: &g, placed, code, bytecode, locals, count, begins, exits, thrown, waiting: vec![] };
+        let mut w = Writer {
+            g: &g,
+            placed,
+            code,
+            bytecode,
+            locals,
+            count,
+            begins,
+            exits,
+            thrown,
+            waiting: vec![],
+            uncompiled: BTreeSet::new(),
+        };
         let first_switch = self.switches.len();
         for (i, &b) in order.iter().enumerate() {
             w.begins.insert(b, w.code.len() as u32);
@@ -955,7 +970,7 @@ impl Jvm {
             w.end(self, b, order.get(i + 1).copied());
         }
         let (takes, rethrows) = w.takes_monitors(self);
-        let Writer { mut code, bytecode, count, begins, exits, thrown, .. } = w;
+        let Writer { mut code, bytecode, count, begins, exits, thrown, uncompiled, .. } = w;
         let place = |to: &mut u32| *to = begins[&(*to as usize)];
         for i in &mut code {
             if let Ins::If(_, to) | Ins::IfTwo(_, to) | Ins::Goto(to) | Ins::Unless(_, to) = i {
@@ -988,6 +1003,7 @@ impl Jvm {
             thrown,
             takes,
             rethrows,
+            uncompiled,
             gone: false,
             is_scoped,
             sites: g.sites,

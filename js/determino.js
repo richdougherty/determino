@@ -95,12 +95,13 @@ export class World {
    * Adds a machine that runs a Java program, started up to its main class. `options`: `main`, `files` (`{"Till.class": bytes}`,
    * below /app), `classPath` (names among these; without it all of /app), `memory` (plain, x86, views, jam, arm, power...),
    * `jvm`, `arguments`, `options`, `environment`, `processors`, `seed`, `gc`, `disk`, `pace`, `heap`, `stack`, `bits`, `ipv6`,
-   * `quirks`, `name`, `start`.
+   * `quirks`, `name`, `start`, `startTime` (what the wall clock says at first, a `Date` or text such as "2028-02-29T23:59:50Z"; by default
+   * 2026-01-01T00:00:00Z, never the real time).
    * @param {Jdk} jdk
    * @param {{main: string, files?: Record<string, Uint8Array>, [option: string]: any}} options
    */
   java(jdk, options) {
-    return this.machine(this.#native.java(jdk, options));
+    return this.machine(this.#native.java(jdk, options?.startTime ? { ...options, startTime: timeText(options.startTime) } : options));
   }
 
   /** The machine with this number, or a new one with this name and nothing running on it. */
@@ -186,6 +187,10 @@ export class World {
    * only, maxSteps, seconds: as in Python.
    */
   run(options = {}) {
+    return this.#run(options);
+  }
+
+  #run(options, passing = {}) {
     if (typeof options === "string" || Array.isArray(options) || options instanceof Map) options = { until: options };
     const { until, hold, holdAt, only, maxSteps = 100_000_000, seconds, policy, chaos, nextHit = false } = options;
     if (policy !== undefined && chaos !== undefined) throw new Error("specify either policy or chaos: { policy: { chaos: SEED, threads: \"round-robin\" } } changes single parts of chaos");
@@ -208,10 +213,11 @@ export class World {
     for (const s of this.#servers.values()) s.serve();
     const tally = new Map();
     let steps = 0, gone = 0;
+    const since = this.machines.map((m) => m.clock.cycles);
     for (;;) {
       const ended = this.#native.run({
         points, hold: held, holdNamed: named, only: list(only).map((t) => t.id), maxSteps: maxSteps - steps, policy: words,
-        seconds: parts.has("time") ? 0 : seconds === undefined ? undefined : Math.max(0, seconds - gone),
+        seconds: parts.has("time") ? 0 : seconds, since, ...passing,
         holdNetwork: parts.has("network"), holdDisk: parts.has("disk"), past,
       });
       steps += ended.steps;
@@ -235,6 +241,51 @@ export class World {
       const stepsByThread = [...tally].map(([thread, steps]) => ({ thread, steps }));
       return new Ended(this, { ...ended, steps, seconds: gone, stepsByThread, held: stopped }, asked);
     }
+  }
+
+  /**
+   * Lets this much time go by on all machines, and runs the program meanwhile. Time stops at each event on the way (`pendingEvents`): threads
+   * run as in `run`, and time goes on when nothing else can happen. At the end, the clocks of all machines have advanced by this much, unless
+   * the run ended early: see `Ended.reason`.
+   * @param {number} seconds
+   * @param {{hold?: any, maxSteps?: number, drift?: Map<Machine, number>}} [options] `drift`: machines whose clocks run fast meanwhile, each by
+   * how many parts per million, or slow if negative. It holds for this call only.
+   * @returns {Ended}
+   */
+  advanceTime(seconds, { hold, maxSteps, drift = new Map() } = {}) {
+    const rates = this.machines.map(() => 0);
+    for (const [machine, ppm] of drift) {
+      if (!(ppm > -1_000_000 && ppm <= 1_000_000)) {
+        throw new Error(`drift of ${machine.name}: ${ppm}: expected parts per million, above -1,000,000 and up to 1,000,000`);
+      }
+      rates[machine.number] = Math.round(ppm * 1000);
+    }
+    const ended = this.#run({ hold, seconds, maxSteps }, { drift: rates, usesUpTime: true });
+    if (ended.reason === "idle" || ended.reason === "time") ended.seconds = seconds;
+    return ended;
+  }
+
+  /**
+   * Everything that waits for a clock, the next first: `{machine, seconds, kind, thread, description}` each. `seconds` is how long until it is
+   * due, on its machine's clock. `kind` is "thread" if a wait, a sleep or a delayed call of `thread` ends; "data" or "datagram" if data
+   * arrives; "reset" if a reset or a refusal of a connection arrives; "give-up" if the system stops sending again what gets no answer. What
+   * is due already isn't included: `possibleSteps` has that.
+   */
+  pendingEvents() {
+    return this.#native.pending().map((e) => ({
+      machine: new Machine(this, e.machine), seconds: e.nanoseconds / 1e9, kind: e.kind, thread: e.thread && this.thread(e.thread),
+      description: e.about,
+    }));
+  }
+
+  /**
+   * Moves the clocks of all machines forward by the same time, to when the first of `pendingEvents` is due, and returns that event; null if
+   * nothing is pending. No thread runs: the event can happen from now on, by `run` or `step`.
+   */
+  advanceToNextEvent() {
+    const [next = null] = this.pendingEvents();
+    for (const step of this.#native.ticksToNext()) this.step(step);
+    return next;
   }
 
   /** Everything that can happen next: `{step, about}` each. */
@@ -623,10 +674,10 @@ export class World {
 
   /**
    * What a debugger shows of the whole history, as plain data that is the same in each language: "findings" (options `kinds`, and `calls`
-   * for pairs of methods), "timeline", or "profile" (option `every`). `docs/reference/reports.md` has the fields. The history is replayed
-   * once. Findings can also come from the world of an `analyze` in parts.
-   * @param {"findings" | "timeline" | "profile"} name
-   * @param {{kinds?: string[], calls?: [string, string][], every?: number}} [options]
+   * for pairs of methods), "timeline", "profile" (option `every`), or "snapshot" (option `places`). `docs/reference/reports.md` has the
+   * fields. Except for a snapshot, the history is replayed once. Findings can also come from the world of an `analyze` in parts.
+   * @param {"findings" | "timeline" | "profile" | "snapshot"} name
+   * @param {{kinds?: string[], calls?: [string, string][], every?: number, places?: string[]}} [options]
    */
   report(name, options = {}) {
     return JSON.parse(this.#native.report(name, JSON.stringify(options)));
@@ -951,13 +1002,27 @@ export class Connection {
   /** What went over the connection: `["in" or "out", bytes]` each.
    * @type {[string, Uint8Array][]} */
   log;
+  /** Replies on their way out, each with its time on the server's monotonic clock in nanoseconds.
+   * @type {{at: number, data: Uint8Array}[]} */
+  delayed;
   constructor(server, file, number) {
-    Object.assign(this, { server, file, number, isOpen: true, holding: false, held: [], log: [] });
+    Object.assign(this, { server, file, number, isOpen: true, holding: false, held: [], delayed: [], log: [] });
   }
 
-  /** Sends bytes or a text, or keeps it back in `held` while `holding` is true. */
-  send(data) {
+  /**
+   * Sends bytes or a text, or keeps it back in `held` while `holding` is true.
+   * @param {Uint8Array | string} data
+   * @param {{delay?: number}} [options] `delay`: sends after this many seconds on the server's monotonic clock, as a server that takes that
+   * long to answer. Meanwhile it is one of `World.pendingEvents`, and the server does whatever else comes. It is not sent if the connection
+   * is closed by then.
+   */
+  send(data, { delay = 0 } = {}) {
     const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+    if (!(delay >= 0)) throw new Error(`delay ${delay}: a reply cannot be sent in the past`);
+    if (delay) {
+      this.delayed.push({ at: this.server.now() + Math.round(delay * 1e9), data: bytes });
+      return void this.server.wait();
+    }
     if (this.holding) return void this.held.push(bytes);
     this.log.push(["out", bytes]);
     this.server.act("write", this.file, latin(bytes), "");
@@ -1219,6 +1284,8 @@ export class Exchanges {
   }
 }
 
+const timeText = (time) => (time instanceof Date ? time.toISOString() : time);
+
 /** A server that the script plays: see `World.server`. */
 export class Server {
   /** @type {World} */
@@ -1243,7 +1310,7 @@ export class Server {
     this.act("listen", this.listener);
     this.watcher = this.act("watcher");
     this.act("watch", this.watcher, this.listener);
-    world.native.waitsOn(this.machine.number, this.process, this.watcher);
+    this.wait();
   }
 
   get address() {
@@ -1264,7 +1331,7 @@ export class Server {
   copied(world) {
     const twin = Object.assign(Object.create(Server.prototype), this, { world, machine: new Machine(world, this.machine.number) });
     twin.connections = this.connections.map((c) =>
-      Object.assign(Object.create(Connection.prototype), c, { server: twin, held: [...c.held], log: [...c.log] }));
+      Object.assign(Object.create(Connection.prototype), c, { server: twin, held: [...c.held], log: [...c.log], delayed: [...c.delayed] }));
     return twin;
   }
 
@@ -1276,6 +1343,7 @@ export class Server {
   /** Accepts who waits for it and reads what has arrived. Runs call it. */
   serve() {
     this.world.native.woken(this.machine.number, this.process);
+    this.sendDue();
     for (let file; (file = this.act("accept", this.listener)) !== undefined; ) {
       this.act("watch", this.watcher, file);
       const connection = new Connection(this, file, this.connections.length);
@@ -1300,10 +1368,31 @@ export class Server {
         this.onData?.(c, data);
       }
     }
+    this.wait();
+  }
+
+  /** Sends the delayed replies whose time has come, the earliest first. */
+  sendDue() {
+    const now = this.now();
+    const due = this.connections.flatMap((c) => c.delayed.filter((d) => d.at <= now).map((d) => ({ c, ...d })));
+    for (const { c, data } of due.sort((a, b) => a.at - b.at)) if (c.isOpen) c.send(data);
+    for (const c of this.connections) c.delayed = c.delayed.filter((d) => d.at > now);
+  }
+
+  /** Waits for the program, and at most until the next delayed reply is due. */
+  wait() {
+    const ends = this.connections.filter((c) => c.isOpen).flatMap((c) => c.delayed.map((d) => d.at));
+    const left = ends.length ? Math.max(Math.min(...ends) - this.now(), 0) : undefined;
+    this.world.native.waitsOn(this.machine.number, this.process, this.watcher, left);
+  }
+
+  /** Nanoseconds on its machine's monotonic clock. */
+  now() {
+    return this.world.native.clock(this.machine.number).monotonic;
   }
 }
 
-/** How a run ended. `reason`: "reached" a point, "idle", "blocked", "limit", or "scripted" when a server without anybody who plays it
+/** How a run ended. `reason`: "reached" a point, "idle", "blocked", "limit", "time" when its `seconds` were over while a thread was still running, or "scripted" when a server without anybody who plays it
  * has something to do. */
 export class Ended {
   constructor(world, ended, points) {
@@ -1471,6 +1560,29 @@ export class Machine {
   get clock() {
     const c = this.world.native.clock(this.number);
     return { cycles: c.cycles, hertz: c.hertz, cyclesPerStep: c.cycles_per_step, monotonic: c.monotonic, wallClock: c.wall_clock };
+  }
+
+  /**
+   * Moves this machine's clocks forward, the monotonic clock and the wall clock. No thread runs and no other machine's clocks move.
+   * Everything that falls due in between is due at once, as after a pause of a virtual machine; `World.advanceTime` stops at each instead.
+   * @param {number} seconds
+   */
+  advanceClock(seconds) {
+    if (!(seconds >= 0)) throw new Error("the monotonic clock never goes back; shiftWallClock moves the wall clock alone");
+    this.world.native.tick(this.number, Math.round(seconds * 1e9));
+  }
+
+  /** Moves the machine's wall clock alone, forward or back. */
+  shiftWallClock(seconds) {
+    this.world.step(`set ${this.number}/${Math.round(seconds * 1e9)}`);
+  }
+
+  /**
+   * Sets the machine's wall clock to a time.
+   * @param {Date | string} time a `Date`, or text such as "2028-02-29T23:59:50Z"
+   */
+  setWallClock(time) {
+    this.world.native.setWallClock(this.number, timeText(time));
   }
 
   /**
@@ -1648,7 +1760,10 @@ export class Machine {
    * description of a choice and returns the way: `compile("Main.run", { branch: 1 })`. Other choices take way 0. `receiver:
    * "DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; `"DirectByteBuffer or a call"`
    * keeps a call for objects of other classes. `number` sets all choices at once, and compiles the same code again.
-   * @returns {{number: number | bigint, choices: {about: string, taken: number, of: number, what: string}[]}} the number, and all choices made
+   *
+   * `uncompiled` lists the instructions left without code. `unresolved`: the compiler does not know the class, field, or method it names (C2 if
+   * it has not run yet, C1 if the class is not loaded). `branch never taken`: a `branch` choice said so. A thread that reaches one continues in the interpreter.
+   * @returns {{number: number | bigint, choices: {about: string, taken: number, of: number, what: string}[], uncompiled: {method: string, bytecodeIndex: number, line: number | null, text: string, reason: string}[]}}
    */
   compile(method, options = {}) {
     return this._compile(this.#method(method), 0, options);
@@ -1680,10 +1795,12 @@ export class Machine {
   /**
    * Compiles a method with C1, HotSpot's quick compiler. It preserves the order of loads and stores and leaves no choices. However, a load can
    * return a value that the thread itself stored to that field before, even if a volatile load in between shows that another thread stored
-   * something newer (JDK-8391181).
+   * something newer (JDK-8391181). Returns the same as `compile`, without choices.
    */
   compileC1(method) {
-    this.world.step(`quick ${this.number}/${this.processNumber}/${this.#method(method)}/0`);
+    const found = this.#method(method);
+    this.world.step(`quick ${this.number}/${this.processNumber}/${found}/0`);
+    return this.world.native.compiled(this.number, this.processNumber, found);
   }
 
   /**

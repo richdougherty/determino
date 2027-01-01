@@ -702,7 +702,7 @@ impl Arm {
             }
             Way::Fails(_) => {}
         }
-        (s.result(w), Known(r.moment), after)
+        (r.value, Known(r.moment), after)
     }
 
     /// What it reads, and when. An atomic instruction of RISC-V's is one access that loads and stores: what comes after its

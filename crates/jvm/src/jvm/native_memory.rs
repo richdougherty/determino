@@ -154,6 +154,11 @@ impl Jvm {
         self.block_at(at & !SUSPECT).is_some()
     }
 
+    /// Whether it is where mapped files are.
+    pub fn is_mapped(&self, at: u64) -> bool {
+        at & !SUSPECT >= self.width.files()
+    }
+
     /// An address outside the heap, marked if the machine has to look at the access.
     pub(super) fn marked(&self, at: u64, count: u64) -> u64 {
         if at >= self.width.files() {

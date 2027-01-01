@@ -292,7 +292,7 @@ impl Network {
         self.asks_outside(world, m, os);
         loop {
             if arrives {
-                world.deliver_all()?;
+                world.deliver_all(u64::MAX)?;
             }
             let there = &mut world.machines[self.there as usize];
             let mut moved = false;

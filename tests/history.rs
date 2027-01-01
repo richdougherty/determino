@@ -5,9 +5,10 @@ use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::timeline::Did;
-use determino::drive::{java_machine, started, By, Who};
+use determino::drive::{java_machine, started, toy_machine, By, Who};
 use determino::drive::{Ended, Point, Policy, Run, StepScope, Value};
 use determino::memory::Memory;
+use determino::os::Machine;
 use determino::world::{Step, World};
 use std::path::Path;
 
@@ -353,7 +354,7 @@ fn a_run_as_a_line_is_the_same_run() {
         "run 3 quantum=0",
         "run 3 hold 0/0",
         "run 3 hold-named",
-        "run 3 hold-named %",
+        "run 3 hold-named %4",
         "run 3 faster",
     ] {
         assert!(wrong.parse::<Line>().is_err(), "{wrong}");
@@ -486,4 +487,118 @@ fn a_change_by_hand_is_no_access() {
         races.iter().map(|r| (r.first.op(), r.second.op(), r.times)).collect::<Vec<_>>(),
         [("store", "load", 1)]
     );
+}
+
+fn toy(memory: Memory, program: &str) -> World {
+    let mut w = World::default();
+    w.add(toy_machine("m", memory, program));
+    w
+}
+
+/// At the fence, with three stores on their way.
+fn three_stores() -> World {
+    let mut w = toy(Memory::x86(), "store x1 1\nstore x2 2\nstore x3 3\nfence\nexit");
+    assert!(w.run_until(MAIN, "fence").unwrap());
+    w
+}
+
+/// So many steps of a run are its first ones, also where it does several for one reason.
+#[test]
+fn a_run_stops_after_each_number_of_steps() {
+    let mut two = toy(Memory::plain(), "until 1000001000\nexit");
+    two.add(Machine::new("other"));
+    assert!(two.run_until(MAIN, "until").unwrap());
+    for from in [three_stores(), two] {
+        let mut whole = History::new(from.clone());
+        let all = whole.run(&Run::default()).unwrap().1;
+        assert!(all > 3);
+        for n in 0..=all {
+            let mut some = from.clone();
+            assert_eq!(some.run(&Run { most: n, ..Run::default() }).unwrap().1, n);
+            assert_eq!(some.steps_done() - from.steps_done(), n);
+            whole.back_by(u64::MAX).unwrap();
+            whole.on_by(n).unwrap();
+            assert_eq!(whole.steps(), n);
+            assert!(*whole.world() == some, "after {n} of {all}");
+        }
+    }
+    let mut steps = three_stores();
+    for left in [2, 1, 0] {
+        steps.must_step(Step::Drain(0, 0, 0)).unwrap();
+        let mut run = three_stores();
+        run.run(&Run { most: 3 - left, ..Run::default() }).unwrap();
+        assert_eq!(run.machines[0].processes[0].memory.waiting(0).len() as u64, left);
+        assert!(run == steps);
+    }
+}
+
+#[test]
+fn a_change_that_fails_leaves_the_history_as_it_is() {
+    let mut h = History::new(three_stores());
+    h.step(Step::Drain(0, 0, 0)).unwrap();
+    h.bookmark("later", "", None).unwrap();
+    h.back_by(1).unwrap();
+    assert!(h.force_return(MAIN, None).is_err());
+    assert!(h.evaluate(MAIN, 0, "1 + 1", &[]).is_err());
+    assert_eq!((h.steps(), h.bookmarks().len()), (0, 1));
+    assert!(h.redo().unwrap());
+}
+
+#[test]
+fn a_bookmark_is_between_two_changes_by_hand() {
+    let mut h = History::new(three_stores());
+    h.machines[0].counter.pace = 10;
+    h.bookmark("first", "", None).unwrap();
+    h.machines[0].counter.pace = 20;
+    h.step(Step::Drain(0, 0, 0)).unwrap();
+    assert!(h.go_to_bookmark("first").unwrap());
+    assert_eq!(h.machines[0].counter.pace, 10);
+}
+
+/// Done step by step or by a run, each time that the text is printed is found, and nothing else that is printed.
+#[test]
+fn what_is_printed_is_found_however_the_steps_were_done() {
+    for by_steps in [true, false] {
+        let mut h = History::new(toy(Memory::plain(), "print ready\nprint done\nprint ready\nexit"));
+        if by_steps {
+            while h.step(Step::Thread(0, 0, 0)).unwrap() {}
+        } else {
+            h.run(&Run::default()).unwrap();
+        }
+        h.back_by(u64::MAX).unwrap();
+        let points = vec![(vec![], Point::Says(None, "ready".into()))];
+        let mut hits = vec![];
+        h.for_each_hit(&points, &mut |w, _, _, _| hits.push(w.console(0).lines().count())).unwrap();
+        assert_eq!(hits, [1, 3], "{by_steps}");
+        for lines in [1, 3] {
+            assert!(h.on_to(&points).unwrap().is_some());
+            assert_eq!(h.console(0).lines().count(), lines);
+        }
+        assert!(h.on_to(&points).unwrap().is_none());
+    }
+}
+
+#[test]
+fn the_policy_stays_wherever_the_history_goes() {
+    let mut h = History::new(three_stores());
+    h.step(Step::Drain(0, 0, 0)).unwrap();
+    h.set_policy(Policy::with_quantum(37));
+    h.back_by(1).unwrap();
+    assert_eq!(h.policy().quantum, 37);
+    assert!(h.on_to(&[]).unwrap().is_none());
+    assert_eq!((h.steps(), h.policy().quantum), (1, 37));
+}
+
+#[test]
+fn a_session_is_read_in_pieces_of_any_size() {
+    let mut h = History::new(three_stores());
+    h.run(&Run { hold_named: vec![String::new()], ..Run::default() }).unwrap();
+    let mut bytes = vec![];
+    h.write(&mut bytes).unwrap();
+    for size in [1, 8, 16, 4096] {
+        let again = History::read(std::io::BufReader::with_capacity(size, &bytes[..]), "a file").unwrap();
+        assert!(again.world() == h.world() && again.steps() == h.steps());
+    }
+    let error = History::read(&b"{\"determino\":\"0.1.0\",".to_vec()[..], "a file").map(|_| ()).unwrap_err();
+    assert!(error.contains("written by determino 0.1.0,"), "{error}");
 }

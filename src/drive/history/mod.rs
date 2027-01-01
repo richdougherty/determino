@@ -17,9 +17,11 @@ pub mod file;
 pub use analysis::{Analysis, Wanted};
 pub use bookmarks::Bookmark;
 
+use crate::drive::change::Given;
+use crate::drive::evaluate::Evaluated;
 use crate::drive::history::file::Line;
 use crate::drive::profile::Profile;
-use crate::drive::run::Turns;
+use crate::drive::run::{Turns, Watch};
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
 use crate::drive::{
@@ -43,7 +45,7 @@ const AS_IT_WENT: &str = "not possible within a recorded run: go to its end firs
 #[derive(Clone, Debug)]
 enum Does {
     Steps(Vec<Step>),
-    Run(Run),
+    Run(Box<Run>),
     /// Something else: the world after it is kept. It counts as one step.
     Unknown,
 }
@@ -67,7 +69,10 @@ impl Did {
         world.is_told_until((n == self.steps).then_some(self.told));
         let done = match &self.does {
             Does::Steps(all) => all[from as usize..n as usize].iter().try_for_each(|s| world.must_step(*s)),
-            Does::Run(run) => world.run(&Run { most: n, ..run.clone() }).map(|_| ()),
+            Does::Run(run) => world.run(&Run { most: n, ..(**run).clone() }).and_then(|(_, went)| match went == n {
+                true => Ok(()),
+                false => Err(Stop(format!("the run took {went} steps to where it had taken {n}"))),
+            }),
             Does::Unknown if n == 0 => Ok(()),
             Does::Unknown => Err(Stop("a change to the world here was not recorded".into())),
         };
@@ -82,7 +87,7 @@ impl Did {
             Does::Run(run) => {
                 world.is_told_until((n == self.steps).then_some(self.told));
                 let done = world.run_past(
-                    &Run { points: points.to_vec(), most: n, past: [&run.past[..], told].concat(), ..run.clone() },
+                    &Run { points: points.to_vec(), most: n, past: [&run.past[..], told].concat(), ..(**run).clone() },
                     tells,
                 );
                 world.is_told_until(None);
@@ -90,6 +95,7 @@ impl Did {
             }
             Does::Steps(all) => {
                 let mut told = told.to_vec();
+                let mut watch = Watch::new(world, Run { points: points.to_vec(), ..Run::default() }.into(), None);
                 for (n, s) in (0..n).zip(all) {
                     let known = told.len();
                     told.retain(|who| s.thread() != Some(*who));
@@ -103,6 +109,12 @@ impl Did {
                         }
                     }
                     world.must_step(*s)?;
+                    // What the thread has printed, or a class that it has defined.
+                    if let Some(who) = s.thread() {
+                        if let Some(i) = watch.says(world, who).or_else(|| watch.defined(world, who)) {
+                            tells(world, who, i, n + 1);
+                        }
+                    }
                 }
             }
             Does::Unknown => self.again(world, n)?,
@@ -123,7 +135,7 @@ impl Did {
             Does::Run(run) => {
                 world.is_told_until(Some(self.told));
                 let done =
-                    world.run_by_turns(&Run { most: self.steps, ..run.clone() }, Turns { tells: &mut tells, each });
+                    world.run_by_turns(&Run { most: self.steps, ..(**run).clone() }, Turns { tells: &mut tells, each });
                 world.is_told_until(None);
                 done.map(|_| ())
             }
@@ -141,7 +153,7 @@ impl Did {
         match &self.does {
             Does::Run(run) => {
                 world.is_told_until(Some(self.told));
-                let done = world.run_with(&Run { most: self.steps, ..run.clone() }, Some(profile));
+                let done = world.run_with(&Run { most: self.steps, ..(**run).clone() }, Some(profile));
                 world.is_told_until(None);
                 done.map(|_| ())
             }
@@ -279,7 +291,7 @@ impl History {
     pub(crate) fn parts(&self) -> Parts<'_> {
         let lines = |d: &Did| match &d.does {
             Does::Steps(all) => all.iter().map(|s| Line::Step(*s)).collect(),
-            Does::Run(run) => vec![Line::Run(Run { most: d.steps, ..run.clone() })],
+            Does::Run(run) => vec![Line::Run(Box::new(Run { most: d.steps, ..(**run).clone() }))],
             Does::Unknown => vec![Line::Changed],
         };
         let mut worlds: Vec<_> =
@@ -309,7 +321,7 @@ impl History {
                     Does::Unknown
                 }
                 [Line::Run(run)] => {
-                    if h.now.run(&Run { points: vec![], ..run.clone() })?.1 != run.most {
+                    if h.now.run(&Run { points: vec![], ..(**run).clone() })?.1 != run.most {
                         return Err(wrong());
                     }
                     Does::Run(run.clone())
@@ -369,7 +381,7 @@ impl History {
         match &ended {
             // Whatever stopped it, no point does the next time. In the real world it may only have waited.
             Ok((_, n)) if *n > 0 || self.now.told() > told => {
-                self.did(Does::Run(Run { points: vec![], ..run.clone() }), *n)
+                self.did(Does::Run(Box::new(Run { points: vec![], ..run.clone() })), *n)
             }
             Ok(_) => {}
             // How far it came isn't known.
@@ -430,6 +442,60 @@ impl History {
         }
         let ended = found.map_or(Ended::Rests, |(who, i)| Ended::At(who, i));
         Ok((ended, self.steps() - before))
+    }
+
+    /// A change by hand, which can fail: then the world and what comes after it in the history are as before.
+    fn edits<T>(&mut self, edit: impl FnOnce(&mut World) -> Result<T, String>) -> Result<T, String> {
+        if !self.keeps || self.now.is_live() {
+            return edit(self);
+        }
+        let before = self.now.clone();
+        let done = edit(&mut self.now);
+        match &done {
+            Ok(_) if !self.changes => {
+                self.did(Does::Unknown, 1);
+                self.changes = true;
+            }
+            Ok(_) => {}
+            Err(_) => self.now = before,
+        }
+        done
+    }
+
+    /// [`World::change`].
+    pub fn change(&mut self, of: (u32, u32), at: u64, value: Given) -> Result<(), String> {
+        self.edits(|w| w.change(of, at, value))
+    }
+
+    /// [`World::change_local`].
+    pub fn change_local(&mut self, who: Who, call: usize, name: &str, value: Given) -> Result<(), String> {
+        self.edits(|w| w.change_local(who, call, name, value))
+    }
+
+    /// [`World::force_return`].
+    pub fn force_return(&mut self, who: Who, value: Option<Given>) -> Result<(), String> {
+        self.edits(|w| w.force_return(who, value))
+    }
+
+    /// [`World::repeat_call`].
+    pub fn repeat_call(&mut self, who: Who) -> Result<(), String> {
+        self.edits(|w| w.repeat_call(who))
+    }
+
+    /// [`World::give_call`].
+    pub fn give_call(&mut self, from: Who, to: Who) -> Result<(), String> {
+        self.edits(|w| w.give_call(from, to))
+    }
+
+    /// [`World::evaluate`].
+    pub fn evaluate(
+        &mut self,
+        who: Who,
+        call: usize,
+        text: &str,
+        names: &[(String, Given)],
+    ) -> Result<Evaluated, String> {
+        self.edits(|w| w.evaluate(who, call, text, names))
     }
 
     fn has_changed(&mut self) {
@@ -658,14 +724,15 @@ impl History {
         }
         self.has_changed();
         let to = if self.done.get(i).is_some_and(|d| n > 0 && n >= d.steps) { (i + 1, 0) } else { (i, n) };
-        // It is the session's, wherever that goes.
-        let policy = std::mem::take(&mut self.now.outside.policy);
-        let world = self.world_at(to);
-        self.now.outside.policy = policy.clone();
-        self.now = world?;
-        self.now.outside.policy = policy;
-        self.at = to;
+        let world = self.world_at(to)?;
+        self.stands(world, to);
         Ok(())
+    }
+
+    /// The world is this one now, which is as it was there. The policy is the session's, wherever that goes.
+    fn stands(&mut self, mut world: World, at: Place) {
+        world.outside.policy = std::mem::take(&mut self.now.outside.policy);
+        (self.now, self.at) = (world, at);
     }
 
     /// Back to the last time before now that a thread stood at one of these points: which, and whose. None: it never did since the
@@ -747,7 +814,7 @@ impl History {
                 return Ok(Some((who, point)));
             }
         }
-        (self.now, self.at) = (world, (self.done.len(), 0));
+        self.stands(world, (self.done.len(), 0));
         Ok(None)
     }
 
@@ -958,7 +1025,7 @@ mod tests {
         }
         assert_eq!((h.kept.len(), h.every), (3 * KEPT + 1, EVERY));
         for _ in 0..3 * KEPT {
-            h.did(Does::Run(Run::default()), 2 * EVERY);
+            h.did(Does::Run(Box::default()), 2 * EVERY);
         }
         assert!(h.every > EVERY && h.every <= 8 * EVERY);
         assert!(h.kept.len() <= 4 * KEPT + 1 && (0..=3 * KEPT).all(|i| h.kept.contains_key(&i)));

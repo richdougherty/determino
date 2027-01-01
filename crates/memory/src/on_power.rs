@@ -23,6 +23,15 @@ pub(super) enum Access {
     Swap(Swap),
 }
 
+impl OnPower {
+    fn did(&self, loaded: i64, stored: bool, known: Known) -> Swapped {
+        match &self.what {
+            Access::Swap(s) => s.did(loaded, stored, known),
+            _ => Swapped { result: loaded, known, loaded, stored },
+        }
+    }
+}
+
 /// A way in which it can go.
 #[derive(Clone, Copy)]
 pub(super) enum Goes {
@@ -133,32 +142,29 @@ impl Memory {
         }
     }
 
-    /// It does an access in one of the ways. Its result, and when that was known.
-    pub(super) fn goes_on_power(&mut self, thread: u32, on: &OnPower, way: usize) -> (i64, Known) {
+    /// It does an access in one of the ways.
+    pub(super) fn goes_on_power(&mut self, thread: u32, on: &OnPower, way: usize) -> Swapped {
         let Backend::Power { power, .. } = &self.backend else { unreachable!("asked before") };
         let goes = self.on_power(power, thread, on)[way];
         let Backend::Power { power, .. } = &mut self.backend else { unreachable!("asked before") };
         if !power.several() {
             // Nothing is ever on its way.
             let was = on.part.cut(number(&self.space, 8 * on.part.cell, 8) as u64);
-            let (result, new) = match (&on.what, goes) {
-                (Access::Store { value, .. }, _) => (0, Some(*value)),
-                (Access::Swap(s), Goes::Swap { way: power::Way::Stores(_), .. }) => {
-                    (if s.tells { was } else { 1 }, Some(s.new))
-                }
-                (Access::Swap(s), _) => (if s.tells { was } else { 0 }, None),
-                _ => (was, None),
+            let new = match (&on.what, goes) {
+                (Access::Store { value, .. }, _) => Some(*value),
+                (Access::Swap(s), Goes::Swap { way: power::Way::Stores(_), .. }) => Some(s.new),
+                _ => None,
             };
             if let Some(new) = new {
                 self.put(on.part.at(), on.part.size(), new);
             }
-            return (result, Known::default());
+            return on.did(was, new.is_some(), Known::default());
         }
         let last = |cell| number(&self.space, 8 * cell, 8) as u64;
         if let Goes::Barrier = goes {
             power.issue_leading_barrier(thread, on.at, on.made.before.expect("it has one"), &last);
             self.settles();
-            return (0, Known::default());
+            return on.did(0, false, Known::default());
         }
         if let Some(kind) = on.made.before.filter(|_| !power.is_ahead(thread, on.at)) {
             let n = power.barrier(thread, kind, &last);
@@ -171,12 +177,12 @@ impl Memory {
         let last = |cell| number(&self.space, 8 * cell, 8) as u64;
         power.clear_leading_barrier(thread);
         let at_once = !matches!(goes, Goes::Swap { all: false, .. });
-        let mut out = (0, Known::default());
+        let mut out = on.did(0, true, Known::default());
         let mut sent = None;
         match (&on.what, goes) {
             (_, Goes::Load(r)) => {
                 power.load(thread, on.part, on.address, r);
-                out = (r.value, Known::at(r.moment));
+                out = on.did(r.value, false, Known::at(r.moment));
                 if on.made.stands {
                     power.stands(thread, r.moment);
                 }
@@ -189,7 +195,7 @@ impl Memory {
                 let n = power.swap(thread, on.part, on.address, s.new, way, &last);
                 sent = n.filter(|_| all);
                 let (power::Way::Stores(r) | power::Way::Fails(r)) = way;
-                out = (if s.tells { r.value } else { n.is_some() as i64 }, Known::at(r.moment));
+                out = on.did(r.value, n.is_some(), Known::at(r.moment));
                 if on.made.stands && n.is_some() {
                     // The branch behind the stwcx. waits for that.
                     power.stands(thread, power.now(thread));

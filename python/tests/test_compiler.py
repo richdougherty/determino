@@ -83,6 +83,18 @@ class Compiler(unittest.TestCase):
         # Java would have it find 12.
         self.assertEqual(jvm.console.splitlines()[4], "11")
 
+    def test_what_was_compiled_too_early_is_told(self):
+        w, jvm = world("Quick")
+        jvm.main.until("new Thread")
+        places = jvm.compile("Quick.two").uncompiled
+        self.assertEqual({(p.method, p.reason) for p in places}, {("Quick.two", "unresolved")})
+        self.assertEqual(places[0].instruction.line, 20)
+        # C1 finds the fields by itself, as their class is there.
+        self.assertEqual(jvm.compile_c1("Quick.two").uncompiled, [])
+        self.assertIn("not compiled, unresolved: Quick.two:20", repr(jvm.compile("Quick.two")))
+        w.run()
+        self.assertEqual(jvm.compile("Quick.two").uncompiled, [])
+
     def test_a_quirk_is_as_in_the_release_or_switched(self):
         self.assertTrue(world("Quick")[1].quirks["c1-keeps-own-stores"])
         w, jvm = world("Quick", quirks={"c1-keeps-own-stores": False})

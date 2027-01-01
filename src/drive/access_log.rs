@@ -56,7 +56,6 @@ pub(crate) struct Logged {
     size: u8,
     kind: &'static str,
     place: String,
-    before: i64,
     request: Request,
     name: String,
     location: String,
@@ -104,7 +103,6 @@ impl World {
             size,
             kind: touch.word,
             place: touch.name,
-            before: process.memory.latest_value(who.2, at, size),
             request: r.clone(),
             name: self.name_then(origin).unwrap_or_default(),
             location: self.location_shown((who.0, who.1), origin.place, process.stands_in_own(who.2)),
@@ -118,15 +116,19 @@ impl World {
             return;
         };
         let Some(log) = &mut self.outside.accesses else { return };
+        // On POWER only the barrier before it went out, and the access is still to come.
+        if matches!(
+            (&l.request, answer),
+            (Request::Load { .. } | Request::Store { .. } | Request::Swap(_), Some(Answer::Asleep))
+        ) {
+            return;
+        }
         let low = if l.size >= 8 { -1 } else { (1i64 << (8 * l.size)) - 1 };
         let is_same = |a: i64, b: i64| (a ^ b) & low == 0;
         let (loaded, stored) = match (&l.request, answer) {
             (Request::Load { .. }, Some(Answer::Read(v, _) | Answer::Word(v))) => (Some(*v), None),
             (Request::Store { value, .. }, _) => (None, Some(*value)),
-            (Request::Swap(s), Some(_)) => {
-                let after = process.memory.latest_value(l.origin.who.2, l.at, l.size);
-                (Some(l.before), Some(s.new).filter(|new| is_same(l.before, s.old) && is_same(after, *new)))
-            }
+            (Request::Swap(s), Some(Answer::Swapped(did))) => (Some(did.loaded), did.stored.then_some(s.new)),
             _ => (None, None),
         };
         // Something that isn't logged, a copy of an array say, may have stored since: then the last value is nowhere.
@@ -169,6 +171,7 @@ mod tests {
     use super::*;
     use crate::drive::{java_machine, started, Run};
     use crate::memory::Memory;
+    use crate::world::Step;
 
     /// The other accesses go in long stretches, and none that is asked for may be missed.
     #[test]
@@ -198,6 +201,28 @@ mod tests {
                 quick.0.len(),
                 slow.0.len()
             );
+        }
+    }
+
+    /// Of a weak one that fails for no reason the numbers before and after say nothing.
+    #[test]
+    fn a_compare_and_set_is_shown_with_a_store_only_if_it_stored() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let mut world = World::default();
+        world.add(started(java_machine("m0", Memory::named("jam").unwrap(), &classes, "SameAgain").unwrap()).unwrap());
+        let place = || Point::Place("SameAgain.x".into(), "swap".into());
+        world.run(&Run { points: vec![(vec![], place())], ..Run::default() }).unwrap();
+        world.log_accesses(vec![place()]);
+        for (step, says, stored) in
+            [(Step::Thread(0, 0, 0), "true\n", Some("7")), (Step::Older(0, 0, 0, 1), "false\n", None)]
+        {
+            let mut world = world.clone();
+            assert!(world.step(step).unwrap());
+            let all: Vec<_> =
+                world.logged_accesses().iter().map(|l| (l.loaded.as_deref(), l.stored.as_deref())).collect();
+            assert_eq!(all, [(Some("7"), stored)]);
+            world.run(&Run::default()).unwrap();
+            assert_eq!(world.console(0), says);
         }
     }
 }

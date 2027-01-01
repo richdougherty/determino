@@ -29,7 +29,7 @@
 - [World files](reference/world-file.md): a program and its machine as JSON, for the debugger and for scripts
 - [Points and steps](reference/points-and-steps.md): terms for where a thread stops and what can happen
 - [Java's debugging protocol](reference/debugging-protocol.md): how `jdb` and IDEs connect to a world, and what they find there
-- [Reports](reference/reports.md): findings, timeline and profile of a run as JSON, for another view or a script
+- [Reports](reference/reports.md): findings, timeline, profile and a snapshot of a run as JSON, for another view or a script
 - [The debugger's protocol](reference/debug-protocol.md): the requests that editors send
 - [What works, and what is still to do](features.md), and the [software that runs](software.md)
 - [What is emulated](reference/emulated/README.md), part by part, and [what isn't](reference/limits.md)

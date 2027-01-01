@@ -101,7 +101,7 @@ Context manager that profiles steps executed by threads inside the block, howeve
 Samples one of every `every` steps. The run matches one without profiling, and identical runs produce the same profile.
 Steps run via `World.step` and `Thread.step` are excluded. For a run that is over, see `history_profile`.
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, start_time=None, options=(), arguments=(), environment={}, processors=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
 
 Creates a machine that runs a Java program.
 
@@ -126,6 +126,8 @@ ipv6: enables IPv6, as on most real machines: ::1 for localhost, and an address 
     order. Without one, a world's second machine gets 1 and so on, so no two use the same seed.
 - `pace`: nanoseconds elapsed per step. Defaults to 0: time stands still while anything can run, so a program that loops
     until elapsed time passes never ends.
+- `start_time`: what the wall clock says at first: a `datetime` with a time zone, or text such as `"2028-02-29T23:59:50Z"`. By
+    default 2026-01-01T00:00:00Z, never the real time.
 - `start`: when True, starts the JVM up to the main class; when False, leaves the JVM unstarted.
 - `stack`: maximum call depth per thread; 0 uses the interpreter stack capacity from `-Xss` in `options` or the default size.
 - `heap`: maximum heap size in bytes; 0 uses `-Xmx` in `options` or one quarter of the machine's 8 GB.
@@ -229,10 +231,33 @@ for the same again at once. `determino.Server` is built on this.
 A world with something attached cannot rewind (`undo`, `reverse_continue`), since the script's state would
 not go back with it: keep a copy and go on from that.
 
-**`advance_time(seconds, hold=(), *, max_steps=100000000)`**
+**`advance_time(seconds, hold=(), *, drift={}, max_steps=100000000)`**
 
-Lets this much of the world's time go by. Threads run as in `run` whenever a wait of theirs ends within that time;
-then the clocks of all machines advance by what is left of it.
+Lets this much time go by on all machines, and runs the program meanwhile. Time stops at each event on the way
+(`pending_events`): threads run as in `run`, and time goes on when nothing else can happen. At the end, the clocks of all
+machines have advanced by this much, unless the run ended early: see `Ended.reason`. Where a machine has a `pace`, the
+run ends as `time` if one of its threads was still running.
+
+- `drift`: machines whose clocks run fast meanwhile, each by how many parts per million, or slow if negative:
+    `{server: 100}` gains 8.64 seconds a day. It holds for this call only.
+
+**`pending_events()`**
+
+Everything that waits for a clock, the next first: waits, sleeps and delayed calls of threads, data on its way over a link
+with latency or limited bandwidth, and the system's own timeouts. What is due already isn't included: `possible_steps` has
+that. Each machine has its own clocks, so one that is moved alone changes only what waits for it.
+
+**`advance_to_next_event()`**
+
+Moves the clocks of all machines forward by the same time, to when the first of `pending_events` is due, and returns that
+event; None if nothing is pending. No thread runs, and nothing happens by itself: the event can happen from now on, by
+`run` or `step`. Run what can go already before this, as `run(hold="time")` does, or its next wait isn't known yet:
+
+    while "done" not in machine.console:
+        print(world.advance_to_next_event())
+        world.run(hold="time")
+
+In a JVM something is always pending, as a thread of the JDK wakes every minute.
 
 **`where()`**
 
@@ -481,10 +506,10 @@ as JSON. It is the same in each language, and [its fields are listed here](repor
     for finding in world.report("findings", kinds=["data-race", "lost-update"])["findings"]:
         print(finding["kind"], finding["subject"], *(a["location"] for a in finding["accesses"]))
 
-- `name`: findings, timeline, or profile.
-- `options`: kinds (a list) and calls (pairs of methods) for findings; every for profile.
+- `name`: findings, timeline, profile, or snapshot.
+- `options`: kinds (a list) and calls (pairs of methods) for findings; every for profile; places (a list) for snapshot.
 
-The history is replayed once, and the world stays as it is. Findings can also come from the world of an `analyze` in parts.
+Except for a snapshot, the history is replayed once, and the world stays as it is. Findings can also come from the world of an `analyze` in parts.
 
 **`access_log(*places)`**
 
@@ -1094,7 +1119,8 @@ reached are left to the interpreter rather than compiled, so run it once beforeh
 or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
 `receiver="DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; add
 `" or a call"` to the name to keep a call for objects of other classes.
-The result reports all choices made and a compilation number that reproduces the same code.
+The result reports all choices made, a compilation number that reproduces the same code, and the places left
+uncompiled (`Compiled.uncompiled`).
 
 **`compile_c1(method)`**
 
@@ -1266,22 +1292,23 @@ Places a file on disk before anything runs; passing None creates a directory, ma
 
 Modelled faults of real JVMs and systems, and whether each is enabled on this machine. `World.java` can toggle them.
 
-**`advance_time(seconds)`**
+**`advance_clock(seconds)`**
 
-Advances time on this machine alone.
-
-**`monotonic_time`**
-
-Seconds on this machine's steady clock, the one that `System.nanoTime` reads and timeouts count on. Only differences
-mean anything. A played server uses it to expire what it keeps.
+Moves this machine's clocks forward, the monotonic clock and the wall clock. No thread runs and no other machine's clocks
+move. Everything that falls due in between is due at once, as after a pause of a virtual machine; `World.advance_time`
+stops at each instead.
 
 **`clock`**
 
 The machine's processor cycles, monotonic clock and wall clock.
 
-**`shift_clock(seconds)`**
+**`shift_wall_clock(seconds)`**
 
-Shifts the machine's wall clock forward or backward by the given amount.
+Moves the machine's wall clock alone, forward or back.
+
+**`set_wall_clock(time)`**
+
+Sets the machine's wall clock to a time: a `datetime` with a time zone, or text such as `"2028-02-29T23:59:50Z"`.
 
 **`address`**
 
@@ -1469,11 +1496,14 @@ A socket for datagrams (UDP) on this port, or on any free one. `File.send_to` an
 Something that tells which of the files it watches have something to read: a connection to accept on a
 listener, bytes on a connection, or the other end's close. `watcher.watch(file)` adds a file.
 
-**`wait_on(watcher)`**
+**`wait_on(watcher, *, seconds=None)`**
 
 Between its calls, the process waits from now on for what this watcher has to tell; with None, no more.
 When a file that the watcher watches has something, the process wakes as a step of its own in a run, before
 any time goes by, and the run calls what `World.attach` gave for the process.
+
+- `seconds`: the process wakes at the latest when this much time has gone by on its machine's monotonic clock, with no files in
+    `woken`. This ends one wait: later ones have no limit until `wait_on` gives one again.
 
 **`woken()`**
 
@@ -1686,9 +1716,12 @@ What went over each connection, for a person to read.
 
 One connection that a `Server` has accepted. `server.connections` lists them in the order they were accepted.
 
-**`send(data)`**
+**`send(data, *, delay=0)`**
 
 Sends now, or keeps it back while `holding` is true. A closed connection raises `ConnectionError`.
+
+- `delay`: sends after this many seconds on the server's monotonic clock, as a server that takes that long to answer. Meanwhile it is
+    one of `World.pending_events`, and the server does whatever else comes. It is not sent if the connection is closed by then.
 
 **`release(count=None)`**
 
@@ -2324,7 +2357,7 @@ with Python's.
 ## Ended
 
 How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, nothing else
-can happen except perhaps what was held (`idle`), every thread that was to reach a point is blocked by a monitor
+can happen except perhaps what was held (`idle`), the time it was given is over while a thread was still running (`time`), every thread that was to reach a point is blocked by a monitor
 that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
 (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
 to it (`World.attach`), or (`native call`, with the thread) when a call of Java is over that a script made from a
@@ -2819,6 +2852,10 @@ Steps of one kind performed by a thread in the same call stack, outermost frame 
 
 Details of a compiled method: its compilation number and the choices made (what each choice was about, which way was
 taken out of how many, and where).
+
+uncompiled: the instructions left without code. A thread that reaches one continues in the interpreter; C1's code first
+    resolves what it names. Empty if the whole method is compiled. Instructions that throw an exception and checks that can
+    fail are not listed.
 
 ## Clearable
 

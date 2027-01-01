@@ -33,12 +33,12 @@ class Disk(unittest.TestCase):
         for seconds, lines in ((0, "order 1\norder 2\n"), (0.05, "order 1\norder 2\n"), (0.5, "order 1\n")):
             w, jvm = world("Journal")
             jvm.set_disk_latency(seconds)
-            start = jvm.monotonic_time
+            start = jvm.clock.monotonic
             w.run()
             self.assertEqual(jvm.read_file("/tmp/journal").decode(), lines)
             self.assertEqual("order 2 is lost: the journal is busy\n" * (seconds == 0.5), said(jvm))
             count = len(lines.splitlines())
-            self.assertTrue(count * seconds <= jvm.monotonic_time - start < count * seconds + 1, (jvm.monotonic_time - start, seconds))
+            self.assertTrue(count * seconds <= jvm.clock.monotonic - start < count * seconds + 1, (jvm.clock.monotonic - start, seconds))
         self.assertIn("disk latency 500 ms", jvm.look("os"))
         with self.assertRaises(ValueError):
             jvm.set_disk_latency(-1)
@@ -186,7 +186,7 @@ class Disk(unittest.TestCase):
             w, jvm = world("Careless", disk=disk)
             jvm.write_file("/data/state", b"old")
             w.run(hold=["disk"])
-            jvm.advance_time(1000)
+            jvm.advance_clock(1000)
             before = jvm.look("clock")
             for files in jvm.after_power_cuts("/data"):
                 again = w.copy()

@@ -56,7 +56,7 @@ fn is_before(a: &Access, b: &Access) -> bool {
 impl Updates {
     pub(super) fn note(&mut self, at: At, size: u8, object: i64, a: Note) {
         // A value that is neither volatile nor under a lock races, if anything.
-        if a.is_plain && a.held.is_empty() || a.initializes {
+        if a.is_plain && a.held.is_empty() || a.initializes.is_some() {
             return;
         }
         let value = self.0.or_default((at, size));

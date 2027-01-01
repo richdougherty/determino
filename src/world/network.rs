@@ -58,6 +58,8 @@ impl World {
             let what = PacketKind::Datagram(from, to, bytes.to_vec());
             self.network.send(by.unwrap_or(m) as u32, m as u32, what);
         }
+        // No step sent it, and its way begins now.
+        self.stamps_what_was_sent();
         Ok(())
     }
 
@@ -89,6 +91,14 @@ impl World {
         match socket.way.due.first() {
             Some(due) if self.left(m, Some(due)) != Some(0) => Next::Later(due),
             _ => Next::More(to, other),
+        }
+    }
+
+    /// When what this socket has sent next arrives, if it is still on its way.
+    pub(crate) fn arrives_at(&self, m: u32, s: u32) -> Option<i64> {
+        match self.next_of(m, s) {
+            Next::Later(due) => Some(due),
+            _ => None,
         }
     }
 

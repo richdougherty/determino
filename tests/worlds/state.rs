@@ -3,8 +3,9 @@
 use crate::support::*;
 use determino::drive::COMPONENTS;
 use determino::memory::Memory;
-use determino::world::Step;
+use determino::world::{Step, World};
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 const JVM: &str = "machines/0/processes/0/program/Jvm";
@@ -211,4 +212,79 @@ fn a_run_of_many_steps_at_once_notes_what_the_steps_one_by_one_note() {
         assert_eq!(one.birth((0, 0), m.at), many.birth((0, 0), m.at), "{}", m.name);
         assert!(one.birth((0, 0), m.at).is_some(), "{}", m.name);
     }
+}
+
+/// A method that was compiled too early is told from one that is compiled whole.
+#[test]
+fn what_compiled_code_leaves_out_is_told_with_the_reason() {
+    let mut w = from_the_start(CLASSES, "Outcomes", Memory::plain());
+    w.machines[0].set_arguments(&["locks".to_string()]);
+    let mut w = start(w);
+    let method = |w: &World, name: &str| w.methods_named((0, 0), name)[0].0;
+    let left = |w: &World, name: &str| {
+        let all = w.uncompiled((0, 0), method(w, name), 0).into_iter();
+        all.map(|u| (u.method, u.instruction.line.unwrap(), u.reason)).collect::<BTreeSet<_>>()
+    };
+    // The lambdas aren't linked. C1 finds by itself whatever has its class there, and C2 takes what never ran for never to run.
+    while w.methods_named((0, 0), "Outcomes.main").is_empty() {
+        w.must_step(Step::Thread(0, 0, 0)).unwrap();
+    }
+    let main = method(&w, "Outcomes.main");
+    w.must_step(Step::Quick(0, 0, main, 0)).unwrap();
+    let in_main = left(&w, "Outcomes.main");
+    assert!(!in_main.is_empty() && in_main.iter().all(|l| l.2 == "unresolved"), "{in_main:?}");
+    w.must_step(Step::Discard(0, 0, main)).unwrap();
+    assert!(w.run_until(MAIN, "spawn").unwrap());
+    let reads = method(&w, "Outcomes.reads");
+    for (early, is_whole) in [(Step::Quick(0, 0, reads, 0), true), (Step::Compile(0, 0, reads, 0, 0), false)] {
+        let mut w = w.clone();
+        w.must_step(early).unwrap();
+        let left = left(&w, "Outcomes.reads");
+        assert!(left.is_empty() == is_whole && left.iter().all(|l| l.2 == "unresolved"), "{early}: {left:?}");
+    }
+    w.run_cooperative(1_000_000).unwrap();
+    for late in [Step::Quick(0, 0, reads, 0), Step::Compile(0, 0, reads, 0, 0)] {
+        w.must_step(late).unwrap();
+        assert_eq!(left(&w, "Outcomes.reads"), BTreeSet::new(), "{late}");
+    }
+    // The array was there, so the other side of the branch is one that the script can leave out.
+    let way = |c: &determino::compiler::Choice| (c.about.to_string() == "branch" && c.what.contains("If")) as u32;
+    let number = w.number_for((0, 0), reads, 0, way).unwrap();
+    w.must_step(Step::Compile(0, 0, reads, 0, number)).unwrap();
+    assert!(
+        left(&w, "Outcomes.reads").iter().any(|l| l.2 == "branch never taken"),
+        "{:?}",
+        w.code(0, 0, "Outcomes.reads()V")
+    );
+}
+
+#[test]
+fn a_snapshot_has_what_each_thread_is_in_and_what_it_sees() {
+    let mut w = two_threads("Buffers", Memory::x86());
+    for t in [A, B] {
+        until(&mut w, t, "store Buffers.r");
+    }
+    let steps = w.steps_done();
+    let mut h = determino::drive::history::History::from(w);
+    let options = r#"{"places": ["Buffers.x", "Buffers.ra", "Nowhere.x"]}"#;
+    let all: serde_json::Value = serde_json::from_str(&h.report("snapshot", options).unwrap()).unwrap();
+    assert_eq!(all["step"], steps);
+    let thread = &all["threads"][1];
+    assert_eq!((&thread["thread"], &thread["state"]), (&json!("0/0/1"), &json!("RUNNABLE")));
+    assert_eq!(thread["next_step"], "store Buffers.ra = 0 Volatile");
+    assert_eq!(thread["stack"][0]["location"], "Buffers.lambda$main$0:9");
+    assert_eq!(thread["stack"][0]["is_jdk"], false);
+    let first = thread["stack"].as_array().unwrap().last().unwrap();
+    assert!(
+        first["is_jdk"] == true && first["location"].as_str().unwrap().starts_with("java.lang.Thread.run"),
+        "{first}"
+    );
+    let main = all["threads"][0]["stack"].as_array().unwrap().last().unwrap();
+    assert_eq!((&main["variables"][0]["name"], &main["is_jdk"]), (&json!("arg0"), &json!(false)));
+    let x = json!({"name": "Buffers.x", "process": "0/0", "is_volatile": false, "value": "0", "threads": [
+        {"thread": "0/0/1", "may_load": ["1"], "pending_stores": ["1"]}]});
+    assert_eq!(all["places"][0], x);
+    assert_eq!((&all["places"][1]["is_volatile"], &all["places"][1]["threads"]), (&json!(true), &json!([])));
+    assert_eq!((&all["places"][2]["process"], &all["places"][2]["value"]), (&json!(null), &json!(null)));
+    assert!(h.report("snapshot", r#"{"place": []}"#).is_err());
 }

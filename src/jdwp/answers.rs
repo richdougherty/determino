@@ -6,7 +6,7 @@ use super::Debugger;
 use crate::drive::On;
 use crate::jvm::classfile::{ClassFile, Code, Member};
 use crate::jvm::heap::Kind;
-use crate::jvm::loaders::plain;
+use crate::jvm::loaders::{of_element, plain};
 use std::collections::BTreeSet;
 
 type Answer = Result<Out, Refused>;
@@ -614,7 +614,7 @@ impl Debugger {
         }
         let of = |c: &u32| {
             let element = self.class(*c).element.as_ref();
-            let element = element.map(|e| e.trim_start_matches('[').trim_start_matches('L').trim_end_matches(';'));
+            let element = element.map(|e| of_element(e));
             let defined = element.map_or(Some(*c), |e| self.jvm().class_names.get(e).copied());
             defined.is_none_or(|c| loaders.contains(&self.jvm().loader_told(c)))
         };

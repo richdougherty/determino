@@ -14,7 +14,8 @@ use determino::drive::{
     empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
 };
 use determino::drive::{
-    Analysis, Argument, Asked, Back, Ended, FileSyscall, HeapObject, Point, Policy, Run, Told, Value, Wanted,
+    Analysis, Argument, Asked, Back, Due, Ended, FileSyscall, HeapObject, Pending, Point, Policy, Run, Told, Value,
+    Wanted,
 };
 use determino::guest::scripted;
 use determino::guest::Stop;
@@ -25,6 +26,7 @@ use determino::jvm::limits::Fails;
 use determino::memory::Memory;
 use determino::net::ip::Ip;
 use determino::net::sockets::Address;
+use determino::os::clock::parse_time;
 use determino::os::native_memory::{BlockShown, ErrorShown};
 use determino::os::Process;
 use determino::world::{Step, World};
@@ -148,6 +150,9 @@ fn from_python(kind: &str, v: Bound<PyAny>) -> PyResult<Given> {
     }))
 }
 
+/// What waits for a clock: the machine, nanoseconds, the kind, the thread, and the same in words.
+type ToldPending = (u32, u64, &'static str, Option<Who>, String);
+
 /// What there is of one, the names of its locals and their values, its class's loader, and the source file.
 type Call = (Frame, Vec<(String, u16)>, Vec<PyValue>, Option<u32>, Option<String>);
 /// Class, method, descriptor, line, place in the bytecode, next instruction, locals, operands.
@@ -195,7 +200,7 @@ impl PyWorld {
     }
 
     /// A machine with a JVM. Answers its number.
-    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, options, arguments, environment, processors, bits, ipv6, quirks, start, jvm))]
+    #[pyo3(signature = (files, main, class_path, memory, jdk_home, name, seed, stack, heap, gc, disk, pace, start_time, options, arguments, environment, processors, bits, ipv6, quirks, start, jvm))]
     #[allow(clippy::too_many_arguments)]
     fn java(
         &mut self,
@@ -212,6 +217,7 @@ impl PyWorld {
         gc: Option<bool>,
         disk: Option<String>,
         pace: Option<u64>,
+        start_time: Option<String>,
         options: Vec<String>,
         arguments: Vec<String>,
         environment: Vec<String>,
@@ -226,6 +232,7 @@ impl PyWorld {
         let settings = Settings {
             jvm: Some(jvm.into()),
             pace,
+            start_time: start_time.map(|t| parse_time(&t)).transpose().map_err(wrong)?,
             seed,
             stack,
             heap,
@@ -410,10 +417,10 @@ impl PyWorld {
         self.0.machines[of.0 as usize].set_scripted_call(of.1, call).map_err(wrong)
     }
 
-    /// Between its calls it waits for what this watch of its has to tell, or no more.
-    fn waits_on(&mut self, of: (u32, u32), watch: Option<u32>) -> PyResult<()> {
+    /// Between its calls it waits for what this watch of its has to tell, for so many nanoseconds at most, or no more.
+    fn waits_on(&mut self, of: (u32, u32), watch: Option<u32>, time: Option<u64>) -> PyResult<()> {
         self.of(of)?;
-        self.0.scripted_waits(of.0, of.1, watch).map_err(wrong)
+        self.0.scripted_waits(of.0, of.1, watch, time).map_err(wrong)
     }
 
     /// What woke it from its wait, number and events of each, taken. None: nothing has.
@@ -975,6 +982,20 @@ impl PyWorld {
         self.0.step(step(s)?).map_err(stopped)
     }
 
+    /// What waits for a clock, the next first: the machine, in how many nanoseconds, what kind it is, the thread, and the same in words.
+    fn pending(&self) -> PyResult<Vec<ToldPending>> {
+        let shown = |p: Pending| {
+            let who = if let Due::Thread(who) = p.due { Some(who) } else { None };
+            (p.machine, self.0.nanoseconds(p.machine, p.cycles), p.due.name(), who, self.0.describe_pending(&p))
+        };
+        Ok(self.0.pending().map_err(stopped)?.into_iter().map(shown).collect())
+    }
+
+    /// The steps that take all clocks to the first of these.
+    fn ticks_to_next(&self) -> PyResult<Vec<String>> {
+        Ok(self.0.ticks_to_next().map_err(stopped)?.iter().map(Step::to_string).collect())
+    }
+
     /// So much time goes by on one machine: its counter's cycles, of which each system has another number a second.
     fn tick(&mut self, m: u32, nanoseconds: u64) -> PyResult<bool> {
         self.has(m)?;
@@ -1024,6 +1045,13 @@ impl PyWorld {
         self.of(of)?;
         let h = self.0.heap_usage(of.0, of.1).ok_or_else(|| wrong(format!("process {}/{} has no JVM", of.0, of.1)))?;
         Ok((h.used, h.peak, h.limit, h.allocation_stats))
+    }
+
+    /// The wall clock says this time from now on, as RFC 3339 writes it.
+    fn set_wall_clock(&mut self, m: u32, time: &str) -> PyResult<()> {
+        self.has(m)?;
+        let by = parse_time(time).map_err(wrong)? - self.0.clock(m).wall_clock;
+        self.0.step(Step::Set(m, by)).map_err(stopped).map(|_| ())
     }
 
     /// Cycles, their frequency, cycles for a step, and both clocks in nanoseconds.
@@ -1373,6 +1401,9 @@ impl PyWorld {
         policy: Option<String>,
         most: Option<u64>,
         time: Option<f64>,
+        since: Vec<u64>,
+        drift: Vec<i64>,
+        uses_up_time: bool,
         arrives: bool,
         disk: bool,
         past: Vec<Who>,
@@ -1390,6 +1421,9 @@ impl PyWorld {
             policy: self.0.chosen_policy(policy.as_deref()).map_err(PyValueError::new_err)?,
             most: most.unwrap_or(u64::MAX),
             time,
+            since,
+            drift,
+            uses_up_time,
             arrives,
             disk,
             past,
@@ -1408,6 +1442,7 @@ impl PyWorld {
             Ended::Rests => ("idle", None, None),
             Ended::Blocked => ("blocked", None, None),
             Ended::Long => ("limit", None, None),
+            Ended::Time => ("time", None, None),
             Ended::Scripted(who) => ("scripted", Some(who), None),
             Ended::Native(who) => ("native call", Some(who), None),
             Ended::Interrupted => match self.1.lock().expect("nobody panics with it").take() {
@@ -1529,6 +1564,22 @@ impl PyWorld {
         let choice = |c: &Choice| (c.about.to_string(), c.taken, c.of, c.what.clone());
         let compiled = |c: &Compiled| (c.entry, c.number, c.gone, c.choices.iter().map(choice).collect());
         self.0.jvm(of.0, of.1).map(|j| j.compiled_of(method).map(|c| compiled(c.1)).collect()).unwrap_or_default()
+    }
+
+    /// What the last of them has no code for: the method, the instruction as [`World::disassemble`] gives it, and why.
+    #[allow(clippy::type_complexity)]
+    fn uncompiled(
+        &self,
+        of: (u32, u32),
+        method: u32,
+        entry: u32,
+    ) -> Vec<(String, (u16, u32, Option<u16>, String), String)> {
+        let all = self.0.uncompiled(of, method, entry).into_iter();
+        all.map(|u| {
+            let i = u.instruction;
+            (u.method, (i.bytecode_index, i.code_index, i.line, i.text), u.reason)
+        })
+        .collect()
     }
 
     fn look(&self, component: &str, m: u32) -> PyResult<String> {

@@ -37,7 +37,7 @@ Till.balance ['store Till.main:7', 'store Till.lambda$main$0:5']
 
 In JavaScript, `world.report("findings", { kinds: ["data-race"] })`. In Java, options and result are JSON text: `world.report("findings", "{\"kinds\": [\"data-race\"]}")`.
 
-The world needs a history, which is replayed once for each report. The world stays as it is. To show progress in a long run, [replay it in parts](../guides/tests.md#show-the-progress-of-a-long-analysis) and ask the world of the analysis for its `findings`.
+Every report except `snapshot` requires a world with history, which is replayed once without modifying the world. To display progress during a long run, [replay it in parts](../guides/tests.md#show-the-progress-of-a-long-analysis) and read `findings` from the analysis's world.
 
 Threads are named by machine, process and number, as `0/0/1`. An unknown option is an error.
 
@@ -87,3 +87,30 @@ The first group is for all threads. If there is more than one thread, a group fo
 | `steps` | How many steps it took. Steps of the network, the disk and the clock belong to no thread and are not counted |
 | `kinds` | The steps by kind: `own`, `load`, `store`, `swap`, `fence`, `lock`, or `system` |
 | `methods` | At most 200, the program's own before the JDK's if there are more, sorted by `self`. Each has `method`, `self` (its own steps), `total` (with those of the methods it called), and `is_jdk` |
+
+## `snapshot`
+
+Captures the current state of all threads and the values of the requested places. Requires no history.
+
+| Option | Meaning |
+|---|---|
+| `places` | Fields and array elements (for example `"Till.total"`, `"Till@4096.balance"`, `"int[3]@4096[1]"`). Default: none |
+
+```python
+snapshot = world.report("snapshot", places=["Till.balance"])
+for thread in snapshot["threads"]:
+    print(thread["name"], thread["state"], thread["next_step"])
+```
+
+| Field | Meaning |
+|---|---|
+| `step` | Number of steps executed by the world |
+| `threads` | All threads across all processes, including terminated ones |
+| `places` | For each place, one entry per process containing it |
+| `output` | Console output so far, as one string per machine |
+
+Each thread entry contains `thread`, `name`, `state` (matching `Thread.getState`), `can_go` (whether it can execute its next step now), `next_step` (null if terminated), and `stack`. Threads waiting on a lock or object also include `waits_on`, plus `owner` when another thread holds it. `stack` lists frames innermost first, each with `location`, `is_jdk`, `instruction`, and `variables` (a list of `name` and `value` pairs).
+
+Each place entry contains `name`, `process`, `is_volatile`, `value` (the value in memory), and `threads`. `threads` lists only threads whose view differs from memory: `may_load` holds the values that thread's next load can return, and `pending_stores` holds its own stores not yet visible to other threads (oldest first; null if the value is not yet known). If no process has the place yet, `process` and `value` are null.
+
+Values are formatted as in a debugger: `3`, `"text"`, `null`, `shop.Till@4096`.

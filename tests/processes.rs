@@ -352,7 +352,7 @@ fn a_scripted_process_that_waits_is_woken_by_its_own_step_and_the_run_ends_there
     does(&mut w, server, s, Call::Listen { fd: listener, backlog: 50 });
     let watcher = number(does(&mut w, server, s, Call::Watcher));
     does(&mut w, server, s, Call::Watch { watcher, fd: listener, on: true });
-    w.scripted_waits(server, s, Some(watcher)).unwrap();
+    w.scripted_waits(server, s, Some(watcher), None).unwrap();
     // With nothing to hear of, it falls asleep in its wait, and the world rests.
     assert_eq!(w.run(&Run::default()).unwrap().0, Ended::Rests);
     assert_eq!(w.scripted_woken(server, s), None);
@@ -376,6 +376,6 @@ fn a_scripted_process_that_waits_is_woken_by_its_own_step_and_the_run_ends_there
     assert!(matches!(does(&mut w, server, s, Call::Accept { fd: listener }), Some(CallResult::Open(_))));
     assert_eq!(w.run(&Run::default()).unwrap().0, Ended::Rests);
     // Told to wait no more, it stands before nothing.
-    w.scripted_waits(server, s, None).unwrap();
+    w.scripted_waits(server, s, None, None).unwrap();
     assert!(w.machines[server as usize].scripted(s).unwrap().next().is_none());
 }

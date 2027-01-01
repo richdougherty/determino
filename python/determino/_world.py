@@ -16,6 +16,7 @@ from ._failed import (FailedSyscalls, FileSyscall, FileWatch, IoCall, ShortTrans
                       each_short_io)
 from ._machine import Machine, environment_lines, strings
 from ._names import near
+from ._times import PendingEvent, time_text
 from ._network import InFlight, NetworkSummary, Sockets, SocketState
 from ._analysis import Analysis
 from ._altered import AlteredHit, AlteredHits, each_altered_hit
@@ -39,7 +40,7 @@ from ._woken import each_spurious_wakeup
 
 class Ended:
     """How a run ended. `thread` is the thread standing at a point, and `point` is that point. Without those, nothing else
-    can happen except perhaps what was held (`idle`), every thread that was to reach a point is blocked by a monitor
+    can happen except perhaps what was held (`idle`), the time it was given is over while a thread was still running (`time`), every thread that was to reach a point is blocked by a monitor
     that a held thread owns (`blocked`), or the step limit was reached (`limit`). A run also ends
     (`scripted`, with the process as `woken`) when a scripted process is woken from its wait and nothing is attached
     to it (`World.attach`), or (`native call`, with the thread) when a call of Java is over that a script made from a
@@ -428,7 +429,7 @@ class World(SuggestsNames):
     def java(self, files: str, main: str = "", *, class_path: Optional[str] = None, memory: str = "plain",
              jdk: Optional[str] = None, name: Optional[str] = None, seed: Optional[int] = None, stack: int = 0,
              heap: int = 0, gc: Optional[bool] = None, disk: Optional[str] = None,
-             pace: Optional[int] = None, options: Iterable[str] = (), arguments: Iterable[str] = (),
+             pace: Optional[int] = None, start_time: Union[datetime, str, None] = None, options: Iterable[str] = (), arguments: Iterable[str] = (),
              environment: Mapping[str, str] = {},
              processors: Optional[int] = None, bits: Optional[int] = None, ipv6: bool = False,
              quirks: Mapping[str, bool] = {}, jvm: str = "hotspot", start: bool = True) -> Machine:
@@ -455,6 +456,8 @@ class World(SuggestsNames):
             order. Without one, a world's second machine gets 1 and so on, so no two use the same seed.
         pace: nanoseconds elapsed per step. Defaults to 0: time stands still while anything can run, so a program that loops
             until elapsed time passes never ends.
+        start_time: what the wall clock says at first: a `datetime` with a time zone, or text such as `"2028-02-29T23:59:50Z"`. By
+            default 2026-01-01T00:00:00Z, never the real time.
         start: when True, starts the JVM up to the main class; when False, leaves the JVM unstarted.
         stack: maximum call depth per thread; 0 uses the interpreter stack capacity from `-Xss` in `options` or the default size.
         heap: maximum heap size in bytes; 0 uses `-Xmx` in `options` or one quarter of the machine's 8 GB.
@@ -465,7 +468,7 @@ class World(SuggestsNames):
         for path in (files, jdk or _cached.default_jdk()):
             _cached.note_input(path)
         number = self._native.java(files, main, class_path, memory, jdk, name or self._next_name(), seed, stack, heap, gc,
-                                   disk, pace, strings(options=options), strings(arguments=arguments), environment_lines(environment), processors, bits,
+                                   disk, pace, time_text(start_time) if start_time else None, strings(options=options), strings(arguments=arguments), environment_lines(environment), processors, bits,
                                    ipv6, list(quirks.items()), start, jvm)
         return Machine(self, number)
 
@@ -619,7 +622,7 @@ class World(SuggestsNames):
     def _run_to(self, points: list[tuple[Union[list[tuple[int, int, int]], str], Point]], hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
                 *, max_steps: int, seconds: Optional[float] = None, policy: Union[Policy, str, None] = None, chaos: Optional[int] = None,
                 past: Iterable[Thread] = (), hold_at: list[tuple[Union[list[tuple[int, int, int]], str], Point]] = [],
-                when: Optional[Callable[[Thread], object]] = None) -> Ended:
+                when: Optional[Callable[[Thread], object]] = None, drift: list[int] = [], uses_up_time: bool = False) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
         count until it has left it."""
         words = policy_words(policy, chaos)
@@ -638,13 +641,14 @@ class World(SuggestsNames):
         held, past = [t.who for t in hold if isinstance(t, Thread)], [t.who for t in past]
         alone = [t.who for t in self._only(only)]
         steps, gone, tally = 0, 0.0, {}
+        since = [self._native.clock(m)[0] for m in range(self._native.machines)]
         # What single steps woke.
         for act in list(self._attached.values()):
             act()
         while True:
-            left = 0.0 if "time" in parts else None if seconds is None else max(seconds - gone, 0.0)
+            left = 0.0 if "time" in parts else seconds
             reason, who, reached, more, by_thread, went, diagnostics, calls = self._native.run(
-                held, named, alone, [([] if isinstance(threads, str) else threads, p.words) for threads, p in points], words, max(max_steps - steps, 0), left,
+                held, named, alone, [([] if isinstance(threads, str) else threads, p.words) for threads, p in points], words, max(max_steps - steps, 0), left, since, drift, uses_up_time,
                 "network" not in parts, "disk" not in parts, past, self._profile._native if self._profile else None,
                 self._file_watch.fails if self._file_watch else None)
             if self._file_watch:
@@ -747,15 +751,47 @@ class World(SuggestsNames):
             held.extend(named)
         return held
 
-    def advance_time(self, seconds: float, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: int = 100_000_000) -> Ended:
-        """Lets this much of the world's time go by. Threads run as in `run` whenever a wait of theirs ends within that time;
-        then the clocks of all machines advance by what is left of it."""
-        ended = self.run(hold=hold, seconds=seconds, max_steps=max_steps)
-        if ended.reason == "idle" and seconds - ended.seconds > 0:
-            for m in self.machines:
-                m.advance_time(seconds - ended.seconds)
+    def advance_time(self, seconds: float, hold: Union[Hold, Iterable[Hold]] = (), *, drift: Mapping[Machine, float] = {},
+                     max_steps: int = 100_000_000) -> Ended:
+        """Lets this much time go by on all machines, and runs the program meanwhile. Time stops at each event on the way
+        (`pending_events`): threads run as in `run`, and time goes on when nothing else can happen. At the end, the clocks of all
+        machines have advanced by this much, unless the run ended early: see `Ended.reason`. Where a machine has a `pace`, the
+        run ends as `time` if one of its threads was still running.
+
+        drift: machines whose clocks run fast meanwhile, each by how many parts per million, or slow if negative:
+            `{server: 100}` gains 8.64 seconds a day. It holds for this call only."""
+        for machine, ppm in drift.items():
+            if not -1_000_000 < ppm <= 1_000_000:
+                raise ValueError(f"drift of {machine}: {ppm}: expected parts per million, above -1,000,000 and up to 1,000,000")
+        rates = {m.number: round(ppm * 1000) for m, ppm in drift.items()}
+        ended = self._run_to([], hold, max_steps=max_steps, seconds=seconds, uses_up_time=True,
+                             drift=[rates.get(m, 0) for m in range(self._native.machines)])
+        if ended.reason in ("idle", "time"):
             ended.seconds = seconds
         return ended
+
+    def pending_events(self) -> list[PendingEvent]:
+        """Everything that waits for a clock, the next first: waits, sleeps and delayed calls of threads, data on its way over a link
+        with latency or limited bandwidth, and the system's own timeouts. What is due already isn't included: `possible_steps` has
+        that. Each machine has its own clocks, so one that is moved alone changes only what waits for it."""
+        machines = self.machines
+        return [PendingEvent(machines[m], n / 1e9, kind, None if who is None else Thread(self, who), said)
+                for m, n, kind, who, said in self._native.pending()]
+
+    def advance_to_next_event(self) -> Optional[PendingEvent]:
+        """Moves the clocks of all machines forward by the same time, to when the first of `pending_events` is due, and returns that
+        event; None if nothing is pending. No thread runs, and nothing happens by itself: the event can happen from now on, by
+        `run` or `step`. Run what can go already before this, as `run(hold="time")` does, or its next wait isn't known yet:
+
+            while "done" not in machine.console:
+                print(world.advance_to_next_event())
+                world.run(hold="time")
+
+        In a JVM something is always pending, as a thread of the JDK wakes every minute."""
+        pending = self.pending_events()
+        for step in self._native.ticks_to_next():
+            self.step(step)
+        return pending[0] if pending else None
 
     def where(self) -> str:
         """One line for each live thread: its name, whether it can go or what it waits for, and its innermost two calls
@@ -1109,10 +1145,10 @@ class World(SuggestsNames):
             for finding in world.report("findings", kinds=["data-race", "lost-update"])["findings"]:
                 print(finding["kind"], finding["subject"], *(a["location"] for a in finding["accesses"]))
 
-        name: findings, timeline, or profile.
-        options: kinds (a list) and calls (pairs of methods) for findings; every for profile.
+        name: findings, timeline, profile, or snapshot.
+        options: kinds (a list) and calls (pairs of methods) for findings; every for profile; places (a list) for snapshot.
 
-        The history is replayed once, and the world stays as it is. Findings can also come from the world of an `analyze` in parts."""
+        Except for a snapshot, the history is replayed once, and the world stays as it is. Findings can also come from the world of an `analyze` in parts."""
         return json.loads(self._native.report(name, json.dumps(options)))
 
     def access_log(self, *places: Union[Point, str]) -> list[LoggedAccess]:

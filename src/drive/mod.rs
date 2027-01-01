@@ -23,6 +23,7 @@ mod native_calls;
 mod network_summary;
 mod notes;
 mod order;
+mod pending;
 mod point;
 pub mod policy;
 pub mod profile;
@@ -66,6 +67,7 @@ pub use missed::{MissedNotification, Notices};
 pub use native_calls::{Argument, Asked, Back, NativeCall};
 pub use network_summary::{Datagram, Flow, NetworkSummary};
 pub use order::Link;
+pub use pending::{Due, Pending};
 pub use point::*;
 pub use policy::Policy;
 pub use races::{Access, Race, Races};
@@ -86,11 +88,14 @@ use crate::compiler::graph::Choice;
 use crate::disk::Error;
 use crate::guest::scripted::{self, CallResult};
 use crate::guest::{stop, Request, Stop};
+use crate::jvm::compiled::Uncompiled;
 use crate::jvm::limits::Fails;
+use crate::jvm::loaders::shown;
 use crate::jvm::Jvm;
 use crate::os::fast_path::Stretch;
 use crate::os::{self, Body, Process, Program};
 use crate::world::{Step, World};
+use determino_base::clock::{Clock, Deadline};
 use std::collections::BTreeMap;
 
 pub use crate::world::Who;
@@ -254,10 +259,15 @@ impl World {
     /// Between its calls a scripted process waits from now on for what this watch of its has to tell, or no more. When
     /// the watch has something, the process's step in a run takes it, and the run ends there ([`Ended::Scripted`]): so
     /// whoever plays the process hears of it before anything else happens, and before any time goes by.
-    pub fn scripted_waits(&mut self, m: u32, p: u32, watch: Option<u32>) -> Result<(), String> {
+    ///
+    /// `time`: it wakes at the latest when so many nanoseconds have gone by on its machine's monotonic clock.
+    pub fn scripted_waits(&mut self, m: u32, p: u32, watch: Option<u32>, time: Option<u64>) -> Result<(), String> {
         let machine = self.machines.get_mut(m as usize).ok_or("no such machine")?;
         machine.leaves_wait(p);
-        machine.scripted_mut(p).ok_or("no scripted process")?.waits = watch;
+        let now = machine.clocks.read(&machine.counter, Clock::Monotonic);
+        let until = time.map(|n| Deadline { clock: Clock::Monotonic, at: now.saturating_add_unsigned(n) });
+        let thread = machine.scripted_mut(p).ok_or("no scripted process")?;
+        (thread.waits, thread.until) = (watch, until);
         Ok(())
     }
 
@@ -383,6 +393,25 @@ impl World {
         Ok(all.filter_map(one).collect())
     }
 
+    /// What the code that a method was last compiled to leaves out, from this instruction on (0: from its beginning).
+    pub fn uncompiled(&self, (m, p): (u32, u32), method: u32, entry: u32) -> Vec<UncompiledPlace> {
+        let Some(j) = self.jvm(m, p) else { return vec![] };
+        let Some((_, c)) = j.compiled_of(method).filter(|c| c.1.entry == entry).last() else { return vec![] };
+        let one = |u: &Uncompiled| {
+            let of = &j.methods[u.method as usize];
+            let text = j.disassemble(u.method).swap_remove(u.at as usize);
+            let bytecode_index = *of.bytecode.get(u.at as usize)?;
+            let line = j.line(of, u.at as usize);
+            let instruction = Instruction { code_index: u.at, bytecode_index, line, text };
+            Some(UncompiledPlace {
+                method: shown(of.name.split('(').next().unwrap_or_default()),
+                instruction,
+                reason: u.why.to_string(),
+            })
+        };
+        c.uncompiled.iter().filter_map(one).collect()
+    }
+
     /// What the JVMs of a machine have made so far: of each class so many objects, and their bytes.
     pub fn allocated(&self, m: u32) -> BTreeMap<String, (u64, u64)> {
         let mut all = BTreeMap::new();
@@ -426,11 +455,11 @@ impl World {
         while let Some(s) =
             self.can()?.into_iter().find(|s| !matches!(s, Step::Lose(_) | Step::Early(..) | Step::Shut(..)))
         {
-            n += self.step_everywhere(s)?;
+            n += self.step_everywhere(s, u64::MAX)?;
             let mut served = None;
             // What goes to a socket is there at once: a thread may ask for it again and again without waiting.
             while let Step::Thread(m, p, t) = s {
-                n += self.deliver_after(s, &mut served)?;
+                n += self.deliver_after(s, &mut served, u64::MAX)?;
                 n += self.steps_at_once((m, p, t), most.saturating_sub(n))?;
                 if n >= most || !self.step(s)? {
                     break;
@@ -445,40 +474,62 @@ impl World {
     }
 
     /// The step; but if it is time that goes by, then on every machine, and only as much as the first of them waits for:
-    /// with a clock to itself, one that never rests would have all the time there is. How many steps.
-    pub fn step_everywhere(&mut self, s: Step) -> Result<u64, Stop> {
+    /// with a clock to itself, one that never rests would have all the time there is. At most so many steps, if there are more
+    /// machines. How many steps.
+    pub fn step_everywhere(&mut self, s: Step, most: u64) -> Result<u64, Stop> {
         let Step::Tick(..) = s else { return Ok(self.step(s)? as u64) };
-        let hertz = |m: u32| self.machines[m as usize].counter.hertz.max(1) as u128;
+        self.passes_to_next(&[], &[], most)
+    }
+
+    /// Time goes by on every machine until the first wait ends. `last`: what each machine's counter goes to at most, and a wait that is
+    /// over later doesn't count; where it says nothing there is no end. `drift` is as [`Run::drift`]. At most so
+    /// many steps, if there are more machines. How many steps.
+    pub(crate) fn passes_to_next(&mut self, last: &[u64], drift: &[i64], most: u64) -> Result<u64, Stop> {
+        let room = |w: &World, m: u32| match last.get(m as usize) {
+            Some(last) => last.saturating_sub(w.machines[m as usize].counter.cycles),
+            None => u64::MAX,
+        };
         let ticks = self.can()?.into_iter().filter_map(|s| match s {
-            Step::Tick(m, n) => Some((n as u128, hertz(m))),
+            Step::Tick(m, n) if n <= room(self, m) => Some((m, n)),
             _ => None,
         });
-        // A fraction of a second each: one processor's counter may be faster than another's.
-        let Some((cycles, of)) = ticks.min_by_key(|(n, hertz)| n * 1_000_000_000_000 / hertz) else { return Ok(0) };
-        let each: Vec<u128> = (0..self.machines.len() as u32).map(|m| (cycles * hertz(m)).div_ceil(of)).collect();
-        for (m, cycles) in (0..).zip(&each) {
-            self.must_step(Step::Tick(m, u64::try_from(*cycles).unwrap_or(u64::MAX)))?;
+        // One processor's counter may be faster than another's.
+        let time = |a: (u32, u64), b: (u32, u64)| a.1 as u128 * self.speed(b.0, drift);
+        let first = ticks.min_by(|a, b| time(*a, *b).cmp(&time(*b, *a)));
+        let Some((m, cycles)) = first else { return Ok(0) };
+        let mut n = 0;
+        for s in self.ticks_alike(m, cycles, drift) {
+            let Step::Tick(m, cycles) = s else { continue };
+            if n == most {
+                break;
+            }
+            let cycles = cycles.min(room(self, m));
+            if cycles > 0 {
+                self.must_step(Step::Tick(m, cycles))?;
+                n += 1;
+            }
         }
-        Ok(each.len() as u64)
+        Ok(n)
     }
 
     /// The same after a step of a thread. Only a call of the kernel's can make something new arrive: it looks only if
     /// there was one since the last time.
-    pub(crate) fn deliver_after(&mut self, s: Step, served: &mut Option<(u32, u64)>) -> Result<u64, Stop> {
-        let Step::Thread(m, ..) = s else { return self.deliver_all() };
+    pub(crate) fn deliver_after(&mut self, s: Step, served: &mut Option<(u32, u64)>, most: u64) -> Result<u64, Stop> {
+        let Step::Thread(m, ..) = s else { return self.deliver_all(most) };
         let now = Some((m, self.machines[m as usize].served.0));
         // What is late can arrive after any step, as time goes by.
         if *served == now && !self.network.is_timed() {
             return Ok(0);
         }
         *served = now;
-        self.deliver_all()
+        self.deliver_all(most)
     }
 
-    /// Whatever sockets have sent arrives, as far as there is room for it. How many steps.
-    pub fn deliver_all(&mut self) -> Result<u64, Stop> {
+    /// Whatever sockets have sent arrives, as far as there is room for it, in at most so many steps. How many steps.
+    pub fn deliver_all(&mut self, most: u64) -> Result<u64, Stop> {
         let mut n = 0;
-        while let Some(s) = self.arriving() {
+        while n < most {
+            let Some(s) = self.arriving() else { break };
             self.must_step(s)?;
             n += 1;
         }

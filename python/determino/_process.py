@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Optional, Union
 
-from ._compiled import Compiled, Way, way_for_class
+from ._compiled import Compiled, UncompiledPlace, Way, way_for_class
 from ._suggestions import SuggestsNames
 from ._determino import COMPILE_CHOICES
 from ._errors import NotReached
@@ -228,14 +228,17 @@ class _ProcessBase(SuggestsNames):
         or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
         `receiver="DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; add
         `" or a call"` to the name to keep a call for objects of other classes.
-        The result reports all choices made and a compilation number that reproduces the same code."""
+        The result reports all choices made, a compilation number that reproduces the same code, and the places left
+        uncompiled (`Compiled.uncompiled`)."""
         return self._compile(self._find_method(method), 0, number, ways)
 
-    def compile_c1(self, method: str) -> None:
+    def compile_c1(self, method: str) -> Compiled:
         """Compiles a method with C1, HotSpot's quick compiler; subsequent calls run that code. It preserves the order of loads and
         stores and leaves no choices. However, a load can return a value the thread itself previously stored to that field,
         even if an intervening volatile load shows that another thread stored something newer (JDK-8391181)."""
-        self._world.step(f"quick {self._step_id}/{self._find_method(method)}/0")
+        found = self._find_method(method)
+        self._world.step(f"quick {self._step_id}/{found}/0")
+        return self._compiled(found, 0)
 
     def disassemble(self, method: str) -> list[Instruction]:
         """The instructions of the method, each with its number in the class file, which the point `Class.method@16` takes."""
@@ -340,8 +343,13 @@ class _ProcessBase(SuggestsNames):
         elif ways:
             raise ValueError("a number already sets all choices: omit the named arguments")
         self._world.step(f"compile {self._step_id}/{method}/{entry}/{number}")
-        made = [c for c in self._world._native.compiled(self._id, method) if c[:2] == (entry, number)]
-        return Compiled(*made[-1])
+        return self._compiled(method, entry)
+
+    def _compiled(self, method: int, entry: int) -> Compiled:
+        """What was compiled last of a method, from this position on."""
+        made = [c for c in self._world._native.compiled(self._id, method) if c[0] == entry]
+        left = self._world._native.uncompiled(self._id, method, entry)
+        return Compiled(*made[-1], [UncompiledPlace(of, Instruction(*i), why) for of, i, why in left])
 
     def gc_root_path(self, of: Object) -> list[str]:
         """What keeps an object from being collected: the shortest chain of references from a root to it. Each line is one

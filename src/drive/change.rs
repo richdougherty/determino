@@ -227,7 +227,7 @@ fn word(descriptor: &str) -> String {
         "J" => "long",
         "F" => "float",
         "D" => "double",
-        _ => inner.trim_start_matches('L').trim_end_matches(';'),
+        _ => inner.strip_prefix('L').unwrap_or(inner).trim_end_matches(';'),
     };
     name.replace('/', ".") + &"[]".repeat(arrays)
 }

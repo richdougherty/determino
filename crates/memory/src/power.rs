@@ -332,6 +332,11 @@ impl Power {
             && (!s.what.is_barrier() || s.stores.iter().all(|w| self.is_at(*w, t)))
     }
 
+    /// The same of any number, also one that nothing has or has any more.
+    pub fn can_reach_one(&self, n: Number, t: u32) -> bool {
+        self.sent.contains_key(&n) && self.can_come(n, t)
+    }
+
     /// Everything that can reach a thread next: its number, and the thread.
     pub fn can_reach(&self) -> Vec<(Number, u32)> {
         let all = self.sent.iter().flat_map(|(n, s)| s.missing.iter().map(|t| (*n, *t)));

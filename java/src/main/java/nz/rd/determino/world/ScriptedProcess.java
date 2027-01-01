@@ -1,6 +1,7 @@
 package nz.rd.determino.world;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -180,6 +181,14 @@ public final class ScriptedProcess extends EmulatedProcess {
      */
     public void waitOn(OpenFile watcher) {
         world.ask("waits on", id, watcher.number());
+    }
+
+    /**
+     * The same, and the process wakes at the latest when this much time has gone by on its machine's monotonic clock, with no files
+     * in {@link #woken}. This ends one wait: later ones have no limit until this is called again.
+     */
+    public void waitOn(OpenFile watcher, Duration time) {
+        world.ask("waits on", id, watcher.number(), time.toNanos());
     }
 
     /** Between its acts, the process no longer waits for a watcher. */

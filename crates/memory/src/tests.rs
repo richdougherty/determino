@@ -320,6 +320,35 @@ fn many_bytes_at_once_are_what_each_is_by_itself() {
     }
 }
 
+/// A point or a report may look where the thread itself couldn't load yet.
+#[test]
+fn a_number_is_made_of_all_stores_that_have_a_part_of_it() {
+    for mut m in [Memory::plain(), Memory::x86(), Memory::s390x()] {
+        m.store(0, X, 8, 0x0807_0605_0403_0201, Plain);
+        m.drain(0);
+        m.store(0, X + 1, 1, 0x55, Plain);
+        m.store(0, X + 2, 4, -2, Plain);
+        m.store(0, X + 3, 1, 0x66, Plain);
+        for t in 0..2 {
+            for (size, places) in [(2, 7), (4, 5), (8, 1)] {
+                for a in X..X + places {
+                    let each: Vec<u8> = (a..a + size).map(|a| m.latest_value(t, a, 1) as u8).collect();
+                    let whole = m.latest_value(t, a, size as u8);
+                    assert_eq!(m.byte_order().bytes(whole, size as usize), each, "thread {t}, {size} from {a}");
+                    assert_eq!(whole as u64 & !low(size as u8), 0, "without a sign");
+                }
+            }
+        }
+    }
+    // What another thread sees is the same as before.
+    let mut m = Memory::x86();
+    m.store(0, X, 4, 0x1122_3344, Plain);
+    m.drain(0);
+    m.store(0, X + 1, 1, 0x55, Plain);
+    assert!(!m.can_load_unsplit(0, X, 4));
+    assert_eq!([0, 1].map(|t| m.latest_value(t, X, 4)), [0x1122_5544, 0x1122_3344]);
+}
+
 #[test]
 fn a_load_that_a_waiting_store_has_only_a_part_of_waits_for_it() {
     let mut m = Memory::x86();
@@ -666,12 +695,12 @@ fn a_compare_and_swap_on_power_that_can_only_send_its_barrier_isnt_done_by_that(
     let none = Known::default();
     let of = |new| Swap { address: none, known: none, ..Swap::whole(X, 4, 0, new) };
     let alone = m.ways_to_swap(1, &of(1));
-    assert_eq!((alone, m.swap_so(1, &of(1), 1).0), (2, 0));
+    assert_eq!((alone, m.swap_so(1, &of(1), 1).result), (2, 0));
     assert_eq!((m.latest_value(1, X, 4), m.latest_value(2, X, 4), m.ways_to_swap(2, &of(2))), (1, 0, 1));
     assert!(m.is_only_a_barrier(2, &Instruction::Swap(of(2)), 0));
     let n = m.power().unwrap().can_reach().iter().find(|r| r.1 == 2).unwrap().0;
     assert!(m.reach(n, 2));
-    assert_eq!(m.swap_so(2, &of(2), 0).0, 1);
+    assert_eq!(m.swap_so(2, &of(2), 0).result, 1);
 }
 
 #[test]
@@ -1005,7 +1034,7 @@ fn an_atomic_instruction_on_what_another_process_stores_to_is_one_step() {
             if m.is_only_a_barrier(1, &Instruction::Swap(swap), way) {
                 continue;
             }
-            assert_eq!(m.swap_so(1, &swap, way).0, 0, "{name}");
+            assert_eq!(m.swap_so(1, &swap, way).result, 0, "{name}");
             assert_eq!(m.space.take_touched().last().map(|t| t.2[0]), Some(1), "{name}, {way}: it isn't in the file");
         }
     }
@@ -1041,4 +1070,35 @@ fn on_riscv_a_swap_of_jdk_28_that_stored_nothing_has_no_fence_behind_it() {
         assert_eq!(code(28, runs).swap(Swaps::Volatile, false).before, []);
     }
     assert!(!code(28, Runs::Interpreter).leaves_a_failed_swap_bare());
+}
+
+/// Who looks on can't tell from the numbers before and after: a weak one may leave the same number there without storing.
+#[test]
+fn a_compare_and_swap_tells_what_it_found_and_whether_it_stored() {
+    let mut fail_for_no_reason = vec![];
+    for name in ["plain", "x86", "views", "jam", "arm", "armv7", "riscv", "power", "s390x"] {
+        let mut m = Memory::named(name).unwrap();
+        (1..3).for_each(|t| m.begin(0, t));
+        m.fill(X, &7i32.to_le_bytes());
+        let was = m.at(X, 4);
+        for (old, new, weak, tells) in [(was, was, true, false), (was, 9, false, true), (8, 9, false, false)] {
+            let s = Swap { weak, tells, ..Swap::whole(X, 4, old, new) };
+            let mut stored = vec![];
+            for way in 0..m.ways_to_swap(1, &s) {
+                let mut m = m.clone();
+                if m.is_only_a_barrier(1, &Instruction::Swap(s), way) {
+                    continue;
+                }
+                let did = m.swap_so(1, &s, way);
+                assert_eq!((did.loaded, m.latest_value(1, X, 4)), (was, if did.stored { new } else { was }), "{name}");
+                assert_eq!(did.result, if tells { was } else { did.stored as i64 }, "{name}");
+                stored.push(did.stored);
+            }
+            assert_eq!(stored.contains(&true), old == was, "{name}: {stored:?}");
+            // And a strong one doesn't fail for no reason.
+            assert!(weak || stored.iter().all(|s| *s == (old == was)), "{name}: {stored:?}");
+            fail_for_no_reason.extend((old == was && stored.contains(&false)).then_some(name));
+        }
+    }
+    assert_eq!(fail_for_no_reason, ["jam", "riscv", "power"]);
 }

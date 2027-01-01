@@ -40,9 +40,10 @@ public record Ended(
      * {@code REACHED}: a thread stands at a point. {@code IDLE}: nothing else can happen, except perhaps what was held.
      * {@code BLOCKED}: every thread that was to reach a point is blocked by a monitor that a held thread owns. {@code LIMIT}:
      * the step limit was reached. {@code NATIVE_CALL}: a call of Java is over that a test made by hand from a native
-     * method ({@link NativeCall#upcall}); {@link Ended#thread} is in that method.
+     * method ({@link NativeCall#upcall}); {@link Ended#thread} is in that method. {@code TIME}: the time that the run was given
+     * ({@link World.Run#maxTime}) is over, while a thread was still running on a machine where steps take time.
      */
-    public enum Reason { REACHED, IDLE, BLOCKED, LIMIT, NATIVE_CALL }
+    public enum Reason { REACHED, IDLE, BLOCKED, LIMIT, NATIVE_CALL, TIME }
 
     public Ended {
         List<Map.Entry<EmulatedThread, Long>> busiest = new ArrayList<>(stepsByThread.entrySet());

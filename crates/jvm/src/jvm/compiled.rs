@@ -109,6 +109,9 @@ pub struct Compiled {
     /// The ways out that come behind those: they have on top what was thrown, which then goes on.
     #[serde(default)]
     pub(crate) rethrows: BTreeSet<u32>,
+    /// What it has no code for.
+    #[serde(default)]
+    pub uncompiled: BTreeSet<Uncompiled>,
     /// It was thrown away: who is still in it leaves it.
     pub gone: bool,
     /// It touches the memory of sessions that can be closed.
@@ -117,6 +120,33 @@ pub struct Compiled {
     /// The call sites whose target it takes for a constant: it is thrown away when one of them is set.
     #[serde(default)]
     pub(crate) sites: BTreeSet<i64>,
+}
+
+/// An instruction that the compiler has made no code for: whoever comes to it goes on in the interpreter, or looks up first
+/// what it is about.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub struct Uncompiled {
+    /// The method, or one that was taken in.
+    pub method: u32,
+    pub at: u32,
+    pub why: WhyNot,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+pub enum WhyNot {
+    /// The class, field or method that it names isn't known: to C2 if nobody has done it yet, to C1 if the class isn't loaded.
+    Unresolved,
+    /// One side of a branch, which was taken for one that nobody takes.
+    NeverTaken,
+}
+
+impl std::fmt::Display for WhyNot {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            WhyNot::Unresolved => "unresolved",
+            WhyNot::NeverTaken => "branch never taken",
+        })
+    }
 }
 
 /// The interpreter's frames, the outermost first.

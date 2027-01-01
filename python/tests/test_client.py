@@ -31,9 +31,9 @@ class TheClient(unittest.TestCase):
     def test_time_stands_still_unless_it_may_go_by(self):
         client = self.talks()
         client.request()
-        before = client.world.machines[0].monotonic_time
+        before = client.world.machines[0].clock.monotonic
         self.assertEqual(client.request(b"wait\n"), b"")
-        self.assertEqual(client.world.machines[0].monotonic_time, before)
+        self.assertEqual(client.world.machines[0].clock.monotonic, before)
         self.assertEqual(client.request(seconds=1), b"")
         self.assertEqual(client.request(b"size\n", seconds=5), b"now\n4\n")
 

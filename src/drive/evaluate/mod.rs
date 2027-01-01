@@ -264,8 +264,8 @@ impl Evaluator<'_> {
         let place = self.jvm()?.typed(at).ok_or("no such field or element")?;
         let size = place.each.size();
         let order = if place.is_volatile { Order::Volatile } else { Order::Plain };
-        let seen = process.memory.may_load(self.who.2, place.at, size, order, place.base);
-        let v = place.each.loaded(seen.first().copied().unwrap_or_else(|| process.memory.at(place.at, size)));
+        let seen = process.memory.next_load(self.who.2, place.at, size, order, place.base);
+        let v = place.each.loaded(seen.unwrap_or_else(|| process.memory.at(place.at, size)));
         Ok(by_descriptor(&place.descriptor, v))
     }
 

@@ -152,6 +152,19 @@ pub fn shown(name: &str) -> String {
     plain(name).replace('/', ".")
 }
 
+/// A class's own name, or of an array what it is of in the end: `shop/Till` for `[[Lshop/Till;`.
+pub fn of_what(class: &str) -> &str {
+    let inner = class.trim_start_matches('[');
+    let name = if inner.len() < class.len() { inner.strip_prefix('L') } else { None };
+    name.map_or(inner, |name| name.trim_end_matches(';'))
+}
+
+/// The same of an array's element, which is a descriptor: `shop/Till` for `Lshop/Till;` and `[Lshop/Till;`.
+pub fn of_element(descriptor: &str) -> &str {
+    let inner = descriptor.trim_start_matches('[');
+    inner.strip_prefix('L').map_or(inner, |name| name.trim_end_matches(';'))
+}
+
 /// As whoever looks at the world is shown it: an array as `int[]`.
 pub fn told(name: &str) -> String {
     let class = if name.starts_with('[') { type_shown(name) } else { shown(name) };
@@ -494,7 +507,8 @@ impl Jvm {
         let (loader, mut out, mut left) = (self.loader_of(by), String::new(), descriptor);
         while let Some(end) = left.find(';') {
             let (these, rest) = left.split_at(end + 1);
-            let of = these.trim_start_matches(|c| c != 'L').trim_start_matches('L').trim_end_matches(';');
+            let of = these.trim_start_matches(|c| c != 'L').trim_end_matches(';');
+            let of = of.strip_prefix('L').unwrap_or(of);
             if !matches!(of.rsplit_once('/'), Some(("java/lang" | "java/lang/invoke", _))) {
                 break;
             }
@@ -553,7 +567,7 @@ impl Jvm {
     /// The object of the loader of a class of this name, if it is one of the program's.
     /// Is it a hidden class, or an array of one?
     pub(crate) fn is_of_hidden(&self, k: &Class) -> bool {
-        let of = k.element.as_ref().map(|e| e.trim_start_matches('[').trim_start_matches('L').trim_end_matches(';'));
+        let of = k.element.as_ref().map(|e| of_element(e));
         match of.and_then(|e| self.class_names.get(e)) {
             Some(e) => self.classes[*e as usize].is_hidden(),
             None => k.is_hidden(),
@@ -1109,6 +1123,20 @@ impl Jvm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Also where the name itself begins with the letter that stands before it.
+    #[test]
+    fn an_array_is_of_its_class() {
+        for (class, of) in [
+            ("Ledger", "Ledger"),
+            ("shop/Ledger", "shop/Ledger"),
+            ("[LLedger;", "Ledger"),
+            ("[[Lshop/Till;", "shop/Till"),
+            ("[I", "I"),
+        ] {
+            assert_eq!(of_what(class), of);
+        }
+    }
 
     /// Without the loader it would be taken for a class of the JDK's of the same package.
     #[test]

@@ -1194,12 +1194,12 @@ class Debugger:
     # What comes from outside
 
     def do_tick(self, words: list[str]) -> None:
-        self.machine.advance_time(float(words[0]))
-        self.says_on(self.number, "advance_time", float(words[0]))
+        self.machine.advance_clock(float(words[0]))
+        self.says_on(self.number, "advance_clock", float(words[0]))
 
     def do_skew_clock(self, words: list[str]) -> None:
-        self.machine.shift_clock(float(words[0]))
-        self.says_on(self.number, "shift_clock", float(words[0]))
+        self.machine.shift_wall_clock(float(words[0]))
+        self.says_on(self.number, "shift_wall_clock", float(words[0]))
 
     def do_power_cycle(self, _: list[str]) -> None:
         self.machine.fail_power()

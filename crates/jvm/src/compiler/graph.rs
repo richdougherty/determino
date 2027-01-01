@@ -13,7 +13,7 @@ use crate::compiler::leaf::is_leaf;
 use crate::compiler::packed::{packed, Packed};
 use crate::compiler::rewrite::User;
 use crate::guest::{stop, Stop};
-use crate::jvm::compiled::{live, next};
+use crate::jvm::compiled::{live, next, WhyNot};
 pub use crate::jvm::compiled::{About, Choice};
 use crate::jvm::link::{ABSTRACT, FINAL, NATIVE as IS_NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::native::values::AboutValues;
@@ -143,6 +143,8 @@ pub(crate) struct Exit {
     pub locks: Vec<N>,
     /// Of those, the ones that weren't taken after all: they are now.
     pub again: Vec<N>,
+    /// If there is no code from here on, and not just a check that fails: why.
+    pub why: Option<WhyNot>,
 }
 
 #[derive(Clone, Debug)]
@@ -843,7 +845,7 @@ impl<'m> Graph<'m> {
             frames.insert(0, f);
             (out, p) = (self.parts[p].caller.clone(), self.parts[p].parent);
         }
-        Exit { frames, locks: self.held.clone(), again: self.unseen.clone() }
+        Exit { frames, locks: self.held.clone(), again: self.unseen.clone(), why: None }
     }
 
     /// The same where the instruction is sure to throw. With no handler in its method nothing but its own operands is
@@ -1455,7 +1457,8 @@ impl<'m> Graph<'m> {
                     for (arm, is, to) in [(no, 2, i + 1), (yes, 1, to)] {
                         if never == is {
                             let live = self.parts[part].live[i as usize].clone();
-                            let exit = self.exit(arm, part, i, depth, &live);
+                            let mut exit = self.exit(arm, part, i, depth, &live);
+                            exit.why = Some(WhyNot::NeverTaken);
                             self.leaves(arm, exit, at);
                         } else {
                             out.push((arm, to, depth - n));
@@ -1548,7 +1551,8 @@ impl<'m> Graph<'m> {
                 }
                 Ins::Find(_) => {
                     let live = self.parts[part].live[i as usize].clone();
-                    let exit = self.exit(b, part, i, depth, &live);
+                    let mut exit = self.exit(b, part, i, depth, &live);
+                    exit.why = Some(WhyNot::Unresolved);
                     self.leaves(b, exit, at);
                     return Ok(vec![]);
                 }

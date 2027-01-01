@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns", "Plugins", "OffHeap", "Nans", "FloatingPoint"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Vast", "Turns", "Plugins", "OffHeap", "Nans", "FloatingPoint", "SleepsOnce", "SpinsOn"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, ...["Virtuals", "Calculates"].map((name) => path.join(here, `../../tests/guests/${name}.java`))]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -232,6 +232,23 @@ test("a server that the script plays", () => {
   assert.deepEqual([flows.length, flows[0].written, flows[0].dropped], [2, 5, 0]);
   assert.match(text, /: 5 bytes written, .*\n.*: 5 bytes written, 5 read$/);
   assert.ok(!server.connections[0].isOpen);
+});
+
+test("a server's reply can be delayed", () => {
+  const world = new World();
+  const server = world.server(7000, { onData: (c) => c.send("pong\n", { delay: 0.5 }) });
+  const machine = world.java(jdk, { main: "Client", files: classes, arguments: [server.address] });
+  world.run({ hold: "time" });
+  const [event] = world.pendingEvents();
+  assert.deepEqual([event.machine.number, event.seconds], [server.machine.number, 0.5]);
+  const copy = world.copy();
+  world.advanceTime(0.4);
+  assert.equal(machine.console, "");
+  world.advanceTime(0.2);
+  assert.equal(machine.console, "got pong\n");
+  assert.equal(copy.pendingEvents()[0].seconds, 0.5);
+  copy.run();
+  assert.equal(copy.machines[machine.number].console, "got pong\n");
 });
 
 test("a copy of the world has a server of its own", () => {
@@ -579,6 +596,8 @@ test("reports as plain data", () => {
   assert.ok(findings.length && findings.every((f) => f.kind === "data-race" && !f.is_jdk));
   assert.deepEqual(world.report("timeline").threads, world.timeline());
   assert.ok(Math.abs(world.report("profile").groups[0].steps - world.report("timeline").steps) < 5);
+  const snapshot = world.report("snapshot", { places: ["Nowhere.x"] });
+  assert.deepEqual([snapshot.step, snapshot.places[0].value, snapshot.output[0]], [world.stepsDone, null, world.machines[0].console]);
   assert.throws(() => world.report("findings", { kind: 1 }), /unknown field `kind`/);
 });
 
@@ -818,6 +837,37 @@ test("monitors, heap and clock as data", () => {
   assert.equal(machine.diskLatency, 0);
 });
 
+test("each machine has its own clocks, and time stops at each pending event", () => {
+  const startTime = "2028-02-29T23:59:50Z", at = BigInt(Date.parse(startTime)) * 1_000_000n;
+  const { world, machine: a } = start("SleepsOnce", { arguments: ["3000"], startTime });
+  const b = world.java(jdk, { main: "SleepsOnce", files: classes, arguments: ["1000"] });
+  assert.equal(a.clock.wallClock, at);
+  world.run({ hold: "time" });
+  assert.deepEqual(world.pendingEvents().map((e) => [e.machine.number, e.kind, e.thread.name]), [[1, "thread", "main"], [0, "thread", "main"]]);
+  assert.equal(world.advanceToNextEvent().machine.number, 1);
+  assert.equal(b.console, "");
+  world.run({ hold: "time" });
+  assert.equal(b.console, "awake\n");
+  const before = b.clock.monotonic;
+  a.advanceClock(5);
+  assert.deepEqual([b.clock.monotonic, a.console], [before, ""]);
+  a.setWallClock(new Date(startTime));
+  a.shiftWallClock(-1);
+  assert.equal(a.clock.wallClock, at - 1_000_000_000n);
+  world.run({ hold: "time" });
+  assert.equal(a.console, "awake\n");
+  assert.equal(world.advanceToNextEvent(), null);
+});
+
+test("time that passes is the same on every machine, apart from drift", () => {
+  const { world, machine: busy } = start("SpinsOn", { pace: 1000 });
+  const other = world.java(jdk, { main: "SleepsOnce", files: classes, arguments: ["60000"] });
+  const [a, b] = [busy, other].map((m) => m.clock.monotonic);
+  assert.equal(world.advanceTime(0.01, { drift: new Map([[other, 100]]) }).reason, "time");
+  assert.equal(busy.clock.monotonic - a, 10_000_000);
+  assert.equal(other.clock.monotonic - b, 10_001_000);
+});
+
 test("what keeps an object from being collected", () => {
   const { machine } = start("Plugins", { gc: true });
   machine.main.until("java.lang.System.gc");
@@ -848,13 +898,16 @@ test("compiled code, as the script has it", () => {
   assert.deepEqual(machine.codeVariants("Compiles.write", "next"), [0, 1]);
   const compiled = machine.compile("Compiles.write", { next: 1 });
   assert.equal(compiled.number, 1);
+  // main has called it, so all that it names is resolved.
+  assert.deepEqual(compiled.uncompiled, []);
   assert.ok(compiled.choices.some((c) => c.about === "next" && c.taken === 1 && c.of === 2 && c.what), JSON.stringify(compiled));
   writer.until("store Compiles.b").step();
   assert.deepEqual([machine.staticField("Compiles.a"), machine.staticField("Compiles.b")], [0, 1]);
   // The same code by its number, or none.
   assert.deepEqual(machine.compile("Compiles.write", { number: 1 }), compiled);
   assert.match(machine.code("Compiles.write"), /compiled from 0 with 1\n/);
-  machine.compileC1("Compiles.write");
+  assert.deepEqual(machine.compile("Compiles.write").uncompiled, []);
+  assert.deepEqual(machine.compileC1("Compiles.write").uncompiled, []);
   assert.match(machine.code("Compiles.write"), /compiled from 0 quickly\n/);
   machine.discardCode("Compiles.write");
 

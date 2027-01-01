@@ -286,7 +286,7 @@ print(world.each_clock_shift(-3600, outcome))
 ```
 
 - Every way to read the wall clock counts: `System.currentTimeMillis`, `Instant.now`, `new Date()`. `System.nanoTime`, `Thread.sleep`, and timeouts use the monotonic clock, which does not jump. A program that measures elapsed time with `System.nanoTime` is unaffected.
-- The shift persists for the rest of the run. Call `machine.shift_clock(-60)` to shift the clock at a single point that you choose.
+- The shift persists for the rest of the run. To shift the clock at a specific point, call `machine.shift_wall_clock(-60)`.
 - `package="org.example"` targets only the reads made by that package. Reads that the JDK makes for itself are ignored.
 - Return only what matters from `outcome`. If it contains a time or a log line with one, all runs differ.
 - `when`, `show`, `shard`, and `on_run` work as for [`each_delayed_hit`](tests.md#delay-each-hit-of-a-point).

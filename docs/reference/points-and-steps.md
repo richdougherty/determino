@@ -90,7 +90,6 @@ Name classes with or without their package, and nested classes as `Outer$Inner`.
 | **Time** | |
 | `tick m/ns` \* | `ns` nanoseconds pass on machine `m` |
 | `set m/ns` \* | the machine's wall clock moves forward or back by `ns` nanoseconds |
-| `slew m/n` \* | the machine's clocks run `n` billionths faster or slower |
 | `processors m/n` \* | the machine's programs see `n` processors from now on |
 | `early m/p/t` | on Windows: a timed wait ends a little before its time |
 | `wake m/p/t` \* | the thread's `park` or `Object.wait` ends for no reason, as Java allows |

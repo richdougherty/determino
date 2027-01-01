@@ -24,6 +24,8 @@ impl History {
         if let Some((m, p, t)) = thread.filter(|who| !self.world().threads().contains(who)) {
             return Err(Stop(format!("no thread {m}/{p}/{t}")));
         }
+        // What is changed by hand from now on comes after it.
+        self.has_changed();
         self.delete_bookmark(name);
         let (step, at) = (self.world().steps_done(), self.steps());
         let after = self.bookmarks.partition_point(|b| b.at <= at);

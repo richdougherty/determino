@@ -15,7 +15,7 @@ use crate::compiler::handles::ahead;
 use crate::compiler::joins::{self, joins, Line, Settled};
 use crate::compiler::Compiled;
 use crate::guest::{stop, Stop};
-use crate::jvm::compiled::{live, next, From, Ready, ReadyFrame};
+use crate::jvm::compiled::{live, next, From, Ready, ReadyFrame, Uncompiled, WhyNot};
 use crate::jvm::link::{ABSTRACT, NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::{Check, Do, Element, Handler, Ins, Jvm, Method, Narrow, Thread, Ty};
 use crate::memory::Order;
@@ -935,6 +935,11 @@ impl Jvm {
                 bytecode.resize(code.len(), own.bytecode[call as usize]);
             }
         }
+        let is_unresolved = |e: &&Entry| matches!(e.ins, Ins::Find(_));
+        let own_ones = taken.all.iter().filter(is_unresolved).map(|e| e.of);
+        let taken_in = taken.unfound.iter().map(|u| taken.all[u.0].of);
+        let uncompiled = |(method, at)| Uncompiled { method, at, why: WhyNot::Unresolved };
+        let uncompiled = own_ones.chain(taken_in).map(uncompiled).collect();
         let mut exits: Vec<Ready> = taken.exits.into_iter().map(|e| e.1).collect();
         let mut thrown = BTreeMap::new();
         for (at, ready) in taken.thrown {
@@ -955,6 +960,7 @@ impl Jvm {
                 thrown,
                 takes: BTreeMap::new(),
                 rethrows: BTreeSet::new(),
+                uncompiled,
                 gone: false,
                 is_scoped: false,
                 sites: BTreeSet::new(),

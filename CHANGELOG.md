@@ -1,5 +1,37 @@
 # Changes
 
+## 0.125.0, 1 January 2027
+
+- **Clocks:** You can adjust each machine's clocks independently without running any thread. `machine.advance_clock(seconds)` advances both clocks, while `shift_wall_clock` and `set_wall_clock` change only the wall clock. Set `start_time="2028-02-29T23:59:50Z"` to pick a machine's starting time of day. Available in Python, Java, and JavaScript.
+- **Pending events:** `world.pending_events()` lists sleeps, timeouts, and data in transit waiting on a clock. `world.advance_to_next_event()` [advances all clocks to the next event](docs/guides/several-machines.md#step-from-one-event-to-the-next).
+- `world.advance_time(seconds)` advances every machine by the specified duration, including machines with a `pace`. If a thread is still running when the time is up, the call ends with reason `time`. Pass `drift={server: 100}` to make a machine's clocks run fast or slow during the advance.
+- **Simulated servers:** `connection.send(data, delay=0.5)` schedules a delayed reply on the server's clock. A scripted process can wait with a timeout using `process.wait_on(watcher, seconds=1)`.
+- **Renamed:** `machine.advance_time` is now `advance_clock`, `shift_clock` is now `shift_wall_clock`, and `machine.monotonic_time` is now `machine.clock.monotonic`.
+- **Removed:** the `slew` step; use `drift` instead.
+- **Points:** On x86 memory, `changes` now compares a store against the thread's own pending stores even when one overlaps only part of the value. Previously, it treated a partial store as covering the whole value, as did the access log and system calls reading arguments from memory.
+- **Access log and stale loads:** A compare-and-set now records the value it observed (which on ARM and POWER may be older than the latest write), and records a store only when it succeeded.
+- **Network:** An injected datagram now experiences its link latency instead of arriving immediately.
+- **Power failures:** Data sent before a power failure now arrives on its original schedule; previously, it could be delayed by as long as the machine had been running. Analyses no longer confuse new threads with old ones that reused the same thread numbers.
+- **Disk bandwidth:** Changing disk bandwidth no longer cancels an in-progress write.
+- **Steps:** A step that cannot execute leaves the world unchanged. Multiple events due at the same instant produce a single `tick`. The maximum values of `tick`, `disk-latency`, and `disk-bandwidth` now round-trip cleanly through text.
+- **Data races:** Detection now catches three previously missed cases:
+  - A failed compare-and-set writes nothing and therefore establishes no ordering with other threads.
+  - Processor-deferred accesses and monitor releases are tracked at their program points.
+  - With `package=`, accesses to a class's objects are counted regardless of which thread performs them (as documented), and array element accesses are attributed to the array's element class.
+- **Data races:** Accesses inside a static initializer can now race with a thread that does not wait for class initialization (such as a thread started by the initializer itself); previously, initializer accesses never reported races. Volatile accesses and compare-and-set operations in mapped files now establish ordering around them. Races on `Unsafe.allocateMemory` blocks are now reported as `memory@4096+8`.
+- **Internal errors:** When a step fails with an internal error, the world now refuses further steps because its state is incomplete. Previously, Python and Java callers that caught the exception could continue running against the broken state.
+- **Origins:** A failed compare-and-set is no longer reported as the writer of a value, even when it matches the value it would have written.
+- **Class names starting with `L`** in the unnamed package are now parsed correctly from array types in the debugger, for hidden classes, and during method handle type resolution.
+- **Compiled code:** `compile` and `compile_c1` now report instructions that received no native code and why, via `compiled.uncompiled` (Java: `jvm.uncompiled(method)`). Reasons include `unresolved` when the compiler does not know the referenced class, field, or method (unexecuted in C2; class not loaded in C1), and `branch never taken` for instructions behind a branch ruled out by the script. Scripts can use this to verify a method compiled completely before relying on it. `compile_c1` and JavaScript's `compileC1` now return the result, matching `compile`.
+- **History:** Stepping backwards now lands on the exact target step, including inside a fence waiting on multiple stores, a wait spanned by multiple machines' clocks, or the delivery of multiple packets. A bounded run now stops at the exact step limit.
+- **History:** A failed manual edit (such as `force_return` where the thread cannot return) leaves bookmarks and redo state unchanged. A bookmark placed between two manual edits restores the state between them.
+- **History:** Output and class definitions are now also found when stepping one step at a time. Each printed occurrence is counted once.
+- **History:** A search that yields no results now preserves the session's run policy.
+- **Step numbers:** A notification ignored by the notified thread now counts as one step instead of two.
+- **Sessions:** Sessions with an empty name pattern, and sessions read in small chunks, can now be loaded again.
+- **Expressions:** A field that a thread cannot load yet because of its own pending partial store now displays the value the thread will load.
+- **Reports:** `world.report("snapshot", places=["Till.balance"])` returns the current state of all threads (including call stacks and variables) and, for each specified place, its value in memory along with any different values each thread can load.
+
 ## 0.124.0, 1 January 2027
 
 - **Renamed**, in Python, Java, and JavaScript: `compile_quickly` is `compile_c1`, `compile_variants` is `code_variants`, and `discard` is `discard_code`. Python's `determino.CHOICES` is `COMPILE_CHOICES`.

@@ -40,6 +40,8 @@ pub enum Ended {
     Blocked,
     /// So many steps were done as were allowed.
     Long,
+    /// As much time has gone by as was allowed, while a thread was still busy ([`Run::time`]).
+    Time,
     /// Whoever drives was asked and wanted the end ([`World::set_stop_check`]).
     Interrupted,
     /// This thread is in a native method that a script plays: whoever plays it says what it does now ([`World::native_call`]).
@@ -83,8 +85,17 @@ pub struct Run {
     /// What comes next where nothing here says it.
     pub policy: Policy,
     pub most: u64,
-    /// So many nanoseconds may go by when nothing else can happen. A wait that is over later isn't begun: the run rests.
+    /// So many nanoseconds may go by on each machine. A wait that is over later isn't begun: the run rests. Where a thread's steps take time
+    /// ([`Counter::pace`](crate::os::clock::Counter)), it takes none beyond that. With 0 time goes by only so.
     pub time: u64,
+    /// From when the time counts, by each machine's counter: a run that goes on with an earlier one has that one's beginning here. A machine
+    /// that isn't here counts from now.
+    pub since: Vec<u64>,
+    /// By how many billionths each machine's clocks go faster while time goes by, or slower. A machine that isn't here goes as it should.
+    /// The machine knows nothing of it: its clocks are moved by more or less.
+    pub drift: Vec<i64>,
+    /// At the end all machines' clocks have gone on by the whole time, also where nothing waited for it.
+    pub uses_up_time: bool,
     /// What was sent arrives, when the policy says. If not, only the steps that whoever drives does himself let it.
     pub arrives: bool,
     /// The disks do what waits, when the policy says. If not, what programs don't sync stays unsafe.
@@ -110,6 +121,9 @@ impl Default for Run {
             policy: Policy::default(),
             most: u64::MAX,
             time: u64::MAX,
+            since: vec![],
+            drift: vec![],
+            uses_up_time: false,
             arrives: true,
             disk: true,
             past: vec![],
@@ -174,6 +188,16 @@ impl World {
         Ok(self.can()?.into_iter().find(is_its_own))
     }
 
+    /// What a machine's counter says when the time of a run is over that begins with it there.
+    fn ends_at(&self, m: u32, now: u64, run: &Run) -> u64 {
+        if run.time == u64::MAX {
+            return u64::MAX;
+        }
+        let from = run.since.get(m as usize).copied().unwrap_or(now);
+        let more = run.time as u128 * self.speed(m, &run.drift) / 1_000_000_000_000_000_000;
+        from.saturating_add(u64::try_from(more).unwrap_or(u64::MAX))
+    }
+
     /// A run, and how many steps it was. A thread that stands at one of its points when it begins stops it at once.
     pub fn run(&mut self, run: &Run) -> Result<(Ended, u64), Stop> {
         self.run_with(run, None)
@@ -191,13 +215,6 @@ impl World {
         profile: Option<&mut Profile>,
         told: &mut Told,
     ) -> Result<(Ended, u64), Stop> {
-        if !determino_base::strict_math::is_usual() {
-            return Err(Stop(
-                "the process's floating-point environment was modified (rounding mode or flush-to-zero), so execution would diverge \
-                 from other hosts. A native library compiled with -ffast-math typically causes this when it is loaded"
-                    .into(),
-            ));
-        }
         let before: Vec<u64> = self.machines.iter().map(|m| m.counter.cycles).collect();
         let mut runner = Runner::new(self, run, profile, None);
         let ended = runner.goes(self);
@@ -233,7 +250,7 @@ impl World {
 }
 
 /// What a run looks for at its points, and what it has seen so far.
-struct Watch<'t> {
+pub(super) struct Watch<'t> {
     run: Arc<Run>,
     /// If there is one, no point ends the run.
     tells: Option<Tells<'t>>,
@@ -249,7 +266,7 @@ struct Watch<'t> {
 }
 
 impl<'t> Watch<'t> {
-    fn new(world: &World, run: Arc<Run>, tells: Option<Tells<'t>>) -> Watch<'t> {
+    pub(super) fn new(world: &World, run: Arc<Run>, tells: Option<Tells<'t>>) -> Watch<'t> {
         let defines = run.points.iter().any(|p| matches!(p.1, Point::Defines(_)));
         let mut classes = HashMap::new();
         if defines {
@@ -308,23 +325,23 @@ impl<'t> Watch<'t> {
     }
 
     /// The point whose text the thread's last step has completed on the console.
-    fn says(&mut self, world: &World, who: Who) -> Option<usize> {
+    pub(super) fn says(&mut self, world: &World, who: Who) -> Option<usize> {
         let (from, seen) = &mut self.consoles[who.0 as usize];
         let console = &world.machines[who.0 as usize].console;
         if console.len() == *seen {
             return None;
         }
-        *seen = console.len();
+        let was = std::mem::replace(seen, console.len());
         self.run.points.iter().position(|(threads, point)| match point {
             Point::Says(m, text) if m.is_none_or(|m| m == who.0) && is_for(threads, who) => {
-                String::from_utf8_lossy(&console[(*from).min(console.len())..]).contains(text.as_str())
+                has(&console[(was + 1).saturating_sub(text.len()).max(*from).min(console.len())..], text)
             }
             _ => false,
         })
     }
 
     /// The point that waits for a class that the thread's last steps have defined.
-    fn defined(&mut self, world: &World, who: Who) -> Option<usize> {
+    pub(super) fn defined(&mut self, world: &World, who: Who) -> Option<usize> {
         let jvm = world.process_of((who.0, who.1))?.jvm().filter(|_| self.defines)?;
         let was = self.classes.insert((who.0, who.1), jvm.classes.len()).unwrap_or(0);
         let new = &jvm.classes[was.min(jvm.classes.len())..];
@@ -345,6 +362,11 @@ impl<'t> Watch<'t> {
         }
         None
     }
+}
+
+/// Whether this output has the text.
+fn has(output: &[u8], text: &str) -> bool {
+    text.is_empty() || output.windows(text.len()).any(|w| w == text.as_bytes())
 }
 
 /// No threads stands for all.
@@ -437,7 +459,10 @@ impl<'t, 'p> Runner<'t, 'p> {
             memory,
             places: if memory { None } else { Places::of(run.points.iter().map(|p| &p.1)) },
             is_in_none: Free::default(),
-            last: world.machines.iter().map(|m| m.counter.after(run.time)).collect(),
+            last: (0..)
+                .zip(&world.machines)
+                .map(|(m, machine)| world.ends_at(m, machine.counter.cycles, &run))
+                .collect(),
             n: 0,
             took: BTreeMap::new(),
             chaos: Chaos::new(&run.policy, world),
@@ -468,7 +493,7 @@ impl<'t, 'p> Runner<'t, 'p> {
                 }
             }
         }
-        threads.retain(|who| self.takes_part(who));
+        threads.retain(|who| self.takes_part(who) && self.steps_left_in_time(world, *who) != Some(0));
         threads
     }
 
@@ -491,6 +516,13 @@ impl<'t, 'p> Runner<'t, 'p> {
     /// gone on with on the same world. It takes the same steps as in one go.
     pub(super) fn goes_until(&mut self, world: &mut World, until: u64) -> Result<Option<Ended>, Stop> {
         if !std::mem::replace(&mut self.is_on_its_way, true) {
+            if !determino_base::strict_math::is_usual() {
+                return Err(Stop(
+                    "the process's floating-point environment was modified (rounding mode or flush-to-zero), so execution would \
+                     diverge from other hosts. A native library compiled with -ffast-math typically causes this when it is loaded"
+                        .into(),
+                ));
+            }
             world.machines.iter_mut().for_each(|m| m.served.1 = None);
             // One that is gone already has no turn below.
             for (i, (threads, _)) in self.run.points.iter().enumerate().filter(|p| p.1 .1 == Point::Ends) {
@@ -507,9 +539,29 @@ impl<'t, 'p> Runner<'t, 'p> {
                 return Ok(Some(Ended::Interrupted));
             }
             if let Some(ended) = self.round(world)? {
-                return Ok(Some(ended));
+                return if self.uses_up_time(world, &ended)? { Ok(Some(ended)) } else { Ok(Some(Ended::Long)) };
             }
         }
+    }
+
+    /// What is left of the run's time goes by on all machines, if it is to. False: the run has no steps left for that.
+    fn uses_up_time(&mut self, world: &mut World, ended: &Ended) -> Result<bool, Stop> {
+        let run = self.run.clone();
+        if !run.uses_up_time || !matches!(ended, Ended::Rests | Ended::Time) || matches!(run.time, 0 | u64::MAX) {
+            return Ok(true);
+        }
+        for (m, last) in (0..).zip(self.last.clone()) {
+            let counter = &world.machines[m as usize].counter;
+            let left = last.saturating_sub(counter.cycles);
+            if counter.is_set || left == 0 {
+                continue;
+            }
+            if self.n >= run.most {
+                return Ok(false);
+            }
+            self.n += world.step(Step::Tick(m, left))? as u64;
+        }
+        Ok(true)
     }
 
     /// Each thread has a turn, or, where the policy asks anew after each who is next, one of them; then comes what happens of
@@ -669,6 +721,10 @@ impl<'t, 'p> Runner<'t, 'p> {
         let run = self.run.clone();
         let at_once = run.arrives && run.policy.network == Network::Immediate;
         let mut done = 0;
+        let turn = match self.steps_left_in_time(world, who) {
+            Some(0) => return Ok(None),
+            left => turn.min(left.unwrap_or(u64::MAX)),
+        };
         while done < turn {
             let at = self.watch.stands(world, who)?;
             if let Some(ended) = self.watch.ends(world, who, at, self.n) {
@@ -722,7 +778,8 @@ impl<'t, 'p> Runner<'t, 'p> {
                 // One that waits for its own stores has them go to memory and goes on. If its turn ended here, the others
                 // would always look between a volatile store and its arrival, and a lock that is let go would seem held.
                 let mut drained = 0;
-                while !world.process(who).memory.waiting(who.2).is_empty()
+                while self.n + drained < run.most.max(self.n + 1)
+                    && !world.process(who).memory.waiting(who.2).is_empty()
                     && world.step(Step::Drain(who.0, who.1, who.2))?
                 {
                     drained += 1;
@@ -748,9 +805,10 @@ impl<'t, 'p> Runner<'t, 'p> {
                 self.in_vain.extend(world.machines[who.0 as usize].served.1.take().map(|open| (who.0, open)));
             }
             if at_once {
-                self.n += world.deliver_after(Step::Thread(who.0, who.1, who.2), served)?;
+                self.n +=
+                    world.deliver_after(Step::Thread(who.0, who.1, who.2), served, run.most.saturating_sub(self.n))?;
             }
-            if world.process(who).memory.waiting(who.2).len() > ROOM {
+            if self.n < run.most && world.process(who).memory.waiting(who.2).len() > ROOM {
                 self.n += world.step(Step::Drain(who.0, who.1, who.2))? as u64;
             }
             if asked.is_some_and(|r| self.is_overtaken(world, &r)) {
@@ -759,6 +817,14 @@ impl<'t, 'p> Runner<'t, 'p> {
         }
         let at = if world.is_gone(who) { self.watch.stands(world, who)? } else { None };
         Ok(self.watch.ends(world, who, at, self.n))
+    }
+
+    /// How many steps the thread can take until the run's time is over, where its steps take time. None: any number.
+    fn steps_left_in_time(&self, world: &World, who: Who) -> Option<u64> {
+        let c = &world.machines[who.0 as usize].counter;
+        let is_timed = c.pace > 0 && !c.is_set && self.run.time > 0 && self.run.time < u64::MAX;
+        let last = self.last.get(who.0 as usize).filter(|_| is_timed)?;
+        Some(last.saturating_sub(c.cycles) / c.pace)
     }
 
     /// Whether this, which the thread has just done, let one go that goes before it. Not looked for after its own loads and stores,
@@ -818,8 +884,20 @@ impl<'t, 'p> Runner<'t, 'p> {
         named.any(|who| world.is_idle_cleaner(*who))
     }
 
-    /// No thread can go: a step of the machines' own, or the end if there is none.
+    /// No thread can go: a step of the machines' own, or the end if there is none. Some may only have no time left.
     fn rests(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
+        let ended = self.rests_or_ends(world)?;
+        if ended == Some(Ended::Rests) {
+            for who in world.threads() {
+                if self.takes_part(&who) && self.steps_left_in_time(world, who) == Some(0) && world.can_go(who)? {
+                    return Ok(Some(Ended::Time));
+                }
+            }
+        }
+        Ok(ended)
+    }
+
+    fn rests_or_ends(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
         let run = self.run.clone();
         if run.ends_blocked && world.is_blocked(&run) {
             return Ok(Some(Ended::Blocked));
@@ -846,7 +924,12 @@ impl<'t, 'p> Runner<'t, 'p> {
             return Ok(Some(Ended::Rests));
         }
         if let Some(s) = next {
-            self.n += world.step_everywhere(s)?;
+            let left = run.most.saturating_sub(self.n).max(1);
+            self.n += if let Step::Tick(..) = s {
+                world.passes_to_next(&self.last, &run.drift, left)?
+            } else {
+                world.step(s)? as u64
+            };
             let late = self.chaos.as_mut().filter(|_| matches!(s, Step::Tick(..))).map_or(0, |c| c.oversleeps());
             self.passes(world, late)?;
             return Ok(None);

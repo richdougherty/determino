@@ -88,11 +88,14 @@ class ScriptedProcess(Process):
         listener, bytes on a connection, or the other end's close. `watcher.watch(file)` adds a file."""
         return self._call(True, "watcher")
 
-    def wait_on(self, watcher: Optional[File]) -> None:
+    def wait_on(self, watcher: Optional[File], *, seconds: Optional[float] = None) -> None:
         """Between its calls, the process waits from now on for what this watcher has to tell; with None, no more.
         When a file that the watcher watches has something, the process wakes as a step of its own in a run, before
-        any time goes by, and the run calls what `World.attach` gave for the process."""
-        self._world._native.waits_on(self._id, watcher.number if watcher else None)
+        any time goes by, and the run calls what `World.attach` gave for the process.
+
+        seconds: the process wakes at the latest when this much time has gone by on its machine's monotonic clock, with no files in
+            `woken`. This ends one wait: later ones have no limit until `wait_on` gives one again."""
+        self._world._native.waits_on(self._id, watcher.number if watcher else None, None if seconds is None else round(seconds * 1e9))
 
     def woken(self) -> Optional[List[File]]:
         """The files that woke the process from its wait, once: the process then waits again. None if nothing woke it."""

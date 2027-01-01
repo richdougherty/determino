@@ -41,16 +41,26 @@ class Connection(SuggestsNames):
         self.log: list[tuple[str, bytes]] = []
         #: Answers that wait for `release`.
         self.held: list[bytes] = []
+        #: Replies on their way out, each with its time on the server's monotonic clock in nanoseconds: see `send`.
+        self._delayed: list[tuple[int, bytes]] = []
         #: While true, `send` keeps replies back in `held`.
         self.holding = False
         self.open = True
         #: Nothing that is sent from now on arrives: a reply was dropped (`Server.each_dropped_reply`).
         self._is_silent = False
 
-    def send(self, data: Union[bytes, str]) -> None:
-        """Sends now, or keeps it back while `holding` is true. A closed connection raises `ConnectionError`."""
+    def send(self, data: Union[bytes, str], *, delay: float = 0) -> None:
+        """Sends now, or keeps it back while `holding` is true. A closed connection raises `ConnectionError`.
+
+        delay: sends after this many seconds on the server's monotonic clock, as a server that takes that long to answer. Meanwhile it is
+            one of `World.pending_events`, and the server does whatever else comes. It is not sent if the connection is closed by then."""
         data = data.encode() if isinstance(data, str) else bytes(data)
-        if self.holding:
+        if delay < 0:
+            raise ValueError(f"delay={delay}: a reply cannot be sent in the past")
+        if delay:
+            self._delayed.append((self.server._now() + round(delay * 1e9), data))
+            self.server._wait()
+        elif self.holding:
             self.held.append(data)
         else:
             self._write(data)
@@ -166,7 +176,7 @@ class Server(SuggestsNames):
         for c in self.connections:
             twin = copy.copy(c)
             twin.server, twin.file = other, File(other.process, c.file.number)
-            twin.log, twin.held = list(c.log), list(c.held)
+            twin.log, twin.held, twin._delayed = list(c.log), list(c.held), list(c._delayed)
             twins[id(c)] = twin
             other.connections.append(twin)
         # Handlers' own books that point at connections (who tracks a key, who is subscribed) point at the twins.
@@ -191,7 +201,7 @@ class Server(SuggestsNames):
 
     def serve(self) -> bool:
         """Accepts what waits to be accepted, reads what has arrived, and tells the handlers. Whether there was anything."""
-        busy = False
+        busy = self._send_due()
         # What woke the process is taken: it waits again for the next.
         self.process.woken()
         while True:
@@ -218,7 +228,30 @@ class Server(SuggestsNames):
                 connection.log.append(("in", data))
                 connection.unread += data
                 self.on_data(connection, data)
+        self._wait()
         return busy
+
+    def _send_due(self) -> bool:
+        """Sends the delayed replies whose time has come, the earliest first. Whether there were any."""
+        now = self._now()
+        due = sorted((at, c.number, n) for c in self.connections for n, (at, _) in enumerate(c._delayed) if at <= now)
+        for _, number, n in due:
+            connection = self.connections[number]
+            if connection.open:
+                # By then a script may hold replies back.
+                connection.send(connection._delayed[n][1])
+        for connection in self.connections:
+            connection._delayed = [(at, data) for at, data in connection._delayed if at > now]
+        return bool(due)
+
+    def _wait(self) -> None:
+        """Waits for the program, and at most until the next delayed reply is due."""
+        ends = [at for c in self.connections if c.open for at, _ in c._delayed]
+        left = max(min(ends) - self._now(), 0) if ends else None
+        self.world._native.waits_on(self.process._id, self.watcher.number, left)
+
+    def _now(self) -> int:
+        return self.world._native.clock(self.machine.number)[3]
 
     def each_dropped_reply(self, outcome: Callable[[World], object], *, close: bool = False,
                            only: Optional[Callable[[Reply], object]] = None) -> DroppedReplies:

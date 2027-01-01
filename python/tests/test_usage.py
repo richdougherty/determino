@@ -25,11 +25,11 @@ class UsageTest(unittest.TestCase):
         heap = machine.heap_usage
         self.assertEqual((heap.allocation_stats["java.lang.Object"][0] >= 2, heap.limit), (True, None))
         self.assertTrue(0 < heap.used <= heap.peak)
-        machine.advance_time(2)
+        machine.advance_clock(2)
         after = machine.clock
         self.assertGreaterEqual(after.monotonic - before.monotonic, 2)
         self.assertGreaterEqual(after.wall_clock - before.wall_clock, 2)
-        self.assertEqual(after.monotonic, machine.monotonic_time)
+        self.assertEqual(after.monotonic, machine.clock.monotonic)
         self.assertGreater(after.cycles, before.cycles)
         self.assertEqual(machine.disk_latency, 0)
         machine.set_disk_latency(0.25)

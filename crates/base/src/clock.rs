@@ -61,10 +61,6 @@ pub struct Deadline {
 /// What the kernel keeps to make its clocks from the counter.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Clocks {
-    /// When the rate was last changed: the counter and the monotonic clock.
-    pub since: (u64, i64),
-    /// By how many billionths the kernel makes the counter go faster (NTP does that to correct it).
-    pub faster: i64,
     /// What the wall clock is ahead of the monotonic one.
     pub ahead: i64,
     /// A clock is read in whole multiples of so many nanoseconds.
@@ -88,8 +84,58 @@ impl Default for Clocks {
     /// To the nanosecond, as Linux on a recent processor, and at the start of 2026.
     fn default() -> Clocks {
         let ahead = BEGINNING - SECOND as i64;
-        Clocks { since: (0, 0), faster: 0, ahead, monotonic_grain: 1, real_grain: 1, timer_grain: 1 }
+        Clocks { ahead, monotonic_grain: 1, real_grain: 1, timer_grain: 1 }
     }
+}
+
+/// A time as RFC 3339 writes it, such as `2028-02-29T23:59:50Z` or `2028-02-29T23:59:50.5+01:00`: in nanoseconds since 1970.
+pub fn parse_time(text: &str) -> Result<i64, String> {
+    time_of(text).ok_or_else(|| format!("{text:?} is not a time between 1970 and 2262 such as 2028-02-29T23:59:50Z"))
+}
+
+fn time_of(text: &str) -> Option<i64> {
+    let number = |t: &str, digits: usize| {
+        (t.len() == digits && t.bytes().all(|b| b.is_ascii_digit())).then(|| t.parse::<i64>().ok())?
+    };
+    let pair = |t: &str, most: i64| {
+        let (hours, minutes) = t.split_once(':')?;
+        let (hours, minutes) = (number(hours, 2)?, number(minutes, 2)?);
+        (hours <= most && minutes < 60).then_some(hours * 60 + minutes)
+    };
+    let (date, rest) = text.split_once(['T', ' '])?;
+    let mut parts = date.split('-');
+    let (year, month, day) = (number(parts.next()?, 4)?, number(parts.next()?, 2)?, number(parts.next()?, 2)?);
+    let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 => 28 + is_leap as i64,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    if parts.next().is_some() || !(1..=days).contains(&day) {
+        return None;
+    }
+    let (time, ahead) = match rest.strip_suffix('Z') {
+        Some(time) => (time, 0),
+        None => {
+            let (time, offset) = rest.split_at(rest.rfind(['+', '-'])?);
+            let minutes = pair(&offset[1..], 23)?;
+            (time, if offset.starts_with('-') { -minutes } else { minutes })
+        }
+    };
+    let (time, fraction) = time.split_once('.').map_or((time, None), |(t, f)| (t, Some(f)));
+    let (minutes, seconds) = time.rsplit_once(':')?;
+    let (minutes, seconds) = (pair(minutes, 23)?, number(seconds, 2).filter(|s| *s < 60)?);
+    let nanoseconds = match fraction {
+        None => 0,
+        Some(f) if (1..=9).contains(&f.len()) => number(f, f.len())? * 10_i64.pow(9 - f.len() as u32),
+        Some(_) => return None,
+    };
+    // Days since 1970, of years that begin in March, so that a leap day is a year's last.
+    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1 - 719_468;
+    let seconds = (days * 1440 + minutes - ahead) * 60 + seconds;
+    seconds.checked_mul(SECOND as i64)?.checked_add(nanoseconds).filter(|n| *n >= 0)
 }
 
 fn up_to_a_multiple(n: i128, of: i64) -> i128 {
@@ -100,8 +146,7 @@ fn up_to_a_multiple(n: i128, of: i64) -> i128 {
 impl Clocks {
     /// The monotonic clock when the counter is there, whatever a program is shown.
     fn exact(&self, c: &Counter, cycles: u64) -> i128 {
-        let gone = cycles as i128 - self.since.0 as i128;
-        self.since.1 as i128 + gone * (SECOND + self.faster as i128) / c.hertz as i128
+        cycles as i128 * SECOND / c.hertz as i128
     }
 
     pub fn read(&self, c: &Counter, clock: Clock) -> i64 {
@@ -128,15 +173,12 @@ impl Clocks {
 
     /// The fewest cycles until it is reached; none if the counter doesn't go so far.
     pub fn left(&self, c: &Counter, d: Deadline) -> Option<u64> {
-        let more = self.ends(d) - self.since.1 as i128;
-        let speed = SECOND + self.faster as i128;
-        let gone = (more * c.hertz as i128 + speed - 1).div_euclid(speed);
-        u64::try_from((self.since.0 as i128 + gone - c.cycles as i128).max(0)).ok()
+        let end = (self.ends(d) * c.hertz as i128 + SECOND - 1).div_euclid(SECOND);
+        u64::try_from((end - c.cycles as i128).max(0)).ok()
     }
 
     /// The machine starts again, and its wall clock says so much.
     pub fn restart(&mut self, c: &Counter, wall: i64) {
-        (self.since, self.faster, self.ahead) = ((0, 0), 0, 0);
         self.ahead = wall - self.exact(c, c.cycles) as i64;
     }
 
@@ -146,17 +188,6 @@ impl Clocks {
         self.ahead = to.unwrap_or(self.ahead);
         to.is_some()
     }
-
-    /// From now on both clocks go so many billionths faster than the counter, or slower; neither jumps. False: Linux
-    /// doesn't let anyone ask for more than a tenth.
-    pub fn slew(&mut self, c: &Counter, billionths: i64) -> bool {
-        if billionths.unsigned_abs() > SECOND as u64 / 10 {
-            return false;
-        }
-        self.since = (c.cycles, self.exact(c, c.cycles) as i64);
-        self.faster = billionths;
-        true
-    }
 }
 
 #[cfg(test)]
@@ -164,11 +195,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_changed_rate_makes_no_jump_and_a_wait_ends_when_the_clock_says_so() {
-        let (mut c, mut k) = (Counter { hertz: 3_000_000_000, ..Counter::default() }, Clocks::default());
-        let before = k.read(&c, Clock::Monotonic);
-        assert!(k.slew(&c, -500_000));
-        assert_eq!(k.read(&c, Clock::Monotonic), before);
+    fn a_time_is_read_as_rfc_3339_writes_it() {
+        let at = |t| parse_time(t).map(|n| (n / 1_000_000_000, n % 1_000_000_000));
+        assert_eq!(parse_time("2026-01-01T00:00:00Z"), Ok(BEGINNING));
+        // By `date -u -d ... +%s`.
+        assert_eq!(at("1970-01-01T00:00:00Z"), Ok((0, 0)));
+        assert_eq!(at("2028-02-29T23:59:50Z"), Ok((1_835_481_590, 0)));
+        assert_eq!(at("2100-03-01T00:00:00Z"), Ok((4_107_542_400, 0)));
+        assert_eq!(at("2028-03-01T00:59:50.5+01:00"), Ok((1_835_481_590, 500_000_000)));
+        assert_eq!(at("2028-02-29 18:59:50-05:00"), Ok((1_835_481_590, 0)));
+        for wrong in [
+            "",
+            "2027-02-29T00:00:00Z",
+            "2100-02-29T00:00:00Z",
+            "2028-02-29",
+            "2028-02-29T23:59:50",
+            "2028-13-01T00:00:00Z",
+            "2028-01-01T24:00:00Z",
+            "2028-01-01T00:00:60Z",
+            "2028-01-01T00:00:00.Z",
+            "1969-12-31T23:59:59Z",
+            "2300-01-01T00:00:00Z",
+            "2028-1-1T00:00:00Z",
+            "+028-01-01T00:00:00Z",
+            "2028-01-01T00:00Z",
+            "é",
+        ] {
+            assert!(parse_time(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_wait_ends_when_the_clock_says_so_whatever_the_counters_frequency() {
+        let (mut c, k) = (Counter { hertz: 2_998_500_000, ..Counter::default() }, Clocks::default());
         for clock in [Clock::Monotonic, Clock::Real] {
             for after in [0, 1, 2, 7, 1_000_000_007] {
                 let d = Deadline { clock, at: k.read(&c, clock) + after };
@@ -181,11 +240,6 @@ mod tests {
                 }
             }
         }
-        // A second of the counter's is half a millisecond less of the clock's.
-        let before = k.read(&c, Clock::Monotonic);
-        c.cycles += c.hertz;
-        assert!((k.read(&c, Clock::Monotonic) - before - 999_500_000).abs() <= 1);
-        assert!(!k.slew(&c, 100_000_001));
     }
 
     #[test]

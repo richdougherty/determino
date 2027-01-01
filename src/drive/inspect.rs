@@ -24,6 +24,18 @@ pub struct Instruction {
     pub text: String,
 }
 
+/// An instruction that a method's compiled code leaves out: a thread that comes to it goes on in the interpreter, or with C1
+/// looks up first what it names.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct UncompiledPlace {
+    /// As `shop.Till.pay`: the method itself, or one that was inlined.
+    pub method: String,
+    pub instruction: Instruction,
+    /// `unresolved`: the class, field or method that it names isn't known: to C2 if nobody has done it yet, to C1 if the class
+    /// isn't loaded. `branch never taken`: the compiler was told so.
+    pub reason: String,
+}
+
 /// One call that a thread is in.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Call {

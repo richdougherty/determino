@@ -138,6 +138,12 @@ pub fn texts(of: &JsValue, name: &str) -> Result<Vec<String>> {
     all.dyn_into::<Array>().map_err(|_| is_not())?.iter().map(|v| v.as_string().ok_or_else(is_not)).collect()
 }
 
+pub fn numbers(of: &JsValue, name: &str) -> Result<Vec<f64>> {
+    let Some(all) = option(of, name) else { return Ok(vec![]) };
+    let is_not = || wrong(format!("{name} is a list of numbers"));
+    all.dyn_into::<Array>().map_err(|_| is_not())?.iter().map(|v| v.as_f64().ok_or_else(is_not)).collect()
+}
+
 /// The fields of an object and their values.
 pub fn fields(of: &JsValue, name: &str) -> Vec<(String, JsValue)> {
     let Some(all) = option(of, name).and_then(|o| o.dyn_into::<Object>().ok()) else { return vec![] };

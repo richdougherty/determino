@@ -527,7 +527,7 @@ fn a_thread_that_goes_alone_does_the_same_steps_as_one_by_one() {
         let whole = at_once.run_cooperative(20_000).unwrap();
         let mut n = 0;
         while let Some(s) = each.can().unwrap().first().copied().filter(|_| n < 20_000) {
-            n += each.step_everywhere(s).unwrap();
+            n += each.step_everywhere(s, u64::MAX).unwrap();
             while matches!(s, Step::Thread(..)) && n < 20_000 && each.step(s).unwrap() {
                 n += 1;
             }

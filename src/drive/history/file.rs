@@ -14,7 +14,7 @@ use crate::world::{Step, World};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -22,7 +22,7 @@ use std::str::FromStr;
 pub enum Line {
     Step(Step),
     /// As many steps as it has for `most`. Its points don't count.
-    Run(Run),
+    Run(Box<Run>),
     Changed,
 }
 
@@ -41,6 +41,12 @@ impl fmt::Display for Line {
         if run.time != plain.time {
             write!(f, " time {}", run.time)?;
         }
+        if run.time != plain.time && !run.since.is_empty() {
+            write!(f, " since {}", joined(&run.since))?;
+        }
+        if run.drift.iter().any(|n| *n != 0) {
+            write!(f, " drift {}", joined(&run.drift))?;
+        }
         if let Some((n, fault)) = run.fails {
             write!(f, " fails {n} {fault}")?;
         }
@@ -53,7 +59,8 @@ impl fmt::Display for Line {
         for name in &run.hold_named {
             write!(f, " hold-named {}", one_word(name))?;
         }
-        for (word, is_so) in [("no-arrivals", !run.arrives), ("no-disk", !run.disk)] {
+        for (word, is_so) in [("no-arrivals", !run.arrives), ("no-disk", !run.disk), ("all-the-time", run.uses_up_time)]
+        {
             if is_so {
                 write!(f, " {word}")?;
             }
@@ -78,6 +85,9 @@ impl FromStr for Line {
         while let Some(word) = words.next() {
             match word {
                 "time" => run.time = number(words.next())?,
+                "since" => run.since = numbers(words.next()).ok_or_else(wrong)?,
+                "drift" => run.drift = numbers(words.next()).ok_or_else(wrong)?,
+                "all-the-time" => run.uses_up_time = true,
                 "fails" => {
                     let n = number(words.next())?;
                     (run.calls, run.fails) = (true, Some((n, words.next().ok_or_else(wrong)?.parse()?)));
@@ -101,8 +111,17 @@ impl FromStr for Line {
                 }
             }
         }
-        Ok(Line::Run(run))
+        Ok(Line::Run(Box::new(run)))
     }
+}
+
+/// One for each machine.
+fn joined<T: ToString>(numbers: &[T]) -> String {
+    numbers.iter().map(T::to_string).collect::<Vec<_>>().join(",")
+}
+
+fn numbers<T: FromStr>(word: Option<&str>) -> Option<Vec<T>> {
+    word?.split(',').map(|n| n.parse().ok()).collect()
 }
 
 fn who(word: &str) -> Option<Who> {
@@ -130,6 +149,8 @@ struct Session<W> {
     bookmarks: Vec<Bookmark>,
 }
 
+/// So many bytes of a file are more than what it begins with and the version.
+const FIRST: u64 = 64;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 impl History {
@@ -164,7 +185,10 @@ impl History {
 
     /// The same from whatever has the bytes, and what to call it if it can't be read.
     pub fn read(mut file: impl BufRead, path: &str) -> Result<History, String> {
-        let start = file.fill_buf().map_err(|e| e.to_string())?;
+        // What it is, and by which version, however little comes at a time.
+        let mut start = vec![];
+        file.by_ref().take(FIRST).read_to_end(&mut start).map_err(|e| e.to_string())?;
+        let file = std::io::Cursor::new(start.clone()).chain(file);
         if !start.starts_with(b"{\"determino\":") {
             let world = serde_json::from_reader::<_, World>(file);
             return world.map(History::from).map_err(|e| format!("this version cannot read world in {path}: {e}"));
@@ -195,7 +219,7 @@ impl History {
         let (done, (i, n), _) = self.parts();
         let mut all: Vec<Line> = done[..i].iter().flat_map(|d| d.0.clone()).collect();
         match done.get(i).map(|d| &d.0[..]) {
-            Some([Line::Run(run)]) if n > 0 => all.push(Line::Run(Run { most: n, ..run.clone() })),
+            Some([Line::Run(run)]) if n > 0 => all.push(Line::Run(Box::new(Run { most: n, ..(**run).clone() }))),
             Some(steps) => all.extend_from_slice(&steps[..n as usize]),
             None => {}
         }
@@ -210,7 +234,7 @@ impl History {
                 Line::Step(s) if self.step(*s)? => {}
                 Line::Step(_) => return Err(wrong("this can't happen now".into())),
                 Line::Run(r) => {
-                    let (_, steps) = self.run(&Run { points: vec![], ..r.clone() })?;
+                    let (_, steps) = self.run(&Run { points: vec![], ..(**r).clone() })?;
                     if steps != r.most {
                         return Err(wrong(format!("after {steps} steps nothing more could happen")));
                     }

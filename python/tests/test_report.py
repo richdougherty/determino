@@ -70,9 +70,16 @@ class Reports(unittest.TestCase):
         self.assertTrue(any(m["method"].startswith("Tills.") and not m["is_jdk"] for m in every["methods"]))
         json.dumps([timeline, profile])
 
+    def test_a_snapshot_has_the_threads_and_the_places(self):
+        world = ran("Tills")
+        snapshot = world.report("snapshot", places=["Nowhere.x"])
+        self.assertEqual(snapshot["output"], [world.machines[0].console])
+        self.assertEqual({t["state"] for t in snapshot["threads"]}, {"TERMINATED"})
+        self.assertEqual(snapshot["places"], [{"name": "Nowhere.x", "process": None, "is_volatile": False, "value": None, "threads": []}])
+
     def test_what_is_wrong_is_named(self):
         world = ran("Tills")
-        for name, options, said in (("finding", {}, "one of findings, timeline, profile"), ("profile", {"each": 1}, "unknown field `each`"),
+        for name, options, said in (("finding", {}, "one of findings, timeline, profile, snapshot"), ("profile", {"each": 1}, "unknown field `each`"),
                                     ("findings", {"kinds": ["race"]}, "unknown variant `race`"), ("findings", {"kinds": ["unpaired-call"]}, "needs calls")):
             with self.assertRaisesRegex(Exception, said):
                 world.report(name, **options)
