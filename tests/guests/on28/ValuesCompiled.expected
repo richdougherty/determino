@@ -1,0 +1,22 @@
+any 1001100010
+points 0110
+box 16 6 6 6
+within 16 6 6
+locks 1 -1 -1 2 2
+own 4
+makes 1 5
+keeps 15 Point[x=7, y=8]
+names 101 5
+numbers 10
+loops 21
+any 1001100010
+points 0110
+box 16 6 6 6
+within 16 6 6
+locks 1 -1 -1 2 2
+own 4
+makes 1 5
+keeps 15 Point[x=7, y=8]
+names 101 5
+numbers 10
+loops 21

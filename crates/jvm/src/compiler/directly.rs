@@ -103,7 +103,7 @@ impl Graph<'_> {
     }
 
     /// What is declared for a value, also where a static field, a method or an array's making gives it.
-    fn declared_or_made(&self, jvm: &Jvm, n: N) -> Option<u32> {
+    pub(super) fn declared_or_made(&self, jvm: &Jvm, n: N) -> Option<u32> {
         let node = &self.nodes[n];
         match (&node.op, &self.blocks[node.block].end) {
             (Op::Load(_, Slice { place: Place::Static(at), .. }), _) => {

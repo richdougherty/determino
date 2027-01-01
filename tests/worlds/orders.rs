@@ -213,9 +213,12 @@ fn the_call_of_a_native_method_is_a_fence_unless_it_is_compiled_in_place() {
 /// they begin with what is theirs to where they are through with it. What a thread does by itself is one step with what
 /// comes after. It ends early once it has all of these.
 fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
+    // The program's two are the last: on 17 two of the JDK's are there before them.
+    let first = w.machines[0].processes[0].threads.len() as u32 - 2;
+    let [a, b] = [(0, 0, first), (0, 0, first + 1)];
     // The first of its own objects that each comes to.
-    until(&mut w, A, " Shapes$");
-    until(&mut w, B, " Shapes$");
+    until(&mut w, a, " Shapes$");
+    until(&mut w, b, " Shapes$");
     let (mut to_do, mut seen, mut out) = (vec![w], HashSet::new(), BTreeMap::new());
     while let Some(mut w) = to_do.pop() {
         // Its own steps are nobody else's concern, nor what the JDK's code looks up in objects that nobody stores to.
@@ -227,23 +230,24 @@ fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
                     && !s.ends_with(" Volatile")
                     && !s.ends_with(" AcquireRelease")
         };
-        for t in [A, B] {
+        for t in [a, b] {
             while alone(&w.describe(step(t))) && w.step(step(t)).unwrap() {}
         }
         let p = &w.machines[0].processes[0];
         let mut power = p.memory.power().cloned();
         power.iter_mut().for_each(|p| p.renumber());
         if !seen.insert(
-            serde_json::to_string(&(&p.threads[1..], p.memory.processor(), power, &p.monitors.permits)).unwrap(),
+            serde_json::to_string(&(&p.threads[first as usize..], p.memory.processor(), power, &p.monitors.permits))
+                .unwrap(),
         ) {
             continue;
         }
         assert!(seen.len() < 20_000, "{name} has too many states");
         // Each is a whole world: a program gone wrong would fill the computer's memory before it has that many states.
         assert!(to_do.len() < 150, "{name} has too many states to go on from");
-        let stands = [A, B].map(|t| w.describe(step(t)));
+        let stands = [a, b].map(|t| w.describe(step(t)));
         let ends = [0, 1].map(|t| [".r = ", ".s = "].iter().any(|r| stands[t].contains(r)));
-        if ends == [true; 2] && [A, B].iter().all(|t| p.memory.at_rest(t.2)) {
+        if ends == [true; 2] && [a, b].iter().all(|t| p.memory.at_rest(t.2)) {
             // What there is to print: the object's fields and what each is about to store.
             let object: u64 = stands[0].split(['@', '.']).nth(1).unwrap().parse().unwrap();
             let fields: Vec<_> = (0..12).map(|i| p.memory.at(object + 4 * i, 4)).collect();
@@ -260,12 +264,13 @@ fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
         // An element of an array is the program's too: the JDK's own code comes to none between a shape's accesses.
         let its = [0, 1].map(|t| [" Shapes$", " swap ", " unlock ", "[]@"].iter().any(|s| stands[t].contains(s)));
         // What comes to a thread that reads no more makes a difference only once somebody waits until all have it.
-        let reads = |t: u32| t > 0 && (!ends[t as usize - 1] || !p.memory.put_off(t).is_empty());
+        let of = |t: u32| (t - first) as usize;
+        let reads = |t: u32| t >= first && (!ends[of(t)] || !p.memory.put_off(t).is_empty());
         let every = w.can().unwrap();
-        let waits = ends == [true; 2] || [A, B].iter().any(|t| !ends[t.2 as usize - 1] && !every.contains(&step(*t)));
+        let waits = ends == [true; 2] || [a, b].iter().any(|t| !ends[of(t.2)] && !every.contains(&step(*t)));
         let theirs = |s: &Step| match *s {
-            Step::Thread(_, _, t) => t > 0 && !ends[t as usize - 1],
-            Step::Older(_, _, t, _) | Step::Later(_, _, t) => t > 0 && !ends[t as usize - 1] && its[t as usize - 1],
+            Step::Thread(_, _, t) => t >= first && !ends[of(t)],
+            Step::Older(_, _, t, _) | Step::Later(_, _, t) => t >= first && !ends[of(t)] && its[of(t)],
             Step::Late(..) => true,
             Step::Reach(.., t) => waits || reads(t),
             _ => false,
@@ -274,12 +279,12 @@ fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
         // On POWER a store that goes to its own thread alone, and from there to the others, can do all that one can which
         // all have at once, or which is put off.
         let alone = |t: u32| {
-            let stores = [" store ", " unlock "].iter().any(|s| stands[t as usize - 1].contains(s));
+            let stores = [" store ", " unlock "].iter().any(|s| stands[of(t)].contains(s));
             stores && p.memory.power().is_some() && every.contains(&Step::Older(0, 0, t, 1))
         };
-        let alone = [false, alone(1), alone(2)];
+        let alone = [alone(first), alone(first + 1)];
         can.retain(
-            |s| !matches!(*s, Step::Thread(_, _, t) | Step::Later(_, _, t) if alone[t as usize] && its[t as usize - 1]),
+            |s| !matches!(*s, Step::Thread(_, _, t) | Step::Later(_, _, t) if t >= first && alone[of(t)] && its[of(t)]),
         );
         let last = can.pop().unwrap_or_else(|| panic!("{name} doesn't go on: {stands:?}"));
         for s in can {
@@ -325,6 +330,24 @@ fn shape_gives_on(memory: &str, version: u32, name: &str, expected: &[&str]) {
     let (memory_, main) = (Memory::named(memory).unwrap(), format!("Shapes${name}"));
     let w = match version {
         21 => two_threads(&main, memory_),
+        17 => match machine_17_on(memory_, &main) {
+            Some(m) => {
+                let mut w = World { machines: vec![m], ..World::default() };
+                // Two of the JDK's are first, and the main thread waits for one of them.
+                while w.machines[0].processes[0].threads.len() < 5 {
+                    if !w.run_until(MAIN, "spawn").unwrap() {
+                        w.run_thread(A).unwrap();
+                        w.run_thread(B).unwrap();
+                    } else {
+                        w.must_step(step(MAIN)).unwrap();
+                    }
+                }
+                // Else the memory keeps all that the three stored at the start.
+                w.must_step(Step::Settle(0)).unwrap();
+                w
+            }
+            None => return,
+        },
         _ => match machine_25_on(memory_, &main) {
             Some(m) => two_threads_of(World { machines: vec![m], ..World::default() }),
             None => return,
@@ -688,6 +711,29 @@ fn on_riscv_each_pair_of_threads_gives_what_hotspots_fences_leave_open() {
 #[test]
 fn on_riscv_each_other_pair_of_threads_gives_what_hotspots_fences_leave_open() {
     on_riscv_all(1);
+}
+
+/// HotSpot 17 has the instructions of 21: those of OpenJDK's port of 17 on RISC-V.
+#[test]
+fn on_a_jdk_17_two_threads_give_what_they_give_on_21() {
+    const KEPT: &[&str] = &["0,0", "0,1", "0,11"];
+    const NOT_BOTH_0: &[&str] = &["0,1", "1,0", "1,1"];
+    let on_riscv: [(&str, &[&str], &[&str]); 7] = [
+        ("StoreBufferingVolatile", NOT_BOTH_0, NOT_BOTH_0),
+        ("StoreBufferingPlainLoads", NOT_BOTH_0, NOT_BOTH_0),
+        ("MessagePassingVolatile", KEPT, KEPT),
+        ("FinalThenLoads", &ALL_FOUR, &ALL_FOUR),
+        ("StoreAfterMonitor", KEPT, KEPT),
+        ("StoreAfterSwap", KEPT, KEPT),
+        ("SwapFails", &["0,0", "1,0"], &["1,0"]),
+    ];
+    for (name, compiled, interpreted) in on_riscv {
+        shape_gives_on("riscv", 17, name, compiled);
+        shape_gives_on("riscv-interpreted", 17, name, interpreted);
+    }
+    // There a plain load passes a volatile store, and a constructor of 17 ends with a full barrier.
+    shape_gives_on("arm", 17, "StoreBufferingPlainLoads", &ALL_FOUR);
+    shape_gives_on("arm", 17, "FinalThenLoads", NOT_BOTH_0);
 }
 
 /// JDK-8379260: C2's full fence there orders stores before loads, and nothing else. Only if asked for.

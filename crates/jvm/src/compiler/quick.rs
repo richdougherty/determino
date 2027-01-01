@@ -774,6 +774,7 @@ fn is_simple(ins: Ins) -> bool {
                 | Ins::GetStatic(..)
                 | Ins::PutStatic(..)
                 | Ins::InstanceOf(_)
+                | Ins::AreOfValues
                 | Ins::StoreFence(_)
                 | Ins::Goto(_)
                 | Ins::If(..)
@@ -835,6 +836,7 @@ impl Jvm {
             Ins::GetElement(e) => (2, 1 + e.wide()),
             Ins::PutElement(e) => (3 + e.wide(), 0),
             Ins::Length | Ins::Cast(_) | Ins::InstanceOf(_) | Ins::NewArray(_) => (1, 1),
+            Ins::AreOfValues => (2, 1),
             Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::CallInterface(_, m, _) => {
                 (self.methods[m as usize].arguments as usize, gives(self, m).ok()? as usize)
             }

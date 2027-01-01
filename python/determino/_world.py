@@ -24,6 +24,7 @@ from ._happens_before import HappensBeforeChain, happens_before
 from ._client import Client, connect_client
 from ._clock_shifted import READS, ClockShift, ClockShifts, each_clock_shift
 from ._points import Point, as_place, as_point, blocks, points_by_thread
+from ._policy import Policy, policy_words
 from ._process import Process
 from ._profile import Profile
 from ._native_library import Calls, NativeLibrary
@@ -533,10 +534,10 @@ class World(Renamed):
         return [Thread(self, who) for who in self._native.threads() if not self._native.is_gone(who)]
 
     def run(self, until: object = None, *, hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
-            max_steps: int = 100_000_000, seconds: Optional[float] = None, turn: int = 10_000,
+            max_steps: int = 100_000_000, seconds: Optional[float] = None, policy: Union[Policy, str, None] = None,
             chaos: Optional[int] = None, next_hit: bool = False, hold_at: object = None,
             when: Optional[Callable[[Thread], object]] = None) -> Ended:
-        """Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
+        """Runs, by the world's `policy`, until a thread stands at one of the points, or nothing else can happen.
 
         until: a point, several points, or a dict mapping threads to their points. A thread is given as in `hold`, so by its name,
             or by a pattern for all whose names match, and it can be one that starts later: `until={"pool-*": "Shop.pay"}`.
@@ -554,7 +555,8 @@ class World(Renamed):
         max_steps: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
         seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run is `idle`:
             `seconds=1` for a program with a thread that checks every minute and does nothing else.
-        turn: maximum steps a thread runs before the next thread gets a turn.
+        policy: what the run does wherever nothing here says it: a `Policy`, or its text such as `"quantum=100 network=delayed"`. By
+            default the world's own (`world.policy`).
         chaos: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
             network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
             program still completes. The same seed on the same world gives the same run.
@@ -567,7 +569,7 @@ class World(Renamed):
                 world.run(until="Shop.record", when=lambda thread: thread.evaluate("customer").startswith("ann"))
 
             `Thread.evaluate` raises `ValueError` where an expression can't be worked out; that is yours to catch."""
-        return self._run_to(self._by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, turn=turn, chaos=chaos,
+        return self._run_to(self._by_thread(until), hold, only, max_steps=max_steps, seconds=seconds, policy=policy, chaos=chaos,
                             past=self.threads if next_hit else (), hold_at=self._by_thread(hold_at), when=when)
 
     def _by_thread(self, until: object) -> list[tuple[Union[list[tuple[int, int, int]], str], Point]]:
@@ -587,11 +589,12 @@ class World(Renamed):
         return ended.thread
 
     def _run_to(self, points: list[tuple[Union[list[tuple[int, int, int]], str], Point]], hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
-                *, max_steps: int, seconds: Optional[float] = None, turn: int = 10_000, chaos: Optional[int] = None,
+                *, max_steps: int, seconds: Optional[float] = None, policy: Union[Policy, str, None] = None, chaos: Optional[int] = None,
                 past: Iterable[Thread] = (), hold_at: list[tuple[Union[list[tuple[int, int, int]], str], Point]] = [],
                 when: Optional[Callable[[Thread], object]] = None) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
         count until it has left it."""
+        words = policy_words(policy, chaos)
         # A point of `until` comes first where a thread stands at one of each.
         asked, points = points, [*points, *hold_at]
 
@@ -613,8 +616,8 @@ class World(Renamed):
         while True:
             left = 0.0 if "time" in parts else None if seconds is None else max(seconds - gone, 0.0)
             reason, who, reached, more, by_thread, went, diagnostics, calls = self._native.run(
-                held, named, alone, [([] if isinstance(threads, str) else threads, p.words) for threads, p in points], turn, max(max_steps - steps, 0), left,
-                "network" not in parts, "disk" not in parts, chaos, past, self._profile._native if self._profile else None,
+                held, named, alone, [([] if isinstance(threads, str) else threads, p.words) for threads, p in points], words, max(max_steps - steps, 0), left,
+                "network" not in parts, "disk" not in parts, past, self._profile._native if self._profile else None,
                 self._file_watch.fails if self._file_watch else None)
             if self._file_watch:
                 self._file_watch.notes(calls)
@@ -745,6 +748,17 @@ class World(Renamed):
                 name, state = (t.process.command or [name])[0], "scripted" + ("" if t.can_go else ", waits")
             lines.append(f"{name}: {state}" + (f"; in {at}" if at else ""))
         return "\n".join(lines)
+
+    @property
+    def policy(self) -> Policy:
+        """What runs of this world do wherever the script leaves a choice, unless they are given a policy of their own. Set it to a
+        `Policy`, or to its text: `world.policy = "quantum=100 network=delayed"`. It also applies to `Thread.next_line` and the like where
+        other threads run, goes with a copy, and is saved with the world. It isn't part of the world's state."""
+        return Policy.parse(self._native.policy())
+
+    @policy.setter
+    def policy(self, policy: Union[Policy, str]) -> None:
+        self._native.set_policy(str(policy))
 
     @property
     def history(self) -> bool:

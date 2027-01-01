@@ -1,0 +1,8 @@
+SoftMaxHeapSize=0, DEFAULT, can be set
+G1HeapRegionSize=2097152, ERGONOMIC
+SoftMaxHeapSize=1048576, MANAGEMENT, can be set
+SoftMaxHeapSize=4294967296, MANAGEMENT, can be set
+SoftMaxHeapSize=0, MANAGEMENT, can be set
+SoftMaxHeapSize error: value violates its flag's constraint.
+SoftMaxHeapSize error: value violates its flag's constraint.
+Invalid value: VM Option "SoftMaxHeapSize" expects numeric value

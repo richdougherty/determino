@@ -1,0 +1,4 @@
+Exception in thread "main" java.lang.IllegalArgumentException: OpenJ9 doesn't support the API i.e. the VM option might exist, but OpenJ9 can't retrieve it
+	at jdk.management/com.sun.management.internal.ExtendedHotSpotDiagnostic.getVMOption(ExtendedHotSpotDiagnostic.java:79)
+	at SoftLimit.shows(Unknown Source)
+	at SoftLimit.main(Unknown Source)

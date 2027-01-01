@@ -313,8 +313,7 @@ fn java_on(w: &mut World, m: u32, words: &[&str]) -> Result<Vec<String>, Failure
 }
 
 fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result<Vec<String>, Failure> {
-    let [hold, hold_named, only, turn, most, time, arrives, disk, chaos, past, fails, fault, points @ ..] = words
-    else {
+    let [hold, hold_named, only, policy, most, time, arrives, disk, past, fails, fault, points @ ..] = words else {
         return Err("how to run".into());
     };
     let all = points_of(points)?;
@@ -326,12 +325,12 @@ fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result
         hold_named: hold_named.lines().map(String::from).collect(),
         only,
         points: all,
-        turn: number(turn)?,
+        // `-`: the world's own.
+        policy: w.chosen_policy(Some(*policy).filter(|p| *p != "-"))?,
         most: number(most)?,
         time,
         arrives,
         disk,
-        chaos: if chaos.is_empty() { None } else { Some(number(chaos)?) },
         past: threads(past)?,
         ends_blocked: true,
         // Which call has this fault, from 1; 0: none, and the calls are only told of. Empty: they aren't.
@@ -617,6 +616,11 @@ fn answer(world: i64, what: &str, words: &[&str]) -> Result<Vec<String>, Failure
             let (m, p) = of_process(w, p)?;
             let found = w.jvm(m, p).and_then(|j| j.array_at(number(at).ok()?));
             found.map_or(vec![], |(first, each, n)| vec![first.to_string(), each.to_string(), n.to_string()])
+        }
+        ("policy", []) => vec![w.policy().to_string()],
+        ("set policy", [words]) => {
+            w.set_policy(words.parse()?);
+            vec![]
         }
         ("observe", [on]) => {
             w.observe(*on == "true");

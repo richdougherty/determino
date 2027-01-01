@@ -1,5 +1,7 @@
 # Run a program under chaos
 
+Chaos is one of the [run policies](run-policy.md), which decide what happens next wherever a script doesn't.
+
 A real computer usually runs a program in much the same way each time. Some things that Java and the operating system allow almost never occur, so code can depend on them not occurring. A run with `chaos` makes them common, while everything it does stays legal: a correct program still completes with a correct result.
 
 This program assumes that one `read` returns the whole message, and that `park` returns only after `unpark`. Java promises neither:
@@ -67,6 +69,8 @@ The same seed on the same world with the same JDK always gives the same run. Onc
 | Reads and writes | Some transfer fewer bytes than the program asked for |
 | Waits | `park` and `Object.wait` sometimes return for no reason. Timed waits and sleeps last longer than asked, and all threads sometimes pause for up to 16 ms |
 | Garbage collection | With `gc=True`, collections run at random points |
+
+To keep some parts as in a usual run, name them: `world.run(policy=determino.Policy.chaos(7, threads="round-robin", memory="per-round"))`. Or randomize single parts: `determino.Policy(network="random", seed=7)`.
 
 Chaos never causes an error: no lost connection, full disk, or power failure. To add these, combine it with [failures you trigger yourself](failures.md). Everything it holds back happens eventually, so no thread waits forever for its turn.
 

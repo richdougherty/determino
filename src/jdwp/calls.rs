@@ -33,7 +33,7 @@ impl Debugger {
             arguments,
             is_virtual: options & 2 == 0,
             alone: options & 1 != 0,
-            turn: self.turn,
+            policy: self.policy.clone(),
         };
         let done = self.world.invoke((self.of.0, self.of.1, t), &call);
         if matches!(done, Ok((_, true)) | Err(NotInvoked::Unfinished(_))) && !call.alone {

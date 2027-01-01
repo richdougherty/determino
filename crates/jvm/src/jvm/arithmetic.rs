@@ -68,6 +68,7 @@ pub(crate) fn calculate(flavour: Flavour, ins: Ins, of: &[i64]) -> i64 {
         Ins::Exact(f) => of_d(f.of(db(of[0]), of.get(2).map_or(0.0, |y| db(*y)))),
         Ins::Calculate(c, asks) => c.of(asks, of),
         Ins::High => of[0] >> 32,
+        Ins::IsSame => (of[0] == of[1]) as i64,
         Ins::Split(each, n) => each.cut(of[0] >> (8 * each.size() as u32 * n as u32)),
         Ins::Together(e, each) => {
             let bits = 8 * each.size() as u32;

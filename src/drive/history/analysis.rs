@@ -188,7 +188,7 @@ impl Analysis {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drive::{java_machine, started, LoggedAccess};
+    use crate::drive::{java_machine, started, LoggedAccess, Policy};
     use crate::memory::Memory;
 
     fn begun(program: &str, memory: &str) -> History {
@@ -215,8 +215,8 @@ mod tests {
                 let Some(step) = h.can().unwrap().first().copied() else { break };
                 h.step(step).unwrap();
             }
-            h.run(&Run { most: 20_000, chaos: Some(7), ..Run::default() }).unwrap();
-            h.run(&Run { most: 150_000, turn: 700, ..Run::default() }).unwrap();
+            h.run(&Run { most: 20_000, policy: Policy::chaos(7), ..Run::default() }).unwrap();
+            h.run(&Run { most: 150_000, policy: Policy::with_quantum(700), ..Run::default() }).unwrap();
             let races = h.with_races(true).unwrap();
             let stale = h.stale_loads().unwrap();
             let accesses: Vec<LoggedAccess> = h.access_log(&wanted().accesses).unwrap();
@@ -270,7 +270,7 @@ mod tests {
         let mut a = h.analyze(&Wanted { races: true, ..Wanted::default() }).unwrap();
         assert!(!a.advance(30_000).unwrap());
         h.back_by(50_000).unwrap();
-        h.run(&Run { most: 5_000, chaos: Some(1), ..Run::default() }).unwrap();
+        h.run(&Run { most: 5_000, policy: Policy::chaos(1), ..Run::default() }).unwrap();
         assert!(!a.advance(30_000).unwrap());
         h.run(&Run { most: 100_000, ..Run::default() }).unwrap();
         while !a.advance(30_000).unwrap() {}

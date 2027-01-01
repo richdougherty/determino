@@ -38,6 +38,7 @@ import nz.rd.determino.world.JavaCall;
 import nz.rd.determino.world.JavaException;
 import nz.rd.determino.world.Instruction;
 import nz.rd.determino.world.KernelException;
+import nz.rd.determino.world.Policy;
 import nz.rd.determino.world.LoggedAccess;
 import nz.rd.determino.world.LostUpdate;
 import nz.rd.determino.world.Machine;
@@ -1083,6 +1084,26 @@ public class WorldTest {
             ends.add(said[0]);
         }
         same(true, ends.size() > 2);
+    }
+
+    static void aPolicyForARunAndForAWorld() {
+        Policy byPriority = new Policy().quantum(50).priority("main", 9).priority("c", 2).priority("b", 1);
+        try (World w = new World()) {
+            Machine jvm = w.java(GUESTS, "Turns").start();
+            w.setPolicy(byPriority);
+            World other = w.copy();
+            w.run().go();
+            same("cccbbbaaa", jvm.console());
+            same(byPriority.toString(), w.policy().toString());
+            other.run().policy(new Policy().untilBlocked()).go();
+            same("aaabbbccc", other.machines().get(0).console());
+            same("chaos=7 threads=round-robin", Policy.chaos(7).threads("round-robin").toString());
+            other.setPolicy(Policy.parse(" network=delayed  priority=my%20;pool-*:2 "));
+            same(new Policy().priority("my pool-*", 2).network("delayed").toString(), other.policy().toString());
+            other.setPolicy(new Policy());
+            same("", other.policy().toString());
+            fails(IllegalArgumentException.class, () -> w.setPolicy(new Policy().network("slow")));
+        }
     }
 
     static void aParkEndsForNoReason() {

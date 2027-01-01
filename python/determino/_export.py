@@ -50,10 +50,16 @@ class NextLine(NamedTuple):
     to: Optional[Point]
 
 
+def is_chaos(policy: str) -> bool:
+    """Whether it is that and nothing more."""
+    return re.fullmatch(r"chaos=\d+", policy) is not None
+
+
 class Go(NamedTuple):
     points: tuple[Point, ...]
     hold: tuple[Union[Who, str], ...]
-    chaos: Optional[int]
+    #: As text; empty: the default.
+    policy: str
     #: The thread that came to a point.
     found: Optional[Who]
 
@@ -152,15 +158,15 @@ class Writer:
     def run_again(self, most: str, words: list[str]) -> None:
         hold: list[Union[Who, str]] = []
         only: list[Who] = []
-        chaos: Optional[int] = None
+        policy: list[str] = []
         rest = iter(words)
         kind = ""
         for w in rest:
-            if "/" in w:
+            if "=" in w:
+                policy.append(w)
+            elif "/" in w:
                 m, p, t = map(int, w.split("/"))
                 (hold if kind == "hold" else only).append((m, p, t))
-            elif w == "chaos":
-                chaos = int(next(rest))
             elif w == "time" and next(rest) == "0":
                 hold.append("time")
             elif w in ("no-disk", "no-arrivals"):
@@ -169,7 +175,7 @@ class Writer:
                 kind = w
             else:
                 raise ValueError(f"cannot export as test: {' '.join(words)}")
-        self.run(Go((), tuple(hold), chaos, None), int(most), only)
+        self.run(Go((), tuple(hold), " ".join(policy), None), int(most), only)
 
     def run(self, go: Go, most: Optional[int] = None, only: Iterable[Who] = ()) -> None:
         raise NotImplementedError
@@ -282,7 +288,7 @@ class Python(Writer):
         words = []
         hold = self.held(go.hold)
         name = go.points[0].words[1] if go.points else ""
-        if len(go.points) == 1 and go.points[0].words[0] == "begins" and name and go.chaos is None and go.found is not None \
+        if len(go.points) == 1 and go.points[0].words[0] == "begins" and name and not go.policy and go.found is not None \
                 and go.found[:2] == (0, 0) and self.names.get(go.found) == name and go.found not in self.variables:
             line = f"{self.says_who(go.found, is_new=True)} = jvm.begin({', '.join([python_value(name), *([f'hold=[{hold}]'] if hold else [])])})"
             self.body.append(line)
@@ -294,8 +300,10 @@ class Python(Writer):
             words.append(f"hold=[{hold}]")
         if alone := ", ".join(self.says_who(who) for who in only):
             words.append(f"only=[{alone}]")
-        if go.chaos is not None:
-            words.append(f"chaos={go.chaos}")
+        if is_chaos(go.policy):
+            words.append(go.policy)
+        elif go.policy:
+            words.append(f"policy={python_value(go.policy)}")
         if most is not None:
             words.append(f"max_steps={most}")
         self.body.append(f"world.run({', '.join(words)})")
@@ -382,8 +390,10 @@ class Java(Writer):
                   for h in go.hold if isinstance(h, str)]
         if alone := ", ".join(self.says_who(who) for who in only):
             words.append(f".only({alone})")
-        if go.chaos is not None:
-            words.append(f".chaos({java_value(go.chaos)})")
+        if is_chaos(go.policy):
+            words.append(f".chaos({java_value(int(go.policy[6:]))})")
+        elif go.policy:
+            words.append(f".policy(Policy.parse({java_value(go.policy)}))")
         if most is not None:
             words.append(f".maxSteps({java_value(most)})")
         if go.points:

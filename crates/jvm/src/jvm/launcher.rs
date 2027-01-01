@@ -54,7 +54,7 @@ const IDLE_SWITCHES: [&str; 20] = [
 ];
 
 /// The same with a value, `-XX:NAME=VALUE`.
-const IDLE_VALUES: [&str; 32] = [
+const IDLE_VALUES: [&str; 33] = [
     "CICompilerCount",
     "CompileThreshold",
     "CompressedClassSpaceSize",
@@ -83,6 +83,7 @@ const IDLE_VALUES: [&str; 32] = [
     "NewRatio",
     "ParallelGCThreads",
     "ReservedCodeCacheSize",
+    "SoftMaxHeapSize",
     "SoftRefLRUPolicyMSPerMB",
     "StringTableSize",
     "SurvivorRatio",

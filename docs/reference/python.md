@@ -175,9 +175,9 @@ A machine that runs a program of the small assembler.
 
 Live threads across all machines.
 
-**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, turn=10000, chaos=None, next_hit=False, hold_at=None, when=None)`**
+**`run(until=None, *, hold=(), only=(), max_steps=100000000, seconds=None, policy=None, chaos=None, next_hit=False, hold_at=None, when=None)`**
 
-Runs in a plain schedule until a thread stands at one of the points, or nothing else can happen.
+Runs, by the world's `policy`, until a thread stands at one of the points, or nothing else can happen.
 
 - `until`: a point, several points, or a dict mapping threads to their points. A thread is given as in `hold`, so by its name,
     or by a pattern for all whose names match, and it can be one that starts later: `until={"pool-*": "Shop.pay"}`.
@@ -195,7 +195,8 @@ Runs in a plain schedule until a thread stands at one of the points, or nothing 
 - `max_steps`: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
 - `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run is `idle`:
     `seconds=1` for a program with a thread that checks every minute and does nothing else.
-- `turn`: maximum steps a thread runs before the next thread gets a turn.
+- `policy`: what the run does wherever nothing here says it: a `Policy`, or its text such as `"quantum=100 network=delayed"`. By
+    default the world's own (`world.policy`).
 - `chaos`: a seed for a run that is legal but unusual: threads take turns in a random order for random lengths, stores and
     network data arrive late and in pieces, reads and writes transfer only a part, and waits end early or late. A correct
     program still completes. The same seed on the same world gives the same run.
@@ -237,6 +238,12 @@ then the clocks of all machines advance by what is left of it.
 
 One line for each live thread: its name, whether it can go or what it waits for, and its innermost two calls
 outside the JDK. Print it after a run to see where everything stands.
+
+**`policy`**
+
+What runs of this world do wherever the script leaves a choice, unless they are given a policy of their own. Set it to a
+`Policy`, or to its text: `world.policy = "quantum=100 network=delayed"`. It also applies to `Thread.next_line` and the like where
+other threads run, goes with a copy, and is saved with the world. It isn't part of the world's state.
 
 **`history`**
 

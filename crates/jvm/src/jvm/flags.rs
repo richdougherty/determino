@@ -22,7 +22,7 @@ const NATIVE: u16 = 0x100;
 const INTERFACE: u16 = 0x200;
 const ABSTRACT: u16 = 0x400;
 /// Of a method. Of a field in a class file with value classes: [`ClassFile::has_strict_fields`].
-const STRICT: u16 = 0x800;
+pub(crate) const STRICT: u16 = 0x800;
 const ANNOTATION: u16 = 0x2000;
 pub(crate) const ENUM: u16 = 0x4000;
 const MODULE: u16 = 0x8000;

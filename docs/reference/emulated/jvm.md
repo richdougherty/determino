@@ -294,23 +294,26 @@ Build 28-ea+29 of 17 December 2026 runs, so a program can be tried on what comes
 | Message for a store into an array of references that is `null` | `because "a" is null` | also mentions null-free arrays |
 | `MinHeapFreeRatio` and `MaxHeapFreeRatio` with G1 | 40 and 70 | 0 and 100 |
 | Options | `UseCompressedClassPointers` | `ZGCIntensity` |
+| Value of `SoftMaxHeapSize` if none is given | maximum size of the heap | 0 |
 | [Quirks](quirks.md) `c1-keeps-own-stores`, `c2-first-fence`, `platform-thread-stranded`, `riscv-full-fence` | present | absent |
 
 HotSpot's instructions for memory accesses, fences, and monitors were compared in the source of 25 and this build, for the interpreter, C1, and C2; [memory.md](memory.md) names the two differences. Object layouts, options, and the output of 40 test programs were compared with the real build on x86-64.
 
-Value classes (JEP 401) work in interpreted code with `--enable-preview`:
+Value classes (JEP 401) work with `--enable-preview`:
 
 - `==`, `System.identityHashCode`, and `IdentityHashMap` compare what two objects hold. The JDK's own value classes, such as `Integer`, `Optional`, and `LocalDate`, behave the same way.
 - `synchronized`, `wait`, `WeakReference`, and `Cleaner` throw for a value object, with HotSpot's messages.
 - `compareAndSet` on a reference, in `VarHandle` and the `java.util.concurrent.atomic` classes, compares as `==` does.
 - An invalid class file is rejected as by HotSpot, including one whose constructor does not set each strict field before `super()`.
 - A field or an array element always holds a reference to a value, as HotSpot does with `-XX:-UseFieldFlattening -XX:-UseArrayFlattening`. The JDK's internal arrays that cannot hold `null` are not modelled, and neither are static fields marked strict: both stop the run with an error. `javac` generates neither.
+- C2 compares two references directly if one of them is known to have identity. Otherwise, it inlines the comparison, whose call of `ValueObjectMethods.isSubstitutable` it can also inline.
+- In a class with strict fields, the store-store barrier for those fields precedes the call of the superclass's constructor. The barrier for other final fields stays at the end of the constructor.
 
-Three programs that print about 110 results give the same output as the real build.
+Four programs that print about 150 results give the same output as the real build. One of them runs with each method compiled by C1 or C2.
 
 Not modelled, or not compared:
 
-- Compiled code with `--enable-preview`: a run that compiles a method stops with an error.
+- C2's profile of the classes that a comparison with `==` has met, and its comparison of small values without a call.
 - What C2 does to loads, stores, and loops follows JDK 25. Only its rules for barriers were compared.
 - New intrinsics that only save time run as Java code: `Int128Math`, and the arithmetic for SHA-3, Curve25519, and P-384.
 - The build for macOS and Windows was not tried.

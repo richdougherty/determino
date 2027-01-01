@@ -13,7 +13,7 @@ initSync({ module: fs.readFileSync(path.join(here, "../pkg/determino_js_bg.wasm"
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "determino-js-"));
 const sources = fs.readdirSync(here).filter((f) => f.endsWith(".java")).map((f) => path.join(here, f));
-sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
+sources.push(...["Forgotten", "Kitchen", "Letters", "Talks", "Tills", "Shares", "Announces", "Stale", "Fenced", "Races", "ThroughLocks", "CursorAsks", "LeftOpen", "LockOrder", "EarlyNotify", "SaysSaved", "Lending", "Huge", "Turns"].map((name) => path.join(here, `../../tests/guests/${name}.java`)));
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "17", "-g", "-d", out, ...sources]);
 execFileSync(path.join(process.env.JAVA_HOME ?? home, "bin/javac"), ["--release", "21", "-g", "-d", out, path.join(here, "../../tests/guests/Virtuals.java")]);
 const classes = Object.fromEntries(fs.readdirSync(out).map((f) => [f, new Uint8Array(fs.readFileSync(path.join(out, f)))]));
@@ -170,6 +170,22 @@ test("a saved world goes on as it would have", () => {
   world.run();
   assert.equal(loaded.machines[0].console, machine.console);
   assert.ok(loaded.stateEquals(world));
+});
+
+test("a policy for a run, and for a world", () => {
+  const { world, machine } = start("Turns");
+  world.policy = { quantum: 50, priorities: { main: 9, c: 2, b: 1 } };
+  const other = world.copy();
+  world.run();
+  assert.equal(machine.console, "cccbbbaaa");
+  other.run({ policy: { quantum: null } });
+  assert.equal(other.machines[0].console, "aaabbbccc");
+  other.policy = { chaos: 7, threads: "round-robin", priorities: { "my pool-*": 2 } };
+  assert.equal(other.policy, "chaos=7 threads=round-robin priority=my%20;pool-*:2");
+  other.policy = "";
+  assert.equal(other.policy, "");
+  assert.throws(() => other.run({ policy: { network: "slow" } }), /network is immediate, delayed or random/);
+  assert.throws(() => other.run({ policy: "quantum=5", chaos: 1 }), /specify either policy or chaos/);
 });
 
 test("a server that the script plays", () => {

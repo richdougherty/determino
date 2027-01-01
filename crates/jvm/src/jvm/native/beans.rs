@@ -25,9 +25,9 @@ pub(crate) enum Value {
 
 use Value::{Double, Long, Text, Yes};
 
-/// HotSpot's options that a program can change, with what they are at first. The last two came later than 21. Simple: but for the
+/// HotSpot's options that a program can change, with what they are at first. `FullGCHeapDumpLimit` and `ZGCIntensity` came later than 21. Simple: but for the
 /// words of a `NullPointerException` they change nothing here.
-pub(crate) const SETTABLE: [(&str, Value); 14] = [
+pub(crate) const SETTABLE: [(&str, Value); 15] = [
     ("G1PeriodicGCInterval", Long(0)),
     ("G1PeriodicGCSystemLoadThreshold", Double(0.0)),
     ("HeapDumpAfterFullGC", Yes(false)),
@@ -42,6 +42,7 @@ pub(crate) const SETTABLE: [(&str, Value); 14] = [
     ("ShowCodeDetailsInExceptionMessages", Yes(true)),
     ("FullGCHeapDumpLimit", Long(0)),
     ("ZGCIntensity", Double(0.0)),
+    ("SoftMaxHeapSize", Long(0)),
 ];
 
 /// Whether a `NullPointerException` says what was null, by its place there.
@@ -245,6 +246,7 @@ impl Jvm {
             let usual = match name {
                 "MinHeapFreeRatio" if by_time => Long(0),
                 "MaxHeapFreeRatio" if by_time => Long(100),
+                "SoftMaxHeapSize" if self.version.soft_limit_is_the_heaps => Long(self.heap_limit() as i64),
                 _ => usual,
             };
             (name, self.said_of(name, &usual).unwrap_or(usual), Err(n))
@@ -260,6 +262,7 @@ impl Jvm {
             ("CompactStrings", Yes(self.strings_are_compact()), given(true)),
             ("MaxDirectMemorySize", Long(self.direct as i64), given(self.direct == 0)),
             ("ThreadStackSize", Long(self.usual_stack() as i64 / 1024), given(self.stack_size == 0)),
+            self.region_size(),
             ("MaxHeapSize", Long(most), Ok(if self.heap == 0 { "ERGONOMIC" } else { "VM_CREATION" })),
         ]);
         options.extend(self.collector_options().into_iter().map(|(name, is, origin)| (name, Yes(is), Ok(origin))));
@@ -280,6 +283,23 @@ impl Jvm {
             }
         }
         options
+    }
+
+    /// How large the regions are that G1 divides the heap into: a power of two, and a half of a thousandth of the heap or somewhat more.
+    fn region_size(&self) -> (&'static str, Value, Result<&'static str, u32>) {
+        const NAME: &str = "G1HeapRegionSize";
+        const MB: u64 = 1 << 20;
+        let given = self.value_given(NAME).and_then(bytes).filter(|n| *n != 0);
+        if self.collector().option != "UseG1GC" {
+            return (
+                NAME,
+                Long(given.unwrap_or(0) as i64),
+                Ok(if given.is_some() { "VM_CREATION" } else { "DEFAULT" }),
+            );
+        }
+        let wanted = given.unwrap_or((self.heap_limit() / 2048).min(32 * MB));
+        let size = wanted.next_power_of_two().max(MB);
+        (NAME, Long(size as i64), Ok(if given == Some(size) { "VM_CREATION" } else { "ERGONOMIC" }))
     }
 
     /// What was said of an option when the JVM was started, if its value is of this kind.
@@ -336,7 +356,12 @@ impl Jvm {
                 code.add(boxes.as_slice()).add(&[Const(1), Const(1), set, Goto(on)]).mark(5 * n + 5);
             }
             let is_given = self.is_given(option).is_some() || self.value_given(option).is_some();
-            let first_from = origin(self, from.unwrap_or(if is_given { "VM_CREATION" } else { "DEFAULT" }));
+            let usual_from = match option {
+                "SoftMaxHeapSize" if self.version.soft_limit_is_the_heaps => "ERGONOMIC",
+                "SoftMaxHeapSize" if self.collector().option.starts_with('Z') => "ERGONOMIC",
+                _ => "DEFAULT",
+            };
+            let first_from = origin(self, from.unwrap_or(if is_given { "VM_CREATION" } else { usual_from }));
             // Whether it can be changed; and it is there for everyone.
             code.add(&first).add(boxes.as_slice()).add(&[Const(from.is_err() as i64), Const(1), first_from]);
             if from.is_err() {
@@ -360,8 +385,19 @@ impl Jvm {
                 ("String", Text(_)) => &[Local(1), intern, Const(0)],
                 _ => continue,
             };
-            let name = self.refer(Ref::Text(name.into()));
-            code.add(&[name, Local(0), equals, If(self::If::Eq, label(n))]).add(to).add(&[Sets(n), Return]).mark(n);
+            let option = self.refer(Ref::Text(name.into()));
+            code.add(&[option, Local(0), equals, If(self::If::Eq, label(n))]);
+            if name == "SoftMaxHeapSize" {
+                // Its number has no sign, so one below nothing is too much as well.
+                let text = format!("{name} error: value violates its flag's constraint.");
+                let too_much = Call(self.thrower("java/lang/IllegalArgumentException", Some(text)));
+                let [no, yes] = [100, 101].map(label);
+                let most = self.heap_limit() as i64;
+                code.add(&[LocalWide(1), ConstWide(0), Compare(Ty::Long, 0), If(self::If::Lt, no)]);
+                code.add(&[LocalWide(1), ConstWide(most), Compare(Ty::Long, 0), If(self::If::Le, yes)]);
+                code.mark(100).add(&[too_much]).mark(101);
+            }
+            code.add(to).add(&[Sets(n), Return]).mark(n);
         }
         code.add(&[Return]).end()
     }

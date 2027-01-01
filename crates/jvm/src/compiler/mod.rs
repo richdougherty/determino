@@ -842,6 +842,7 @@ fn leaves_out_fences(code: &mut [Ins], switches: &[Switch], all: bool) {
                 | Ins::Pop(_)
                 | Ins::Length
                 | Ins::InstanceOf(_)
+                | Ins::AreOfValues
                 | Ins::Own(_) => i += 1,
                 ins if Thread::calculates(ins).is_some() => i += 1,
                 _ => return false,
@@ -907,11 +908,6 @@ impl Jvm {
 
     /// Whether there is anything to compile, whose instructions are then there.
     fn can_compile(&mut self, method: u32, entry: u32) -> Result<(), Stop> {
-        if self.has_values() {
-            return stop(
-                "compiled code on this JDK with --enable-preview, where classes may be of values, isn't modelled",
-            );
-        }
         let Some(m) = self.methods.get(method as usize) else { return stop("a compile of a method that isn't there") };
         // One without a library, or an abstract one, can have an instruction all the same, which throws.
         let has_none = m.flags & (NATIVE | ABSTRACT) != 0;
@@ -1257,6 +1253,7 @@ impl Thread {
             Check::Takes => jvm.takes(top(1), top(0))?,
             Check::Has(selector, m) => jvm.virtual_method(top(0), selector)? == m,
             Check::NotFinalized => !jvm.class_of(top(0))?.finalizes,
+            Check::HasIdentity => top(0) == 0 || !jvm.is_of_values(jvm.object(top(0))?.class),
             Check::Kept => {
                 let f = self.frames.last().expect("a frame");
                 jvm.compiled.get(&f.method).is_none_or(|c| !c.gone)

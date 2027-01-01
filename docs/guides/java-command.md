@@ -70,7 +70,7 @@ Place `determino-java` options before `java` options:
 | `--memory arm` | Allowed orders of loads and stores: `plain`, `x86`, `arm`, and [others](memory-order.md) |
 | `--jdk DIR` | JDK to use instead of `JAVA_HOME`, including one for [another system](../reference/emulated/README.md) |
 | `--chaos 1` | Run with a [legal but unusual](chaos.md) thread order, delays, and short reads and writes. The number is the seed |
-| `--turn 50` | Switch threads after this many steps instead of 10,000 |
+| `--policy "quantum=50"` | Another [run policy](run-policy.md): here a thread switch after 50 steps instead of 10,000 |
 | `--max-steps N` | Stop after this many steps |
 | `--save FILE` | Save the run |
 | `--isolated` | Run in an isolated world (the next two options also enable this) |

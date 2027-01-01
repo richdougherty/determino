@@ -1404,6 +1404,16 @@ public final class World implements AutoCloseable {
         }
     }
 
+    /** What runs of this world do wherever the script leaves a choice, unless they are given a policy of their own. */
+    public Policy policy() {
+        return Policy.parse(ask("policy").get(0));
+    }
+
+    /** Sets it for all runs from now on. It goes with a copy and is saved with the world, but isn't part of the world's state. */
+    public void setPolicy(Policy policy) {
+        ask("set policy", policy.toString());
+    }
+
     /**
      * Notes from now on, for each step, who stored to which address and which objects it made, so that {@link #lastWriter}
      * and {@link #allocationSite} can answer; or with {@code false} stops, and forgets what was noted. The notes lie beside the
@@ -1525,7 +1535,7 @@ public final class World implements AutoCloseable {
     }
 
     /**
-     * A run in a simple schedule: the first thread that can run does so for a turn, then the next. If no thread can
+     * A run by a {@link Policy}. By default the first thread that can run does so for a while, then the next. If no thread can
      * run, the machines' own steps happen (pending stores, the disk, packets), and then time advances.
      */
     public final class Run {
@@ -1538,13 +1548,13 @@ public final class World implements AutoCloseable {
         private String hold = "";
         private final List<String> holdNamed = new ArrayList<>();
         private String only = "";
-        private long turn = 10_000;
+        /** As text; {@code -}: the world's own. */
+        private String policy = "-";
         private long maxSteps = 100_000_000;
         /** In nanoseconds. */
         private long time = Long.MAX_VALUE;
         private boolean arrives = true;
         private boolean disk = true;
-        private String chaos = "";
         private boolean again;
         /** Only this thread passes the point that it stands at. */
         private EmulatedThread past;
@@ -1612,9 +1622,9 @@ public final class World implements AutoCloseable {
             return this;
         }
 
-        /** The maximum number of steps a thread takes before another thread gets a turn. */
-        public Run turn(long steps) {
-            turn = steps;
+        /** What this run does wherever nothing else says it, in place of the world's own policy. */
+        public Run policy(Policy policy) {
+            this.policy = policy.toString();
             return this;
         }
 
@@ -1624,8 +1634,7 @@ public final class World implements AutoCloseable {
          * late. A correct program still completes. The same seed on the same world gives the same run.
          */
         public Run chaos(long seed) {
-            chaos = Long.toUnsignedString(seed);
-            return this;
+            return policy(Policy.chaos(seed));
         }
 
         /**
@@ -1718,8 +1727,8 @@ public final class World implements AutoCloseable {
                 long left = time == Long.MAX_VALUE ? time : Math.max(time - gone, 0);
                 String past = numbers(passes.toArray(EmulatedThread[]::new));
                 String still = (hold + " " + numbers(held.toArray(EmulatedThread[]::new))).strip();
-                List<Object> words = new ArrayList<>(List.of(still, String.join("\n", holdNamed), only, turn,
-                        Math.max(maxSteps - steps, 0), left, arrives, disk, chaos, past));
+                List<Object> words = new ArrayList<>(List.of(still, String.join("\n", holdNamed), only, policy,
+                        Math.max(maxSteps - steps, 0), left, arrives, disk, past));
                 words.addAll(watch == null ? List.of("", "") : watch.words());
                 for (Stop s : points) {
                     words.addAll(List.of(s.threads, s.point.words().size()));

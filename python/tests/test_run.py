@@ -88,6 +88,52 @@ class Run(unittest.TestCase):
         self.assertIn("one read: all of it\none park: true\ntwo threads: 100\n", ends)
         self.assertGreater(len(ends), 2)
 
+    def test_a_policy_for_a_run_and_for_a_world(self):
+        def says(own, **options):
+            w, jvm = world("Turns")
+            w.policy = own
+            w.run(**options)
+            return said(jvm)
+        first = {"main": 9, "c": 2, "b": 1}
+        by_priority = determino.Policy(quantum=50, priorities=first)
+        self.assertEqual(says(by_priority), "cccbbbaaa")
+        self.assertEqual(says("quantum=none"), "aaabbbccc")
+        # The run's own goes before the world's.
+        self.assertEqual(says("quantum=none", policy=by_priority), "cccbbbaaa")
+        self.assertEqual(says(by_priority, policy=determino.Policy(quantum=None)), "aaabbbccc")
+        self.assertEqual(says(by_priority, chaos=3), says(determino.Policy(), chaos=3))
+
+    def test_a_policy_goes_with_its_world(self):
+        w, _ = world("Turns")
+        w.history = True
+        w.policy = determino.Policy.chaos(7, threads="round-robin")
+        before = w.copy()
+        w.run(max_steps=100)
+        w.policy = "network=delayed quantum=70"
+        self.assertTrue(w.undo())
+        self.assertTrue(w.state_equals(before))
+        self.assertTrue(w.redo())
+        self.assertEqual(w.policy, determino.Policy(quantum=70, network="delayed"))
+        self.assertEqual(w.copy().policy, w.policy)
+        with tempfile.TemporaryDirectory() as at:
+            w.save(f"{at}/saved")
+            self.assertEqual(determino.World.load(f"{at}/saved").policy, w.policy)
+        plain = w.copy()
+        plain.policy = ""
+        self.assertTrue(plain.state_equals(w))
+
+    def test_what_a_policy_says(self):
+        p = determino.Policy
+        self.assertEqual(str(p()), "")
+        self.assertEqual(str(p(quantum=100, network="delayed", priorities={"my pool-*": 2})), "quantum=100 priority=my%20;pool-*:2 network=delayed")
+        self.assertEqual(str(p.chaos(7, threads="round-robin", quantum=None)), "chaos=7 threads=round-robin quantum=none")
+        self.assertEqual(p.parse("quantum=100 priority=my%20;pool-*:2"), p(quantum=100, priorities={"my pool-*": 2}))
+        w, _ = world("Turns")
+        for wrong, text in [(lambda: p(network="slow"), "network=slow: network is immediate, delayed or random"), (lambda: p(quantum=0), "a number of steps from 1, or none"),
+                            (lambda: p.chaos(1, speed=3), "no policy is called speed: it is threads, "), (lambda: w.run(policy=p(), chaos=1), "specify either policy or chaos")]:
+            with self.assertRaisesRegex(ValueError, text):
+                wrong()
+
     def test_a_park_ends_for_no_reason(self):
         w, jvm = world("Hasty")
         main = jvm.main.until(determino.method("Hasty.main")).until(determino.method("LockSupport.park"))

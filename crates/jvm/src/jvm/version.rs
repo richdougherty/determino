@@ -137,6 +137,8 @@ pub struct Release {
     pub(crate) compact_headers: Option<bool>,
     /// G1 has no usual share of the heap that it keeps free, as the parallel collector has none.
     pub(crate) g1_sizes_its_heap_by_time: bool,
+    /// `SoftMaxHeapSize` is as much as the heap can have, unless somebody says another. Else it is 0.
+    pub(crate) soft_limit_is_the_heaps: bool,
     /// Of a reference stored into an array that is null the message says too that it may be one that holds no null.
     pub(crate) speaks_of_null_free_arrays: bool,
     /// `ZGCIntensity` is an option.
@@ -227,6 +229,7 @@ const JDK_17: Release = Release {
     refuses_arrays_of_arrays: false,
     compact_headers: None,
     g1_sizes_its_heap_by_time: false,
+    soft_limit_is_the_heaps: true,
     speaks_of_null_free_arrays: false,
     has_an_intensity_of_zgc: false,
     may_have_long_class_pointers: true,
@@ -333,6 +336,7 @@ const JDK_26: Release = Release {
     refuses_arrays_of_arrays: true,
     compact_headers: Some(true),
     g1_sizes_its_heap_by_time: true,
+    soft_limit_is_the_heaps: false,
     searches_for_empty_texts: true,
     checks_texts_first: true,
     hides_a_pools_class: true,
@@ -522,11 +526,12 @@ pub const NEXT: &[Difference] = &[
     ),
     row(Yes, "MinHeapFreeRatio and MaxHeapFreeRatio with G1", "40 and 70", "0 and 100"),
     row(Yes, "options", "UseCompressedClassPointers", "ZGCIntensity"),
+    row(Yes, "SoftMaxHeapSize without a value given", "as large as the heap can get", "0"),
     row(Yes, "Math.sinh", "Java code", "an intrinsic"),
     row(Yes, "a String's indexOf for an empty text", "is answered in Java", "asks the intrinsic"),
     row(Yes, "a volatile access in C1's code on 64-bit ARM", "a plain one with dmb around it", "ldar and stlr"),
     row(Yes, "a compare-and-swap on RISC-V that stores nothing", "has a fence behind it", "is a load that acquires"),
-    row(Yes, "value classes (--enable-preview)", "not there", "new; in the interpreter alone"),
+    row(Yes, "value classes (--enable-preview)", "not there", "new"),
     row(
         AsBefore,
         "Int128Math, SHA3Parallel.quadKeccak, polynomials of 25519 and P-384",

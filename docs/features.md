@@ -18,7 +18,7 @@
 | [Compilers](#compilers) | 5 | 6 | 1 |  |  |
 | [Files and disks](#files-and-disks) | 6 | 2 | 3 |  |  |
 | [Network, clocks, and processes](#network-clocks-and-processes) | 9 | 1 |  |  | 1 |
-| [Scripting and execution control](#scripting-and-execution-control) | 10 |  | 1 |  |  |
+| [Scripting and execution control](#scripting-and-execution-control) | 11 |  | 1 |  |  |
 | [Automated schedule exploration](#automated-schedule-exploration) | 26 | 1 | 4 |  |  |
 | [Debuggers](#debuggers) | 16 | 3 | 2 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
@@ -238,6 +238,7 @@ Actions available from a script or the [debugger](guides/debugger.md). See [test
 | ✅ | Simulating external state: input, scripted programs, clocks, and networks |  |
 | ✅ | Snapshotting and restoring a world in memory or on disk |  |
 | ✅ | Stepping back one command | using the debugger's `undo` command |
+| ✅ | Run policies: thread order, quantum, priorities, late network data | [for a run or a world](guides/run-policy.md) |
 | ✅ | Legal but unusual runs: random thread order, late stores and packets, short reads | [chaos](guides/chaos.md), from a seed |
 | ✅ | Per-thread memory views | `visibility`, across all memory models. [How](guides/debugger.md#inspect-per-thread-memory-views) |
 | ✅ | Reverse stepping: by line, by step, or to the last write of a field | [how](guides/debugger.md#step-backwards-in-time) |
@@ -274,7 +275,7 @@ A script drives one schedule. These features would search schedules automaticall
 | ✅ | The script as the client of a server | `world.connect_client(port)`. [How](guides/played-server.md#play-the-client-of-a-server) |
 | ✅ | Every sequence of some messages to a server | `client.each_exchange(messages, depth)`. [How](guides/played-server.md#try-every-sequence-of-some-messages) |
 | ✅ | One run for each place where a request can be split | `socket.each_split()`. [How](guides/played-server.md#split-a-request-at-every-byte) |
-| ✅ | Seeded random scheduling | one run for each seed, [with other legal but unusual behaviour](guides/chaos.md) |
+| ✅ | Seeded random scheduling | one run for each seed, [alone](guides/run-policy.md) or with [other legal but unusual behaviour](guides/chaos.md) |
 | ⬜ | PCT: randomized scheduling with few thread switches |  |
 | ⬜ | Exploring thread orders at selected points |  |
 | ⬜ | Partial-order reduction |  |

@@ -98,6 +98,10 @@ class Exports(unittest.TestCase):
                      'jvm.check_native_memory(on_error="report", reuse_addresses=True)',
                      'jvm.change("Hasty.plain", 3)', 'world.run(hold=["disk"], chaos=5)'):
             self.assertIn(f"    {line}\n", text)
+        text = self.again("Hasty", "policy quantum=9 network=delayed", "go")
+        self.assertIn('    world.run(policy="quantum=9 network=delayed")\n', text)
+        _, text = self.session("Hasty", "policy quantum=9 network=delayed", "go", kind=".java")
+        self.assertIn('world.run().policy(Policy.parse("quantum=9 network=delayed")).go();', text)
 
     def test_a_file_is_never_written_over_and_a_saved_session_is_loaded(self):
         with tempfile.TemporaryDirectory() as at:
@@ -170,11 +174,22 @@ class Talks(unittest.TestCase):
             self.say(f"chaos {seed}", "go")
             ends.add(jvm.console)
             self.say("back")
-            self.assertEqual(self.debugger.chaos, seed)
+            self.assertEqual(str(self.debugger.world.policy), f"chaos={seed}")
             self.say("chaos off")
-            self.assertIsNone(self.debugger.chaos)
+            self.assertEqual(str(self.debugger.world.policy), "")
         self.assertGreater(len(ends), 1)
         self.assertIn("specify chaos seed", self.say("chaos"))
+
+    def test_the_policy_of_a_session(self):
+        w = determino.World()
+        jvm = w.java(CLASSES, "Turns")
+        self.debugger = Debugger(w, None, self.said.append)
+        self.assertIn("policy: default", self.say("policy"))
+        self.assertIn("policy: quantum=50 priority=main:9 priority=c:1", self.say("policy quantum=50 priority=main:9 priority=c:1"))
+        self.say("go")
+        self.assertTrue(jvm.console.startswith("ccc"), jvm.console)
+        self.assertIn("network is immediate, delayed or random", self.say("policy network=slow"))
+        self.assertIn("policy: default", self.say("policy default"))
 
     def test_a_disk_and_the_time_stand_still_and_the_power_fails(self):
         w = determino.World()

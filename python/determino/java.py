@@ -203,7 +203,7 @@ class Console:
         self.printed = len(text)
 
 
-def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_real: bool, chaos: Optional[int] = None) -> int:
+def run(world: World, machine: Machine, max_steps: Optional[int], is_real: bool) -> int:
     """Runs the program until it ends or can't go on, and returns the status to exit with. On this computer the program's
     output appears without us, and it waits forever if nothing is happening, like `java`: a signal can still arrive."""
     signals = Signals() if is_real else None
@@ -214,7 +214,7 @@ def run(world: World, machine: Machine, turn: int, max_steps: Optional[int], is_
         try:
             if signals:
                 signals.pass_on(machine)
-            ended = world.run(max_steps=min(longest, max_steps - steps) if max_steps else longest, turn=turn, chaos=chaos)
+            ended = world.run(max_steps=min(longest, max_steps - steps) if max_steps else longest)
             steps += ended.steps
             if console:
                 console.show()
@@ -265,8 +265,9 @@ def main(args: Optional[list[str]] = None) -> int:
     p.add_argument("--file", action="append", default=[], metavar="FILE", help="copy FILE into the isolated disk under the same name")
     p.add_argument("--save", metavar="FILE", help="save the entire run to FILE for `python3 -m determino --load FILE` (even on failure)")
     add_machine_options(p)
-    p.add_argument("--turn", type=int, default=10_000, help="number of steps a thread runs before switching to the next thread")
-    p.add_argument("--chaos", type=int, metavar="SEED", help="run with legal but unusual thread order, delays, and short reads and writes")
+    chooses = p.add_mutually_exclusive_group()
+    chooses.add_argument("--policy", metavar="TEXT", help="what a run does where nothing else decides, such as `--policy \"quantum=50 network=delayed\"`: a thread switch every 50 steps, and late network data")
+    chooses.add_argument("--chaos", type=int, metavar="SEED", help="run with legal but unusual thread order, delays, and short reads and writes")
     p.add_argument("--max-steps", type=int, help="maximum number of steps to run before stopping")
     words = sys.argv[1:] if args is None else args
     # Each of ours but two has a word after it. From the first other on they are those of `java`, which begin with a hyphen, too.
@@ -281,6 +282,7 @@ def main(args: Optional[list[str]] = None) -> int:
         if a.save and not is_real and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
             raise ValueError(f"--save {a.save}: target path is on the class path and would be read by the next run")
         world = World()
+        world.policy = a.policy or "" if a.chaos is None else f"chaos={a.chaos}"
         is_real |= command.only_tells
         machine = (on_this_computer if is_real else isolated)(world, command, a)
         for name in a.file + ([command.source] if command.source and not is_real else []):
@@ -293,7 +295,7 @@ def main(args: Optional[list[str]] = None) -> int:
         print(f"determino-java: {e}", file=sys.stderr)
         return 2
     world.history = bool(a.save)
-    status = run(world, machine, a.turn, a.max_steps, is_real, a.chaos)
+    status = run(world, machine, a.max_steps, is_real)
     if a.save:
         world.save(a.save)
     return status

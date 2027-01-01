@@ -4,6 +4,17 @@ import load, { initSync, World as Native, Jdk, version, classFile } from "./pkg/
 
 export { load, initSync, Jdk, version, classFile };
 
+/** A policy as text. A seed for everything comes first, so that it doesn't undo the others. */
+const policyWords = (policy) => {
+  if (typeof policy === "string") return policy;
+  const { chaos, priorities = {}, ...parts } = policy, word = (name) => name.replace(/[\s%]/g, (c) => `%${c.charCodeAt(0).toString(16)};`);
+  return [
+    ...(chaos === undefined ? [] : [`chaos=${chaos}`]),
+    ...Object.entries(parts).filter(([, value]) => value !== undefined).map(([name, value]) => `${name}=${value ?? "none"}`),
+    ...Object.entries(priorities).map(([name, n]) => `priority=${word(name)}:${n}`),
+  ].join(" ");
+};
+
 const PARTS = ["disk", "network", "time"];
 const isPattern = (name) => /[*?[]/.test(name);
 const list = (x) => (x === undefined || x === null ? [] : Array.isArray(x) || x instanceof Set ? [...x] : [x]);
@@ -141,17 +152,20 @@ export class World {
   }
 
   /**
-   * Runs in a plain order until a thread stands at a point, or nothing else can happen.
+   * Runs, by the world's `policy`, until a thread stands at a point, or nothing else can happen.
    *
    * until: a point (`"Till.pay"`, `"Till.pay:12"`, `"store Till.balance"`...), several, or a Map from threads to points.
    * hold: threads, their names or patterns such as "pool-*", and "disk", "network" or "time".
    * holdAt: points as for `until`; a thread that reaches one of them stands still from then on, and `held` of the result lists them.
    * nextHit: true, or the threads that go on from a point where they stand already.
-   * only, maxSteps, seconds, turn, chaos: as in Python.
+   * policy: what this run does wherever nothing here says it, as `world.policy`. chaos: a seed, short for `{ policy: { chaos: seed } }`.
+   * only, maxSteps, seconds: as in Python.
    */
   run(options = {}) {
     if (typeof options === "string" || Array.isArray(options) || options instanceof Map) options = { until: options };
-    const { until, hold, holdAt, only, maxSteps = 100_000_000, seconds, turn, chaos, nextHit = false } = options;
+    const { until, hold, holdAt, only, maxSteps = 100_000_000, seconds, policy, chaos, nextHit = false } = options;
+    if (policy !== undefined && chaos !== undefined) throw new Error("specify either policy or chaos: { policy: { chaos: SEED, threads: \"round-robin\" } } changes single parts of chaos");
+    const words = chaos === undefined ? policy === undefined ? undefined : policyWords(policy) : policyWords({ chaos });
     // A point of `until` comes first where a thread stands at one of each.
     const asked = pointsOf(until), points = [...asked, ...pointsOf(holdAt)], stopped = [];
     const held = [], named = [], parts = new Set();
@@ -172,7 +186,7 @@ export class World {
     let steps = 0, gone = 0;
     for (;;) {
       const ended = this.#native.run({
-        points, hold: held, holdNamed: named, only: list(only).map((t) => t.id), maxSteps: maxSteps - steps, turn, chaos,
+        points, hold: held, holdNamed: named, only: list(only).map((t) => t.id), maxSteps: maxSteps - steps, policy: words,
         seconds: parts.has("time") ? 0 : seconds === undefined ? undefined : Math.max(0, seconds - gone),
         holdNetwork: parts.has("network"), holdDisk: parts.has("disk"), past,
       });
@@ -463,6 +477,27 @@ export class World {
    */
   tryRace(race, outcome, { maxSteps = 100_000_000 } = {}) {
     return new Orders(this, race, outcome, maxSteps).tried();
+  }
+
+  /**
+   * What runs do wherever the script leaves a choice, unless they are given a policy of their own. As text, such as
+   * `quantum=100 network=delayed`; set it to that or to an object: `world.policy = { quantum: 100, network: "delayed" }`.
+   *
+   * chaos: a seed: each part at its last value below, but those that are given beside it.
+   * threads: "round-robin", "random" or "random-quantum". quantum: the most steps of a turn; null: until the thread blocks.
+   * priorities: numbers by name or pattern, `{ "pool-*": 2 }`: the highest that can run goes first; all others have 0.
+   * memory: "per-round" or "random". network: "immediate", "delayed" or "random". disk: "on-idle" or "random".
+   * transfers: "full" or "partial". wakeups: "normal" or "spurious". time: "on-idle" or "random". gc: "on-demand" or "random".
+   * seed: of what is by chance.
+   *
+   * It goes with a copy and is saved with the world, but isn't part of the world's state.
+   */
+  get policy() {
+    return this.#native.policy();
+  }
+
+  set policy(policy) {
+    this.#native.setPolicy(policyWords(policy));
   }
 
   /** Whether what is done can be gone back over. */

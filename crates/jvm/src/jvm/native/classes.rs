@@ -221,7 +221,7 @@ impl Jvm {
             ("jdk/internal/value/ValueClass", "newReferenceArray0(Ljava/lang/Class;I)[Ljava/lang/Object;") => {
                 vec![Local(0), Local(1), ArrayOfClass, ReturnValue]
             }
-            ("java/lang/Class", "isValue()Z") if self.has_values() => Self::is_of_values(),
+            ("java/lang/Class", "isValue()Z") if self.has_values() => Self::says_is_value(),
             ("jdk/internal/value/ValueClass", "copyOfSpecialArray0([Ljava/lang/Object;II)[Ljava/lang/Object;") => {
                 self.copy_of_some()
             }

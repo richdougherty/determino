@@ -14,7 +14,7 @@ mod values;
 pub mod wire;
 
 use crate::drive::Who;
-use crate::drive::{is_like, Ended, Point, Run, StepScope};
+use crate::drive::{is_like, Ended, Point, Policy, Run, StepScope};
 use crate::guest::Stop;
 use crate::jvm::{self, Jvm};
 use crate::os::{Body, Process, Program};
@@ -79,8 +79,8 @@ pub struct Debugger {
     thrown: BTreeMap<u32, i64>,
     /// How many of ours were sent.
     sent: u32,
-    /// So many steps a thread goes before the next has its turn.
-    pub turn: u64,
+    /// Who goes on where the debugger doesn't say it.
+    pub policy: Policy,
 }
 
 impl Debugger {
@@ -100,7 +100,7 @@ impl Debugger {
             known: 0,
             thrown: BTreeMap::new(),
             sent: 0,
-            turn: Run::default().turn,
+            policy: Policy::default(),
         }
     }
 
@@ -197,7 +197,7 @@ impl Debugger {
         });
         let hold = self.held.iter().filter(|h| *h.1 > 0).map(|h| who(h.0)).collect();
         let past = self.past.iter().map(who).collect();
-        Run { hold, points: points.collect(), most, past, turn: self.turn, ..Run::default() }
+        Run { hold, points: points.collect(), most, past, policy: self.policy.clone(), ..Run::default() }
     }
 
     /// Tells of all that a thread has come to, if anybody wants to know it.

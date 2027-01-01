@@ -397,6 +397,27 @@ fn options_are_told_by_version_and_collector() {
     on_25("Ratios", include_str!("../guests/on25/Ratios.expected"));
 }
 
+#[test]
+fn the_soft_limit_of_the_heap_can_be_set_up_to_the_hard_one() {
+    let mut w = java("SoftLimit", Memory::plain());
+    ["-Xmx4g", "-XX:+UseG1GC"].iter().for_each(|o| w.machines[0].add_option(o).unwrap());
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/SoftLimit.expected"));
+    // How large a region is depends on what was asked for, or on the heap.
+    for (options, size) in [
+        (&["-Xmx9g"][..], "8388608, ERGONOMIC"),
+        (&["-Xmx80g"], "33554432, ERGONOMIC"),
+        (&["-XX:G1HeapRegionSize=3m"], "4194304, ERGONOMIC"),
+        (&["-XX:G1HeapRegionSize=4m"], "4194304, VM_CREATION"),
+        (&["-XX:+UseSerialGC"], "0, DEFAULT"),
+    ] {
+        let mut w = java("SoftLimit", Memory::plain());
+        options.iter().for_each(|o| w.machines[0].add_option(o).unwrap());
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0).lines().nth(1), Some(&*format!("G1HeapRegionSize={size}")), "{options:?}");
+    }
+}
+
 /// The expected lines are a real JVM's, of 21 and of 25, started with `-Djfr.unsupported.vm=true`: what the JDK does itself
 /// on a JVM that was built without the recorder.
 #[test]

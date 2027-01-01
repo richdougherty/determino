@@ -2,7 +2,7 @@
 
 use determino::compiler::graph::About;
 use determino::drive::{java_machine, java_machine_with, started, toy_machine, Who};
-use determino::drive::{Ended, HeapObject, Point, Run, Value};
+use determino::drive::{Ended, HeapObject, Point, Policy, Run, Value};
 use determino::guest::Request;
 use determino::memory::Memory;
 use determino::os::clock::{Clock, Counter};
@@ -78,11 +78,15 @@ fn a_run_stops_when_a_thread_ends_and_at_once_if_it_has() {
         let mut w = java("Buffers", Memory::plain(), |_| ());
         let begins = Point::Begins(String::new());
         assert!(matches!(w.run(&Run { points: vec![(vec![A], begins)], ..Run::default() }), Ok((Ended::At(A, 0), _))));
-        let (ended, n) = w.run(&Run { points: of_a(), turn, hold: vec![B], ..Run::default() }).unwrap();
+        let (ended, n) = w
+            .run(&Run { points: of_a(), policy: Policy::with_quantum(turn), hold: vec![B], ..Run::default() })
+            .unwrap();
         assert_eq!((ended, w.is_gone(A), n > 0), (Ended::At(A, 0), true, true));
         assert_eq!(w.run(&Run { points: of_a(), ..Run::default() }).unwrap(), (Ended::At(A, 0), 0));
         // Of any thread: not of one that was gone before.
-        let (ended, _) = w.run(&Run { points: vec![(vec![], Point::Ends)], turn, ..Run::default() }).unwrap();
+        let (ended, _) = w
+            .run(&Run { points: vec![(vec![], Point::Ends)], policy: Policy::with_quantum(turn), ..Run::default() })
+            .unwrap();
         assert_eq!(ended, Ended::At(B, 0));
     }
 }
@@ -433,7 +437,7 @@ fn a_run_brings_a_store_to_one_that_spins_for_it() {
         assert!(w.run_until(MAIN, "store").unwrap());
         w.must_step(Step::Older(0, 0, 0, 1)).unwrap();
         assert!(w.can().unwrap().iter().any(|s| matches!(s, Step::Reach(..))));
-        let (ended, _) = w.run(&Run { turn: 100, most: 10_000, ..Run::default() }).unwrap();
+        let (ended, _) = w.run(&Run { policy: Policy::with_quantum(100), most: 10_000, ..Run::default() }).unwrap();
         assert_eq!((ended, w.console(0).as_str()), (Ended::Rests, "seen\n"), "{memory}");
     }
 }
@@ -546,7 +550,13 @@ fn a_run_that_does_many_steps_at_once_is_the_same_run() {
             let points: Vec<_> = point.into_iter().map(|p| (vec![], p)).collect();
             // One turn of so many steps for the first, and as many turns of one for the second.
             for most in [1, 10_007, 50_021, 100_003] {
-                let run = Run { points: points.clone(), most, turn: u64::MAX, only: vec![MAIN], ..Run::default() };
+                let run = Run {
+                    points: points.clone(),
+                    most,
+                    policy: Policy::with_quantum(u64::MAX),
+                    only: vec![MAIN],
+                    ..Run::default()
+                };
                 let one = at_once.run(&run).unwrap();
                 let mut n = 0;
                 let other = loop {
