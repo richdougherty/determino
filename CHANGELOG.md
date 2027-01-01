@@ -1,5 +1,11 @@
 # Changes
 
+## 0.124.0, 1 January 2027
+
+- **Renamed**, in Python, Java, and JavaScript: `compile_quickly` is `compile_c1`, `compile_variants` is `code_variants`, and `discard` is `discard_code`. Python's `determino.CHOICES` is `COMPILE_CHOICES`.
+- **Removed** from Python: `determino.kept` (use `cached`), `keep_back_from` of a played server (use `hold_from`), and the hints for names from before 0.109.
+- **Emulated Linux:** sockets have the receive and send timeouts `SO_RCVTIMEO` and `SO_SNDTIMEO`, and a seek to the end of a directory on ext4 returns the largest offset.
+
 ## 0.123.0, 1 January 2027
 
 - **Performance:** volatile reads, `VarHandle` and `Unsafe` accesses, text conversions, message digests, and object and array allocations run on the interpreter's fast path with `plain` memory. Step counts are unchanged.

@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Callable, Iterable, Optional, Union
 
 from ._dropped import DroppedReplies, Reply, Watch, each_dropped_reply
 from ._errors import NotReached
-from ._renamed import Renamed
+from ._suggestions import SuggestsNames
 
 if TYPE_CHECKING:
     from ._machine import Machine
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from ._world import World
 
 
-class Connection(Renamed):
+class Connection(SuggestsNames):
     """One connection that a `Server` has accepted. `server.connections` lists them in the order they were accepted."""
 
     def __init__(self, server: Server, file: File, number: int):
@@ -119,7 +119,7 @@ class Connection(Renamed):
         return f"<connection {self.number}>"
 
 
-class Server(Renamed):
+class Server(SuggestsNames):
     """A server that the script plays, listening on `port` of a machine of its own (or of `machine`).
 
     Set the handlers to say what it does: `on_connect(connection)`, `on_data(connection, data)` and

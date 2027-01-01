@@ -112,7 +112,7 @@ class Run(unittest.TestCase):
         w.set_bandwidth(b, a, 1000)
         w.run("Loop.mixed")
         a.compile("Loop.mixed")
-        a.compile_quickly("Loop.main")
+        a.compile_c1("Loop.main")
         # It sets the thresholds of a pool.
         w.run(only=a.threads, max_steps=50_000)
         w.run(only=b.threads)

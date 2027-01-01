@@ -188,7 +188,3 @@ def cached(make: Callable[..., World], *of: object) -> World:
         _write_atomically(list_of_files, lambda new: Path(new).write_text(json.dumps(sorted(files)), encoding="utf-8"))
         _evict_oldest(where)
     return world
-
-
-#: Its name before 0.109.
-kept = cached

@@ -19,10 +19,10 @@ from types import FunctionType
 from typing import Optional
 
 from ._compiled import Compiled, Way
-from ._determino import CHOICES, COMPONENTS
+from ._determino import COMPILE_CHOICES, COMPONENTS
 from ._errors import DeterminoError, NativeMemoryError, NotModelled, NotReached
 from ._files import FileState
-from ._cached import cached, kept
+from ._cached import cached
 from ._machine import Machine
 from ._native_library import JavaException, NativeCall, NativeLibrary
 from ._native_memory import NativeAccessError, NativeBlock, NativeSite
@@ -73,7 +73,7 @@ __all__ = [
     "Accesses",
     "Analysis",
     "Array",
-    "CHOICES",
+    "COMPILE_CHOICES",
     "COMPONENTS",
     "Call",
     "ClockShift",
@@ -186,7 +186,6 @@ __all__ = [
     "fields",
     "frees_memory",
     "instruction",
-    "kept",
     "line",
     "lines",
     "method",

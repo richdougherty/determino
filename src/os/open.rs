@@ -2,6 +2,7 @@
 
 use crate::disk::Place;
 use crate::os::inotify::Name;
+use determino_base::clock::Deadline;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -56,6 +57,9 @@ pub struct Call {
     pub done: u32,
     /// A signal has come for the thread.
     pub signalled: bool,
+    /// The socket's own options say how long it waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Deadline>,
 }
 
 #[cfg(test)]

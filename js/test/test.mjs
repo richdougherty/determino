@@ -845,7 +845,7 @@ test("virtual threads that wait are told, with their calls", () => {
 
 test("compiled code, as the script has it", () => {
   const { machine } = start("Compiles", { arguments: ["pair"] }), writer = machine.begin("writer");
-  assert.deepEqual(machine.compileVariants("Compiles.write", "next"), [0, 1]);
+  assert.deepEqual(machine.codeVariants("Compiles.write", "next"), [0, 1]);
   const compiled = machine.compile("Compiles.write", { next: 1 });
   assert.equal(compiled.number, 1);
   assert.ok(compiled.choices.some((c) => c.about === "next" && c.taken === 1 && c.of === 2 && c.what), JSON.stringify(compiled));
@@ -854,9 +854,9 @@ test("compiled code, as the script has it", () => {
   // The same code by its number, or none.
   assert.deepEqual(machine.compile("Compiles.write", { number: 1 }), compiled);
   assert.match(machine.code("Compiles.write"), /compiled from 0 with 1\n/);
-  machine.compileQuickly("Compiles.write");
+  machine.compileC1("Compiles.write");
   assert.match(machine.code("Compiles.write"), /compiled from 0 quickly\n/);
-  machine.discard("Compiles.write");
+  machine.discardCode("Compiles.write");
 
   assert.throws(() => machine.compile("Compiles.write", { nothing: 1 }), /"nothing" is not one of .*next/);
   assert.throws(() => machine.compile("Compiles.write", { number: 0, next: 1 }), /omit the other options/);

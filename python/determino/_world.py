@@ -8,7 +8,7 @@ import json
 import os
 from typing import Any, Callable, Iterable, Iterator, Mapping, NamedTuple, Optional, Union
 
-from ._renamed import Renamed
+from ._suggestions import SuggestsNames
 from . import _cached
 from ._determino import World as _NativeWorld
 from ._errors import NotReached
@@ -393,7 +393,7 @@ class LostUpdate(NamedTuple):
         return f"{self.name}: {self.load}; {self.store}; in between: {self.other}"
 
 
-class World(Renamed):
+class World(SuggestsNames):
     """Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
     add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them."""
 

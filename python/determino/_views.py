@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Union
 
-from ._renamed import Renamed
+from ._suggestions import SuggestsNames
 from ._thread import Thread
 
 if TYPE_CHECKING:
     from ._process import _ProcessBase
 
 
-class View(Renamed):
+class View(SuggestsNames):
     """How one thread currently sees a location in memory.
 
     may_load: values its next load may return, newest first. Nothing: it has to wait for its own stores.

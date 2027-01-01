@@ -52,7 +52,7 @@ On Semeru 17 the class `Thread` is OpenJ9's own, without virtual threads. The me
 
 ## Its compiler
 
-A script compiles a method as it does [with HotSpot](compiler.md#choices): `machine.compile("Main.run")`, with the same kinds of choices. OpenJ9 has one compiler, so `compile_quickly` is refused.
+A script compiles a method as it does [with HotSpot](compiler.md#choices): `machine.compile("Main.run")`, with the same kinds of choices. OpenJ9 has one compiler, so `compile_c1` is refused.
 
 OpenJ9's compiler has a method as a list of statements. An access is made where the program has it unless one of the rules below moves it or leaves it out. Each is a choice of the compile.
 

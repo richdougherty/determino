@@ -6,8 +6,8 @@ import contextlib
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Optional, Union
 
 from ._compiled import Compiled, Way, way_for_class
-from ._renamed import Renamed
-from ._determino import CHOICES
+from ._suggestions import SuggestsNames
+from ._determino import COMPILE_CHOICES
 from ._errors import NotReached
 from ._native_memory import NativeAccessError, NativeBlock, as_block, as_error
 from ._points import begins
@@ -34,7 +34,7 @@ class Clearable:
         return f"<{self.object!r} of {self.reference!r}>"
 
 
-class _ProcessBase(Renamed):
+class _ProcessBase(SuggestsNames):
     """What a process and a machine have in common. A machine's methods are those of its first process."""
 
     _world: World
@@ -224,15 +224,15 @@ class _ProcessBase(Renamed):
         that code, whose loads and stores may be fewer and in another order. As on a real JVM, paths the method has never
         reached are left to the interpreter rather than compiled, so run it once beforehand.
 
-        `ways` controls compilation choices by the names in `determino.CHOICES`: `branch=1` takes way 1 of every such choice,
+        `ways` controls compilation choices by the names in `determino.COMPILE_CHOICES`: `branch=1` takes way 1 of every such choice,
         or pass a function that receives the description of each choice and returns which way to take. Other choices take way 0.
         `receiver="DirectByteBuffer"` inlines the virtual methods of that class where several classes have the method; add
         `" or a call"` to the name to keep a call for objects of other classes.
         The result reports all choices made and a compilation number that reproduces the same code."""
         return self._compile(self._find_method(method), 0, number, ways)
 
-    def compile_quickly(self, method: str) -> None:
-        """Compiles a method with HotSpot's C1 quick compiler; subsequent calls run that code. It preserves the order of loads and
+    def compile_c1(self, method: str) -> None:
+        """Compiles a method with C1, HotSpot's quick compiler; subsequent calls run that code. It preserves the order of loads and
         stores and leaves no choices. However, a load can return a value the thread itself previously stored to that field,
         even if an intervening volatile load shows that another thread stored something newer (JDK-8391181)."""
         self._world.step(f"quick {self._step_id}/{self._find_method(method)}/0")
@@ -245,15 +245,15 @@ class _ProcessBase(Renamed):
         """Human-readable instructions for the method and all compiled versions of it."""
         return self._world._native.code(self._id, self._find_method(method))
 
-    def compile_variants(self, method: str, *about: str, max_variants: int = 1000) -> list[int]:
+    def code_variants(self, method: str, *about: str, max_variants: int = 1000) -> list[int]:
         """Compilation numbers of all distinct code variants C2 can produce when choosing freely in these matters and using
-        defaults in others. `determino.CHOICES` has their names. An error if there are more than `max_variants`."""
+        defaults in others. `determino.COMPILE_CHOICES` has their names. An error if there are more than `max_variants`."""
         for a in about:
-            if a not in CHOICES:
-                raise ValueError(f"{a!r} is not one of {', '.join(CHOICES)}")
+            if a not in COMPILE_CHOICES:
+                raise ValueError(f"{a!r} is not one of {', '.join(COMPILE_CHOICES)}")
         return self._world._native.compiles(self._id, self._find_method(method), 0, list(about), max_variants)
 
-    def discard(self, method: str) -> None:
+    def discard_code(self, method: str) -> None:
         """Discards the method's compiled code; threads running it leave it at their next poll or return."""
         self._world.step(f"discard {self._step_id}/{self._find_method(method)}")
 
@@ -317,8 +317,8 @@ class _ProcessBase(Renamed):
     def _compile(self, method: int, entry: int, number: Optional[int], ways: dict[str, Way]) -> Compiled:
         """entry: the bytecode position where the compiled code begins; 0 but for a loop that a thread is in."""
         for about in ways:
-            if about not in CHOICES:
-                raise ValueError(f"{about!r} is not one of {', '.join(CHOICES)}")
+            if about not in COMPILE_CHOICES:
+                raise ValueError(f"{about!r} is not one of {', '.join(COMPILE_CHOICES)}")
             if isinstance(ways[about], str) and about != "receiver":
                 raise ValueError(f"{about} takes a number or a function: only receiver takes the name of a class")
 

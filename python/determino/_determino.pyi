@@ -26,7 +26,7 @@ _Call = tuple[_Frame, list[tuple[str, int]], list[_Value], Optional[int], Option
 _Result = tuple[str, list[str]]
 _Path = Union[str, os.PathLike[str]]
 
-CHOICES: list[str]
+COMPILE_CHOICES: list[str]
 COMPONENTS: list[str]
 
 @final

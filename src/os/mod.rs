@@ -479,7 +479,10 @@ impl Machine {
     /// The fewest cycles until the time that a thread waits for, if it does and that isn't over.
     pub fn timer(&self, p: u32, t: u32, r: &Request) -> Option<u64> {
         let left = |d| self.clocks.left(&self.counter, d).filter(|n| *n > 0);
-        self.processes[p as usize].delays.get(&t).and_then(|d| left(*d)).or_else(|| left(r.deadline()?))
+        self.processes[p as usize].delays.get(&t).and_then(|d| left(*d)).or_else(|| {
+            let until = self.processes[p as usize].calls.get(&t).and_then(|c| c.until);
+            left(r.deadline().or(until)?)
+        })
     }
 
     /// The power fails and comes back. Of the machine nothing is left but what was safe on its disk, the wall clock,
@@ -822,7 +825,7 @@ impl Machine {
             Request::LockPart { .. } if p.calls.contains_key(&t) => {
                 p.calls[&t].signalled || self.file_locks.can_have((p_number, t))
             }
-            r => p.calls.get(&t).is_none_or(|c| c.signalled || self.goes(c.open, r) || over(&r.deadline())),
+            r => p.calls.get(&t).is_none_or(|c| c.signalled || self.goes(c.open, r) || over(&r.deadline().or(c.until))),
         }
     }
 

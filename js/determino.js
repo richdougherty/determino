@@ -1678,11 +1678,11 @@ export class Machine {
   }
 
   /**
-   * Compiles a method with HotSpot's quick compiler, C1. It preserves the order of loads and stores and leaves no choices. However, a load can
+   * Compiles a method with C1, HotSpot's quick compiler. It preserves the order of loads and stores and leaves no choices. However, a load can
    * return a value that the thread itself stored to that field before, even if a volatile load in between shows that another thread stored
    * something newer (JDK-8391181).
    */
-  compileQuickly(method) {
+  compileC1(method) {
     this.world.step(`quick ${this.number}/${this.processNumber}/${this.#method(method)}/0`);
   }
 
@@ -1692,14 +1692,14 @@ export class Machine {
    * @param {string} method
    * @param {string | string[]} about
    */
-  compileVariants(method, about, { maxVariants = 1000 } = {}) {
+  codeVariants(method, about, { maxVariants = 1000 } = {}) {
     const free = list(about), wrong = free.find((a) => !World.compileChoices.includes(a));
     if (wrong !== undefined) throw new Error(`${JSON.stringify(wrong)} is not one of ${World.compileChoices.join(", ")}`);
     return this.world.native.compileVariants(this.number, this.processNumber, this.#method(method), free, maxVariants);
   }
 
   /** Discards the method's compiled code. Threads that run it leave it at their next poll or return. */
-  discard(method) {
+  discardCode(method) {
     this.world.step(`discard ${this.number}/${this.processNumber}/${this.#method(method)}`);
   }
 

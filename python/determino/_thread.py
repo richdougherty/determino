@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, NamedTuple, Optional, Union
 
-from ._renamed import Renamed
+from ._suggestions import SuggestsNames
 from ._compiled import Compiled, Way
 from ._errors import NotReached
 from ._native_library import NativeCall
@@ -93,7 +93,7 @@ class Accesses:
         return f"<{self.thread}: {len(self.places)} places in {self.steps} steps{how}>"
 
 
-class Thread(Renamed):
+class Thread(SuggestsNames):
     """A thread of a machine's process. It acts as a handle for the thread and reflects its current state."""
 
     def __init__(self, world: World, who: tuple[int, int, int]):

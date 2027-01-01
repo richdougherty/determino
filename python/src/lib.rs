@@ -1766,7 +1766,7 @@ fn _determino(m: &Bound<PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(point_words, m)?)?;
     m.add_function(wrap_pyfunction!(members_of, m)?)?;
     m.add_function(wrap_pyfunction!(first_lines_of, m)?)?;
-    m.add("CHOICES", About::NAMED.map(|a| a.0))?;
+    m.add("COMPILE_CHOICES", About::NAMED.map(|a| a.0))?;
     m.add("COMPONENTS", determino::drive::COMPONENTS.to_vec())?;
     Ok(())
 }

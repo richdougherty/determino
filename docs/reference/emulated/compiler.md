@@ -16,12 +16,12 @@ Wherever C2 could do one thing or another, there is a choice. A compile takes a 
 In Python:
 
 - `machine.compile("Main.run")` compiles a method; later calls run that code. As on a real JVM, paths the method has never reached are left to the interpreter, so run the method once first.
-- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`, `recursion`. A value is a 0-based index, or a function of the text describing what a choice is about.
+- `machine.compile(method, number)` or `machine.compile(method, branch=1)` sets the choices. `determino.COMPILE_CHOICES` names the kinds: `loop`, `poll`, `branch`, `call`, `nested`, `receiver`, `load`, `store`, `leaves`, `lock`, `object`, `index`, `place`, `next`, `vector`, `recursion`. A value is a 0-based index, or a function of the text describing what a choice is about.
 - The result has `number` and `choices`.
-- `machine.compile_variants(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `max_variants`.
+- `machine.code_variants(method, "load", "store")` gives the choice numbers for all distinct compiled versions produced by varying those kinds. It is an error if there are more than `max_variants`.
 - `machine.code(method)` shows the method's instructions and those of each compile, formatted for reading.
 - `thread.compile_loop()` runs a thread alone until its loop begins again, compiles at that point, and moves the thread over to the compiled code.
-- `machine.discard(method)` discards the compiled code.
+- `machine.discard_code(method)` discards the compiled code.
 
 ## Steps
 
@@ -118,7 +118,7 @@ These stay calls, which gives nothing new to observe: the bitwise modes of a `Va
 
 ## The quick compiler, C1
 
-A real JVM runs C1's code first until C2's code takes its place. `machine.compile_quickly("Main.run")` compiles a method with C1 (the step `quick m/p/method/at`).
+A real JVM runs C1's code first until C2's code takes its place. `machine.compile_c1("Main.run")` compiles a method with C1 (the step `quick m/p/method/at`).
 
 - C1 keeps loads and stores in order. It has no choices, and therefore no choice number.
 - However, along straight-line code, a load of an object's plain field gets what the method itself has stored there before. Only a call, a monitor, or a store to the same field of what may be another object ends this tracking. A volatile access does not, which is a known fault: [JDK-8391181](https://bugs.openjdk.org/browse/JDK-8391181), on JDK 21 and 25.

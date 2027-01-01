@@ -6,7 +6,7 @@ use crate::memory::Key;
 use crate::net::sockets::{events, options, Address, Kind, Outcome, Sockets, State, Waits};
 use crate::net::sockets::{happens, Act, Begun, Completion};
 use crate::os::{flags, Call, Machine, Open, Thing};
-use determino_base::clock::Clock;
+use determino_base::clock::{Clock, Deadline};
 use determino_base::ip::Ip;
 
 /// What can be said of an open thing now, for `poll` and `epoll`.
@@ -184,7 +184,12 @@ impl Machine {
                 let done = done + n as u32;
                 let waits_anyway = matches!(r, Request::Poll { .. } | Request::Watched { .. } | Request::Queued { .. });
                 let waits_anyway = waits_anyway || matches!(r, Request::Port { .. } | Request::LockPart { .. });
+                let until = match asleep {
+                    Some(c) => c.until,
+                    None => self.waits_as_long(open, r),
+                };
                 let over = r.deadline().is_some_and(|d| self.clocks.reached(&self.counter, d));
+                let is_late = until.is_some_and(|d| self.clocks.reached(&self.counter, d));
                 let may_wait = asleep.is_some() || waits_anyway || self.open[&open].flags & flags::NO_WAIT == 0;
                 if over {
                     Ok(if let Request::Poll { .. } = r { Answer::Word(0) } else { Answer::Words(vec![]) })
@@ -194,11 +199,11 @@ impl Machine {
                     } else {
                         Err("EINTR")
                     }
-                } else if may_wait {
+                } else if may_wait && !is_late {
                     if asleep.is_none() {
                         self.open.get_mut(&open).expect("the same").users += 1;
                     }
-                    let c = Call { open, done, signalled: false };
+                    let c = Call { open, done, signalled: false, until };
                     self.processes[p as usize].calls.insert(t, c);
                     self.notice();
                     return Some(Ok(Answer::Asleep));
@@ -221,6 +226,23 @@ impl Machine {
         }
         self.notice();
         Some(answer)
+    }
+
+    /// Until when a call of a socket waits that has a time for what it receives, or for what it sends.
+    fn waits_as_long(&self, open: u32, r: &Request) -> Option<Deadline> {
+        let Thing::Socket(s) = self.open[&open].thing else { return None };
+        let option = match r {
+            Request::Read { .. } | Request::Net { call: NetCall::Receive { .. } | NetCall::Accept, .. } => {
+                options::RECEIVE_TIME
+            }
+            Request::Write { .. } | Request::Net { call: NetCall::Send { .. } | NetCall::Connect(_), .. } => {
+                options::SEND_TIME
+            }
+            _ => return None,
+        };
+        let millis = *self.sockets.sockets.get(&s)?.options.get(&option)?;
+        let now = self.clocks.read(&self.counter, Clock::Monotonic);
+        (millis > 0).then(|| Deadline { clock: Clock::Monotonic, at: now.saturating_add(millis as i64 * 1_000_000) })
     }
 
     fn makes(&mut self, p: u32, m: CreateKind) -> Result<Answer, Error> {
@@ -619,5 +641,67 @@ impl Machine {
         } else {
             n.min(most)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A machine with a process, and there a socket for datagrams that nobody sends any.
+    fn listens() -> (Machine, u32) {
+        let mut m = crate::drive::empty_machine("m0");
+        m.add_scripted("p", vec![]);
+        let Some(Ok(Answer::Word(fd))) = m.kernel(0, 0, &Request::Make(CreateKind::Socket(Kind::Datagram))) else {
+            panic!("no socket")
+        };
+        (m, fd as u32)
+    }
+
+    #[test]
+    fn a_receive_ends_when_the_time_is_over_that_its_socket_was_given() {
+        let (mut m, fd) = listens();
+        let set = |value| Request::Net { fd, call: NetCall::SetOption(options::RECEIVE_TIME, value) };
+        let receives = Request::Net { fd, call: NetCall::Receive { max: 10 } };
+        assert_eq!(m.kernel(0, 0, &set(50)), Some(Ok(Answer::Done)));
+        assert_eq!(m.kernel(0, 0, &receives), Some(Ok(Answer::Asleep)));
+        assert!(!m.ready(0, 0, &receives));
+        let left = m.timer(0, 0, &receives).expect("it has a time");
+        m.counter.goes_by(left - 1);
+        assert!(!m.ready(0, 0, &receives));
+        m.counter.goes_by(1);
+        assert!(m.ready(0, 0, &receives));
+        assert_eq!(m.kernel(0, 0, &receives), Some(Err("EAGAIN")));
+        // With none, it sleeps for good.
+        m.kernel(0, 0, &set(0));
+        assert_eq!(m.kernel(0, 0, &receives), Some(Ok(Answer::Asleep)));
+        assert_eq!(m.timer(0, 0, &receives), None);
+    }
+
+    /// The handshake goes on without the call, and the next one is told so.
+    #[test]
+    fn a_connect_that_runs_out_of_its_sockets_time_is_still_under_way() {
+        let (mut m, _) = listens();
+        let to = |port| Address { ip: Ip::from(determino_base::ip::LOOPBACK), port };
+        let mut socket = |calls: &[NetCall]| {
+            let Some(Ok(Answer::Word(fd))) = m.kernel(0, 0, &Request::Make(CreateKind::Socket(Kind::Stream))) else {
+                panic!("no socket")
+            };
+            for call in calls {
+                let r = Request::Net { fd: fd as u32, call: call.clone() };
+                assert_eq!(m.kernel(0, 0, &r), Some(Ok(Answer::Done)));
+            }
+            fd as u32
+        };
+        // Nothing of the network goes on here by itself, so nobody answers.
+        socket(&[NetCall::Bind(to(80)), NetCall::Listen(1)]);
+        let fd = socket(&[NetCall::SetOption(options::SEND_TIME, 50)]);
+        let connects = Request::Net { fd, call: NetCall::Connect(Some(to(80))) };
+        assert_eq!(m.kernel(0, 0, &connects), Some(Ok(Answer::Asleep)));
+        let left = m.timer(0, 0, &connects).expect("it has a time");
+        m.counter.goes_by(left);
+        assert!(m.ready(0, 0, &connects));
+        assert_eq!(m.kernel(0, 0, &connects), Some(Err("EINPROGRESS")));
+        assert_eq!(m.kernel(0, 0, &connects), Some(Err("EALREADY")));
     }
 }

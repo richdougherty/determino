@@ -157,15 +157,15 @@ def page():
         if alike:
             out += ["And, of this process, what a [machine](#machine) has: " + ", ".join(f"`{n}`" for n in alike) + ".", ""]
     out += ["## Of an object", "", "What an [object](#object) has beside its fields, which are its attributes.", "", *functions(OF_OBJECTS)]
-    out += ["## Points", "", "See [points and steps](points-and-steps.md).", "", *functions(["kept", *POINTS])]
-    out += ["## Other functions", "", *functions(["debug", "lines", "mysql_packets"])]
+    out += ["## Points", "", "See [points and steps](points-and-steps.md).", "", *functions(POINTS)]
+    out += ["## Other functions", "", *functions(["cached", "debug", "lines", "mysql_packets"])]
     out += ["**`ENDS`**", "", "A thread is gone: `world.run(until={thread: determino.ENDS})`.", "",
             "## Errors", "", f"**`DeterminoError`**: {said(determino.DeterminoError)}", "",
             f"**`NotReached`**: {said(determino.NotReached)}", "",
             "**`NotModelled`**: the program wants something that isn't emulated; the message names it.", "",
             "**`NativeMemoryError`**: the program used [memory outside the heap](../guides/native-memory.md) wrongly; the message says "
             "which thread, where, and where the block was allocated and freed.", "",
-            "## Names", "", "**`CHOICES`**, for `Machine.compile`: " + ", ".join(f"`{c}`" for c in determino.CHOICES) + ".", "",
+            "## Names", "", "**`COMPILE_CHOICES`**, for `Machine.compile`: " + ", ".join(f"`{c}`" for c in determino.COMPILE_CHOICES) + ".", "",
             "**`COMPONENTS`**, for `Machine.look`: " + ", ".join(f"`{c}`" for c in determino.COMPONENTS) + "."]
     return "\n".join(out) + "\n"
 
