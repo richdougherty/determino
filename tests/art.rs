@@ -22,7 +22,7 @@ fn machine(guest: &str) -> Option<Machine> {
 
 fn machine_on(memory: &str, guest: &str) -> Option<Machine> {
     let Ok(home) = std::env::var("ART_HOME") else {
-        eprintln!("not run: no ART_HOME");
+        eprintln!("left out: no ART_HOME");
         return None;
     };
     let image = Image::of(Path::new(&home)).unwrap();

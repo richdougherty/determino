@@ -51,7 +51,7 @@ fn programs_as_dex_files_print_what_they_print_as_class_files() {
 /// `DEX_GUESTS` is a folder of them, made with `tests/guests/dex/build.sh`. `DEX_ONLY`: of one guest alone.
 #[test]
 fn all_guests_print_as_dex_files_what_they_print_as_class_files() {
-    let Ok(folder) = std::env::var("DEX_GUESTS") else { return eprintln!("not run: no DEX_GUESTS") };
+    let Ok(folder) = std::env::var("DEX_GUESTS") else { return eprintln!("left out: no DEX_GUESTS") };
     let only = std::env::var("DEX_ONLY").ok();
     let home = std::env::var("JAVA_HOME").unwrap();
     let mut all: Vec<_> = std::fs::read_dir("tests/guests").unwrap().map(|f| f.unwrap().path()).collect();
