@@ -7,7 +7,7 @@ use crate::net::sockets::{happens, Address};
 use crate::os::flags;
 use determino_base::ip::Ip;
 use nix::errno::Errno;
-use nix::fcntl::{fcntl, FcntlArg, AT_FDCWD};
+use nix::fcntl::{fcntl, FcntlArg, FdFlag, AT_FDCWD};
 use nix::libc;
 use nix::sys::signal::{kill, Signal};
 use nix::sys::socket::{bind, listen, setsockopt, socket, sockopt};
@@ -675,7 +675,9 @@ impl Posix for Here {
         // sets it for a server's socket on these systems.
         let real = real(at);
         let family = if real.is_ipv4() { AddressFamily::Inet } else { AddressFamily::Inet6 };
-        let made = socket(family, SockType::Stream, SockFlag::SOCK_CLOEXEC, None).and_then(|own| {
+        // Closed in a program that this one starts: by a call of its own, since macOS has no flag for it at the making.
+        let made = socket(family, SockType::Stream, SockFlag::empty(), None).and_then(|own| {
+            fcntl(&own, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
             setsockopt(&own, sockopt::ReuseAddr, &true)?;
             bind(own.as_raw_fd(), &SockaddrStorage::from(real))?;
             Ok(own)
