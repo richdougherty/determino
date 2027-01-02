@@ -243,7 +243,7 @@ fn a_platform_thread_is_stranded_behind_a_virtual_one_that_was_told_and_has_no_c
             if n % 1_000 == 0 {
                 w.step(Step::Tick(0, 10_000_000)).unwrap();
             }
-            for t in 0..w.machines[0].processes.first().map_or(0, |p| p.threads.len() as u32) {
+            for t in 0..w.machines[0].processes.first().map_or(0, |p| p.threads.ever()) {
                 w.step(step((0, 0, t))).unwrap();
             }
             if !w.can().unwrap().iter().any(|s| matches!(s, Step::Thread(..))) {

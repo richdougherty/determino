@@ -6,8 +6,8 @@
 
 use crate::drive::history::{Bookmark, History};
 use crate::drive::policy::{of_one_word, one_word, Policy};
-use crate::drive::Run;
 use crate::drive::Who;
+use crate::drive::{Begins, Run};
 use crate::guest::Stop;
 use crate::host::Log;
 use crate::world::{Step, World};
@@ -65,6 +65,9 @@ impl fmt::Display for Line {
                 write!(f, " {word}")?;
             }
         }
+        if let Begins::At(Some(round)) = &run.begins {
+            write!(f, " from {}", one_word(&serde_json::to_string(round).map_err(|_| fmt::Error)?))?;
+        }
         Ok(())
     }
 }
@@ -81,7 +84,7 @@ impl FromStr for Line {
         };
         let wrong = || format!("invalid run description: {s}");
         let number = |w: Option<&str>| w.and_then(|w| w.parse::<u64>().ok()).ok_or_else(wrong);
-        let mut run = Run { most: number(words.next())?, ..Run::default() };
+        let mut run = Run { most: number(words.next())?, begins: Begins::At(None), ..Run::default() };
         while let Some(word) = words.next() {
             match word {
                 "time" => run.time = number(words.next())?,
@@ -93,6 +96,10 @@ impl FromStr for Line {
                     (run.calls, run.fails) = (true, Some((n, words.next().ok_or_else(wrong)?.parse()?)));
                 }
                 "hold-named" => run.hold_named.push(words.next().and_then(of_one_word).ok_or_else(wrong)?),
+                "from" => {
+                    let round = words.next().and_then(of_one_word).ok_or_else(wrong)?;
+                    run.begins = Begins::At(Some(serde_json::from_str(&round).map_err(|_| wrong())?));
+                }
                 "no-arrivals" => run.arrives = false,
                 "no-disk" => run.disk = false,
                 "hold" | "only" | "for" => {

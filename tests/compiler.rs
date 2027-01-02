@@ -376,7 +376,8 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
         }
         let stands = [A, B].map(|t| w.describe(step(t)));
         let fields: Vec<_> = (0..12).map(|i| w.machines[0].processes[0].memory.at(object + 4 * i, 4)).collect();
-        let threads = serde_json::to_string(&w.machines[0].processes[0].threads[1..]).unwrap();
+        let threads =
+            serde_json::to_string(&w.machines[0].processes[0].threads.iter().skip(1).collect::<Vec<_>>()).unwrap();
         if !seen.insert((threads, w.look("locks", 0), fields, stored.clone())) {
             continue;
         }

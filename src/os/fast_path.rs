@@ -149,7 +149,7 @@ impl Machine {
         if process.monitors.wakes.contains_key(&t) || process.monitors.suspended.contains(&t) || is_told {
             return Ok(0);
         }
-        let Some(thread) = process.threads.get_mut(t as usize).filter(|t| !t.gone) else { return Ok(0) };
+        let Some(thread) = process.threads.get_mut(t).filter(|t| !t.gone) else { return Ok(0) };
         let (Program::Jvm(jvm), Body::Jvm(body)) = (&mut process.program, &mut thread.body) else { return Ok(0) };
         // On POWER a barrier before a load or a store is a step of its own. Plain ones have none.
         let is_power = memory.power().is_some();

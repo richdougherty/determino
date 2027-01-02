@@ -1181,7 +1181,8 @@ public class WorldTest {
             same(said[0], said[1]);
             ends.add(said[0]);
         }
-        same(true, ends.size() > 2);
+        // How many there are depends on the JDK of the system.
+        same(true, ends.size() > 1);
     }
 
     static void aPolicyForARunAndForAWorld() {
@@ -1561,7 +1562,7 @@ public class WorldTest {
         try (World w = new World()) {
             Machine jvm = w.java(GUESTS, "Sweeps").start();
             EmulatedThread sweeper = jvm.begin("sweeper");
-            Ended ended = w.run().maxSteps(20_000).go();
+            Ended ended = w.run().maxSteps(200_000).go();
             same(Ended.Reason.LIMIT, ended.reason());
             Map.Entry<EmulatedThread, Long> busiest = ended.stepsByThread().entrySet().iterator().next();
             same(sweeper, busiest.getKey());

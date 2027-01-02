@@ -85,7 +85,7 @@ impl Spot {
     /// One for this world, unless it can't be said of a thread whether it has been at its instruction: it is between two steps of
     /// one, or within what one needs first, such as the initialization of a class, after which it begins again.
     fn new(world: &World, way: Option<Way>, looked: &HashMap<Who, Looked>) -> Option<Spot> {
-        let is_unsure = |who: &Who| match world.process(*who).threads.get(who.2 as usize).map(|t| &t.body) {
+        let is_unsure = |who: &Who| match world.process(*who).threads.get(who.2).map(|t| &t.body) {
             Some(Body::Jvm(t)) if !world.is_gone(*who) => {
                 let at = world.position(*who);
                 t.comes_again() || t.has_begun() && at.1.is_none() || looked.get(who).is_some_and(|l| l.is_unsure(at))
@@ -112,7 +112,7 @@ impl Spot {
             }
             for (_, p) in points.iter().filter(|(of, _)| of.is_empty() || of.contains(&who)) {
                 if world.is_at(who, std::slice::from_ref(p))?.is_some() {
-                    all.insert(who, at);
+                    all.insert(who, vec![at]);
                     break;
                 }
             }
@@ -136,10 +136,12 @@ impl Did {
         points: &Points,
         past: Stood,
         tells: Tells,
-    ) -> Result<(), Stop> {
+    ) -> Result<Stood, Stop> {
         let Does::Run(run) = &self.does else { return Err(Stop("not a run".into())) };
         let run = Run { points: points.to_vec(), most: n, ..(**run).clone() };
-        Runner::goes_on_from(world, &run, way, past, Some(tells)).goes(world).map(|_| ())
+        let mut runner = Runner::goes_on_from(world, &run, way, past, Some(tells));
+        runner.goes(world)?;
+        Ok(runner.into_told())
     }
 }
 
@@ -170,7 +172,7 @@ impl History {
                     Some(way) if most > at.1 => {
                         let Does::Run(run) = &did.does else { return Err(Stop("not a run".into())) };
                         let run = Run { most, points: vec![], ..(**run).clone() };
-                        let mut runner = Runner::goes_on_from(world, &run, way, HashMap::new(), None);
+                        let mut runner = Runner::goes_on_from(world, &run, way, Stood::new(), None);
                         runner.goes(world)?;
                         if runner.n != most {
                             return Err(Stop(format!("the run took {} steps to where it had taken {most}", runner.n)));
@@ -221,7 +223,7 @@ impl History {
                 Does::Run(run) => {
                     let run = Run { most: did.steps, points: vec![], ..(**run).clone() };
                     let mut runner = match way.take() {
-                        Some(way) => Runner::goes_on_from(&world, &run, way, HashMap::new(), None),
+                        Some(way) => Runner::goes_on_from(&world, &run, way, Stood::new(), None),
                         None => Runner::new(&world, &run, None, None),
                     };
                     runner.looked = Some(std::mem::take(&mut looked));

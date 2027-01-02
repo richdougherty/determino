@@ -36,7 +36,7 @@ fn to_shared(w: &mut World, t: u32) {
 /// Both threads are there, and what the first itself stores and loads is long done.
 fn two_words(memory: &str, how: &str) -> World {
     let mut w = world(memory, "TwoWords", &[how]);
-    while w.machines[0].processes[0].threads.len() < 3 {
+    while w.machines[0].processes[0].threads.ever() < 3 {
         if !w.step(Step::Thread(0, 0, 0)).unwrap() {
             w.must_step(Step::Drain(0, 0, 0)).unwrap();
         }

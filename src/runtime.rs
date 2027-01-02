@@ -1,7 +1,7 @@
 //! What a world carries that isn't a part of its state: how many steps it has done, its run policy, what is recorded of it, and the
 //! connection to the host, if it has one.
 
-use crate::drive::{Asks, Policy};
+use crate::drive::{Asks, Policy, Round, Stood};
 use crate::host::{has, Host};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Mutex;
@@ -20,6 +20,10 @@ pub struct Runtime {
     pub(crate) changed: std::sync::Arc<Vec<crate::drive::ByHand>>,
     /// What a run does here where nothing else is said ([`World::policy`]).
     pub(crate) policy: Policy,
+    /// Where the last run was in its round of the threads when it ended, if the next can go on from there.
+    pub(crate) round: Option<Box<Round>>,
+    /// Where threads stood when a run told of them, as far as they haven't gone on since.
+    pub(crate) told: Stood,
     /// What is noted of each step while the world is observed.
     pub(crate) notes: crate::drive::Recorders,
     /// A step has begun and not ended: see [`crate::world::World::begins_to_change`].
@@ -35,6 +39,8 @@ impl Clone for Runtime {
             host: host.map(|r| Box::new(Mutex::new(r))),
             changed: self.changed.clone(),
             policy: self.policy.clone(),
+            round: self.round.clone(),
+            told: self.told.clone(),
             notes: self.notes.clone(),
             is_midway: self.is_midway,
         }
@@ -42,7 +48,7 @@ impl Clone for Runtime {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Written<R>(u64, Option<R>, String, String);
+struct Written<R>(u64, Option<R>, String, String, String);
 
 impl Serialize for Runtime {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -52,16 +58,27 @@ impl Serialize for Runtime {
             true => String::new(),
             false => serde_json::to_string(&*self.changed).map_err(serde::ser::Error::custom)?,
         };
-        Written(self.steps, host.as_deref(), self.policy.to_string(), changed).serialize(s)
+        let told: Vec<_> = self.told.iter().collect();
+        let stopped = match (&self.round, &told[..]) {
+            (None, []) => String::new(),
+            both => serde_json::to_string(&both).map_err(serde::ser::Error::custom)?,
+        };
+        Written(self.steps, host.as_deref(), self.policy.to_string(), changed, stopped).serialize(s)
     }
 }
 
 impl<'d> Deserialize<'d> for Runtime {
     fn deserialize<D: Deserializer<'d>>(d: D) -> Result<Runtime, D::Error> {
-        let Written(steps, host, policy, changed) = Written::<Host>::deserialize(d)?;
+        let Written(steps, host, policy, changed, stopped) = Written::<Host>::deserialize(d)?;
+        let (round, told): (_, Vec<_>) = match &*stopped {
+            "" => Default::default(),
+            both => serde_json::from_str(both).map_err(serde::de::Error::custom)?,
+        };
         Ok(Runtime {
             steps,
             asks: None,
+            round,
+            told: told.into_iter().collect(),
             notes: Default::default(),
             is_midway: false,
             changed: match &*changed {

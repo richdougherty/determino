@@ -352,7 +352,8 @@ fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result
         uses_up_time: *uses_up_time == "true",
         arrives,
         disk,
-        past: threads(past)?,
+        past: w.told_at(&threads(past)?),
+        begins: Default::default(),
         ends_blocked: true,
         // Which call has this fault, from 1; 0: none, and the calls are only told of. Empty: they aren't.
         calls: !fails.is_empty(),
@@ -374,15 +375,13 @@ fn run(w: &mut History, words: &[&str], profile: Option<&mut Profile>) -> Result
         Ended::Interrupted => ("interrupted", String::new(), String::new()),
         Ended::Time => ("time", String::new(), String::new()),
     };
-    let spinning = if ended == Ended::Long { w.spinning(&run, &told) } else { vec![] };
+    // A line for each, of a run that came to no point.
+    let diagnostics = w.diagnostics(&run, ended, &told).join("\n");
     let calls: Vec<String> = std::mem::take(&mut told.calls).into_iter().flat_map(call_words).collect();
     // The time is that of the machine whose clock went furthest; then how many words the calls have,
     // they, and each thread that had steps, and how many.
     let nanoseconds = told.nanoseconds.iter().max().copied().unwrap_or(0);
     let by_thread = told.threads.into_iter().flat_map(|(who, n)| [thread_id(who), n.to_string()]);
-    // A line for each, of a run that came to no point.
-    let diagnostics =
-        if reason == "reached" { String::new() } else { [w.diagnostics(&run), spinning].concat().join("\n") };
     Ok([reason.into(), n.to_string(), nanoseconds.to_string(), who, point, diagnostics, calls.len().to_string()]
         .into_iter()
         .chain(calls)

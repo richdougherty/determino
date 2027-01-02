@@ -80,6 +80,14 @@ impl Monitors {
         self.reservations.forgets(was_collected);
     }
 
+    /// The thread has ended.
+    pub(super) fn forgets_thread(&mut self, t: u32) {
+        self.wakes.remove(&t);
+        for of in [&mut self.roused, &mut self.unaware, &mut self.permits, &mut self.interrupted, &mut self.suspended] {
+            of.remove(&t);
+        }
+    }
+
     pub fn is_held_by(&self, a: u64, who: Owner) -> bool {
         self.locks.get(&a).is_some_and(|l| l.0 == who)
     }
@@ -215,7 +223,7 @@ impl Process {
     /// As whom the thread takes mutexes.
     pub(crate) fn owner(&self, t: u32) -> Owner {
         let as_virtual = |t: &Thread| if let Body::Jvm(t) = &t.body { t.owns_as() } else { None };
-        Owner(self.threads.get(t as usize).and_then(as_virtual).map_or(t as i64, |v| -v))
+        Owner(self.threads.get(t).and_then(as_virtual).map_or(t as i64, |v| -v))
     }
 
     /// Whether what it asks of a mutex, a permit or an interrupt can be done now. `over`: whether a time is there.
@@ -505,7 +513,9 @@ impl Process {
                 return Ok(Answer::Done);
             }
             Request::Unpark(o) => {
-                self.monitors.permits.insert(o);
+                if self.is_living(o) {
+                    self.monitors.permits.insert(o);
+                }
                 self.memory.release_key(t, Key::Permit(o));
                 return Ok(Answer::Done);
             }
@@ -576,7 +586,8 @@ impl Process {
             let next = q.all.iter().find(|w| q.next.is_none_or(|n| n == w.who));
             return next.and_then(|w| w.thread).into_iter().collect();
         }
-        let waits = |t: &u32| matches!(self.next(&self.threads[*t as usize]), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
+        let waits =
+            |t: &u32| matches!(self.next(&self.threads[*t]), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
         self.living.iter().copied().filter(waits).collect()
     }
 
@@ -592,7 +603,7 @@ impl Process {
     pub(super) fn can_wake(&self, t: u32) -> Vec<Option<u32>> {
         let all = self.monitors.wakes.get(&t).map_or(&[][..], |w| w);
         let waits = |t: &&u32| {
-            let r = self.threads.get(**t as usize).map(|t| self.next(t));
+            let r = self.threads.get(**t).map(|t| self.next(t));
             let told = self.monitors.woken.contains_key(&self.owner(**t));
             !told && matches!(r, Some(Ok(Some(Request::Woken { heeds: true, .. }))))
         };
@@ -602,8 +613,11 @@ impl Process {
     }
 
     fn interrupts(&mut self, t: u32, o: u32) {
-        self.monitors.interrupted.insert(o);
         self.memory.release_key(t, Key::Interrupt(o));
+        if !self.is_living(o) {
+            return;
+        }
+        self.monitors.interrupted.insert(o);
         if !self.rules().interrupts_leave_no_permit {
             self.monitors.permits.insert(o);
             self.memory.release_key(t, Key::Permit(o));

@@ -546,6 +546,7 @@ fn mail(memory: &str, how: &'static str) -> BTreeSet<String> {
     let mut w = twice(w, [&[how], &["write"]]);
     let mut run = |point: &str, who: Who, past: Vec<Who>| {
         let points = vec![(vec![who], Point::read(point).unwrap())];
+        let past = w.told_at(&past);
         w.run(&Run { points, past, only: vec![who], ..Run::default() }).unwrap();
     };
     let reader = (0, 0, 0);

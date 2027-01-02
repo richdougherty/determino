@@ -265,7 +265,7 @@ impl World {
         let (jvm, disk) = (self.jvm(who.0, who.1).ok_or("no JVM")?, &self.machines[who.0 as usize].disk);
         let absent = "thread is not in that call";
         let Some(Body::Jvm(thread)) =
-            self.process_of((who.0, who.1)).and_then(|p| p.threads.get(who.2 as usize)).map(|t| &t.body)
+            self.process_of((who.0, who.1)).and_then(|p| p.threads.get(who.2)).map(|t| &t.body)
         else {
             return Err(absent.into());
         };

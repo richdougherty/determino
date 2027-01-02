@@ -376,7 +376,7 @@ impl Machine {
 /// but for what it asked of it beside the JDK's files. So it is also the start of a machine whose disk answers the same,
 /// and that is the same in all else.
 pub fn started(m: Machine) -> Result<Machine, String> {
-    let is_new = |p: &Process| matches!(&p.threads[..], [t] if matches!(&t.body, Body::Jvm(t) if !t.has_begun()));
+    let is_new = |p: &Process| p.threads.ever() == 1 && matches!(&p.threads[0].body, Body::Jvm(t) if !t.has_begun());
     if !matches!(&m.processes[..], [p] if is_new(p)) {
         return Err("expected a machine with one unstarted JVM".into());
     }

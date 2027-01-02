@@ -41,6 +41,7 @@ use crate::jvm::flavour::Flavour;
 use crate::jvm::layout::Width;
 use crate::jvm::version::FIRST;
 use crate::jvm::Jvm;
+use crate::memory::hotspot::Stays;
 use crate::memory::{Fences, Key, Memory, Swap};
 use crate::net::sockets::happens;
 use crate::net::sockets::Sockets;
@@ -157,7 +158,7 @@ impl Machine {
     pub(crate) fn count_step(&mut self, p: u32, t: u32) {
         let pace = self.counter.pace;
         self.counter.goes_by(pace);
-        let thread = &mut self.processes[p as usize].threads[t as usize];
+        let thread = &mut self.processes[p as usize].threads[t];
         thread.cycles = thread.cycles.saturating_add(pace);
     }
 
@@ -490,8 +491,9 @@ impl Machine {
             output: Vec::new(),
             since: self.clocks.read(&self.counter, Clock::Real),
             program,
-            threads: Vec::new(),
+            threads: Default::default(),
             living: Vec::new(),
+            spent: (0, 0),
         };
         p.spawn(None);
         self.processes.push(p);
@@ -704,14 +706,14 @@ impl Machine {
 
     /// The thread of a scripted process.
     pub fn scripted(&self, p: u32) -> Option<&scripted::Thread> {
-        match &self.processes.get(p as usize)?.threads.first()?.body {
+        match &self.processes.get(p as usize)?.threads.get(0)?.body {
             Body::Scripted(t) => Some(t),
             _ => None,
         }
     }
 
     pub fn scripted_mut(&mut self, p: u32) -> Option<&mut scripted::Thread> {
-        match &mut self.processes.get_mut(p as usize)?.threads.first_mut()?.body {
+        match &mut self.processes.get_mut(p as usize)?.threads.get_mut(0)?.body {
             Body::Scripted(t) => Some(t),
             _ => None,
         }
@@ -802,7 +804,7 @@ impl Machine {
         if process.monitors.wakes.contains_key(&t) {
             return Ok(Some(Request::Wakes));
         }
-        process.threads.get(t as usize).map_or(Ok(None), |thread| process.next(thread))
+        process.threads.get(t).map_or(Ok(None), |thread| process.next(thread))
     }
 
     /// Whether what a thread stands before is surely [`Request::Own`], and nothing holds it up.
@@ -847,14 +849,12 @@ impl Machine {
             // the manual's rule; for a system call it is stricter than the manual, and simple.
             _ if !p.memory.at_rest(t) => false,
             // The kernel tells every processor that runs the process, which interrupts it: nothing is on its way then.
-            Request::Unmap { .. } => (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t)),
+            Request::Unmap { .. } => p.threads.numbers().all(|t| p.memory.at_rest(t)),
             // Another process's store can't come between the two halves of an atomic instruction.
             Request::Map { private: false, .. } => {
                 !self.processes.iter().any(|p| p.memory.is_within_a_swap_of_a_file())
             }
-            Request::Resize { fd, .. } if self.is_mapped_by(p, *fd) => {
-                (0..p.threads.len() as u32).all(|t| p.memory.at_rest(t))
-            }
+            Request::Resize { fd, .. } if self.is_mapped_by(p, *fd) => p.threads.numbers().all(|t| p.memory.at_rest(t)),
             // The same where all threads stand still.
             Request::Report(r) if r.stops_all() => p.all_stop(),
             // It has to come to where it can stand still, and what it stored before is in memory then.
@@ -882,10 +882,10 @@ impl Machine {
                     !self.sockets.sockets.get(&(*socket as u32).wrapping_sub(1)).is_some_and(|s| s.orphan);
                 has_arrived || over(&Some(*until))
             }
-            Request::Join(o) => p.threads.get(*o as usize).is_none_or(|o| o.gone),
+            Request::Join(o) => p.threads.get(*o).is_none_or(|o| o.gone),
             Request::Last => {
-                let mut others = p.threads.iter().enumerate().filter(|(n, _)| *n != t as usize);
-                others.all(|(n, o)| o.gone || p.daemon(n))
+                let mut others = p.living.iter().filter(|o| **o != t);
+                others.all(|o| p.daemon(*o as usize))
             }
             Request::Receive { port } => self.inbox.contains_key(port),
             Request::Attached { process, agent } => self.has_started(*process, *agent).is_some(),
@@ -1027,7 +1027,12 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Publish => {
-                process.memory.publish(t, process.threads.len() as u32);
+                process.memory.publish(t);
+                Ok(Answer::Done)
+            }
+            Request::StoreFence(Stays::Final) if process.memory.freezes_fields() && process.freezes(t).is_some() => {
+                let (object, fields) = process.freezes(t).expect("just seen");
+                process.memory.freeze(t, object, fields);
                 Ok(Answer::Done)
             }
             Request::StoreFence(stays) => {
@@ -1078,7 +1083,7 @@ impl Machine {
                     }
                     _ => false,
                 };
-                process.memory.synchronize_threads(t, thread);
+                process.halts(t, thread);
                 Ok(Answer::Word(found as i64))
             }
             Request::ThrowInto { thread, error } => {
@@ -1110,8 +1115,8 @@ impl Machine {
             }
             Request::Report(about) => {
                 let told = process.reports(self.clocks.read(&self.counter, Clock::Monotonic), about);
-                for o in (0..process.threads.len() as u32).filter(|o| *o != t && about.stops_all()) {
-                    process.memory.synchronize_threads(t, o);
+                if about.stops_all() {
+                    process.stops_all(t);
                 }
                 Ok(Answer::Words(told))
             }
@@ -1138,9 +1143,7 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Last => {
-                for o in (0..process.threads.len()).filter(|o| process.threads[*o].gone) {
-                    process.memory.take(t, Key::End(o as u32));
-                }
+                process.comes_after_the_ended(t);
                 Ok(Answer::Done)
             }
             Request::Spawn(argument) => {
@@ -1155,6 +1158,7 @@ impl Machine {
             Request::Exit => {
                 process.leaves(t);
                 process.memory.release_key(t, Key::End(t));
+                process.memory.forget_thread(t);
                 if process.living.is_empty() {
                     self.served.0 += 1;
                     self.ends(p, 0);
@@ -1166,8 +1170,8 @@ impl Machine {
             Request::Since(n) => Ok(Answer::Word(self.known(n).map_or(-1, |p| p.since.div_euclid(1_000_000)))),
             Request::Ran(n) => {
                 let grain = self.rules().grain_of_processor_time;
-                let cycles = |p: &Process| p.threads.iter().map(|t| t.cycles).sum::<u64>();
-                let time = |p| (cycles(p) as u128 * 1_000_000_000 / self.counter.hertz as u128) as i64;
+                let time =
+                    |p: &Process| (p.spent_by_all().0 as u128 * 1_000_000_000 / self.counter.hertz as u128) as i64;
                 Ok(Answer::Word(self.known(n).map_or(-1, |p| time(p) / grain * grain)))
             }
             Request::CommandLine(n) => {

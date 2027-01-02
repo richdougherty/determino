@@ -50,11 +50,11 @@ impl Memory {
             Backend::StoreBuffers(all) => all.iter().flatten().filter(|w| w.leaves().is_none()).map(|w| w.at).collect(),
             Backend::Views(v) => v.stores().map(|(cell, mask)| of(cell, mask)).collect(),
             Backend::Arm { arm, .. } => {
-                let later = (0..arm.threads()).flat_map(|t| put_off(self.put_off(t)));
+                let later = arm.threads().flat_map(|t| put_off(self.put_off(t)));
                 arm.stores().map(|(cell, mask)| of(cell, mask)).chain(later).collect()
             }
             Backend::Power { power, .. } => {
-                let later = (0..power.threads()).flat_map(|t| put_off(self.put_off(t)));
+                let later = power.threads().flat_map(|t| put_off(self.put_off(t)));
                 power.stores().map(|(cell, mask)| of(cell, mask)).chain(later).collect()
             }
         }

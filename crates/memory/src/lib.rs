@@ -26,6 +26,7 @@ use crate::power::Power;
 use crate::views::*;
 pub use crate::width::ByteOrder;
 use crate::width::Width;
+use determino_base::sparse::Sparse;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,7 +135,7 @@ enum Backend {
     /// Each load and store happens at once, for everyone.
     Plain,
     /// x86's: a store waits in its thread's buffer, first in first out, and reaches memory later (Intel SDM 3A 8.2.2).
-    StoreBuffers(Vec<Vec<Waiting>>),
+    StoreBuffers(Sparse<Vec<Waiting>>),
     /// A load may still see an older value than the last, unless something orders it after a newer one.
     Views(Views),
     /// A 64-bit ARM processor, with what HotSpot makes of Java's accesses for it: see `memory/arm.rs` and `memory/hotspot.rs`.
@@ -255,12 +256,12 @@ impl Fences {
 pub struct Codes {
     all: Code,
     /// Of each thread, what runs the method that it is in. None: the same for all.
-    by_thread: Option<Vec<Runs>>,
+    by_thread: Option<Sparse<Runs>>,
 }
 
 impl Codes {
     fn of(&self, thread: u32) -> Code {
-        let own = self.by_thread.as_ref().and_then(|b| b.get(thread as usize));
+        let own = self.by_thread.as_ref().and_then(|b| b.get(thread));
         self.all.when(own.copied().unwrap_or(self.all.runs))
     }
 }
@@ -290,7 +291,7 @@ impl Memory {
     pub fn x86() -> Memory {
         Memory {
             space: Space::default(),
-            backend: Backend::StoreBuffers(Vec::new()),
+            backend: Backend::StoreBuffers(Sparse::default()),
             aside: None,
             streams: BTreeSet::new(),
         }
@@ -501,10 +502,10 @@ impl Memory {
     pub fn set_code(&mut self, thread: u32, runs: Runs) {
         if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
             let Codes { all, by_thread: Some(by) } = code else { return };
-            if by.len() <= thread as usize {
-                by.resize(thread as usize + 1, all.runs);
+            while by.ever() <= thread {
+                by.push(all.runs);
             }
-            by[thread as usize] = runs;
+            by[thread] = runs;
         }
     }
 
@@ -560,7 +561,7 @@ impl Memory {
                     "power" | "armv7" => {
                         let cpu = if cpu == "armv7" { Cpu::Narrow } else { Cpu::default() };
                         let all = Code { runs, jdk: 21, cpu, ..Code::default() };
-                        let code = Codes { all, by_thread: mixed.map(|_| vec![]) };
+                        let code = Codes { all, by_thread: mixed.map(|_| Sparse::default()) };
                         let power = if cpu == Cpu::Narrow { Power::of_armv7() } else { Power::default() };
                         let backend = Backend::Power { power, code };
                         return Some(Memory {
@@ -578,7 +579,7 @@ impl Memory {
                 };
                 let mut memory = Memory::arm_with(runs, cpu);
                 if let (Backend::Arm { code, .. }, Some(_)) = (&mut memory.backend, mixed) {
-                    code.by_thread = Some(vec![]);
+                    code.by_thread = Some(Sparse::default());
                 }
                 Some(memory)
             }
@@ -726,7 +727,7 @@ impl Memory {
     /// The thread's stores that haven't reached memory, oldest first.
     pub fn waiting(&self, thread: u32) -> &[Waiting] {
         match &self.backend {
-            Backend::StoreBuffers(b) => b.get(thread as usize).map_or(&[], |b| b),
+            Backend::StoreBuffers(b) => b.get(thread).map_or(&[], |b| b),
             _ => &[],
         }
     }
@@ -760,14 +761,14 @@ impl Memory {
     /// The other threads with stores to just these bytes in their buffers, or put off, each as often as it has one. None:
     /// another store there has only some of the bytes or more, or it is an atomic instruction.
     pub fn waits_elsewhere(&self, t: u32, a: u64, size: u8) -> Option<Vec<u32>> {
-        let threads = match &self.backend {
-            Backend::StoreBuffers(b) => b.len() as u32,
-            Backend::Arm { arm, .. } => arm.threads(),
-            Backend::Power { power, .. } => power.threads(),
-            _ => 0,
+        let threads: Vec<u32> = match &self.backend {
+            Backend::StoreBuffers(b) => b.numbers().collect(),
+            Backend::Arm { arm, .. } => arm.threads().collect(),
+            Backend::Power { power, .. } => power.threads().collect(),
+            _ => vec![],
         };
         let mut all = vec![];
-        for o in (0..threads).filter(|o| *o != t) {
+        for o in threads.into_iter().filter(|o| *o != t) {
             let buffered = self.waiting(o).iter().filter(|w| w.overlaps(a, size)).map(|w| w.at == a && w.size == size);
             let put_off = self.put_off(o).iter().filter_map(|d| match d {
                 Deferred::Store { part, .. } => part.over(Bytes::of(a, size)).then_some(*part == Bytes::of(a, size)),
@@ -813,7 +814,7 @@ impl Memory {
     pub fn load(&mut self, thread: u32, a: u64, size: u8, order: Order, base: i64, leads: bool, older: usize) -> i64 {
         let last = self.latest_value(thread, a, size);
         match &mut self.backend {
-            Backend::Views(v) => v.load(thread, Part::of(a, size), order, base, older, leads).unwrap_or(last),
+            Backend::Views(v) => v.load(thread, Part::of(a, size), order, base, older, leads, last),
             _ => last,
         }
     }
@@ -906,11 +907,7 @@ impl Memory {
             Backend::Plain => {}
             Backend::Arm { .. } | Backend::Power { .. } => unreachable!("they have `write`"),
             Backend::StoreBuffers(b) => {
-                let t = thread as usize;
-                if b.len() <= t {
-                    b.resize(t + 1, Vec::new());
-                }
-                b[t].push(Waiting { at: a, size, value });
+                b.or_default(thread).push(Waiting { at: a, size, value });
                 return;
             }
             Backend::Views(views) => {
@@ -1041,6 +1038,18 @@ impl Memory {
         }
     }
 
+    /// Whether the end of a constructor is for the object's final fields, as in Java's rules: then it is told by `freeze`.
+    pub fn freezes_fields(&self) -> bool {
+        matches!(&self.backend, Backend::Views(v) if v.jam)
+    }
+
+    /// The end of a constructor: where the object is, and of each of its final fields where it begins and how long it is.
+    pub fn freeze(&mut self, thread: u32, object: i64, fields: Vec<(u64, u8)>) {
+        if let Backend::Views(v) = self.own_mut() {
+            v.freeze(thread, object, fields);
+        }
+    }
+
     /// What the thread has seen is seen by whoever takes this key later.
     pub fn release_key(&mut self, thread: u32, key: Key) {
         if let Backend::Arm { arm, .. } = &mut self.backend {
@@ -1056,9 +1065,39 @@ impl Memory {
         }
         if let Backend::Views(v) = &mut self.backend {
             let (seen, before) = (v.thread(thread).view.clone(), v.thread(thread).before.clone());
+            if matches!(key, Key::End(_)) {
+                v.threads.retain(|t, _| t != thread);
+            }
             let handed = v.handed.entry(key).or_default();
             join(&mut handed.0, &seen);
             join(&mut handed.1, &before);
+        }
+    }
+
+    /// The thread has ended: `release_key` said what it leaves, and nothing else is kept of it.
+    pub fn forget_thread(&mut self, thread: u32) {
+        debug_assert!(self.at_rest(thread));
+        self.streams.remove(&thread);
+        if let Backend::StoreBuffers(b) = &mut self.backend {
+            b.retain(|t, _| t != thread);
+        }
+        if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
+            code.by_thread.iter_mut().for_each(|by| by.retain(|t, _| t != thread));
+        }
+    }
+
+    /// The thread comes after the ends of all that have ended.
+    pub fn take_all_ends(&mut self, thread: u32) {
+        // For all but the views one is as good as all.
+        self.take(thread, Key::End(u32::MAX));
+        if let Backend::Views(v) = &mut self.backend {
+            let (mut seen, mut before) = (View::new(), View::new());
+            for (_, handed) in v.handed.range(Key::End(0)..=Key::End(u32::MAX)) {
+                join(&mut seen, &handed.0);
+                join(&mut before, &handed.1);
+            }
+            join(&mut v.thread(thread).view, &seen);
+            join(&mut v.thread(thread).before, &before);
         }
     }
 
@@ -1108,7 +1147,7 @@ impl Memory {
     }
 
     /// What the thread has seen since it last remembered, all have.
-    pub fn publish(&mut self, thread: u32, threads: u32) {
+    pub fn publish(&mut self, thread: u32) {
         if let Backend::Arm { arm, .. } = self.own_mut() {
             arm.publish_tracked(thread);
         }
@@ -1124,7 +1163,7 @@ impl Memory {
                 (seen != [0; 8]).then_some((*cell, seen))
             });
             let view = since.collect();
-            (0..threads).for_each(|t| join(&mut v.thread(t).view, &view));
+            v.threads.iter_mut().for_each(|s| join(&mut s.view, &view));
         }
     }
 
@@ -1622,7 +1661,7 @@ impl Memory {
     /// `by_store`: it may leave it by a mere store.
     pub fn put_off_leaving(&mut self, thread: u32, lock: u64, by_store: bool) {
         if let Backend::StoreBuffers(b) = &mut self.backend {
-            return b[thread as usize].push(Waiting::lets_go(lock));
+            return b[thread].push(Waiting::lets_go(lock));
         }
         let Backend::Arm { arm, code } = &mut self.backend else { unreachable!("it can be put off") };
         if code.of(thread).leaves_by_a_plain_store() {
@@ -1718,7 +1757,7 @@ impl Memory {
     /// The machine by itself: the thread's oldest waiting store reaches memory.
     pub fn drain(&mut self, thread: u32) -> Option<u64> {
         let Backend::StoreBuffers(b) = &mut self.backend else { return None };
-        let w = b[thread as usize].remove(0);
+        let w = b[thread].remove(0);
         if w.leaves().is_none() {
             self.put(w.at, w.size, w.value);
         }
@@ -1771,7 +1810,10 @@ impl Memory {
                 v.agreed.clear();
                 v.fenced.clear();
                 v.handed.clear();
-                for s in &mut v.threads {
+                v.freezes.clear();
+                // Only what a view says of a cell is asked of it, and they say nothing now.
+                v.volatile.clear();
+                for s in v.threads.iter_mut() {
                     let going_on = s.remembered.len();
                     *s = Seen { remembered: vec![View::new(); going_on], ..Seen::default() };
                 }

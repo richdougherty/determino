@@ -127,7 +127,7 @@ impl World {
 impl Races {
     fn notes_calls(&mut self, all: &mut Exclusive, process: &Process, who: Who, step: u64) {
         let of = (who.0, who.1);
-        let Some(Body::Jvm(b)) = process.threads.get(who.2 as usize).map(|t| &t.body) else { return };
+        let Some(Body::Jvm(b)) = process.threads.get(who.2).map(|t| &t.body) else { return };
         let thread = self.number(who);
         let clock = self.clock_of(thread);
         if let Some(open) = all.open.get_mut(&thread) {

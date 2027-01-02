@@ -86,7 +86,7 @@ fn on_17_within(limits: Option<(u32, u64)>, folder: &str, main: &str, options: &
     w.add(started(m).unwrap());
     // Each thread has its turn: some ask again and again until another has gone on.
     while w.can().unwrap().iter().any(|s| !matches!(s, Step::Tick(..))) {
-        for t in 0..w.machines[0].processes[0].threads.len() as u32 {
+        for t in w.machines[0].processes[0].threads.numbers().collect::<Vec<_>>() {
             for _ in 0..100 {
                 if !w.step(step((0, 0, t))).unwrap() {
                     break;

@@ -5,6 +5,7 @@ use crate::drive::{Ended, Point, Run, Who};
 use crate::jvm::{Ins, Jvm, Thread};
 use crate::os::{Body, Process, Program};
 use crate::world::World;
+use determino_base::sparse::Sparse;
 
 /// So many steps the JVM's own part of it takes at most.
 const MOST: u64 = 2_000_000;
@@ -35,7 +36,7 @@ pub(crate) enum NotChanged {
 }
 
 impl World {
-    fn of_jvm(&mut self, (m, p): (u32, u32)) -> Option<(&mut Jvm, &mut Vec<crate::os::Thread>)> {
+    fn of_jvm(&mut self, (m, p): (u32, u32)) -> Option<(&mut Jvm, &mut Sparse<crate::os::Thread>)> {
         let Process { program, threads, .. } = self.machines.get_mut(m as usize)?.processes.get_mut(p as usize)?;
         match program {
             Program::Jvm(j) => Some((j, threads)),
@@ -45,7 +46,7 @@ impl World {
 
     fn in_a_call(&mut self, who: Who) -> Result<(&mut Jvm, &mut Thread), NotTurned> {
         let (jvm, threads) = self.of_jvm((who.0, who.1)).ok_or(NotTurned::NotInJava)?;
-        match threads.get_mut(who.2 as usize).map(|t| &mut t.body) {
+        match threads.get_mut(who.2).map(|t| &mut t.body) {
             Some(Body::Jvm(t)) if t.stands_in_a_call(jvm) => Ok((jvm, t)),
             _ => Err(NotTurned::NotInJava),
         }
@@ -88,7 +89,7 @@ impl World {
             return Err(NotTurned::Stuck);
         }
         if let Some((jvm, threads)) = self.of_jvm((who.0, who.1)) {
-            if let Body::Jvm(t) = &mut threads[who.2 as usize].body {
+            if let Body::Jvm(t) = &mut threads[who.2].body {
                 t.takes_back_a_call(jvm);
             }
         }
@@ -115,15 +116,15 @@ impl World {
     fn changed_classes(&mut self, of: (u32, u32), all: Vec<(u32, Vec<u8>)>) -> Result<(), NotChanged> {
         let (jvm, threads) = self.of_jvm(of).ok_or(NotChanged::Never)?;
         // A thread of the program's does it, between two of its instructions. Simple: no agent is asked.
-        let does = threads.iter().position(|t| match &t.body {
+        let does = threads.numbered().find(|(_, t)| match &t.body {
             Body::Jvm(b) => {
                 !t.gone && b.has_begun() && b.first.is_none() && b.slots.all_there() && !b.frames.is_empty()
             }
             _ => false,
         });
-        let does = does.ok_or(NotChanged::Stuck)?;
+        let does = does.ok_or(NotChanged::Stuck)?.0;
         for (class, bytes) in all {
-            match jvm.takes_new_code(does as u32, class, bytes) {
+            match jvm.takes_new_code(does, class, bytes) {
                 None => return Err(NotChanged::Never),
                 Some(Ok(None)) => {}
                 Some(Ok(Some(why))) => return Err(NotChanged::Other(why)),
@@ -134,7 +135,7 @@ impl World {
         jvm.methods[made as usize].bytecode = vec![0, RETURNED];
         let Body::Jvm(thread) = &mut threads[does].body else { return Err(NotChanged::Stuck) };
         let found = thread.asked(jvm, made, &[]).ok_or(NotChanged::Stuck)?;
-        if !self.comes_to_the_end((of.0, of.1, does as u32), made) {
+        if !self.comes_to_the_end((of.0, of.1, does), made) {
             return Err(NotChanged::Stuck);
         }
         if let Some((_, threads)) = self.of_jvm(of) {

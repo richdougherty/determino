@@ -124,6 +124,8 @@ struct Layers {
 
 /// So many new entries become a layer.
 const LAYER: usize = 4096;
+/// With fewer entries nobody looks for those of objects that have gone.
+const ENTRIES: usize = 1 << 18;
 
 impl Layers {
     fn note(&mut self, all: impl Iterator<Item = (Place, By)>) {
@@ -140,11 +142,18 @@ impl Layers {
         self.old.push(layer);
     }
 
+    fn len(&self) -> usize {
+        self.old.iter().map(|l| l.len()).sum::<usize>() + self.new.len()
+    }
+
+    /// What is left is one layer, and the newest.
     fn forgets(&mut self, went: impl Fn(&Place) -> bool) {
-        for layer in &mut self.old {
-            if layer.keys().any(&went) {
-                *layer = Arc::new(layer.iter().filter(|(at, _)| !went(at)).map(|(k, v)| (*k, *v)).collect());
+        if self.old.iter().any(|l| l.keys().any(&went)) {
+            let mut left = BTreeMap::new();
+            for layer in self.old.drain(..) {
+                left.extend(layer.iter().filter(|(at, _)| !went(at)).map(|(k, v)| (*k, *v)));
             }
+            self.old.extend((!left.is_empty()).then(|| Arc::new(left)));
         }
         self.new.retain(|at, _| !went(at));
     }
@@ -169,6 +178,14 @@ impl Ledgers {
         self.origins.forgets(went);
         self.births.forgets(went);
         self.tags.retain(|at, _| !went(at));
+    }
+
+    /// After a collection: what is noted of the objects that it let go of is dropped, as nobody can ask for them any more.
+    /// Otherwise a run would keep something of each object that it ever made, until it uses their addresses again.
+    pub(super) fn sweeps(&mut self, went: impl Fn(&Place) -> bool + Copy) {
+        if self.origins.len() + self.births.len() >= ENTRIES {
+            self.forgets(went);
+        }
     }
 }
 
@@ -465,7 +482,7 @@ impl World {
 impl Process {
     /// The Thread object that a thread's code runs as now, or 0.
     pub(super) fn thread_object(&self, t: u32) -> i64 {
-        match self.threads.get(t as usize).map(|t| &t.body) {
+        match self.threads.get(t).map(|t| &t.body) {
             Some(Body::Jvm(b)) if b.current != 0 => b.current,
             Some(Body::Jvm(b)) => b.object,
             _ => 0,
@@ -545,6 +562,31 @@ mod tests {
             notes: None,
         };
         assert_eq!(w.stretch((0, 0, 0), of).unwrap(), 0);
+    }
+
+    /// A loop that makes objects for as long as it runs: what is noted of them goes with them, and of what is there it stays.
+    #[test]
+    fn what_is_noted_of_objects_that_have_gone_is_dropped_on_the_way() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let mut machine = crate::drive::java_machine("m0", crate::memory::Memory::plain(), &classes, "GoesOn").unwrap();
+        machine.add_option("-Xmx8m").unwrap();
+        let mut w = World::default();
+        w.add(crate::drive::started(machine).unwrap());
+        w.observe(true);
+        let noted = |w: &World| w.runtime.notes.ledgers.as_ref().map_or((0, 0), |l| (l.origins.len(), l.births.len()));
+        let collections = |w: &World| w.machines[0].processes[0].jvm().unwrap().collections();
+        while noted(&w).0 < ENTRIES {
+            w.run_cooperative(1_000_000).unwrap();
+        }
+        let (most, times) = (noted(&w), collections(&w));
+        while collections(&w) == times {
+            w.run_cooperative(1_000_000).unwrap();
+        }
+        let left = noted(&w);
+        assert!(left.0 < most.0 && left.1 < most.1, "{most:?} before, {left:?} after");
+        let jvm = w.machines[0].processes[0].jvm().unwrap();
+        let (_, last) = jvm.objects.range(0, usize::MAX).last().unwrap();
+        assert!(w.birth((0, 0), last.at).is_some());
     }
 
     /// However many entries there are, a copy shares all but the newest, and the newest entry of a place is found.

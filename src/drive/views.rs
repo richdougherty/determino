@@ -50,7 +50,7 @@ impl World {
         let (at, size) = (place.at, place.each.size());
         let order = if place.is_volatile { Order::Volatile } else { Order::Plain };
         let value = |v: i64| read(place.each, &place.descriptor, place.each.loaded(v));
-        let threads = (0..process.threads.len() as u32).filter(|t| !process.threads[*t as usize].gone);
+        let threads = process.threads.numbers().filter(|t| !process.threads[*t].gone);
         let view = |t| View {
             who: (m, p, t),
             may_load: memory.may_load(t, at, size, order, place.base).into_iter().map(value).collect(),

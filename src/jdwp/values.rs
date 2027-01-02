@@ -143,7 +143,7 @@ impl Debugger {
     /// The object that a thread is for a debugger: the virtual thread, if it carries one.
     pub(super) fn thread_number(&self, t: u32) -> i64 {
         // One that has ended has its object still.
-        match &self.process().threads.get(t as usize).map(|t| &t.body) {
+        match &self.process().threads.get(t).map(|t| &t.body) {
             Some(Body::Jvm(t)) if t.current != 0 => t.current,
             Some(Body::Jvm(t)) => t.object,
             _ => 0,
@@ -152,7 +152,7 @@ impl Debugger {
 
     pub(super) fn thread_of(&self, id: i64) -> Result<u32, Refused> {
         let is = |t: &u32| self.thread(*t).is_some_and(|t| id != 0 && (t.current == id || t.object == id));
-        (0..self.process().threads.len() as u32).find(is).ok_or(NO_THREAD)
+        self.process().threads.numbers().find(is).ok_or(NO_THREAD)
     }
 
     pub(super) fn object_class(&self, id: i64) -> Result<u32, Refused> {
@@ -427,7 +427,7 @@ impl Debugger {
     pub(super) fn sets_local(&mut self, t: u32, frame: usize, slot: usize, v: i64) -> Result<(), Refused> {
         let (m, p) = self.of;
         let process = &mut self.world.machines[m as usize].processes[p as usize];
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&process.program, &mut process.threads[t as usize].body) else {
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&process.program, &mut process.threads[t].body) else {
             return Err(NO_THREAD);
         };
         let f = thread.frames.get(frame).ok_or(NO_FRAME)?;

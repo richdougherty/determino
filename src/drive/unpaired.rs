@@ -52,7 +52,7 @@ struct Depths {
 
 impl Depths {
     fn of(process: &Process, jvm: &Jvm, t: u32) -> Depths {
-        let Some(Body::Jvm(b)) = process.threads.get(t as usize).map(|t| &t.body) else { return Depths::default() };
+        let Some(Body::Jvm(b)) = process.threads.get(t).map(|t| &t.body) else { return Depths::default() };
         let name = |method: u32| {
             let m = jvm.methods.get(method as usize)?;
             m.name.split('(').next()?.rsplit('.').next()
@@ -66,7 +66,7 @@ impl Depths {
 
 /// The objects of a call, by their numbers, with what each is. 0: a static method without any.
 fn objects_of(process: &Process, jvm: &Jvm, t: u32, returns: bool) -> Option<Vec<i64>> {
-    let Body::Jvm(b) = &process.threads.get(t as usize)?.body else { return None };
+    let Body::Jvm(b) = &process.threads.get(t)?.body else { return None };
     let f = b.frames.last()?;
     let m = jvm.methods.get(f.method as usize)?;
     let takes = &m.name[m.name.find('(')?..];

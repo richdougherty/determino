@@ -20,7 +20,7 @@ impl Process {
         let Program::Jvm(j) = &self.program else { return };
         let Some((by, object)) = self.platform_threads(j).first().map(|t| (t.0, t.1.object)) else { return };
         let new = self.spawn(None);
-        if let Body::Jvm(t) = &mut self.threads[new as usize].body {
+        if let Body::Jvm(t) = &mut self.threads[new].body {
             t.dispatches(signal, object);
         }
         self.memory.begin(by, new);
@@ -289,7 +289,7 @@ impl Machine {
         let process = &mut self.processes[p as usize];
         let Program::Jvm(j) = &mut process.program else { unreachable!("a JVM asks") };
         let (n, old) = j.gets_agent(agent);
-        for t in &mut process.threads {
+        for t in process.threads.iter_mut() {
             if let Body::Jvm(t) = &mut t.body {
                 t.stands_in(&old);
             }
@@ -330,12 +330,12 @@ impl Machine {
         let Program::Jvm(j) = &mut process.program else { return None };
         let (n, begins, old) = what(j);
         j.daemons.insert(new);
-        for t in &mut process.threads {
+        for t in process.threads.iter_mut() {
             if let Body::Jvm(t) = &mut t.body {
                 t.stands_in(&old);
             }
         }
-        if let Body::Jvm(t) = &mut process.threads[new as usize].body {
+        if let Body::Jvm(t) = &mut process.threads[new].body {
             t.begins_in(begins, object);
         }
         process.memory.begin(by, new);

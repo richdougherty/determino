@@ -152,7 +152,7 @@ fn a_run_that_goes_on_from_a_line_does_not_stop_there_again_once_its_first_instr
     let mut next = line.clone();
     while w.run(&next).unwrap().0 == Ended::At(MAIN, 0) {
         stops += 1;
-        next.past = vec![MAIN];
+        next.past = w.told_at(&[MAIN]);
     }
     // Each call writes one line.
     let calls = w.console(0).lines().count();

@@ -34,6 +34,13 @@ pub(crate) struct BeforeStep {
     seen: Option<Seen>,
     looks: Option<Looks>,
     who: Option<Who>,
+    collections: Collections,
+}
+
+/// How many there were, and how often a JVM began to use addresses again after one.
+#[derive(Clone, Copy, PartialEq, Default)]
+struct Collections {
+    all: u64,
     used_again: u64,
 }
 
@@ -69,9 +76,9 @@ impl World {
             }
             _ => None,
         };
-        let used_again = self.addresses_used_again();
+        let collections = self.collections();
         self.runtime.notes.carried = Carried::Nothing;
-        BeforeStep { seen, looks, who, used_again }
+        BeforeStep { seen, looks, who, collections }
     }
 
     /// `is_done`: something has changed by it, and it was no error.
@@ -88,8 +95,9 @@ impl World {
                 self.notes_calls(who);
             }
         }
-        if self.addresses_used_again() != before.used_again {
-            self.forgets_what_went();
+        let now = self.collections();
+        if now != before.collections {
+            self.forgets_what_went(now.used_again != before.collections.used_again);
         }
     }
 
@@ -172,24 +180,32 @@ impl World {
         self.notes_change_in_order(c);
     }
 
-    /// How often a JVM began to use addresses again. Nobody asks if nothing is noted by them.
-    fn addresses_used_again(&self) -> u64 {
+    /// Of all JVMs. Nobody asks if nothing is noted by addresses.
+    fn collections(&self) -> Collections {
         let n = &self.runtime.notes;
         if n.ledgers.is_none() && n.races.is_none() && n.accesses.is_none() && n.stale.is_none() {
-            return 0;
+            return Collections::default();
         }
         let all = self.machines.iter().flat_map(|m| &m.processes).filter_map(|p| p.jvm());
-        all.map(|j| j.addresses.times).sum()
+        all.fold(Collections::default(), |sum, j| Collections {
+            all: sum.all + j.collections(),
+            used_again: sum.used_again + j.addresses.times,
+        })
     }
 
-    /// Drops what is noted of the objects whose addresses others are going to have.
-    fn forgets_what_went(&mut self) {
+    /// Drops what is noted of the objects that have gone: what others that get their addresses would be taken for, and before that
+    /// only where it would become ever more.
+    fn forgets_what_went(&mut self, is_used_again: bool) {
         let machines = &self.machines;
         let went = |(of, at): &Place| {
             let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
             process.and_then(|p| p.jvm()).is_some_and(|j| j.was_collected(*at as i64))
         };
         let notes = &mut self.runtime.notes;
+        if !is_used_again {
+            notes.ledgers.iter_mut().for_each(|l| l.sweeps(went));
+            return;
+        }
         if let Some(l) = &mut notes.ledgers {
             l.forgets(went);
         }

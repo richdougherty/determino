@@ -182,34 +182,207 @@ impl<'a, T: Clone> IntoIterator for &'a Grown<T> {
     }
 }
 
+/// What is kept only to be quick, and can be lost at any time: two are always equal, and it is never written.
+#[derive(Clone, Default, Debug)]
+pub struct Quick<T>(pub T);
+
+impl<T> PartialEq for Quick<T> {
+    fn eq(&self, _: &Quick<T>) -> bool {
+        true
+    }
+}
+
+impl<T> Eq for Quick<T> {}
+
 /// A map by address (or by cell, or any number whose neighbours are used together) that copies of a world have in common by
 /// pieces: a copy costs next to nothing, and a change makes only the pieces anew that it is in. For what the models of memory know
 /// of each place, which is much after some million steps and stays as it is for nearly all of them.
 ///
+/// It is a tree: fans of 32, three deep, over leaves of 16 neighbours. So little is copied for a change, and where two have
+/// most in common what differs is found soon. None of its pieces is kept empty.
+///
 /// It is equal to, hashed and written as the [`BTreeMap`] with the same in it.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Pieces<V>(BTreeMap<u64, Arc<Middle<V>>>);
+#[derive(Clone, PartialEq, Eq)]
+pub struct Pieces<V>(BTreeMap<u64, Arc<Top<V>>>);
 
-type Leaf<V> = BTreeMap<u64, V>;
-type Middle<V> = BTreeMap<u64, Arc<Leaf<V>>>;
+type Top<V> = Fan<Fan<Fan<Leaf<V>>>>;
 
-/// The neighbours in a leaf, and those in a leaf or in its neighbours. None of either is kept empty.
-const LEAF: u32 = 6;
-const MIDDLE: u32 = 14;
+/// What is at up to 16 neighbouring places, each with its place.
+#[derive(Clone, PartialEq, Eq)]
+struct Leaf<V>([Option<(u64, V)>; 16]);
+
+/// Up to 32 neighbouring pieces.
+#[derive(Clone, PartialEq, Eq)]
+struct Fan<P>([Option<Arc<P>>; 32]);
+
+/// A part of a tree: of the places with the same beginning, all but the last `BITS` bits.
+trait Piece: Clone {
+    type Value;
+    const BITS: u32;
+
+    fn new() -> Self;
+    fn is_empty(&self) -> bool;
+    fn get(&self, at: u64) -> Option<&Self::Value>;
+    fn get_or_insert_with(&mut self, at: u64, new: impl FnOnce() -> Self::Value) -> &mut Self::Value;
+    fn retain(this: &mut Arc<Self>, stays: &mut impl FnMut(&u64, &Self::Value) -> bool);
+    /// See [`Pieces::for_changed`].
+    fn for_changed(&self, since: Option<&Self>, each: &mut impl FnMut(u64, &Self::Value));
+
+    /// This one with all of the other in it, if that isn't what it is already. See [`Pieces::join`].
+    fn joined(
+        this: &Arc<Self>,
+        from: &Arc<Self>,
+        has: &impl Fn(&Self::Value, &Self::Value) -> bool,
+        join: &impl Fn(&mut Self::Value, &Self::Value),
+    ) -> Option<Arc<Self>>;
+}
+
+impl<V: Clone> Piece for Leaf<V> {
+    type Value = V;
+    const BITS: u32 = 4;
+
+    fn new() -> Self {
+        Leaf(std::array::from_fn(|_| None))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|v| v.is_none())
+    }
+
+    #[inline]
+    fn get(&self, at: u64) -> Option<&V> {
+        self.0[at as usize % 16].as_ref().map(|(_, v)| v)
+    }
+
+    #[inline]
+    fn get_or_insert_with(&mut self, at: u64, new: impl FnOnce() -> V) -> &mut V {
+        &mut self.0[at as usize % 16].get_or_insert_with(|| (at, new())).1
+    }
+
+    fn retain(this: &mut Arc<Self>, stays: &mut impl FnMut(&u64, &V) -> bool) {
+        if !this.0.iter().flatten().all(|(at, v)| stays(at, v)) {
+            let goes = |v: &&mut Option<(u64, V)>| v.as_ref().is_some_and(|(at, v)| !stays(at, v));
+            Arc::make_mut(this).0.iter_mut().filter(goes).for_each(|v| *v = None);
+        }
+    }
+
+    fn for_changed(&self, _: Option<&Self>, each: &mut impl FnMut(u64, &V)) {
+        self.0.iter().flatten().for_each(|(at, v)| each(*at, v));
+    }
+
+    fn joined(
+        this: &Arc<Self>,
+        from: &Arc<Self>,
+        has: &impl Fn(&V, &V) -> bool,
+        join: &impl Fn(&mut V, &V),
+    ) -> Option<Arc<Self>> {
+        let all = |of: &Self, other: &Self| {
+            of.0.iter().zip(&other.0).all(|(v, o)| match (v, o) {
+                (_, None) => true,
+                (None, _) => false,
+                (Some((_, v)), Some((_, o))) => has(v, o),
+            })
+        };
+        if all(from, this) {
+            return Some(from.clone());
+        }
+        if all(this, from) {
+            return None;
+        }
+        let mut made = (**this).clone();
+        for (ours, theirs) in made.0.iter_mut().zip(&from.0) {
+            match (ours, theirs) {
+                (_, None) => {}
+                (Some((_, ours)), Some((_, theirs))) => join(ours, theirs),
+                (ours, theirs) => ours.clone_from(theirs),
+            }
+        }
+        Some(Arc::new(made))
+    }
+}
+
+impl<P: Piece> Fan<P> {
+    #[inline]
+    fn of(at: u64) -> usize {
+        (at >> P::BITS) as usize % 32
+    }
+}
+
+impl<P: Piece> Piece for Fan<P> {
+    type Value = P::Value;
+    const BITS: u32 = P::BITS + 5;
+
+    fn new() -> Self {
+        Fan(std::array::from_fn(|_| None))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|p| p.is_none())
+    }
+
+    #[inline]
+    fn get(&self, at: u64) -> Option<&P::Value> {
+        self.0[Self::of(at)].as_ref()?.get(at)
+    }
+
+    #[inline]
+    fn get_or_insert_with(&mut self, at: u64, new: impl FnOnce() -> P::Value) -> &mut P::Value {
+        let piece = self.0[Self::of(at)].get_or_insert_with(|| Arc::new(P::new()));
+        Arc::make_mut(piece).get_or_insert_with(at, new)
+    }
+
+    fn retain(this: &mut Arc<Self>, stays: &mut impl FnMut(&u64, &P::Value) -> bool) {
+        for piece in Arc::make_mut(this).0.iter_mut() {
+            if let Some(p) = piece {
+                P::retain(p, stays);
+                if p.is_empty() {
+                    *piece = None;
+                }
+            }
+        }
+    }
+
+    fn for_changed(&self, since: Option<&Self>, each: &mut impl FnMut(u64, &P::Value)) {
+        for (n, ours) in self.0.iter().enumerate() {
+            let Some(ours) = ours else { continue };
+            let before = since.and_then(|s| s.0[n].as_ref());
+            if !before.is_some_and(|b| Arc::ptr_eq(b, ours)) {
+                ours.for_changed(before.map(|b| &**b), each);
+            }
+        }
+    }
+
+    fn joined(
+        this: &Arc<Self>,
+        from: &Arc<Self>,
+        has: &impl Fn(&P::Value, &P::Value) -> bool,
+        join: &impl Fn(&mut P::Value, &P::Value),
+    ) -> Option<Arc<Self>> {
+        // Made when something in it is another: nearly always nothing is.
+        let (mut made, mut same) = (None::<Self>, true);
+        for (n, (ours, theirs)) in this.0.iter().zip(&from.0).enumerate() {
+            let piece = match (ours, theirs) {
+                (None, None) => continue,
+                (Some(_), None) => None,
+                (None, Some(theirs)) => Some(theirs.clone()),
+                (Some(ours), Some(theirs)) if Arc::ptr_eq(ours, theirs) => continue,
+                (Some(ours), Some(theirs)) => P::joined(ours, theirs, has, join),
+            };
+            same &= piece.as_ref().zip(theirs.as_ref()).is_some_and(|(p, t)| Arc::ptr_eq(p, t));
+            if let Some(p) = piece {
+                made.get_or_insert_with(|| (**this).clone()).0[n] = Some(p);
+            }
+        }
+        if same {
+            return Some(from.clone());
+        }
+        made.map(Arc::new)
+    }
+}
 
 impl<V> Pieces<V> {
     pub fn new() -> Pieces<V> {
         Pieces(BTreeMap::new())
-    }
-
-    #[inline]
-    pub fn get(&self, at: &u64) -> Option<&V> {
-        self.0.get(&(at >> MIDDLE))?.get(&(at >> LEAF))?.get(at)
-    }
-
-    #[inline]
-    pub fn contains_key(&self, at: &u64) -> bool {
-        self.get(at).is_some()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -217,7 +390,7 @@ impl<V> Pieces<V> {
     }
 
     pub fn len(&self) -> usize {
-        self.leaves().map(|l| l.len()).sum()
+        self.iter().count()
     }
 
     pub fn clear(&mut self) {
@@ -225,12 +398,13 @@ impl<V> Pieces<V> {
     }
 
     fn leaves(&self) -> impl Iterator<Item = &Leaf<V>> {
-        self.0.values().flat_map(|m| m.values().map(|l| &**l))
+        let all = self.0.values().flat_map(|p| p.0.iter().flatten()).flat_map(|p| p.0.iter().flatten());
+        all.flat_map(|p| p.0.iter().flatten()).map(|l| &**l)
     }
 
     /// In the order of their addresses.
     pub fn iter(&self) -> impl Iterator<Item = (&u64, &V)> {
-        self.leaves().flatten()
+        self.leaves().flat_map(|l| l.0.iter().flatten()).map(|(at, v)| (at, v))
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &u64> {
@@ -244,19 +418,25 @@ impl<V> Pieces<V> {
 
 impl<V: Clone> Pieces<V> {
     #[inline]
+    pub fn get(&self, at: &u64) -> Option<&V> {
+        self.0.get(&(at >> Top::<V>::BITS))?.get(*at)
+    }
+
+    #[inline]
+    pub fn contains_key(&self, at: &u64) -> bool {
+        self.get(at).is_some()
+    }
+
+    #[inline]
     pub fn get_mut(&mut self, at: &u64) -> Option<&mut V> {
         // Whoever finds nothing makes nothing anew.
-        if !self.contains_key(at) {
-            return None;
-        }
-        let middle = Arc::make_mut(self.0.get_mut(&(at >> MIDDLE))?);
-        Arc::make_mut(middle.get_mut(&(at >> LEAF))?).get_mut(at)
+        self.contains_key(at).then(|| self.get_or_insert_with(*at, || unreachable!("it is there")))
     }
 
     #[inline]
     pub fn get_or_insert_with(&mut self, at: u64, new: impl FnOnce() -> V) -> &mut V {
-        let middle = Arc::make_mut(self.0.entry(at >> MIDDLE).or_default());
-        Arc::make_mut(middle.entry(at >> LEAF).or_default()).entry(at).or_insert_with(new)
+        let top = self.0.entry(at >> Top::<V>::BITS).or_insert_with(|| Arc::new(Piece::new()));
+        Arc::make_mut(top).get_or_insert_with(at, new)
     }
 
     pub fn insert(&mut self, at: u64, v: V) {
@@ -269,18 +449,16 @@ impl<V: Clone> Pieces<V> {
 
     /// Makes all of it anew that is shared.
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
-        self.0.values_mut().flat_map(|m| Arc::make_mut(m).values_mut()).flat_map(|l| Arc::make_mut(l).values_mut())
+        let all = self.0.values_mut().flat_map(|p| Arc::make_mut(p).0.iter_mut().flatten());
+        let all = all.flat_map(|p| Arc::make_mut(p).0.iter_mut().flatten());
+        let leaves = all.flat_map(|p| Arc::make_mut(p).0.iter_mut().flatten());
+        leaves.flat_map(|l| Arc::make_mut(l).0.iter_mut().flatten()).map(|(_, v)| v)
     }
 
     pub fn retain(&mut self, mut stays: impl FnMut(&u64, &V) -> bool) {
-        self.0.retain(|_, middle| {
-            Arc::make_mut(middle).retain(|_, leaf| {
-                if !leaf.iter().all(|(at, v)| stays(at, v)) {
-                    Arc::make_mut(leaf).retain(|at, v| stays(at, v));
-                }
-                !leaf.is_empty()
-            });
-            !middle.is_empty()
+        self.0.retain(|_, top| {
+            Piece::retain(top, &mut stays);
+            !top.is_empty()
         });
     }
 
@@ -288,38 +466,35 @@ impl<V: Clone> Pieces<V> {
     /// they share is not looked at, and they share from now on what the other one has as this one is to have it. So whoever takes in
     /// the same again and again is soon done.
     pub fn join(&mut self, from: &Pieces<V>, has: impl Fn(&V, &V) -> bool, join: impl Fn(&mut V, &V)) {
-        let all = |of: &Leaf<V>, other: &Leaf<V>| {
-            of.len() >= other.len() && other.iter().all(|(at, o)| of.get(at).is_some_and(|v| has(v, o)))
-        };
         for (at, theirs) in &from.0 {
-            let Some(ours) = self.0.get_mut(at) else {
-                self.0.insert(*at, theirs.clone());
-                continue;
-            };
-            if Arc::ptr_eq(ours, theirs) {
-                continue;
-            }
-            for (at, theirs) in &**theirs {
-                match ours.get(at) {
-                    Some(leaf) if Arc::ptr_eq(leaf, theirs) => {}
-                    Some(leaf) if !all(theirs, leaf) => {
-                        if !all(leaf, theirs) {
-                            let leaf = Arc::make_mut(Arc::make_mut(ours).get_mut(at).expect("seen above"));
-                            for (at, v) in &**theirs {
-                                match leaf.get_mut(at) {
-                                    Some(o) => join(o, v),
-                                    None => _ = leaf.insert(*at, v.clone()),
-                                }
-                            }
-                        }
+            match self.0.get_mut(at) {
+                None => _ = self.0.insert(*at, theirs.clone()),
+                Some(ours) if Arc::ptr_eq(ours, theirs) => {}
+                Some(ours) => {
+                    if let Some(made) = Piece::joined(ours, theirs, &has, &join) {
+                        *ours = made;
                     }
-                    _ => _ = Arc::make_mut(ours).insert(*at, theirs.clone()),
                 }
             }
-            if ours.len() == theirs.len() && ours.values().zip(theirs.values()).all(|(a, b)| Arc::ptr_eq(a, b)) {
-                *ours = theirs.clone();
+        }
+    }
+}
+
+impl<V: Clone> Pieces<V> {
+    /// All that is another than in this earlier copy, or new; and its neighbours with it, though they may be the same.
+    pub fn for_changed(&self, since: &Pieces<V>, mut each: impl FnMut(u64, &V)) {
+        for (at, ours) in &self.0 {
+            let before = since.0.get(at);
+            if !before.is_some_and(|b| Arc::ptr_eq(b, ours)) {
+                ours.for_changed(before.map(|b| &**b), &mut each);
             }
         }
+    }
+}
+
+impl<V: std::fmt::Debug> std::fmt::Debug for Pieces<V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_map().entries(self.iter()).finish()
     }
 }
 
@@ -335,7 +510,7 @@ impl<V> Default for Pieces<V> {
     }
 }
 
-impl<V> Index<&u64> for Pieces<V> {
+impl<V: Clone> Index<&u64> for Pieces<V> {
     type Output = V;
 
     #[inline]
@@ -424,10 +599,20 @@ mod tests {
             assert_eq!((hash(a), serde_json::to_string(a).unwrap()), (hash(b), serde_json::to_string(b).unwrap()));
             let read: Pieces<u64> = serde_json::from_str(&serde_json::to_string(b).unwrap()).unwrap();
             assert!(read == *a && (a == &copies[0].0) == (b == &copies[0].1));
-            assert!(a.0.values().all(|m| !m.is_empty() && m.values().all(|l| !l.is_empty())), "none is kept empty");
+            let (tops, leaves) = (|| a.0.values().map(|t| &**t), a.leaves().all(|l| !l.is_empty()));
+            let fans = tops()
+                .flat_map(|t| t.0.iter().flatten())
+                .all(|f| !f.is_empty() && f.0.iter().flatten().all(|f| !f.is_empty()));
+            assert!(tops().all(|t| !t.is_empty()) && fans && leaves, "none is kept empty");
         }
         // One takes in another.
         for w in copies.windows(2) {
+            // And tells what is another in it.
+            let mut told = vec![];
+            w[1].0.for_changed(&w[0].0, |at, v| told.push((at, *v)));
+            assert!(told.iter().all(|(at, v)| w[1].1[at] == *v));
+            let is_told = |at: &u64| told.binary_search_by_key(at, |t| t.0).is_ok();
+            assert!(w[1].1.iter().all(|(at, v)| w[0].1.get(at) == Some(v) || is_told(at)));
             let ((mut a, mut b), (from, all)) = (w[0].clone(), &w[1]);
             a.join(from, |ours, theirs| ours >= theirs, |ours, theirs| *ours = *theirs.max(ours));
             all.iter().for_each(|(at, v)| _ = b.entry(*at).and_modify(|o| *o = *v.max(o)).or_insert(*v));
@@ -454,6 +639,26 @@ mod tests {
         assert_eq!((anew(&b), anew(&c)), (2, 0));
         b.join(&a, |ours, theirs| ours >= theirs, |ours, theirs| *ours = *theirs.max(ours));
         assert!(anew(&b) == 0 && a.0.values().zip(b.0.values()).all(|(a, b)| Arc::ptr_eq(a, b)));
+    }
+
+    /// Each barrier joins what threads know of all places, which is nearly the same each time.
+    #[test]
+    fn to_join_what_is_nearly_the_same_looks_at_little() {
+        let a: Pieces<u64> = (0..1_000_000).map(|i| (i, i)).collect();
+        let (mut b, mut c) = (a.clone(), a.clone());
+        *b.get_mut(&70_000).unwrap() += 1;
+        *c.get_mut(&900_000).unwrap() += 1;
+        let looks = std::cell::Cell::new(0);
+        let has = |ours: &u64, theirs: &u64| {
+            looks.set(looks.get() + 1);
+            ours >= theirs
+        };
+        b.join(&c, has, |ours, theirs| *ours = *theirs.max(ours));
+        assert_eq!((b[&70_000], b[&900_000]), (70_001, 900_001));
+        assert!(looks.get() <= 4 * 16, "{}", looks.get());
+        let mut told = vec![];
+        b.for_changed(&a, |at, _| told.push(at));
+        assert!(told.contains(&70_000) && told.contains(&900_000) && told.len() == 2 * 16, "{told:?}");
     }
 
     #[test]

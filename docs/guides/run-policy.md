@@ -57,6 +57,12 @@ cccbbbaaa
 
 `world.policy = Policy(quantum=100)` sets the policy of every run of this world that isn't given its own. It is copied and saved with the world, and it stays as it is when you step back. It is not part of the world's state: two worlds with different policies can be equal.
 
+## Consecutive runs
+
+A run continues where the previous run of the world stopped, including within a thread's turn. So a loop of short runs, such as `world.run(max_steps=100)`, executes the same steps as one long run, and a breakpoint that is hit repeatedly in one thread does not keep the others from running. Steps that a script makes in between do not change whose turn it is. Copies and saved worlds continue at the same place.
+
+A run starts again with the first thread if its policy, `hold`, or `only` differs from the previous run's, or if the previous run ended because nothing else could happen. Policies with random choices also start again on each run, with choices that depend on the seed and the state of the world.
+
 ## Settings
 
 `"default"` also selects the default of each setting.

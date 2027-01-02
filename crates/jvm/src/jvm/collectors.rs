@@ -532,6 +532,11 @@ impl Jvm {
         }
     }
 
+    /// How many collections there were.
+    pub fn collections(&self) -> u64 {
+        self.collected.times as u64
+    }
+
     /// A collection left so many bytes. `when` it was: in milliseconds since the JVM began, and by the clock on the wall.
     pub fn has_collected(&mut self, used: u64, cause: Cause, when: (i64, i64)) {
         let pools = self.pools();

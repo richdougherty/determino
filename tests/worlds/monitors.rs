@@ -193,7 +193,7 @@ fn a_threads_state_is_what_a_real_jvm_says_it_is() {
         let mut w = java("States", Memory::named(memory).unwrap());
         // Main asks again and again, so each thread has its turn: the other goes as far as it can after each step.
         while w.can().unwrap().iter().any(|s| !matches!(s, Step::Tick(..))) {
-            for t in 0..w.machines[0].processes[0].threads.len() as u32 {
+            for t in w.machines[0].processes[0].threads.numbers().collect::<Vec<_>>() {
                 let who = (0, 0, t);
                 let _ = w.step(step(who)).unwrap() || w.step(Step::Drain(0, 0, t)).unwrap();
             }
@@ -323,7 +323,7 @@ fn a_jdk_25s_threads_say_what_state_they_are_in() {
     let mut w = World::default();
     w.add(m);
     while w.can().unwrap().iter().any(|s| !matches!(s, Step::Tick(..))) {
-        for t in 0..w.machines[0].processes[0].threads.len() as u32 {
+        for t in w.machines[0].processes[0].threads.numbers().collect::<Vec<_>>() {
             w.step(step((0, 0, t))).unwrap();
         }
     }

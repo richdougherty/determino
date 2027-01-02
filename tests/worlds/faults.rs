@@ -115,7 +115,7 @@ fn a_call_that_a_thread_sleeps_in_can_fail() {
 #[test]
 fn a_connection_can_be_refused_though_somebody_listens() {
     let mut w = refused("connect");
-    while w.machines[0].processes[0].threads.len() < 3 {
+    while w.machines[0].processes[0].threads.ever() < 3 {
         w.must_step(step(MAIN)).unwrap();
     }
     until_call(&mut w, CLIENT, |r| matches!(r, Request::Net { call: determino::guest::NetCall::Connect(_), .. }));

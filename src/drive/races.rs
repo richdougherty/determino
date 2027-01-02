@@ -161,6 +161,8 @@ pub struct Races {
     through_locks: Option<ThroughLocks>,
     /// How often a lock was taken.
     taken: u64,
+    /// By where its object is, each thread that was started while somebody looked: it can be joined long after it has ended.
+    started: QuickMap<At, u32>,
     /// With so many cells, those of objects that no thread can come to any more go. 0: [`CELLS`].
     sweeps_at: usize,
     /// If it isn't empty, only these count: accesses to objects of these packages or classes, and accesses by their methods.
@@ -774,9 +776,11 @@ impl World {
                 races.holds(thread, at, process.has_mutex(t, at));
                 // `Thread.join` takes the monitor of the thread's object, and finds that it has ended.
                 let is_at = |o: i64| process.jvm().is_some_and(|j| j.object(o).is_ok_and(|o| o.at == at));
-                let ended = |e: &&crate::os::Thread| e.gone && matches!(&e.body, Body::Jvm(b) if is_at(b.object));
-                if let Some(n) = process.threads.iter().position(|e| ended(&e)) {
-                    let n = races.number((m, p, n as u32));
+                let ended = |e: &crate::os::Thread| e.gone && matches!(&e.body, Body::Jvm(b) if is_at(b.object));
+                let has_ended = |n: &u32| process.threads.get(*n).is_none_or(|t| t.gone);
+                let found = || process.threads.numbered().find(|(_, e)| ended(e)).map(|e| e.0);
+                if let Some(n) = races.started.get(&(of, at)).copied().filter(has_ended).or_else(found) {
+                    let n = races.number((m, p, n));
                     let family = races.threads[n].family.clone();
                     joins(Arc::make_mut(&mut races.threads[thread].family), &family);
                     if races.through_locks.is_some() {
@@ -792,7 +796,12 @@ impl World {
                 races.holds(thread, at, !lets_go && process.has_mutex(t, at));
             }
             Does::Starts => {
-                let new = races.number((m, p, process.threads.len() as u32 - 1));
+                let new = process.threads.ever() - 1;
+                let object = process.jvm().and_then(|j| j.object(process.thread_object(new)).ok());
+                if let Some(object) = object {
+                    races.started.insert((of, object.at), new);
+                }
+                let new = races.number((m, p, new));
                 let clock = races.threads[thread].clock.clone();
                 joins(&mut races.threads[new].clock, &clock);
                 if races.through_locks.is_some() {
@@ -926,6 +935,7 @@ impl Races {
         self.words.retain(|at, _| !went(at));
         self.cells = self.words.values().map(|w| w.cells.len()).sum();
         self.told.retain(|at, _| !went(at));
+        self.started.retain(|at, _| !went(at));
         self.read.retain(|at, _| !went(at));
         self.lately.retain(|at, _| !went(at));
         if let Some(l) = &mut self.through_locks {
@@ -959,6 +969,7 @@ impl World {
             process.and_then(|p| p.jvm()).is_some_and(|j| is_live(of, j.number(*at as i64)))
         };
         races.told.retain(|at, _| is_there(at));
+        races.started.retain(|at, _| is_there(at));
         races.read.retain(|at, _| is_there(at));
         races.lately.retain(|at, _| is_there(at));
         if let Some(l) = &mut races.through_locks {
@@ -985,7 +996,7 @@ impl Races {
         match l.does {
             Does::Takes(at) => f.takes((of, at), false, link, l.who),
             Does::Tells(at) => f.tells((of, at), false, link, l.who),
-            Does::Starts => f.starts((of.0, of.1, process.threads.len() as u32 - 1), link, l.who),
+            Does::Starts => f.starts((of.0, of.1, process.threads.ever() - 1), link, l.who),
             Does::Access { at, takes, tells, .. } if l.object != 0 => {
                 if takes {
                     f.takes((of, at), false, link, l.who);
@@ -1067,7 +1078,7 @@ impl Process {
 
     /// Whether the thread is in a constructor of the object at this address.
     fn constructs(&self, t: u32, at: u64) -> bool {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return false };
+        let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return false };
         let Some(jvm) = self.jvm() else { return false };
         let object = jvm.number(at as i64);
         b.frames.iter().any(|f| {
@@ -1105,7 +1116,7 @@ impl Process {
 
     /// The same without so many of the innermost.
     pub(super) fn own_below(&self, t: u32, but: usize) -> Option<(u32, u32)> {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
+        let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return None };
         let own = |method: u32| {
             let name = self.method_name(method);
             name != WAITS_FOR_A_MONITOR && !OF_THE_JDK.iter().any(|of| name.starts_with(of))
@@ -1118,7 +1129,7 @@ impl Process {
 
     /// Whether the thread stands in the JVM's code that initializes a class.
     fn initializes_a_class(&self, t: u32) -> bool {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return false };
+        let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return false };
         b.frames.last().is_some_and(|f| self.method_name(f.method).starts_with(INITIALIZES))
     }
 
@@ -1138,7 +1149,7 @@ impl Process {
 
     /// The innermost that isn't the JDK's: a method of the program, or what stands for the JVM's own work.
     fn first_own(&self, t: u32) -> Option<&str> {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
+        let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return None };
         let mut names = b.frames.iter().rev().map(|f| self.method_name(f.method));
         names.find(|name| !OF_THE_JDK.iter().any(|of| name.starts_with(of)))
     }
@@ -1146,7 +1157,7 @@ impl Process {
     /// Whether the thread is within a class loader, whoever called it; or, if it `orders` others by a value, within a
     /// `ReentrantLock`.
     fn is_order_by_chance(&self, t: u32, orders: bool) -> bool {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return false };
+        let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return false };
         let loads = |name: &str| LOADS_A_CLASS.iter().any(|does| name.starts_with(does));
         orders
             && b.frames
@@ -1159,7 +1170,7 @@ impl Process {
 
     /// Whether the thread is changing the state of a lock that readers share.
     fn shared_lock(&self, t: u32) -> Option<Locks> {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
+        let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return None };
         // The compare-and-swap is in a method or two of its own.
         b.frames.iter().rev().take(4).find_map(|f| {
             let name = self.method_name(f.method);

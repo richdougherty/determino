@@ -211,7 +211,7 @@ impl Process {
     /// Whether another has to stand still before the thread can have the monitor, or ends what it is, and doesn't yet.
     pub(super) fn has_to_halt_another(&self, t: u32, a: u64) -> bool {
         if self.ends_for_its_class(a) {
-            return (0..self.threads.len() as u32).any(|o| o != t && !self.memory.at_rest(o));
+            return self.threads.numbers().any(|o| o != t && !self.memory.at_rest(o));
         }
         self.is_reserved_for_another(t, a).is_some_and(|o| !self.memory.at_rest(o))
     }

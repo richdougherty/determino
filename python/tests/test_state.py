@@ -55,8 +55,9 @@ class State(unittest.TestCase):
         w, m = world("Buffers", memory="x86")
         m.begin("Thread-0").until("load Buffers.y")
         buffers = w.state("machines/0/processes/0/memory/backend/StoreBuffers", 3)
-        self.assertEqual([len(b) for b in buffers], [0, 1])
-        self.assertEqual(buffers[1][0]["value"], 1)
+        # By the thread's number.
+        self.assertEqual({t: len(b) for t, b in buffers.items()}, {"0": 0, "1": 1})
+        self.assertEqual(buffers["1"][0]["value"], 1)
         self.assertIn("queued in thread 1's store buffer: Buffers.x = 1", m.look("stores"))
 
     def test_each_component_is_text(self):
@@ -120,7 +121,7 @@ class Commands(unittest.TestCase):
 
     def test_state_shows_a_place_as_lines(self):
         self.assertEqual(self.say("state machines/0/name"), '"m0"')
-        self.assertEqual(self.say("state").splitlines(), ["machines: 1 entry", "network: 7 entries", "passthrough_machine: null", 'runtime: [0, null, "", ""]'])
+        self.assertEqual(self.say("state").splitlines(), ["machines: 1 entry", "network: 7 entries", "passthrough_machine: null", 'runtime: [0, null, "", "", ""]'])
         counter = self.say("state machines/0/counter").splitlines()
         self.assertRegex("\n".join(counter[:2]), r"^cycles: (\d+)\nhertz: \1$")
         self.assertIn("  counter: 4 entries", self.say("state machines 2").splitlines())

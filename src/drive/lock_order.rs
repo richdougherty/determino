@@ -363,7 +363,7 @@ impl Process {
     }
 
     pub(super) fn stands_for_locks(&self, t: u32) -> Option<Stands> {
-        let Some(Body::Jvm(b)) = self.threads.get(t as usize).map(|t| &t.body) else { return None };
+        let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return None };
         let last = b.frames.len().saturating_sub(1);
         let frames = b.frames.iter().enumerate().rev();
         let frames: Vec<_> =
