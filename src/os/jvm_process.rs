@@ -6,7 +6,7 @@ use crate::jvm::collect::{Collection, Collects, DeadLocal, GcAction, GcPlan, LIS
 use crate::jvm::collectors::Cause;
 use crate::jvm::intrinsics::{Intrinsic, Way};
 use crate::jvm::limits::Fails;
-use crate::jvm::{self, Element, Jvm};
+use crate::jvm::{self, Element, Jvm, Serial};
 use crate::os::{Body, Process, Program, Thread};
 use crate::quirks::Quirk;
 
@@ -120,7 +120,7 @@ impl Process {
     }
 
     /// The next collection leaves this object, and all that it leads to.
-    pub fn keep(&mut self, object: u32) -> bool {
+    pub fn keep(&mut self, object: Serial) -> bool {
         match &mut self.program {
             Program::Jvm(j) => j.class_of_object(object).is_some() && j.wishes.kept.insert(object),
             Program::Toy(_) | Program::Scripted(_) => false,
@@ -128,7 +128,7 @@ impl Process {
     }
 
     /// This reference is the next on the list that the next collection makes, after those that were named before.
-    pub fn prioritize_reference(&mut self, reference: u32) -> bool {
+    pub fn prioritize_reference(&mut self, reference: Serial) -> bool {
         match &mut self.program {
             Program::Jvm(j) if j.class_of_object(reference).is_some() && !j.wishes.first.contains(&reference) => {
                 j.wishes.first.push(reference);

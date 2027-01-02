@@ -5,6 +5,7 @@
 use super::point::touched;
 use super::{Point, Who};
 use crate::guest::Stop;
+use crate::jvm::heap::Serial;
 use crate::world::{Step, World};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,7 +35,9 @@ impl World {
         points: &[Point],
         most: u64,
     ) -> Result<(Option<usize>, u64, Vec<Touch>), Stop> {
-        let objects = |w: &World| w.process_of((who.0, who.1)).and_then(|p| p.jvm()).map_or(0, |j| j.objects.len());
+        let objects = |w: &World| {
+            w.process_of((who.0, who.1)).and_then(|p| p.jvm()).map_or(Serial::default(), |j| j.next_serial())
+        };
         let before = objects(self);
         let mut all: BTreeMap<u64, Touch> = BTreeMap::new();
         let (mut n, mut reached) = (0, None);
@@ -66,7 +69,7 @@ impl World {
             }
         }
         let new: BTreeSet<u64> = match self.process_of((who.0, who.1)).and_then(|p| p.jvm()) {
-            Some(j) => j.objects.range(before, usize::MAX).map(|(_, o)| o.at).collect(),
+            Some(j) => j.made_since(before).map(|o| o.at).collect(),
             None => BTreeSet::new(),
         };
         let jvm = self.process_of((who.0, who.1)).and_then(|p| p.jvm());

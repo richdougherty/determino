@@ -399,15 +399,30 @@ fn on_arm_the_loads_of_an_intrinsic_come_in_any_order() {
 #[test]
 fn an_intrinsic_is_off_from_the_start_by_hotspots_options() {
     let mut w = from_the_start(CLASSES, "Hello", Memory::plain());
-    for option in ["-XX:DisableIntrinsic=_countPositives", "-XX:-SpecialStringEquals"] {
+    // HotSpot takes the first only after the option for its diagnostic ones.
+    let names = "-XX:DisableIntrinsic=_countPositives";
+    assert!(w.machines[0].add_option(names).unwrap_err().contains("only after -XX:+UnlockDiagnosticVMOptions"));
+    for option in ["-XX:+UnlockDiagnosticVMOptions", names, "-XX:-SpecialStringEquals"] {
         w.machines[0].add_option(option).unwrap();
     }
-    for none in ["-XX:-_countPositives", "-XX:DisableIntrinsic=SpecialStringEquals"] {
+    // A name that HotSpot doesn't have, or that isn't modelled, among others: none of them is off then.
+    for none in
+        ["-XX:-_countPositives", "-XX:DisableIntrinsic=SpecialStringEquals", "-XX:DisableIntrinsic=_dcbrt,_none"]
+    {
         assert!(w.machines[0].add_option(none).is_err(), "{none}");
     }
-    let off = w.jvm(0, 0).unwrap().intrinsics().into_iter().filter(|i| i.1 == "off").map(|i| i.0);
+    let off = |w: &World| {
+        let all = w.jvm(0, 0).unwrap().intrinsics().into_iter();
+        all.filter(|i| i.1 == "off").map(|i| i.0).collect::<Vec<_>>()
+    };
     // The last is no JVM's: only a script switches it on.
-    assert_eq!(off.collect::<Vec<_>>(), ["_countPositives", "SpecialStringEquals", "bignum"]);
+    assert_eq!(off(&w), ["_countPositives", "SpecialStringEquals", "bignum"]);
+    // Several names in one option, as HotSpot takes them: with commas, blanks or lines between.
+    w.machines[0].add_option("-XX:DisableIntrinsic=_float16ToFloat,_floatToFloat16 _dcbrt\n_dsqrt").unwrap();
+    let now = off(&w);
+    for name in ["_float16ToFloat", "_floatToFloat16", "_dcbrt", "_dsqrt"] {
+        assert!(now.contains(&name), "{name} of {now:?}");
+    }
 }
 
 #[test]

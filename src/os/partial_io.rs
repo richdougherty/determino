@@ -66,7 +66,9 @@ impl Machine {
         let may = if writes { o.flags & 3 != 0 } else { o.flags & 3 != flags::WRITE };
         let Some(Place::Node(node)) = o.place().filter(|_| may).cloned() else { return None };
         let size = self.disk.bytes(&Place::Node(node)).ok()?.len() as u64;
-        let from = if writes && o.flags & flags::APPEND > 0 { size } else { at.unwrap_or(o.at) };
+        // Windows' last offset means the end of the file, as for the write itself.
+        let is_end = at == Some(u64::MAX) && self.rules().last_offset_is_the_end;
+        let from = if writes && (o.flags & flags::APPEND > 0 || is_end) { size } else { at.unwrap_or(o.at) };
         let since = self.clocks.read(&self.counter, Clock::Real);
         Some(Half { open, node, from, moves: at.is_none(), writes, count, done: 0, read: vec![], since })
     }

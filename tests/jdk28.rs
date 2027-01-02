@@ -43,6 +43,50 @@ fn print_what_the_real_one_does(programs: &[&str]) {
     }
 }
 
+/// A final field of an object that is set by reflection: the warning, the trace, the refusal or nothing, by the two
+/// options that JDK 26 brought. The expected text is the real one's, with the numbers of modules and the folder taken out.
+#[test]
+fn a_final_field_set_by_reflection_is_answered_as_the_options_say_on_28() {
+    let Some(jdk) = jdk_28() else { return };
+    let (how, who) = ("--illegal-final-field-mutation=", "--enable-final-field-mutation=ALL-UNNAMED");
+    let deny = format!("{how}deny");
+    let mut all = String::new();
+    let sets: [&[&str]; 7] = [
+        &[],
+        &[&format!("{how}allow")],
+        &[&format!("{how}warn")],
+        &[&format!("{how}debug")],
+        &[&deny],
+        &[&deny, who],
+        &[who],
+    ];
+    for options in sets {
+        all += &format!("== {}\n", options.join(" "));
+        for line in printed(&jdk, "Mutates", options).lines() {
+            // "module @7a770b13 (file:/app/)": a number and a folder of this run.
+            let mut words: Vec<String> = line.split(' ').map(String::from).collect();
+            for w in &mut words {
+                if w.starts_with('@') {
+                    *w = w.trim_start_matches(|c: char| c == '@' || c.is_ascii_hexdigit()).to_string();
+                    w.insert_str(0, "@X");
+                } else if w.starts_with("(file:") {
+                    *w = "(file:DIR)".into();
+                }
+            }
+            all += &format!("{}\n", words.join(" "));
+        }
+    }
+    assert_eq!(all, std::fs::read_to_string("tests/guests/on28/Mutates.expected").unwrap());
+    // JDK 25 has neither option.
+    let earlier = Image::of(Path::new("/usr/lib/jvm/java-25-openjdk-amd64"));
+    if let Ok(jdk) = earlier.or_else(|_| Image::of(Path::new(&std::env::var("JDK25").unwrap_or_default()))) {
+        let mut m =
+            java_machine_on(jdk, "m", Memory::plain(), Path::new("tests/guests/classes"), None, "Mutates").unwrap();
+        assert!(m.add_option(&deny).unwrap_err().contains("not an option of this JVM"));
+        assert!(m.add_option(who).unwrap_err().contains("not an option of this JVM"));
+    }
+}
+
 #[test]
 fn threads_and_their_traces_on_28() {
     print_what_the_real_one_does(&["Carried", "Virtuals", "Walks", "Framed", "Fails"]);
@@ -121,30 +165,56 @@ fn value_classes_behave_as_on_28_with_previews() {
     }
 }
 
-/// The JDK's own annotation for a field that can't hold null: a real JDK 28 throws where null is stored there. Nothing
-/// of the JDK's has such a field, and a program needs the JDK's inner packages opened for it. It isn't modelled, and the
-/// run says so when the class is loaded, before a null could be stored without an error.
+/// The JDK's own annotation for a field that can't hold null, which a program can use with the JDK's inner packages
+/// opened: a store of null throws, by an instruction, by reflection and by handles, and the words are HotSpot's. On a
+/// field whose class isn't a value class it means nothing. What HotSpot logs about that isn't printed.
 #[test]
-fn a_field_that_cannot_hold_null_is_refused_by_name_on_28() {
+fn a_field_that_cannot_hold_null_throws_for_null_on_28() {
     let Some(jdk) = jdk_28() else { return };
-    let folder = Path::new("tests/guests/on28/classes");
-    let mut m = java_machine_on(jdk, "next", Memory::plain(), folder, None, "NoNulls").unwrap();
-    for option in ["--enable-preview", "--add-exports=java.base/jdk.internal.vm.annotation=ALL-UNNAMED"] {
-        m.add_option(option).unwrap();
+    let options = ["--enable-preview", "--add-exports=java.base/jdk.internal.vm.annotation=ALL-UNNAMED"];
+    let expected = include_str!("guests/on28/NoNulls.expected");
+    assert_eq!(printed_from("tests/guests/on28/classes", &jdk, "NoNulls", &options), expected);
+}
+
+/// The same once the methods that store are compiled, by one compiler and by the other, after the interpreter's round.
+#[test]
+fn compiled_code_throws_for_null_in_a_field_that_cannot_hold_it() {
+    let Some(jdk) = jdk_28() else { return };
+    let expected = include_str!("guests/on28/NoNulls.expected");
+    let opens = ["--add-exports=java.base/jdk.internal.vm.annotation=ALL-UNNAMED"];
+    let w = until_line_with(&jdk, "NoNulls", Memory::plain(), expected.lines().count() / 2 + 1, &opens);
+    let names = {
+        let of = |m: &str| m.starts_with("NoNulls.lambda$") || m.starts_with("NoNulls$Pair.<init>");
+        let jvm = w.jvm(0, 0).unwrap();
+        let all = (0..jvm.methods.len() as u32).filter(|m| of(&jvm.methods[*m as usize].name));
+        all.collect::<Vec<_>>()
+    };
+    assert_eq!(names.len(), 13);
+    let mut seed = 1u64;
+    for round in 0..12 {
+        let mut w = w.clone();
+        for m in &names {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let step = if round < 2 { Step::Quick(0, 0, *m, 0) } else { Step::Compile(0, 0, *m, 0, seed >> 40) };
+            w.must_step(step).unwrap();
+        }
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), expected, "round {round}");
     }
-    let mut w = World::default();
-    w.add(started(m).unwrap());
-    let stop = w.run_cooperative(u64::MAX).unwrap_err();
-    let says = "the field point of NoNulls$Holder can't hold null (@NullRestricted), and that isn't modelled";
-    assert!(stop.0.contains(says), "{}", stop.0);
-    assert_eq!(w.console(0), "before\n");
 }
 
 /// Before the thread that runs `main` has printed this line, with previews.
 fn until_line(jdk: &Image, main: &str, memory: Memory, lines: usize) -> World {
+    until_line_with(jdk, main, memory, lines, &[])
+}
+
+fn until_line_with(jdk: &Image, main: &str, memory: Memory, lines: usize, options: &[&str]) -> World {
     let folder = Path::new("tests/guests/on28/classes");
     let mut m = java_machine_on(jdk.clone(), "next", memory, folder, None, main).unwrap();
     m.add_option("--enable-preview").unwrap();
+    for option in options {
+        m.add_option(option).unwrap();
+    }
     let mut w = World::default();
     w.add(started(m).unwrap());
     while w.console(0).lines().count() < lines {

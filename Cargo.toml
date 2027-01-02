@@ -4,7 +4,7 @@ members = [".", "crates/*", "python", "java/native", "js"]
 default-members = [".", "crates/*"]
 
 [workspace.package]
-version = "0.133.0"
+version = "0.134.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -16,12 +16,12 @@ categories = ["development-tools::testing", "emulators", "simulation"]
 
 [workspace.dependencies]
 # Our own, always of one version.
-determino-base = { path = "crates/base", version = "=0.133.0" }
-determino-dex = { path = "crates/dex", version = "=0.133.0" }
-determino-disk = { path = "crates/disk", version = "=0.133.0" }
-determino-guest = { path = "crates/guest", version = "=0.133.0" }
-determino-jvm = { path = "crates/jvm", version = "=0.133.0" }
-determino-memory = { path = "crates/memory", version = "=0.133.0" }
+determino-base = { path = "crates/base", version = "=0.134.0" }
+determino-dex = { path = "crates/dex", version = "=0.134.0" }
+determino-disk = { path = "crates/disk", version = "=0.134.0" }
+determino-guest = { path = "crates/guest", version = "=0.134.0" }
+determino-jvm = { path = "crates/jvm", version = "=0.134.0" }
+determino-memory = { path = "crates/memory", version = "=0.134.0" }
 # Both MIT or Apache-2.0: a world's written form.
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
@@ -68,7 +68,7 @@ serde_json.workspace = true
 
 # MIT. Locks on parts of real files, which `std` can't ask for.
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.30", default-features = false, features = ["fs", "signal", "time"] }
+nix = { version = "0.30", default-features = false, features = ["fs", "signal", "socket", "net", "time"] }
 
 # Tests step an interpreter: unoptimised, that is what they would spend their time on.
 [profile.dev]
@@ -76,6 +76,8 @@ opt-level = 2
 
 [profile.release]
 debug = 1
+# A count that has no room left stops the run where it is, and doesn't begin again at nothing: a long run can get there.
+overflow-checks = true
 lto = true
 codegen-units = 1
 

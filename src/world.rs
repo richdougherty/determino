@@ -281,12 +281,12 @@ impl World {
             Step::Collect(m, p, soft) => {
                 return Ok(self.machines.get_mut(m as usize).is_some_and(|m| m.collect_garbage(p, soft)));
             }
-            Step::Keep(m, p, n) | Step::First(m, p, n) | Step::Forget(m, p, n, ..) => {
+            Step::Keep(m, p, _) | Step::First(m, p, _) | Step::Forget(m, p, ..) => {
                 let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
                 return Ok(process.is_some_and(|p| match s {
-                    Step::Keep(..) => p.keep(n),
-                    Step::First(..) => p.prioritize_reference(n),
-                    Step::Forget(.., frame, local) => p.forget_local(n, frame, local),
+                    Step::Keep(.., object) => p.keep(object),
+                    Step::First(.., reference) => p.prioritize_reference(reference),
+                    Step::Forget(_, _, t, frame, local) => p.forget_local(t, frame, local),
                     _ => false,
                 }));
             }

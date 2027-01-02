@@ -196,7 +196,7 @@ Methods that only calculate take one step each, besides loading their parameters
 | `_isDigit`, `_isLowerCase`, `_isUpperCase`, `_isWhitespace` | the same methods of `Character`, for the first 256 characters |
 | `_Preconditions_checkIndex`, `_Preconditions_checkLongIndex` | `Objects.checkIndex`, `String.charAt`, and other checks of an index |
 
-A name starting with `_` belongs to a method without an option: it is the name used with `-XX:DisableIntrinsic=`.
+A name starting with `_` belongs to a method without an option: it is the name used with `-XX:DisableIntrinsic=`. The option takes several names separated by commas, and HotSpot accepts it only after `-XX:+UnlockDiagnosticVMOptions`. A name that is not in these tables is refused. OpenJ9 ignores the option, as a real one does.
 
 The machine also has code of its own for `String.equals`, `String.charAt`, and `String.length`, which HotSpot does not replace as a whole. Each makes the loads of the Java code in its order (the coders, the arrays, then the bytes) and nothing else takes a step: 3 loads for `charAt`. Their names in `machine.intrinsic` are those of the methods, such as `"java.lang.String.charAt"`. They are not there with OpenJ9, whose class library has other code.
 

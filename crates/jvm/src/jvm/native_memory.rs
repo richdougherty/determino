@@ -274,8 +274,7 @@ impl Jvm {
         let again = if reuses { self.native.free.iter().rposition(fits) } else { None };
         let at = match again.map(|i| self.native.free.remove(i)) {
             Some(at) => {
-                let object = self.number(at as i64) as usize - 1;
-                self.block_has(object, kept(n));
+                self.block_has(at, kept(n));
                 at
             }
             None => {
@@ -301,13 +300,13 @@ impl Jvm {
     }
 
     /// How many bytes a program has of a block now.
-    fn block_has(&mut self, object: usize, bytes: u32) {
+    fn block_has(&mut self, at: u64, bytes: u32) {
+        let object = self.number(at as i64).expect("a block stays known").index();
         self.objects.get_mut(object).expect("a block stays known").kind = Kind::Bytes(bytes);
     }
 
     pub(super) fn frees_native(&mut self, at: u64, by: Site) {
-        let object = self.number(at as i64) as usize - 1;
-        self.block_has(object, 0);
+        self.block_has(at, 0);
         if let Some(b) = self.native.blocks.get_mut(&at) {
             b.freed = Some(by);
         }
@@ -345,8 +344,7 @@ impl Jvm {
         if n > size.next_multiple_of(8) {
             return (size, false);
         }
-        let object = self.number(at as i64) as usize - 1;
-        self.block_has(object, kept(n));
+        self.block_has(at, kept(n));
         if let Some(b) = self.native.blocks.get_mut(&at) {
             (b.size, b.allocated) = (n, by);
         }

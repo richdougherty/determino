@@ -51,7 +51,7 @@ impl<T> Sparse<T> {
             self.numbers.push(n);
         }
         self.all.push(t);
-        self.ever += 1;
+        self.ever = n.checked_add(1).expect("more than 4 billion of them in one run");
         n
     }
 

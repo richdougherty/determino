@@ -6,6 +6,7 @@ use crate::jvm::native::foreign::{is_c_library, is_here, Foreign, POSIX};
 use crate::jvm::native_memory::Site;
 use crate::jvm::{Element, Handler, Jvm, Kind, Ref, Stop, Thread, Trouble};
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Libraries {
@@ -19,6 +20,9 @@ pub struct Libraries {
     /// What C code can be called: the first at [`Jvm::functions_begin`], each of [`APART`] bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     called: Vec<Called>,
+    /// Which of them are freed stubs, the one freed first at the front.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    freed: VecDeque<u32>,
 }
 
 /// What is at an address that can be called.
@@ -38,6 +42,11 @@ pub(crate) const C_LIBRARY: i64 = 1 << 20;
 const APART: u64 = 16;
 /// There is room for so many functions.
 const FUNCTIONS: u64 = 1 << 16;
+
+/// So many freed upcall stubs keep their addresses to themselves, so that a call of one says that its arena is closed.
+/// The address of one freed before those goes to the next new stub, as a real JVM's code cache gives it out again: a
+/// program that makes and frees stubs for as long as it runs needs no more of them.
+pub const RESTING_STUBS: usize = 1024;
 
 impl Libraries {
     pub fn is_empty(&self) -> bool {
@@ -83,7 +92,7 @@ impl Jvm {
 
     /// Where the first element of this array is, how many bytes each has, and how many there are.
     pub fn array_at(&self, reference: i64) -> Option<(u64, u8, u32)> {
-        let object = self.objects.get(self.object_number(reference)? as usize)?;
+        let object = self.objects.get(self.object_number(reference)?.index())?;
         let Kind::Array(count) = object.kind else { return None };
         let of = self.classes[object.class as usize].name.strip_prefix('[')?.to_string();
         let each = Element::of(&of);
@@ -189,6 +198,11 @@ impl Jvm {
         // The same function is always at the same address.
         let n = match all.iter().position(|c| *c == what && matches!(c, Called::Function { .. })) {
             Some(n) => n,
+            None if matches!(what, Called::Java { .. }) && self.libraries.freed.len() > RESTING_STUBS => {
+                let n = self.libraries.freed.pop_front().expect("there are some") as usize;
+                all[n] = what;
+                n
+            }
             None => {
                 all.push(what);
                 all.len() - 1
@@ -202,8 +216,9 @@ impl Jvm {
 
     pub(crate) fn frees_stub(&mut self, at: u64) {
         let n = (at - self.functions_begin()) / APART;
-        if let Some(c) = self.libraries.called.get_mut(n as usize) {
+        if let Some(c) = self.libraries.called.get_mut(n as usize).filter(|c| matches!(c, Called::Java { .. })) {
             *c = Called::Freed;
+            self.libraries.freed.push_back(n as u32);
         }
     }
 

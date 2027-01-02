@@ -1,0 +1,44 @@
+== 
+WARNING: Final field number in class Mutates has been mutated reflectively by class Mutates in unnamed module @X (file:DIR)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+set: 2
+set: 3
+java.lang.IllegalAccessException: Can not set static final int field Mutates.fixed to (int)2
+== --illegal-final-field-mutation=allow
+set: 2
+set: 3
+java.lang.IllegalAccessException: Can not set static final int field Mutates.fixed to (int)2
+== --illegal-final-field-mutation=warn
+WARNING: Final field number in class Mutates has been mutated reflectively by class Mutates in unnamed module @X (file:DIR)
+WARNING: Use --enable-final-field-mutation=ALL-UNNAMED to avoid a warning
+WARNING: Mutating final fields will be blocked in a future release unless final field mutation is enabled
+set: 2
+set: 3
+java.lang.IllegalAccessException: Can not set static final int field Mutates.fixed to (int)2
+== --illegal-final-field-mutation=debug
+Final field number in class Mutates has been mutated reflectively by class Mutates in unnamed module @X (file:DIR)
+	at java.base/java.lang.reflect.Field.postSetFinal(Field.java:1618)
+	at java.base/java.lang.reflect.Field.setFinal(Field.java:1533)
+	at java.base/java.lang.reflect.Field.setInt(Field.java:1211)
+	at Mutates.main(Mutates.java:14)
+set: 2
+Final field number in class Mutates has been mutated reflectively by class Mutates in unnamed module @X (file:DIR)
+	at java.base/java.lang.reflect.Field.postSetFinal(Field.java:1618)
+	at java.base/java.lang.reflect.Field.setFinal(Field.java:1533)
+	at java.base/java.lang.reflect.Field.setInt(Field.java:1211)
+	at Mutates.main(Mutates.java:14)
+set: 3
+java.lang.IllegalAccessException: Can not set static final int field Mutates.fixed to (int)2
+== --illegal-final-field-mutation=deny
+java.lang.IllegalAccessException: class Mutates (in unnamed module @X) cannot set final field Mutates.number (in unnamed module @X), unnamed module @X is not allowed to mutate final fields
+java.lang.IllegalAccessException: class Mutates (in unnamed module @X) cannot set final field Mutates.number (in unnamed module @X), unnamed module @X is not allowed to mutate final fields
+java.lang.IllegalAccessException: Can not set static final int field Mutates.fixed to (int)2
+== --illegal-final-field-mutation=deny --enable-final-field-mutation=ALL-UNNAMED
+set: 2
+set: 3
+java.lang.IllegalAccessException: Can not set static final int field Mutates.fixed to (int)2
+== --enable-final-field-mutation=ALL-UNNAMED
+set: 2
+set: 3
+java.lang.IllegalAccessException: Can not set static final int field Mutates.fixed to (int)2

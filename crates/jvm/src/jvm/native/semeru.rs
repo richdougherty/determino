@@ -127,6 +127,8 @@ pub enum Asks {
     /// An object and a walker's flags: the frames of this thread, or of the continuation in the first operand if that isn't
     /// null, as an array of `StackWalker$StackFrameImpl`. The object keeps them until then.
     Frames,
+    /// A place in a walk, whether classes are kept, and the object that keeps the walk: the frame there, made.
+    Frame,
 }
 
 impl Thread {
@@ -180,7 +182,7 @@ impl Thread {
                 jvm.has_limit(pool, after, bytes);
             }
             Asks::Frames => {
-                let (flags, _key, continuation) = (self.pop(), self.pop(), self.pop());
+                let (flags, key, continuation) = (self.pop(), self.pop(), self.pop());
                 let all = flags & HIDDEN_FRAMES != 0 && flags & CALLERS_CLASS == 0;
                 let walk = match continuation {
                     0 => self.walk(jvm, 0, 0, all),
@@ -196,13 +198,28 @@ impl Thread {
                 };
                 let shows = flags & (REFLECTIONS_FRAMES | HIDDEN_FRAMES) != 0;
                 let frames: Vec<_> = walk.frames().filter(|f| shows || !is_reflection(&f.0)).collect();
-                let m = jvm.walked_frames(&frames, flags & KEEPS_CLASSES != 0);
+                // Kept by the object, as a trace is by its exception, and gone with it.
+                self.slots.push(frames.len() as i64);
+                self.slots.push(flags & KEEPS_CLASSES);
+                self.slots.push(key);
+                jvm.traces.insert(key, frames);
+                let m = jvm.walked_frames();
+                self.call(jvm, m)?;
+            }
+            Asks::Frame => {
+                let (key, keeps_classes, i) = (self.pop(), self.pop() != 0, self.pop() as usize);
+                let Some((m, at)) = jvm.traces.get(&key).and_then(|frames| frames.get(i).copied()) else {
+                    return Ok(crate::guest::stop("a frame of a walk that nothing keeps")?);
+                };
+                let m = jvm.walked_frame(m, at, keeps_classes);
                 self.call(jvm, m)?;
             }
         }
         Ok(())
     }
 }
+
+const WALKED: &str = "java/lang/StackWalker$StackFrameImpl";
 
 /// What a `StackWalker` is asked for.
 const KEEPS_CLASSES: i64 = 1;
@@ -211,56 +228,70 @@ const HIDDEN_FRAMES: i64 = 4;
 const CALLERS_CLASS: i64 = 32;
 
 impl Jvm {
-    /// A method that makes the array of these frames.
-    fn walked_frames(&mut self, frames: &[(u32, u32)], keeps_classes: bool) -> u32 {
-        const FRAME: &str = "java/lang/StackWalker$StackFrameImpl";
-        let key = format!("the frames {frames:?} of a walk, with classes: {keeps_classes}");
+    /// The method that makes the array of the frames of a walk: how many there are, whether classes are kept, and the
+    /// object that keeps the walk. One for all walks, which asks for each frame's own.
+    fn walked_frames(&mut self) -> u32 {
+        const NAME: &str = "the frames of a walk";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        let array = self.refer(Ref::NewArray(format!("[L{WALKED};")));
+        // Locals 3: the array; 4: the place.
+        let mut code = Code::new(&[Local(0), array, SetLocal(3), Const(0), SetLocal(4)]);
+        code.mark(0).add(&[Local(4), Local(0), IfTwo(self::If::Ge, label(1))]);
+        code.add(&[Local(3), Local(4), Local(4), Local(1), Local(2), Semeru(Asks::Frame)]);
+        code.add(&[PutElement(Element::Reference), Inc(4, 1), Goto(label(0))]);
+        let code = code.mark(1).add(&[Local(3), ReturnValue]).end();
+        self.made(NAME, 3, 5, code)
+    }
+
+    /// The method that makes the frame of a walk for this method at this instruction. A program that walks its stack
+    /// again and again does so from the same places.
+    fn walked_frame(&mut self, m: u32, at: u32, keeps_classes: bool) -> u32 {
+        const FRAME: &str = WALKED;
+        let key = format!("the frame of {m} at {at} of a walk, with classes: {keeps_classes}");
         if let Some(m) = self.method_names.get(key.as_str()) {
             return *m;
         }
         let new = self.refer(Ref::New(FRAME.into()));
-        let array = self.refer(Ref::NewArray(format!("[L{FRAME};")));
-        let mut code = vec![Const(frames.len() as i64), array, SetLocal(0)];
-        for (i, (m, at)) in (0..).zip(frames) {
-            let told = self.frame_told(*m, *at);
-            let of = self.methods[*m as usize].clone();
-            let member = self.member_of(&of).map(|m| (plain(&m.descriptor), m.sensitive));
-            let (descriptor, asks_caller) = member.unwrap_or_default();
-            code.extend([new, SetLocal(1), Local(0), Const(i), Local(1), PutElement(Element::Reference)]);
-            let texts = [
-                ("className", Some(told.class)),
-                ("methodName", Some(told.method)),
-                ("methodSignature", Some(descriptor)),
-                ("fileName", told.source),
-                ("classLoaderName", told.app.then(|| "app".to_string())),
-            ];
-            for (field, text) in texts {
-                let Some(text) = text else { continue };
-                code.extend([Local(1), self.refer(Ref::Text(text)), self.put(FRAME, field, STRING)]);
-            }
-            if told.loader != 0 {
-                let name = self.get(LOADER, "classLoaderName", STRING);
-                code.extend([Local(1), Const(told.loader), name, self.put(FRAME, "classLoaderName", STRING)]);
-            }
-            let bytecode = of.bytecode.get(*at as usize).map_or(0, |b| *b as i64);
-            for (field, d, v) in [
-                ("bytecodeIndex", "I", bytecode),
-                ("lineNumber", "I", told.line),
-                ("callerSensitive", "Z", asks_caller as i64),
-            ] {
-                code.extend([Local(1), Const(v), self.put(FRAME, field, d)]);
-            }
-            let class = Const(self.mirror(of.class));
-            if keeps_classes {
-                code.extend([Local(1), class, self.put(FRAME, "declaringClass", OF_CLASS)]);
-            }
-            if told.module.is_some() {
-                let module = self.put(FRAME, "frameModule", "Ljava/lang/Module;");
-                code.extend([Local(1), class, Modules(Told::Of), module]);
-            }
+        let told = self.frame_told(m, at);
+        let of = self.methods[m as usize].clone();
+        let member = self.member_of(&of).map(|m| (plain(&m.descriptor), m.sensitive));
+        let (descriptor, asks_caller) = member.unwrap_or_default();
+        let mut code = vec![new, SetLocal(0)];
+        let texts = [
+            ("className", Some(told.class)),
+            ("methodName", Some(told.method)),
+            ("methodSignature", Some(descriptor)),
+            ("fileName", told.source),
+            ("classLoaderName", told.app.then(|| "app".to_string())),
+        ];
+        for (field, text) in texts {
+            let Some(text) = text else { continue };
+            code.extend([Local(0), self.refer(Ref::Text(text)), self.put(FRAME, field, STRING)]);
+        }
+        if told.loader != 0 {
+            let name = self.get(LOADER, "classLoaderName", STRING);
+            code.extend([Local(0), Const(told.loader), name, self.put(FRAME, "classLoaderName", STRING)]);
+        }
+        let bytecode = of.bytecode.get(at as usize).map_or(0, |b| *b as i64);
+        for (field, d, v) in [
+            ("bytecodeIndex", "I", bytecode),
+            ("lineNumber", "I", told.line),
+            ("callerSensitive", "Z", asks_caller as i64),
+        ] {
+            code.extend([Local(0), Const(v), self.put(FRAME, field, d)]);
+        }
+        let class = Const(self.mirror(of.class));
+        if keeps_classes {
+            code.extend([Local(0), class, self.put(FRAME, "declaringClass", OF_CLASS)]);
+        }
+        if told.module.is_some() {
+            let module = self.put(FRAME, "frameModule", "Ljava/lang/Module;");
+            code.extend([Local(0), class, Modules(Told::Of), module]);
         }
         code.extend([Local(0), ReturnValue]);
-        self.made_for(key, "the frames of a walk", 0, 2, code)
+        self.made_for(key, "a frame of a walk", 0, 1, code)
     }
 
     /// The JVM's call of `Thread.run`, or for its own thread what that does.

@@ -80,7 +80,7 @@ impl std::fmt::Display for Packet {
 
 impl Network {
     pub fn send(&mut self, from: u32, to: u32, what: PacketKind) {
-        self.sent += 1;
+        self.sent = self.sent.checked_add(1).expect("more than 4 billion packets in one run");
         self.travelling.push(Packet { number: self.sent, from, to, what, due: None });
     }
 

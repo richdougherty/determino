@@ -1,0 +1,5 @@
+--finalization disabled: 0, not finalized
+--finalization enabled: 0, finalized
+--illegal-final-field-mutation deny --enable-final-field-mutation ALL-UNNAMED: 0, finalized
+--finalization=disabled -Xlog:disable: 0, not finalized
+-Xlog:cds=off -Xlog:gc*=off,class=off,all=off: 0, finalized

@@ -9,6 +9,7 @@ use super::notes::{Few, Note};
 use super::races::{Access, At, Clock};
 use super::shards::Shards;
 use super::Who;
+use crate::jvm::heap::Serial;
 use crate::world::World;
 
 /// Two accesses of one thread, and a store of another that can come between them.
@@ -29,7 +30,7 @@ type By = (Who, Option<(u32, u32)>);
 #[derive(Clone, Debug, Default)]
 struct Value {
     /// The number of the object that it is in: another one can come to be at its address.
-    object: i64,
+    object: Option<Serial>,
     /// The last load of each thread that has not stored since.
     loaded: Few<Note>,
     /// The last of each place in the code: a load, and the store after it. In the order of the places.
@@ -56,7 +57,7 @@ fn is_before(a: &Access, b: &Access) -> bool {
 
 impl Updates {
     /// `constructs`: whether the thread is in the constructor of the object that the value is in.
-    pub(super) fn note(&mut self, at: At, size: u8, object: i64, a: Note, constructs: impl Fn() -> bool) {
+    pub(super) fn note(&mut self, at: At, size: u8, object: Option<Serial>, a: Note, constructs: impl Fn() -> bool) {
         // A value that is neither volatile nor under a lock races, if anything.
         if a.is_plain && a.held.is_empty() || a.initializes.is_some() {
             return;
@@ -97,7 +98,7 @@ impl Updates {
     }
 
     /// Drops the values of objects that are gone, but for those that have an update to tell of.
-    pub(super) fn forgets(&mut self, is_gone: impl Fn(&(u32, u32), i64) -> bool) {
+    pub(super) fn forgets(&mut self, is_gone: impl Fn(&(u32, u32), Option<Serial>) -> bool) {
         self.0.retain(|((of, _), _), v| !v.updates.is_empty() || !is_gone(of, v.object));
     }
 }

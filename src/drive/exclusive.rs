@@ -9,6 +9,7 @@ use super::ledgers::Origin;
 use super::point::{is_class, parted};
 use super::races::{Access, Races};
 use super::Who;
+use crate::jvm::heap::Serial;
 use crate::jvm::loaders::told;
 use crate::os::{Body, Process};
 use crate::world::World;
@@ -39,7 +40,7 @@ struct Open {
 }
 
 /// The process, the group, and the number of the object. 0: a static method.
-type Key = ((u32, u32), usize, i64);
+type Key = ((u32, u32), usize, Option<Serial>);
 
 impl Exclusive {
     pub(super) fn new(groups: Vec<Vec<String>>) -> Exclusive {
@@ -52,9 +53,9 @@ impl Exclusive {
     }
 
     /// Those of objects that no thread can come to go.
-    pub(super) fn retain(&mut self, is_live: impl Fn(&(u32, u32), i64) -> bool) {
+    pub(super) fn retain(&mut self, is_live: impl Fn(&(u32, u32), Option<Serial>) -> bool) {
         let open: Vec<Key> = self.open.values().flatten().map(|o| o.key).collect();
-        self.calls.retain(|k, _| k.2 == 0 || is_live(&k.0, k.2) || open.contains(k));
+        self.calls.retain(|k, _| k.2.is_none() || is_live(&k.0, k.2) || open.contains(k));
     }
 
     fn group(&mut self, process: &Process, of: (u32, u32), method: u32, class: u32) -> Option<usize> {
@@ -149,7 +150,7 @@ impl Races {
         let object = if m.flags & STATIC != 0 { 0 } else { b.slots.get(f.base as usize).copied().unwrap_or(0) };
         let class = jvm.object(object).map_or(m.class, |o| o.class);
         let Some(group) = all.group(process, of, f.method, class) else { return };
-        let key = (of, group, jvm.number(object));
+        let key = (of, group, jvm.serial(object));
         // Within a call of the same group, or at the beginning of it still.
         if all.open.get(&thread).is_some_and(|o| o.iter().any(|o| o.key == key)) {
             return;

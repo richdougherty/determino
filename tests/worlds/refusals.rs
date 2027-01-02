@@ -198,6 +198,65 @@ fn texts_of_two_bytes_a_letter_and_no_finalizers_if_the_options_say_so() {
     }
 }
 
+/// Not on OpenJ9, which has none of these options.
+#[test]
+fn a_jvm_that_a_process_starts_takes_logs_that_are_off_and_on_28_finalization_in_two_words() {
+    for jdk in jdks().iter().filter(|j| !j.is_semeru) {
+        assert_eq!(printed(jdk, "InTwoWords", &[]), expected(jdk, "InTwoWords"), "{}", jdk.version);
+    }
+}
+
+/// What a real HotSpot of each version says to them is an error with other words, or nothing.
+#[test]
+fn logs_that_are_off_and_no_flattening_are_taken_where_hotspot_has_the_option() {
+    let diagnostic = "-XX:+UnlockDiagnosticVMOptions";
+    let experimental = "-XX:+UnlockExperimentalVMOptions";
+    // The last of them, and what is said to it.
+    let said = |jdk: &Jdk, options: &[&str]| {
+        let mut m =
+            java_machine_on(jdk.image.clone(), "m0", Memory::plain(), &guests("classes"), None, "Hello").unwrap();
+        let (last, first) = options.split_last().unwrap();
+        first.iter().for_each(|o| m.add_option(o).unwrap());
+        m.add_option(last).err().unwrap_or_default()
+    };
+    for jdk in jdks().iter().filter(|j| !j.is_semeru) {
+        let v = jdk.version;
+        for taken in ["-Xlog:disable", "-Xlog:cds=off", "-Xlog:gc*=off,class=off,all=off", "-Xlog:safepoint=off"] {
+            assert_eq!(said(jdk, &[taken]), "", "{taken} on {v}");
+        }
+        // One that switches something on, and tags that HotSpot has nothing of by themselves.
+        for refused in ["-Xlog:gc", "-Xlog:jit=off", "-Xlog:gc+class=off", "-Xlog:cds=off,gc=info"] {
+            assert!(
+                said(jdk, &[refused]).starts_with("not modelled, or not what this JVM can write about"),
+                "{refused} on {v}"
+            );
+        }
+        assert_eq!(said(jdk, &["-Xlog:aot=off"]).is_empty(), v >= 25, "{v}");
+        let field = "-XX:-UseFieldFlattening";
+        let free = "-XX:-UseNullFreeAtomicValueFlattening";
+        if v < 28 {
+            assert_eq!(said(jdk, &[diagnostic, field]), format!("not an option that this JVM has: {field}"), "{v}");
+            continue;
+        }
+        assert!(said(jdk, &[field]).contains(&format!("only after {diagnostic}")));
+        assert!(said(jdk, &[diagnostic, free]).contains(&format!("only after {experimental}")));
+        assert_eq!(said(jdk, &[diagnostic, field, "-XX:-UseArrayFlattening", experimental, free]), "");
+        // What says yes is taken where a program can't tell, and not for values that a racing read can see in parts.
+        let on = ["-XX:+UseArrayFlattening", "-XX:+UseFieldFlattening", "-XX:+UseNullableAtomicValueFlattening"];
+        assert_eq!(said(jdk, &[&[diagnostic], &on[..]].concat()), "");
+        assert_eq!(said(jdk, &[experimental, "-XX:+UseNullFreeAtomicValueFlattening"]), "");
+        assert_eq!(said(jdk, &[diagnostic, experimental, "-XX:-UseNullableNonAtomicValueFlattening"]), "");
+        assert_eq!(said(jdk, &[experimental, "-XX:-UseNullFreeNonAtomicValueFlattening"]), "");
+        for (unlock, on) in [
+            (diagnostic, "-XX:+UseNullableNonAtomicValueFlattening"),
+            (experimental, "-XX:+UseNullFreeNonAtomicValueFlattening"),
+        ] {
+            let stops = format!("not modelled: values that aren't atomic laid out inside what holds them: {on}");
+            assert_eq!(said(jdk, &[unlock, on]), stops);
+        }
+    }
+}
+
 #[test]
 fn references_are_handed_over_by_the_thread_that_each_jvm_has_for_it() {
     prints_what_a_real_one_does("Queued", &["--finalization=disabled"]);

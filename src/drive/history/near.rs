@@ -216,8 +216,19 @@ impl History {
             match &did.does {
                 Does::Unknown => break,
                 Does::Steps(all) => {
-                    did.again(&mut world, did.steps)?;
-                    all.iter().filter_map(|s| s.thread()).for_each(|who| _ = looked.remove(&who));
+                    for (n, step) in (0..).zip(all) {
+                        let stood =
+                            step.thread().filter(|who| !world.is_gone(*who)).map(|who| (who, world.position(who)));
+                        did.again_from(&mut world, n, n + 1)?;
+                        match stood {
+                            // It did one step of an instruction that takes several. Whether it was told of there depends on
+                            // the points and on what it did before: no world is kept until it has gone on.
+                            Some((who, at)) if !world.is_gone(who) && world.position(who) == at => {
+                                looked.insert(who, Looked::unsure_at(at));
+                            }
+                            _ => step.thread().into_iter().for_each(|who| _ = looked.remove(&who)),
+                        }
+                    }
                     steps += did.steps;
                 }
                 Does::Run(run) => {
@@ -364,6 +375,56 @@ mod tests {
             }
         }
         assert!((5..60).contains(&kept), "{kept}");
+    }
+
+    /// A thread that did one step of an instruction that takes several stands where it stood. Whether it was told of there
+    /// isn't known to a world kept at the end of such single steps, so none is kept there: going back line by line finds
+    /// the same places as without them.
+    #[test]
+    fn no_world_is_kept_where_a_single_step_left_a_thread_within_an_instruction() {
+        let (mut kept, mut within, mut after) = (0, 0, 0);
+        for (name, memory) in [("Entering", "plain"), ("Contended", "x86"), ("Buffers", "arm")] {
+            for singles in 0..12 {
+                let (mut with, mut without) = (guest(name, memory, 20), guest(name, memory, u64::MAX / 4));
+                let (mut stands, mut stepped) = (false, with.threads()[0]);
+                for h in [&mut with, &mut without] {
+                    h.run(&Run { most: 60 + 7 * singles, policy: Policy::with_quantum(7), ..Run::default() }).unwrap();
+                    let all = h.threads();
+                    let who = all[singles as usize % all.len()];
+                    stepped = who;
+                    // Until a step leaves it where it was.
+                    for n in 0..400 {
+                        let was = h.world().position(who);
+                        let line = h.world().is_at(who, &[Point::AnyLine(vec![])]).is_ok_and(|at| at.is_some());
+                        if h.step(Step::Thread(who.0, who.1, who.2)).is_err() {
+                            break;
+                        }
+                        stands = line && h.world().position(who) == was;
+                        if n > 200 && stands {
+                            break;
+                        }
+                    }
+                    h.run(&Run { most: 25 + 13 * (singles % 6), policy: Policy::with_quantum(7), ..Run::default() })
+                        .unwrap();
+                }
+                within += stands as usize;
+                // Back line by line, through the run and into the single steps.
+                for i in 0..200 {
+                    let what = format!("{name} {memory}, {singles}, {i}, from {:?}", with.at);
+                    let points = [(vec![stepped], Point::AnyLine(vec![]))];
+                    let found = (with.back_to(&points).map_err(|e| e.0), without.back_to(&points).map_err(|e| e.0));
+                    assert_eq!(format!("{:?}", found.0), format!("{:?}", found.1), "{what}");
+                    assert_eq!(with.at, without.at, "{what}");
+                    kept = kept.max(with.near.spots.len());
+                    after += (stands && with.near.spots.contains_key(&(2, 0))) as usize;
+                    if with.at < (1, 150) {
+                        break;
+                    }
+                }
+            }
+        }
+        // None was kept right after such steps.
+        assert!(kept > 0 && within > 5 && after == 0, "{kept} {within} {after}");
     }
 
     #[test]

@@ -663,6 +663,18 @@ impl Jvm {
         self.loading_as(name, asks, &kept)
     }
 
+    /// The same for a class that is only loaded ahead: what is thrown on the way is dropped.
+    pub(crate) fn loading_ahead(&mut self, name: &str) -> u32 {
+        let method = format!("the loading of {name} ahead");
+        if let Some(m) = self.method_names.get(method.as_str()) {
+            return *m;
+        }
+        let code = vec![Call(self.loading(name, For::Definition)), Return, Pop(1), Return];
+        let m = self.made(&method, 0, 0, code);
+        self.methods[m as usize].handlers.push(crate::jvm::Handler { from: 0, to: 1, at: 2, class: None });
+        m
+    }
+
     /// `kept`: under which name the failure is kept, of a class that is asked for by its class file.
     pub(crate) fn loading_as(&mut self, name: &str, asks: For, kept: &str) -> u32 {
         let mut method = format!("the loading of {name} for {asks:?}");

@@ -30,6 +30,8 @@ const IS_CONSTRUCTOR: i64 = 0x2_0000;
 const IS_FIELD: i64 = 0x4_0000;
 const SENSITIVE: i64 = 0x10_0000;
 const TRUSTED: i64 = 0x20_0000;
+/// 28 with previews: a store of null throws, and `java.lang.invoke` looks at it first.
+const NEVER_NULL: i64 = 0x80_0000;
 const KIND: u32 = 24;
 // Its kinds of reference: those of the class file (JVMS 5.4.3.5).
 const GET_FIELD: i64 = 1;
@@ -525,7 +527,8 @@ impl Jvm {
         let file = k.file.as_ref();
         let trusted = f.flags & 0x10 != 0 && (is_static || file.is_some_and(|f| f.record || f.hidden));
         let kind = if is_static { GET_STATIC } else { GET_FIELD };
-        let flags = f.flags as i64 | IS_FIELD | kind << KIND | if trusted { TRUSTED } else { 0 };
+        let never_null = if f.never_null { NEVER_NULL } else { 0 };
+        let flags = f.flags as i64 | IS_FIELD | kind << KIND | if trusted { TRUSTED } else { 0 } | never_null;
         let at = f.at as i64;
         let owner = self.owner_of(c, i, is_static);
         [self.mirror(owner), flags, -1, at]

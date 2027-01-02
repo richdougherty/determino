@@ -28,3 +28,26 @@ python3 tools/growth/instructions.py WakesMany 500
 ```
 
 `WakesMany N` keeps the Thread objects of N ended threads, then has threads wait, be woken and listed.
+
+## The numbers of a build
+
+`report.py` runs both kinds with a fixed set of guests and writes the results to `growth.json`: for each guest that
+goes on, the places that grew and the most memory the process had; for each counted guest, the instructions with N, 2N
+and 4N, the instructions for each one more, and how much more twice the work cost.
+
+```sh
+python3 tools/growth/report.py --out growth.json --against last/growth.json --wasm js/pkg/determino_js_bg.wasm
+```
+
+Some places grow in a run of this length and are bounded: ports rest for a time after a connection, and the last
+threads that ended stay until there are twice as many. So a growing place alone doesn't fail the report.
+
+With `--against` the file of the release before, it fails where this build is worse: a place grows that didn't, one
+more of something costs over 5 % more instructions, or the WebAssembly module is over 5 % larger. Instruction counts
+are the same from run to run on one machine, and differ a little between machines and versions of Python; compare
+files made on the same one. It takes about ten minutes on four cores. The file goes with a release.
+
+## What the WebAssembly module's bytes are for
+
+`wasm_parts.py` sums twiggy's list of a module built with its names, by crate, by module or type, and by subject
+(words in the names). Its head says how to make the list.

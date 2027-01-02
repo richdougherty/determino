@@ -2,6 +2,7 @@
 
 use crate::disk::system::error_named;
 use crate::disk::BackgroundOp;
+use crate::jvm::heap::Serial;
 use crate::jvm::intrinsics::{Intrinsic, Way};
 
 /// One thing that can happen.
@@ -51,10 +52,10 @@ pub enum Step {
     /// a JVM that is set to have such ones ([`crate::jvm::collect::Collects`]).
     Collect(u32, u32, bool),
     /// The next collection leaves this object, and all that it leads to, though nobody may be able to reach it: machine,
-    /// process, the object's number. See [`crate::jvm::collect::GcPlan`].
-    Keep(u32, u32, u32),
+    /// process, which object. See [`crate::jvm::collect::GcPlan`].
+    Keep(u32, u32, Serial),
     /// This reference comes first on the list of the next collection, after those that were named so before.
-    First(u32, u32, u32),
+    First(u32, u32, Serial),
     /// A thread lets go of an object in a local that nothing reads any more: machine, process, thread, frame, local. See
     /// [`crate::jvm::collect::DeadLocal`].
     Forget(u32, u32, u32, u32, u32),
@@ -333,6 +334,12 @@ impl std::str::FromStr for Step {
                 return Ok(Step::Reach(m, p, n, t));
             }
         }
+        // Which object: a run can make more of them than 32 bits count.
+        if let ("keep" | "first", [m, p, n]) = (word, &*rest.split('/').collect::<Vec<_>>()) {
+            if let (Ok(m), Ok(p), Ok(n)) = (m.parse(), p.parse(), n.parse().map(Serial)) {
+                return Ok(if word == "keep" { Step::Keep(m, p, n) } else { Step::First(m, p, n) });
+            }
+        }
         let n: Option<Vec<u32>> = rest.split('/').map(|n| n.parse().ok()).collect();
         match (word, n.as_deref()) {
             ("", Some(&[m, p, t])) => Ok(Step::Thread(m, p, t)),
@@ -351,8 +358,6 @@ impl std::str::FromStr for Step {
             ("rot", Some(&[m, n, at, bit])) => Ok(Step::Rot(m, n, at, bit)),
             ("settle", Some(&[m])) => Ok(Step::Settle(m)),
             ("collect", Some(&[m, p])) => Ok(Step::Collect(m, p, false)),
-            ("keep", Some(&[m, p, n])) => Ok(Step::Keep(m, p, n)),
-            ("first", Some(&[m, p, n])) => Ok(Step::First(m, p, n)),
             ("forget", Some(&[m, p, t, frame, local])) => Ok(Step::Forget(m, p, t, frame, local)),
             ("fail", Some(&[m, p, t])) => Ok(Step::Fail(m, p, t)),
             ("short", Some(&[m, p, t, n])) => Ok(Step::Short(m, p, t, n)),

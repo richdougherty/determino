@@ -128,6 +128,10 @@ pub struct ClassFile {
     #[serde(default)]
     pub place: String,
     pub super_name: String,
+    /// The classes of its fields that can't hold null, which the file lists to be loaded ahead of it (`LoadableDescriptors`):
+    /// whether such a field is one depends on what its class is.
+    #[serde(default)]
+    pub ahead: Vec<String>,
     pub annotations: Option<Vec<u8>>,
     /// And those of the types that it extends.
     pub typed: Option<Vec<u8>>,
@@ -353,6 +357,7 @@ impl ClassFile {
             dex: None,
             place: String::new(),
             super_name: String::new(),
+            ahead: Vec::new(),
             contended: false,
             annotations: None,
             typed: None,
@@ -414,6 +419,12 @@ impl ClassFile {
             self.typed = Some(bytes.to_vec());
         } else if name == "Signature" {
             self.signature = a.u2()?;
+        } else if name == "LoadableDescriptors" && self.is_preview && self.version >= 72 {
+            // HotSpot 28 loads these ahead, for its fields. Here only those count whose field can't hold null.
+            let all = (0..a.u2()?).map(|_| Ok(self.text(a.u2()?)?.to_string())).collect::<Result<Vec<_>, Stop>>()?;
+            let never_null = |d: &&String| self.fields.iter().any(|f| f.null_restricted && f.descriptor == **d);
+            let named = |d: &String| d.strip_prefix('L').and_then(|d| d.strip_suffix(';')).map(String::from);
+            self.ahead = all.iter().filter(never_null).filter_map(named).filter(|n| *n != self.name).collect();
         } else if name == "Module" && self.flags & crate::jvm::flags::MODULE != 0 {
             a.take(6)?;
             let required = a.u2()?;
@@ -518,7 +529,7 @@ impl ClassFile {
         self.consts.push(Const::Utf8(self.name.clone()));
         let outer = self.outer.iter_mut().filter_map(|o| o.0.as_mut());
         let enclosing = self.enclosing.iter_mut().map(|e| &mut e.0);
-        let lists = [&mut self.interfaces, &mut self.inner, &mut self.other_inner]
+        let lists = [&mut self.interfaces, &mut self.inner, &mut self.other_inner, &mut self.ahead]
             .into_iter()
             .chain(&mut self.permitted)
             .flatten();
@@ -569,7 +580,7 @@ impl ClassFile {
     }
 
     fn member_of(&self, r: &mut In, flags: u16) -> Result<Member, Stop> {
-        let (name, descriptor) = (self.text(r.u2()?)?.into(), self.text(r.u2()?)?.into());
+        let (name, descriptor): (String, String) = (self.text(r.u2()?)?.into(), self.text(r.u2()?)?.into());
         let (mut code, mut constant, mut in_place, mut contended) = (None, None, false, None);
         let (mut veiled, mut of_form, mut reserved, mut scoped, mut forced) = (false, false, false, false, false);
         let (mut typed, mut parameters, mut stable, mut null_restricted) = (None, None, false, false);
@@ -667,6 +678,9 @@ impl ClassFile {
                 });
             }
         }
+        // HotSpot 28 makes such a field strict itself.
+        let is_strict = null_restricted && self.is_preview && self.version >= 72 && descriptor.starts_with('L');
+        let flags = if is_strict { flags | 0x800 } else { flags };
         Ok(Member {
             flags,
             name,

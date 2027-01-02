@@ -1185,10 +1185,10 @@ impl PyWorld {
     }
 
     /// What the next collection of a process clears: object and reference, each its number and where it is.
-    fn would_go(&self, of: (u32, u32), soft: bool) -> Vec<((u32, i64), (u32, i64))> {
+    fn would_go(&self, of: (u32, u32), soft: bool) -> Vec<((u64, i64), (u64, i64))> {
         let process = self.0.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
         let (Some(p), Some(j)) = (process, self.0.jvm(of.0, of.1)) else { return vec![] };
-        let one = |n: u32| (n, j.place_of_object(n).unwrap_or(0));
+        let one = |n: determino::jvm::Serial| (n.0, j.place_of_object(n).unwrap_or(0));
         p.gc_candidates(soft).into_iter().map(|g| (one(g.object), one(g.reference))).collect()
     }
 

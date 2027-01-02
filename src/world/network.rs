@@ -387,7 +387,20 @@ impl World {
                 }
             }
         }
-        None
+        // A datagram to the machine itself: the kernel hands it over within the call that sends it, and so it does with
+        // the answer that nobody has that port. One to a group, or one that takes time, travels like those to others.
+        // Not one that a script sent in the name of an address that no machine has: it starts next to the receiver, and
+        // comes by a step of the network like any other.
+        let own = |m: u32, ip: Ip| ip.is_loopback() || self.machines[m as usize].sockets.is_known_as(ip);
+        let to_itself = |p: &&Packet| {
+            let is_one = match &p.what {
+                PacketKind::Datagram(from, there, _) => !there.ip.is_group() && own(p.to, from.ip),
+                PacketKind::Unreachable(from, _) => own(p.to, from.ip),
+                PacketKind::ToPort(..) => false,
+            };
+            is_one && p.from == p.to && !self.network.is_cut(p.from, p.to) && self.left(p.from, p.due) == Some(0)
+        };
+        self.network.travelling.iter().find(to_itself).map(|p| Step::Deliver(p.number))
     }
 
     /// The next of what this socket has sent arrives. Of a request `n` says at which listener of that port. Of the rest: so many bytes, or all that the other end has room for; and with
@@ -655,6 +668,8 @@ impl World {
                 Err(e) => Answer::Error(e.into()),
                 Ok(Some((s, from, to, bytes))) => {
                     let n = bytes.len() as i64;
+                    // Something new can arrive: see `World::deliver_after`.
+                    machine.served.0 += 1;
                     if to.ip.is_group() {
                         let (itself, others) = machine.sockets.reaches(s, from, to.ip);
                         for other in (0..self.machines.len() as u32).filter(|o| if *o == m { itself } else { others }) {

@@ -6,6 +6,7 @@
 use super::differs::shown;
 use super::{LoggedAccess, Origin, Who};
 use crate::guest::{Answer, Request};
+use crate::jvm::heap::Serial;
 use crate::world::World;
 use std::collections::HashMap;
 
@@ -31,7 +32,7 @@ struct Stored {
     own: Option<(u32, u32)>,
     is_swap: bool,
     /// The number of the object: another one can come to be at its address.
-    object: i64,
+    object: Option<Serial>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -109,7 +110,7 @@ impl World {
         };
         if let Some(value) = stored {
             let is_swap = matches!(b.request, Request::Swap(_));
-            let s = Stored { value, origin: b.origin, own: b.own, is_swap, object: jvm.number(b.at as i64) };
+            let s = Stored { value, origin: b.origin, own: b.own, is_swap, object: jvm.serial(b.at as i64) };
             let Some(stale) = &mut self.runtime.notes.stale else { return };
             stale.last.insert((of, b.at), s);
             if stale.last.len() > MOST {
@@ -125,7 +126,7 @@ impl World {
         };
         if is_same(is, last.value)
             || last.origin.who == b.origin.who
-            || last.object != jvm.number(b.at as i64)
+            || last.object != jvm.serial(b.at as i64)
             || !process.is_stored(last.origin.who.2, b.at, b.size, last.value)
         {
             return;

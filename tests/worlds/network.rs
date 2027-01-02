@@ -308,6 +308,20 @@ fn a_machine_that_lost_its_power_answers_an_old_connection_with_a_reset() {
     assert_eq!(machines("stream", order).1, "SocketException: Connection reset");
 }
 
+/// On Linux the kernel hands a datagram to the machine itself over within the call that sends it: a receive that doesn't
+/// wait finds it right after, and a second send to a port that nobody has fails. Each line is what JDK 17 and 21 and a
+/// Semeru 17 printed. It was "nothing yet" here, whichever way the run went.
+#[test]
+fn a_datagram_to_the_machine_itself_is_there_when_the_send_returns() {
+    let expected = include_str!("../guests/AtOnce.expected");
+    let mut w = start(from_the_start(CLASSES, "AtOnce", Memory::plain()));
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), expected);
+    let mut w = start(from_the_start(CLASSES, "AtOnce", Memory::plain()));
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), expected);
+}
+
 #[test]
 fn sockets_that_nobody_uses_dont_slow_the_steps_down() {
     let works = |sockets: &str| {
@@ -504,18 +518,21 @@ fn a_datagram_that_is_not_due_yet_does_not_come_to_who_asks_without_waiting() {
     assert_eq!(w.console(0), "7\n");
 }
 
-/// With the numbers of steps that saved scripts have.
+/// One to the machine itself comes right behind the send, and not when nothing else can happen: it was the run's last
+/// step before, which is not what a kernel does.
 #[test]
-fn a_datagram_comes_to_who_waits_once_nothing_else_can_happen() {
+fn a_datagram_to_the_machine_itself_comes_to_who_waits_right_behind_the_send() {
     let start = asks_in_vain(&["waits"]);
     let mut w = start.clone();
     let (ended, n) = w.run(&Run { arrives: false, ..Run::default() }).unwrap();
     assert_eq!((ended, w.network.travelling.len()), (Ended::Rests, 1));
-    for (most, travelling) in [(n, 1), (n + 1, 0)] {
-        let mut w = start.clone();
-        w.run(&Run { most, ..Run::default() }).unwrap();
-        assert_eq!(w.network.travelling.len(), travelling, "{most} of {n}");
-    }
+    let mut w = start.clone();
+    let ended = w.run(&Run::default()).unwrap().0;
+    assert_eq!((ended, w.network.travelling.len()), (Ended::Rests, 0));
+    // Not as the last step: in as many steps as the held run took, where it was left over, it has arrived.
+    let mut w = start.clone();
+    w.run(&Run { most: n, ..Run::default() }).unwrap();
+    assert_eq!(w.network.travelling.len(), 0);
 }
 
 /// Two machines with a link that takes a while, and datagrams that no step has sent.
@@ -530,6 +547,23 @@ fn injected(n: usize) -> World {
         w.inject_datagram(from, to, b"x").unwrap();
     }
     w
+}
+
+/// One that a script sends in the name of an address that no machine has starts next to its receiver. It is no
+/// hand-over within a send of the machine's own: it comes by a step of the network, after those that were there before.
+#[test]
+fn an_injected_datagram_from_nowhere_comes_by_a_step_of_the_network() {
+    let mut w = World::default();
+    w.add(Machine::new("a"));
+    let to = Address { ip: w.machines[0].sockets.ip.into(), port: 5000 };
+    let nowhere = Address { ip: Ip::Four(0xcb00_7109), port: 53 };
+    w.inject_datagram(nowhere, to, b"x").unwrap();
+    assert_eq!((w.deliver_all(10).unwrap(), w.network.travelling.len()), (0, 1));
+    // In the machine's own name it is as if the machine had sent it: there at once, and so is the answer that nobody
+    // has the port.
+    w.inject_datagram(Address { port: 6000, ..to }, to, b"y").unwrap();
+    assert_eq!(w.deliver_all(10).unwrap(), 2);
+    assert_eq!(w.network.travelling.iter().map(|p| p.number).collect::<Vec<_>>(), [1]);
 }
 
 #[test]

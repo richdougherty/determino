@@ -251,6 +251,14 @@ impl Jvm {
                 | "--patch-module" => {
                     options.push(format!("{word}={}", value()?));
                 }
+                "--finalization" if like.version.takes_finalization_in_two_words => {
+                    options.push(format!("{word}={}", value()?));
+                }
+                "--illegal-final-field-mutation" | "--enable-final-field-mutation"
+                    if like.version.has_final_mutation_options =>
+                {
+                    options.push(format!("{word}={}", value()?));
+                }
                 "--source" => options.push(format!("-Djdk.internal.javac.source={}", value()?)),
                 "-d" | "--describe-module" => options.push(format!("--describe-module={}", value()?)),
                 "-version" => {

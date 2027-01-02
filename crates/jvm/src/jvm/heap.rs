@@ -12,6 +12,95 @@ use crate::pieces::PIECE;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Which of all the objects that a run has made: the first is 0, and no two have the same. It says which
+/// object one is for as long as the run goes on, also after it has gone: what is kept about an object outside the heap
+/// is kept by this.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Serial(pub u64);
+
+impl std::fmt::Display for Serial {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Where an object is in the list of those that are there, from 0. It rises with the [`Serial`], so the list is in the
+/// order in which the objects were made. Not to be kept beyond a collection.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Number(pub u32);
+
+impl Number {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// Which objects have which numbers, since a collection moved those that stayed to the front of the list.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Numbering {
+    /// From a number on, which object each is: one's number and its serial, and those after it count on from both. In
+    /// the order of both. Empty: every object has the number that its serial says.
+    pub(crate) runs: Vec<(u32, u64)>,
+    /// A collection packs the list when it is longer than twice what stays and this.
+    pub floor: u32,
+    /// With more than so many in the list, the run stops.
+    pub most: u32,
+}
+
+/// So long a list isn't worth packing.
+const FLOOR: u32 = 1 << 16;
+const MOST: u32 = u32::MAX - 1024;
+
+impl Default for Numbering {
+    fn default() -> Numbering {
+        Numbering { runs: vec![], floor: FLOOR, most: MOST }
+    }
+}
+
+impl Numbering {
+    pub(crate) fn is_plain(&self) -> bool {
+        *self == Numbering::default()
+    }
+
+    /// Whether a collection has moved objects in the list.
+    pub fn is_packed(&self) -> bool {
+        !self.runs.is_empty()
+    }
+
+    /// The run that a number is in, and the first number of the next.
+    fn run_of(&self, n: u32) -> ((u32, u64), Option<u32>) {
+        let after = self.runs.partition_point(|r| r.0 <= n);
+        (after.checked_sub(1).map_or((0, 0), |i| self.runs[i]), self.runs.get(after).map(|r| r.0))
+    }
+
+    pub(crate) fn serial_of(&self, n: Number) -> Serial {
+        let ((number, serial), _) = self.run_of(n.0);
+        Serial(serial + (n.0 - number) as u64)
+    }
+
+    /// The number of this object or, if a collection took it out of the list, of the next one that it left.
+    fn from(&self, object: Serial) -> u64 {
+        let after = self.runs.partition_point(|r| r.1 <= object.0);
+        let (number, serial) = after.checked_sub(1).map_or((0, 0), |i| self.runs[i]);
+        let n = number as u64 + (object.0 - serial);
+        self.runs.get(after).map_or(n, |next| n.min(next.0 as u64))
+    }
+
+    fn number_of(&self, object: Serial) -> Option<Number> {
+        let n = u32::try_from(self.from(object)).ok().map(Number)?;
+        (self.serial_of(n) == object).then_some(n)
+    }
+
+    /// The object of a serial has this number from now on, and those that are made next count on.
+    pub(crate) fn has(&mut self, n: u32, object: Serial) {
+        let expected = self.runs.last().map_or(n as u64, |r| r.1 + (n - r.0) as u64);
+        if expected != object.0 {
+            self.runs.push((n, object.0));
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Object {
     pub at: u64,
@@ -153,9 +242,9 @@ impl Jvm {
         self.make(class, size, Kind::Array(count))
     }
 
-    /// The number of the next object.
-    pub fn next_number(&self) -> i64 {
-        self.objects.len() as i64 + 1
+    /// Which the next object will be.
+    pub fn next_serial(&self) -> Serial {
+        self.numbering.serial_of(Number(self.objects.len() as u32))
     }
 
     /// The class of the object there, if OpenJ9 has a word for its monitor in it: arrays have none, and few others.
@@ -250,8 +339,8 @@ impl Jvm {
 
     /// Whether there is room for so many bytes in the heap, and addresses for them.
     pub(crate) fn room(&self, size: u64) -> Result<(), Trouble> {
-        if self.objects.len() >= u32::MAX as usize - 1024 {
-            return stop("more than 4 billion objects made in one run")?;
+        if self.objects.len() >= self.numbering.most as usize {
+            return stop("more objects at once than their numbers can tell apart")?;
         }
         if !self.fits(size) || !self.has_addresses(size) {
             return Err(Trouble::Room(size));
@@ -335,14 +424,50 @@ impl Jvm {
         null()
     }
 
-    /// The object's number: they count up as objects are made.
-    pub fn number(&self, reference: i64) -> i64 {
-        self.owners.get(word_of(reference)) as i64
+    /// Which object has this word: they count up as objects are made. None for a word that is no object's.
+    pub fn serial(&self, reference: i64) -> Option<Serial> {
+        self.number(reference).map(|n| self.serial_of(n))
     }
 
-    /// Where the object with this number is.
-    pub fn numbered(&self, number: i64) -> Option<u64> {
-        self.objects.get(usize::try_from(number).ok()?.checked_sub(1)?).map(|o| o.at)
+    /// Where the object that has this word is in the list.
+    pub(crate) fn number(&self, reference: i64) -> Option<Number> {
+        self.owners.get(word_of(reference)).checked_sub(1).map(Number)
+    }
+
+    /// Which object the one at this place of the list is.
+    pub(crate) fn serial_of(&self, n: Number) -> Serial {
+        self.numbering.serial_of(n)
+    }
+
+    /// How long the list of objects is, with the places of those that have gone since it was packed.
+    pub fn places(&self) -> usize {
+        self.objects.len()
+    }
+
+    /// The objects that are there, in the order in which they were made.
+    pub fn all_objects(&self) -> impl Iterator<Item = &Object> {
+        self.objects.iter()
+    }
+
+    /// Those that were made from one on and before another, as far as they are still there.
+    pub fn made_between(&self, from: Serial, before: Serial) -> impl Iterator<Item = &Object> {
+        let place = |s: Serial| usize::try_from(self.numbering.from(s)).unwrap_or(usize::MAX);
+        self.objects.range(place(from), place(before)).map(|(_, o)| o)
+    }
+
+    /// Those that were made from one on, as far as they are still there.
+    pub fn made_since(&self, from: Serial) -> impl Iterator<Item = &Object> {
+        self.made_between(from, self.next_serial())
+    }
+
+    /// Where in the list an object is, if it is there.
+    pub fn number_by_serial(&self, object: Serial) -> Option<Number> {
+        self.numbering.number_of(object).filter(|n| self.objects.get(n.index()).is_some())
+    }
+
+    /// Where the object is in memory.
+    pub fn by_serial(&self, object: Serial) -> Option<u64> {
+        self.objects.get(self.number_by_serial(object)?.index()).map(|o| o.at)
     }
 
     /// Whether this access that the instruction asks for is two: a plain one of 8 bytes on a machine of 32 bits. Simple:
@@ -365,19 +490,20 @@ impl Jvm {
     /// An object's hash if its class has none of its own: 31 bits, or 25 in the shorter mark of a JVM with 32, and never
     /// 0 but for null, as HotSpot's.
     pub(super) fn identity(&self, reference: i64) -> i64 {
-        match self.number(reference) {
+        // Counted from 1, as before there were serials: 0 is null's.
+        match self.serial(reference).map_or(0, |s| s.0 + 1) {
             0 => 0,
             n if self.salt == 0 => match self.width {
-                Width::Bits32 => spread(n as u64, 25),
-                _ if self.flavour.hashes_can_be_below_zero => spread(n as u64, 32) as i32 as i64,
-                _ => spread(n as u64, 31),
+                Width::Bits32 => spread(n, 25),
+                _ if self.flavour.hashes_can_be_below_zero => spread(n, 32) as i32 as i64,
+                _ => spread(n, 31),
             },
-            n if self.width == Width::Bits32 => (self.mixed(n as u64) as i64 & 0x1ff_ffff).max(1),
-            n if self.flavour.hashes_can_be_below_zero => match self.mixed(n as u64) as i32 as i64 {
+            n if self.width == Width::Bits32 => (self.mixed(n) as i64 & 0x1ff_ffff).max(1),
+            n if self.flavour.hashes_can_be_below_zero => match self.mixed(n) as i32 as i64 {
                 0 => 1,
                 h => h,
             },
-            n => (self.mixed(n as u64) as i64 & 0x7fff_ffff).max(1),
+            n => (self.mixed(n) as i64 & 0x7fff_ffff).max(1),
         }
     }
 
@@ -772,4 +898,45 @@ fn spread(n: u64, bits: u32) -> i64 {
         h ^= h >> half;
     }
     h.max(1) as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// After a collection left the objects 0, 1, 2, 10, 11 and 50 of a hundred: each has its place, the next one made
+    /// is the hundred and first, and one that went has none.
+    #[test]
+    fn a_packed_list_says_which_object_is_where() {
+        let mut all = Numbering::default();
+        assert_eq!(
+            (all.serial_of(Number(5)), all.number_of(Serial(5)), all.from(Serial(5))),
+            (Serial(5), Some(Number(5)), 5)
+        );
+        for (n, object) in [0, 1, 2, 10, 11, 50, 100].into_iter().enumerate() {
+            all.has(n as u32, Serial(object));
+        }
+        assert_eq!(all.runs, [(3, 10), (5, 50), (6, 100)]);
+        let serials: Vec<u64> = (0..8).map(|n| all.serial_of(Number(n)).0).collect();
+        assert_eq!(serials, [0, 1, 2, 10, 11, 50, 100, 101]);
+        let numbers = [0, 2, 3, 9, 10, 11, 12, 49, 50, 51, 99, 100, 101].map(|s| all.number_of(Serial(s)).map(|n| n.0));
+        let expected =
+            [Some(0), Some(2), None, None, Some(3), Some(4), None, None, Some(5), None, None, Some(6), Some(7)];
+        assert_eq!(numbers, expected);
+        // From an object on: from the next that is there.
+        assert_eq!([0, 5, 10, 12, 60, 100, 101].map(|s| all.from(Serial(s))), [0, 3, 3, 5, 6, 6, 7]);
+    }
+
+    /// One whose first objects went has no object before the first that stayed.
+    #[test]
+    fn a_packed_list_can_begin_with_a_later_object() {
+        let mut all = Numbering::default();
+        [(0, 7), (1, 8), (2, 20)].into_iter().for_each(|(n, object)| all.has(n, Serial(object)));
+        assert_eq!(all.runs, [(0, 7), (2, 20)]);
+        assert_eq!(
+            [0, 6, 7, 8, 9, 20].map(|s| all.number_of(Serial(s)).map(|n| n.0)),
+            [None, None, Some(0), Some(1), None, Some(2)]
+        );
+        assert_eq!([0, 7, 9, 21].map(|s| all.from(Serial(s))), [0, 0, 2, 3]);
+    }
 }

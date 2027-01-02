@@ -12,6 +12,7 @@ Counted instructions are the same on every run, so small numbers are enough: Wak
 Needs valgrind, and determino's Python library."""
 
 import argparse
+import os
 import pathlib
 import subprocess
 import sys
@@ -33,7 +34,8 @@ def instructions(main: str, n: int) -> int:
         out = pathlib.Path(directory) / "callgrind.out"
         command = ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}", "--dump-instr=no", "--collect-jumps=no"]
         command += [sys.executable, __file__, "--child", main, str(n)]
-        done = subprocess.run(command, capture_output=True, text=True)
+        # The same order in Python's own tables each time, so that the counts are the same.
+        done = subprocess.run(command, capture_output=True, text=True, env={**os.environ, "PYTHONHASHSEED": "0"})
         if done.returncode != 0:
             sys.exit(done.stderr[-2000:])
         for line in out.read_text().splitlines():

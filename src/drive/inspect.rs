@@ -200,7 +200,7 @@ impl World {
         let Some(jvm) = self.process_of(of).and_then(|p| p.jvm()) else { return vec![] };
         let is =
             |o: &&crate::jvm::Object| o.kind != Kind::Statics && told(&jvm.classes[o.class as usize].name) == class;
-        jvm.objects.iter().filter(is).take(most).map(|o| o.at).collect()
+        jvm.all_objects().filter(is).take(most).map(|o| o.at).collect()
     }
 
     /// Where a JVM has a reference to an object: the static fields, the fields and the elements, by their addresses, the oldest
@@ -210,7 +210,7 @@ impl World {
         let size = Element::Reference.size() as u64;
         let has = |at: &u64| Element::Reference.loaded(process.memory.at(*at, Element::Reference.size())) == object;
         let mut found = vec![];
-        for o in jvm.objects.iter() {
+        for o in jvm.all_objects() {
             if found.len() >= most {
                 break;
             }

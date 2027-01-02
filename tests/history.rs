@@ -476,35 +476,43 @@ fn a_profile_of_a_history_is_that_of_its_run() {
 #[test]
 fn a_run_with_datagrams_that_were_polled_for_is_the_same_done_again() {
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
-    let mut m = java_machine("m0", Memory::plain(), &classes, "AsksInVain").unwrap();
-    m.set_arguments(&["receive".into()]);
-    let mut w = World::default();
-    w.add(m);
+    let world = |does: &[&str]| {
+        let mut w = World::default();
+        for (i, what) in does.iter().enumerate() {
+            let mut m = java_machine(&format!("m{i}"), Memory::plain(), &classes, "AsksInVain").unwrap();
+            m.set_arguments(&[what.to_string()]);
+            w.add(m);
+        }
+        w
+    };
     // How many steps the program takes depends on the JDK, so that these runs may end anywhere in it.
     for first in [1, 200, 400] {
-        polled_for_done_again(w.clone(), first);
+        // To the machine itself: each has come right behind its send, before the program asks.
+        polled_for_done_again(world(&["receive"]), first, (0, "1 2 3\n"), 0);
+        // From another machine: the answer comes to one that asks again and again and never waits.
+        polled_for_done_again(world(&["answers", "far-asks"]), first, (1, "5\n"), 1);
     }
 }
 
-fn polled_for_done_again(w: World, first: u64) {
+/// `says`: a machine, and what its console has at the end. `on_the_way`: how many datagrams travel when the program
+/// begins to ask for one.
+fn polled_for_done_again(w: World, first: u64, says: (u32, &str), on_the_way: usize) {
     let mut h = History::new(w);
     h.run(&Run { most: first, ..Run::default() }).unwrap();
-    let on_the_way = |h: &History| h.world().network.travelling.len();
-    // In runs longer than a turn, and too short for all three to come in one, until all were sent and the first have come.
+    let asks = vec![(vec![], Point::Method("AsksInVain.next".into()))];
+    assert!(matches!(h.run(&Run { points: asks, ..Run::default() }).unwrap().0, Ended::At(..)));
+    assert_eq!(h.world().network.travelling.len(), on_the_way);
+    // A run longer than a turn, and too short for the program to end.
     let run = Run { most: 600, policy: Policy::with_quantum(500), ..Run::default() };
-    let mut most = 0;
-    while most < 3 || on_the_way(&h) == most {
-        most = most.max(on_the_way(&h));
-        assert_eq!(h.run(&run).unwrap().0, Ended::Long);
-    }
+    assert_eq!(h.run(&run).unwrap().0, Ended::Long);
     let there = h.world().clone();
     h.run(&Run::default()).unwrap();
     let end = h.world().clone();
-    assert_eq!((end.console(0).as_str(), on_the_way(&h)), ("1 2 3\n", 0));
+    assert_eq!((end.console(says.0).as_str(), end.network.travelling.len()), (says.1, 0));
     assert!(h.undo().unwrap() && *h.world() == there);
     assert!(h.redo().unwrap() && *h.world() == end);
 
-    let file = std::env::temp_dir().join(format!("determino-polls-{first}-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("determino-polls-{first}-{}-{}", says.0, std::process::id()));
     h.save(&file).unwrap();
     let mut again = History::load(&file).unwrap();
     std::fs::remove_file(&file).unwrap();

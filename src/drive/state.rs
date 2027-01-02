@@ -47,7 +47,7 @@ pub fn state_of<T: Serialize + ?Sized>(root: &T, path: &str, depth: usize) -> Re
 
 fn state_with<T: Serialize + ?Sized>(root: &T, path: &str, depth: usize, most: usize) -> Result<Value, String> {
     let path = path.trim_matches('/');
-    match root.serialize(Pick { all: path, rest: path, depth, most }) {
+    match root.serialize(By::Pick(Pick { all: path, rest: path, depth, most })) {
         Ok(v) | Err(Not::Cut(v)) => Ok(v),
         Err(Not::Words(w)) => Err(w),
     }
@@ -111,7 +111,7 @@ fn key_of<T: Serialize + ?Sized>(key: &T) -> Result<String, Not> {
             }
         }
     }
-    Ok(text(&written(key.serialize(Cut { depth: 4, most: MOST, peek: true, byte: None }))?))
+    Ok(text(&written(key.serialize(By::Cut(Cut { depth: 4, most: MOST, peek: true, byte: None })))?))
 }
 
 // The way there
@@ -205,7 +205,7 @@ impl Within<'_> {
             None => None,
         };
         if let Some(rest) = rest {
-            match written(v.serialize(Pick { all: self.all, rest, depth: self.depth, most: self.most })) {
+            match written(v.serialize(By::Pick(Pick { all: self.all, rest, depth: self.depth, most: self.most }))) {
                 // Nothing more is to be read.
                 Ok(found) => return Err(Not::Cut(found)),
                 Err(Not::Words(w)) => self.failed = Some(w),
@@ -280,7 +280,7 @@ impl<'a> ser::Serializer for Pick<'a> {
         self.plain("null", Value::Null)
     }
     fn serialize_some<T: Serialize + ?Sized>(self, v: &T) -> Result<Value, Not> {
-        v.serialize(self)
+        v.serialize(By::Pick(self))
     }
     fn serialize_unit(self) -> Result<Value, Not> {
         self.serialize_none()
@@ -292,7 +292,7 @@ impl<'a> ser::Serializer for Pick<'a> {
         self.serialize_str(variant)
     }
     fn serialize_newtype_struct<T: Serialize + ?Sized>(self, _: &'static str, v: &T) -> Result<Value, Not> {
-        v.serialize(self)
+        v.serialize(By::Pick(self))
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
         self,
@@ -304,7 +304,7 @@ impl<'a> ser::Serializer for Pick<'a> {
         if self.rest.is_empty() {
             return self.here().serialize_newtype_variant(name, i, variant, v);
         }
-        v.serialize(self.past(variant)?)
+        v.serialize(By::Pick(self.past(variant)?))
     }
     fn serialize_seq(self, len: Option<usize>) -> Result<Way<'a>, Not> {
         self.within(false, len)
@@ -530,7 +530,7 @@ impl Made {
             let byte = Cell::new(false);
             let inner =
                 Cut { depth: self.depth.saturating_sub(1), most: self.most, peek: !self.small, byte: Some(&byte) };
-            let v = written(v.serialize(inner))?;
+            let v = written(v.serialize(By::Cut(inner)))?;
             self.bytes |= n == 0 && byte.get();
             if self.small && (v.is_object() || v.is_array()) {
                 self.to = 0;
@@ -647,7 +647,7 @@ impl ser::Serializer for Cut<'_> {
         Ok(Value::Null)
     }
     fn serialize_some<T: Serialize + ?Sized>(self, v: &T) -> Result<Value, Not> {
-        v.serialize(self)
+        v.serialize(By::Cut(self))
     }
     fn serialize_unit(self) -> Result<Value, Not> {
         Ok(Value::Null)
@@ -659,7 +659,7 @@ impl ser::Serializer for Cut<'_> {
         Ok(json!(variant))
     }
     fn serialize_newtype_struct<T: Serialize + ?Sized>(self, _: &'static str, v: &T) -> Result<Value, Not> {
-        v.serialize(self)
+        v.serialize(By::Cut(self))
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
         self,
@@ -668,7 +668,7 @@ impl ser::Serializer for Cut<'_> {
         variant: &'static str,
         v: &T,
     ) -> Result<Value, Not> {
-        Ok(json!({ variant: written(v.serialize(Cut { byte: None, ..self }))? }))
+        Ok(json!({ variant: written(v.serialize(By::Cut(Cut { byte: None, ..self })))? }))
     }
     fn serialize_seq(self, len: Option<usize>) -> Result<Made, Not> {
         self.made(false, len, None)
@@ -693,6 +693,74 @@ impl ser::Serializer for Cut<'_> {
     }
 }
 
+// One writer for both
+
+/// The way there, or what is there: the only writer that the types of the state are compiled for. With each of the two as a
+/// writer of its own, all the code that writes the state down would be in the program twice.
+enum By<'a, 'c> {
+    Pick(Pick<'a>),
+    Cut(Cut<'c>),
+}
+
+macro_rules! by {
+    ($($name:ident($($arg:ident: $t:ty),*);)*) => {
+        $(fn $name(self $(, $arg: $t)*) -> Result<Value, Not> {
+            match self {
+                By::Pick(p) => p.$name($($arg),*),
+                By::Cut(c) => c.$name($($arg),*),
+            }
+        })*
+    };
+}
+
+macro_rules! by_of {
+    ($($name:ident($($arg:ident: $t:ty),*);)*) => {
+        $(fn $name<T: Serialize + ?Sized>(self $(, $arg: $t)*, v: &T) -> Result<Value, Not> {
+            match self {
+                By::Pick(p) => p.$name($($arg,)* v),
+                By::Cut(c) => c.$name($($arg,)* v),
+            }
+        })*
+    };
+}
+
+macro_rules! by_many {
+    ($($name:ident($($arg:ident: $t:ty),*);)*) => {
+        $(fn $name(self $(, $arg: $t)*) -> Result<Way<'a>, Not> {
+            match self {
+                By::Pick(p) => p.$name($($arg),*),
+                By::Cut(c) => c.$name($($arg),*).map(Way::Here),
+            }
+        })*
+    };
+}
+
+impl<'a> ser::Serializer for By<'a, '_> {
+    type Ok = Value;
+    type Error = Not;
+    type SerializeSeq = Way<'a>;
+    type SerializeTuple = Way<'a>;
+    type SerializeTupleStruct = Way<'a>;
+    type SerializeTupleVariant = Way<'a>;
+    type SerializeMap = Way<'a>;
+    type SerializeStruct = Way<'a>;
+    type SerializeStructVariant = Way<'a>;
+
+    by!(serialize_bool(v: bool); serialize_i8(v: i8); serialize_i16(v: i16); serialize_i32(v: i32); serialize_i64(v: i64);
+        serialize_i128(v: i128); serialize_u8(v: u8); serialize_u16(v: u16); serialize_u32(v: u32); serialize_u64(v: u64);
+        serialize_u128(v: u128); serialize_f32(v: f32); serialize_f64(v: f64); serialize_char(v: char);
+        serialize_str(v: &str); serialize_bytes(v: &[u8]); serialize_none(); serialize_unit();
+        serialize_unit_struct(name: &'static str);
+        serialize_unit_variant(name: &'static str, i: u32, variant: &'static str););
+    by_of!(serialize_some(); serialize_newtype_struct(name: &'static str);
+        serialize_newtype_variant(name: &'static str, i: u32, variant: &'static str););
+    by_many!(serialize_seq(len: Option<usize>); serialize_tuple(len: usize);
+        serialize_tuple_struct(name: &'static str, len: usize);
+        serialize_tuple_variant(name: &'static str, i: u32, variant: &'static str, len: usize);
+        serialize_map(len: Option<usize>); serialize_struct(name: &'static str, len: usize);
+        serialize_struct_variant(name: &'static str, i: u32, variant: &'static str, len: usize););
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -706,6 +774,37 @@ mod tests {
         w.add(toy_machine("first", Memory::x86(), "print one"));
         w.add(toy_machine("second", Memory::plain(), "print two"));
         w
+    }
+
+    /// The state of a small world at several places and depths is as it was written down: a change of the writers changes no
+    /// letter of it. After a change of the state itself, write it down anew with DETERMINO_WRITE_EXPECTED=1.
+    #[test]
+    fn the_state_of_a_world_reads_as_it_was_written_down() {
+        let w = world();
+        let mut text = String::new();
+        let places = [
+            ("", 0),
+            ("", 2),
+            ("", 9),
+            ("machines/0", 1),
+            ("machines/1/processes/0", 3),
+            ("machines/0/disk", 2),
+            ("machines/0..1", 1),
+            ("machines/7", 1),
+            ("machines/0/nothing/here", 1),
+        ];
+        for (path, depth) in places {
+            let found = match w.state(path, depth) {
+                Ok(v) => serde_json::to_string_pretty(&v).unwrap(),
+                Err(e) => e,
+            };
+            text += &format!("`{path}` at depth {depth}\n{found}\n");
+        }
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/src/drive/state.expected");
+        if std::env::var_os("DETERMINO_WRITE_EXPECTED").is_some() {
+            std::fs::write(file, &text).unwrap();
+        }
+        assert_eq!(text, std::fs::read_to_string(file).unwrap().replace("\r\n", "\n"));
     }
 
     #[test]

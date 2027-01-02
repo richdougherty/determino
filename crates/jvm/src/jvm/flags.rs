@@ -92,7 +92,7 @@ impl Jvm {
         if let Some(f) = file.fields.iter().find(is_strict).filter(|_| file.has_strict_fields()) {
             stop(format!("the static field {} of {name} is strict, and that isn't modelled", f.name))?;
         }
-        // HotSpot 28 makes such a field strict and throws for a null that is stored there. Nothing of the JDK's has one.
+        // HotSpot 28 makes such a field strict and throws for a null that is stored there: see `Field::never_null`.
         if let Some(f) = file.fields.iter().find(|f| f.null_restricted).filter(|_| self.version.has_value_classes) {
             let on = format!(
                 "Illegal use of @jdk.internal.vm.annotation.NullRestricted annotation on field {name}.{}",
@@ -105,7 +105,6 @@ impl Jvm {
             if !file.has_strict_fields() {
                 return throws(format!("{on} in non-preview class file"));
             }
-            stop(format!("the field {} of {name} can't hold null (@NullRestricted), and that isn't modelled", f.name))?;
         }
         for m in &file.methods {
             if m.name == "<clinit>" {

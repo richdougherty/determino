@@ -13,7 +13,7 @@
 //! HotSpot up to 17 has the same as an option, `-XX:+UseBiasedLocking`, for objects of every class: see `Has::Biased`.
 
 use crate::jvm::flavour::Flavour;
-use crate::jvm::Jvm;
+use crate::jvm::{Jvm, Serial};
 use crate::memory::Memory;
 use crate::os::{Process, Program};
 use serde::{Deserialize, Serialize};
@@ -56,7 +56,7 @@ pub struct Counters {
     reserved: u16,
     cancelled: u16,
     /// From which of the objects on, by number, they begin as something else than those before.
-    begins: Vec<(i64, Word)>,
+    begins: Vec<(Serial, Word)>,
 }
 
 impl Counters {
@@ -72,13 +72,13 @@ impl Counters {
     }
 
     /// What the object of this number began as.
-    fn first_of(&self, number: i64) -> Word {
-        let begins = self.begins.iter().rev().find(|(from, _)| *from <= number);
+    fn first_of(&self, object: Serial) -> Word {
+        let begins = self.begins.iter().rev().find(|(from, _)| *from <= object);
         begins.map_or(Counters::default().first(), |b| b.1)
     }
 
-    /// `next`: the number of the next object.
-    fn counts(&mut self, is_reserved: bool, next: i64) {
+    /// `next`: which the next object will be.
+    fn counts(&mut self, is_reserved: bool, next: Serial) {
         let (own, other) = match is_reserved {
             true => (&mut self.reserved, &mut self.cancelled),
             false => (&mut self.cancelled, &mut self.reserved),
@@ -163,9 +163,9 @@ impl Process {
             Has::Biased => Word::Reserved { by: None },
             Has::SomeClasses if j.is_one_of_the_boot_loaders(class, &ON_X86) => Word::Reserved { by: None },
             Has::SomeClasses => Word::Flat,
-            Has::Learns => {
-                own.counters.get(&class).map_or(Counters::default().first(), |c| c.first_of(j.number(a as i64)))
-            }
+            Has::Learns => own.counters.get(&class).map_or(Counters::default().first(), |c| {
+                j.serial(a as i64).map_or(Counters::default().first(), |o| c.first_of(o))
+            }),
         }
     }
 
@@ -180,7 +180,7 @@ impl Process {
             return;
         }
         if let Some(class) = j.class_with_a_lock_word(a) {
-            let next = j.next_number();
+            let next = j.next_serial();
             self.monitors.reservations.counters.entry(class).or_default().counts(is_reserved, next);
         }
     }
@@ -202,6 +202,10 @@ impl Process {
         let Some(class) = j.class_with_a_lock_word(a) else { return };
         let own = &mut self.monitors.reservations;
         let counters = own.counters.entry(class).or_default();
+        // As `counts` does it: both halved when one is full, so that their ratio stays.
+        if counters.cancelled == u16::MAX {
+            (counters.cancelled, counters.reserved) = (counters.cancelled >> 1, counters.reserved >> 1);
+        }
         counters.cancelled += 1;
         if counters.cancelled == FREES_ALL {
             // But those that are held are still the thread's.
@@ -300,17 +304,17 @@ mod tests {
     fn a_classs_new_objects_begin_as_its_counters_say() {
         let mut c = Counters::default();
         assert_eq!(c.first(), Word::Learning { by: None, times: 0 });
-        (0..9).for_each(|n| c.counts(true, 100 + n));
+        (0..9).for_each(|n| c.counts(true, Serial(100 + n)));
         assert_eq!(c.first(), Word::Learning { by: None, times: 0 });
-        c.counts(true, 200);
+        c.counts(true, Serial(200));
         assert_eq!(c.first(), Word::Reserved { by: None });
         // One cancelled for so few reserved: learning again, and after ten nothing of it.
-        c.counts(false, 300);
+        c.counts(false, Serial(300));
         assert_eq!(c.first(), Word::Learning { by: None, times: 0 });
-        (0..9).for_each(|_| c.counts(false, 400));
+        (0..9).for_each(|_| c.counts(false, Serial(400)));
         assert_eq!(c.first(), Word::Flat);
         // Each object keeps what it began as.
-        let began: Vec<_> = [100, 199, 200, 299, 300, 399, 400].iter().map(|a| c.first_of(*a)).collect();
+        let began: Vec<_> = [100, 199, 200, 299, 300, 399, 400].iter().map(|a| c.first_of(Serial(*a))).collect();
         let (learning, reserved) = (Word::Learning { by: None, times: 0 }, Word::Reserved { by: None });
         assert_eq!(began, [learning, learning, reserved, reserved, learning, learning, Word::Flat]);
     }
@@ -319,7 +323,7 @@ mod tests {
     #[test]
     fn the_counters_never_overflow() {
         let mut c = Counters { reserved: u16::MAX, cancelled: 100, ..Counters::default() };
-        c.counts(true, 0);
+        c.counts(true, Serial(0));
         assert_eq!((c.reserved, c.cancelled), (0x8000, 50));
     }
 }

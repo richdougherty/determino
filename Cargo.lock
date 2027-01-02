@@ -12,6 +12,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "autocfg"
+version = "1.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
 name = "bitflags"
 version = "2.13.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -37,7 +43,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "determino"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino-base",
  "determino-disk",
@@ -51,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "determino-base"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino-dex",
  "serde",
@@ -60,14 +66,14 @@ dependencies = [
 
 [[package]]
 name = "determino-dex"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "determino-disk"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino-base",
  "serde",
@@ -76,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "determino-guest"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino-base",
  "determino-disk",
@@ -86,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "determino-java"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino",
  "jni",
@@ -94,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "determino-js"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino",
  "js-sys",
@@ -104,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "determino-jvm"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino-base",
  "determino-dex",
@@ -116,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "determino-memory"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino-base",
  "serde",
@@ -125,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "determino-python"
-version = "0.133.0"
+version = "0.134.0"
 dependencies = [
  "determino",
  "pyo3",
@@ -246,6 +252,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "nix"
 version = "0.30.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -255,6 +270,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]

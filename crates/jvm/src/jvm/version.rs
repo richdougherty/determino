@@ -123,6 +123,12 @@ pub struct Release {
 
     /// `--illegal-native-access` is an option.
     pub(crate) has_illegal_native_access: bool,
+    /// HotSpot writes about its cache of loaded and linked classes under the tag `aot`.
+    pub(crate) logs_aot: bool,
+    /// The command `java` takes `--finalization VALUE` in two words as well.
+    pub(crate) takes_finalization_in_two_words: bool,
+    /// `--illegal-final-field-mutation` and `--enable-final-field-mutation` are options.
+    pub(crate) has_final_mutation_options: bool,
     /// OpenJ9's interpreter leaves a monitor that is kept for the thread by a compare-and-swap.
     pub leaves_kept_monitors_by_a_swap: bool,
 
@@ -235,6 +241,9 @@ const JDK_17: Release = Release {
     lists_pools_anew: false,
     links_memory_sessions: false,
     has_illegal_native_access: false,
+    logs_aot: false,
+    takes_finalization_in_two_words: false,
+    has_final_mutation_options: false,
     leaves_kept_monitors_by_a_swap: false,
     lists_held_monitors: false,
     streams_large_copies: false,
@@ -331,8 +340,13 @@ const JDK_22: Release = Release {
     ..JDK_21
 };
 
-const JDK_24: Release =
-    Release { from: 24, has_illegal_native_access: true, leaves_kept_monitors_by_a_swap: true, ..JDK_22 };
+const JDK_24: Release = Release {
+    from: 24,
+    has_illegal_native_access: true,
+    logs_aot: true,
+    leaves_kept_monitors_by_a_swap: true,
+    ..JDK_22
+};
 
 const JDK_25: Release = Release {
     from: 25,
@@ -355,6 +369,8 @@ const JDK_26: Release = Release {
     names: newer::name_in_25,
     intrinsics: newer::intrinsic_in_25,
     has_value_classes: true,
+    takes_finalization_in_two_words: true,
+    has_final_mutation_options: true,
     has_an_intensity_of_zgc: true,
     may_have_long_class_pointers: false,
     speaks_of_null_free_arrays: true,
