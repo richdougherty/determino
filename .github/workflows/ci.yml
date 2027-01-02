@@ -28,6 +28,9 @@ jobs:
       # One version, so that a new Rust's new lints don't fail an old commit.
       - run: rustup toolchain install 1.97 --profile minimal --component clippy,rustfmt && rustup default 1.97
       - run: make check
+      # Without building them again: the release's own step does that.
+      - name: The crates can be packaged
+        run: cargo package --workspace --exclude determino-python --exclude determino-java --exclude determino-js --locked --no-verify
       - name: The oldest Rust that the README names
         run: rustup toolchain install 1.88 --profile minimal && cargo +1.88 check --workspace --locked
 
