@@ -400,7 +400,10 @@ fn short_name(name: &str, begins: bool) -> String {
 impl Jvm {
     /// The message of a `NullPointerException` that has none of its own, if the JVM threw it.
     pub(crate) fn what_was_null(&self, exception: i64) -> Option<String> {
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         if self.hidden_tops.contains(&exception) && !is_openj9 {
             return None;
         }

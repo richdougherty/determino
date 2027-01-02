@@ -185,7 +185,7 @@ impl Process {
     pub fn do_late(&mut self, t: u32, n: usize, way: usize) {
         let done = self.memory.execute_deferred(t, n, way);
         if let Some((number, value, known)) = done.loaded {
-            let known = match &mut self.threads[t].body {
+            let known = match &mut self.threads.living_mut(t).body {
                 Body::Jvm(t) => t.comes(number, value, known),
                 Body::Scripted(_) => unreachable!("it loads nothing"),
                 Body::Toy(t) => {
@@ -266,7 +266,7 @@ impl Process {
         if let Program::Jvm(j) = &mut self.program {
             j.daemons.remove(&t);
         }
-        let thread = &mut self.threads[t];
+        let thread = self.threads.living_mut(t);
         thread.gone = true;
         // A copy has no more room than it needs, where the thread's own stack has kept all that it ever had.
         thread.body = thread.body.clone();
@@ -316,7 +316,7 @@ impl Process {
         if !self.delays.is_empty() {
             self.delays.remove(&t);
         }
-        let thread = &mut self.threads[t];
+        let thread = self.threads.living_mut(t);
         if thread.gone {
             return Ok(());
         }
@@ -344,7 +344,9 @@ impl Process {
     pub fn architecture(&self) -> String {
         match &self.program {
             Program::Jvm(j) => j.architecture.clone(),
-            _ => self.memory.architecture(crate::jvm::layout::Width::Bits64).into(),
+            Program::Toy(_) | Program::Scripted(_) => {
+                self.memory.architecture(crate::jvm::layout::Width::Bits64).into()
+            }
         }
     }
 
@@ -368,9 +370,10 @@ impl Process {
         found.unwrap_or_else(|| (format!("[{a}]"), a, 1, self.memory.at(a, 1)))
     }
 
-    /// Where the thread is, in the program's own words.
+    /// Where the thread is, in the program's own words; nothing for one that has gone from the state.
     pub fn whereabouts(&self, t: u32) -> String {
-        match (&self.program, &self.threads[t].body) {
+        let Some(thread) = self.threads.get(t) else { return String::new() };
+        match (&self.program, &thread.body) {
             (Program::Jvm(j), Body::Jvm(t)) => t.shown(j),
             (Program::Toy(y), Body::Toy(t)) => t.shown(y),
             (Program::Scripted(_), Body::Scripted(t)) => t.format_state(),

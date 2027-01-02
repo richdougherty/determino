@@ -142,7 +142,7 @@ impl Step<'_, '_> {
             && match session.found() {
                 Found::Never => false,
                 Found::Ticket => self.link.options & options::NO_TICKET == 0,
-                _ => true,
+                Found::Id | Found::Shared => true,
             }
             && session.is_in_time(self.outside.now)
             && !self.by_password()
@@ -565,7 +565,7 @@ impl Step<'_, '_> {
                 body.extend(with1(&sent));
                 secret
             }
-            _ => vec![0; psk.as_ref().map_or(0, Vec::len)],
+            Agreed::Psk | Agreed::Any => vec![0; psk.as_ref().map_or(0, Vec::len)],
         };
         let secret = match psk {
             Some(key) => [with2(&secret), with2(&key)].concat(),

@@ -106,7 +106,9 @@ fn key_of<T: Serialize + ?Sized>(key: &T) -> Result<String, Not> {
         match v {
             Value::String(s) => s.clone(),
             Value::Array(all) => all.iter().map(text).collect::<Vec<_>>().join(","),
-            other => other.to_string(),
+            other @ Value::Null | other @ Value::Bool(_) | other @ Value::Number(_) | other @ Value::Object(_) => {
+                other.to_string()
+            }
         }
     }
     Ok(text(&written(key.serialize(Cut { depth: 4, most: MOST, peek: true, byte: None }))?))

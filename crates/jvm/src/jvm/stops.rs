@@ -53,11 +53,15 @@ impl Thread {
             return false;
         };
         let is_compiled = jvm.compiled.contains_key(&f.method);
+        let is_hotspot = match jvm.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
         self.slots.all_there()
             && self.stands_in_java(jvm)
             && (!is_compiled || jvm.taken_in_at(f.method, f.at).is_some())
             && !matches!(self.instruction(jvm), Ins::Enter)
-            && (is_compiled || jvm.flavour == Flavour::HotSpot || !self.has_looked && looks_round(jvm, f.method, f.at))
+            && (is_compiled || is_hotspot || !self.has_looked && looks_round(jvm, f.method, f.at))
     }
 
     /// What it throws in the place of this exception, which leaves a native method or the JVM's own code.
@@ -75,7 +79,9 @@ fn looks_round(jvm: &Jvm, method: u32, at: u32) -> bool {
     let code = &jvm.methods[method as usize].code;
     let goes_here = |ins: &Ins| matches!(ins, Ins::Goto(to) | Ins::If(_, to) | Ins::IfTwo(_, to) if *to == at);
     let is_native = |ins: &Ins| match ins {
-        Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) => jvm.methods[*m as usize].flags & NATIVE != 0,
+        Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) | Ins::CallVirtual(_, m) => {
+            jvm.methods[*m as usize].flags & NATIVE != 0
+        }
         _ => false,
     };
     at == 0 || code.get(at as usize - 1).is_some_and(is_native) || code.iter().any(goes_here)

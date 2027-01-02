@@ -336,7 +336,7 @@ impl World {
     pub fn jvm(&self, m: u32, p: u32) -> Option<&Jvm> {
         match &self.machines.get(m as usize)?.processes.get(p as usize)?.program {
             Program::Jvm(j) => Some(j),
-            _ => None,
+            Program::Toy(_) | Program::Scripted(_) => None,
         }
     }
 

@@ -130,7 +130,7 @@ impl Letters {
             return Ok(Next::Nothing);
         }
         if self == Letters::Interned {
-            let s = *jvm.interned.entry(text_of(&units)).or_insert(a[0]);
+            let s = jvm.interns(text_of(&units), a[0]);
             slots.push(s);
             return Ok(Next::Nothing);
         }
@@ -335,6 +335,24 @@ impl Jvm {
         let found = c.statics.iter().any(|f| at >= f.at as i64 && at + count <= f.at as i64 + size(f));
         found.then(|| c.statics_at + at as u64)
     }
+}
+
+/// Whether `dalvikvm` takes this option with a meaning that is here: a property, the sizes of the heap and of a thread's stack,
+/// the interpreter alone, and the words for assertions, which it takes and does nothing about. It knows none of a JVM's
+/// `-XX:` options or those for modules, and says `Unknown argument` to them.
+pub(crate) fn is_androids_option(text: &str) -> bool {
+    const ASSERTIONS: [&str; 8] = [
+        "-ea",
+        "-da",
+        "-esa",
+        "-dsa",
+        "-enableassertions",
+        "-disableassertions",
+        "-enablesystemassertions",
+        "-disablesystemassertions",
+    ];
+    let is_size = ["-Xmx", "-Xms", "-Xss"].iter().any(|o| text.strip_prefix(o).is_some_and(|n| !n.is_empty()));
+    text.starts_with("-D") || is_size || text == "-Xint" || ASSERTIONS.contains(&text)
 }
 
 #[cfg(test)]

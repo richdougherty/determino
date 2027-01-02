@@ -132,9 +132,13 @@ pub(super) enum Has {
 }
 
 pub(super) fn has(jvm: &Jvm, memory: &Memory) -> Option<Has> {
+    let is_not_openj9 = match jvm.flavour {
+        Flavour::HotSpot | Flavour::Art => true,
+        Flavour::OpenJ9 => false,
+    };
     match () {
         _ if jvm.biases_monitors() => Some(Has::Biased),
-        _ if jvm.flavour != Flavour::OpenJ9 => None,
+        _ if is_not_openj9 => None,
         _ if memory.power().is_some() => Some(Has::Learns),
         _ if memory.has_store_buffers() => Some(Has::SomeClasses),
         _ => None,
@@ -227,7 +231,7 @@ impl Process {
             Word::Learning { by: Some(by), .. } if by == t => Word::Reserved { by: Some(t) },
             Word::Reserved { by: None } => Word::Reserved { by: Some(t) },
             Word::Reserved { by: Some(by) } if by == t => return,
-            _ => return self.is_cancelled(a),
+            Word::Learning { .. } | Word::Reserved { .. } => return self.is_cancelled(a),
         };
         if new == (Word::Reserved { by: Some(t) }) {
             self.counts_in_its_class(a, true);
@@ -245,7 +249,7 @@ impl Process {
                 let is_free = !self.monitors.locks.contains_key(&a);
                 self.memory.hands_over(by, a, is_free);
             }
-            _ => {}
+            Word::Learning { .. } | Word::Reserved { .. } => {}
         }
         self.counts_in_its_class(a, false);
         self.set_lock_word(a, Word::Flat);
@@ -282,7 +286,7 @@ impl Process {
     pub(super) fn is_reserved_for_another(&self, t: u32, a: u64) -> Option<u32> {
         match self.lock_word(a) {
             Word::Reserved { by: Some(by) } if by != t && !self.monitors.is_held_by(a, self.owner(t)) => Some(by),
-            _ => None,
+            Word::Flat | Word::Learning { .. } | Word::Reserved { .. } => None,
         }
     }
 }

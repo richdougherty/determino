@@ -1341,7 +1341,7 @@ fn what_the_views_look_up_is_what_a_look_at_everything_finds() {
                     m.load(t, at, size, order, 0, false, way);
                     let Backend::Views(v) = &m.backend else { unreachable!() };
                     for (cell, mask) in v.volatile.iter().filter(|_| order == Volatile) {
-                        let Some(seen) = v.threads[t].view.get(cell) else { continue };
+                        let Some(seen) = v.threads.living(t).view.get(cell) else { continue };
                         let to = agreed.get_or_default(*cell);
                         (0..8).filter(|b| mask >> b & 1 != 0).for_each(|b| to[b] = to[b].max(seen[b]));
                     }

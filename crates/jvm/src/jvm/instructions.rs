@@ -379,6 +379,8 @@ pub enum Ins {
     CallInterface(u32, u32, u32),
     /// The object isn't null, and the method is known.
     CallDirect(u32),
+    /// The same from an interface's own code, which is the last of these: the object must be of that interface too.
+    CallDirectIn(u32, u32),
     Return,
     ReturnValue,
     /// Of a method that gives back less than an int.
@@ -883,6 +885,7 @@ impl Ins {
                 | Ins::CallVirtual(..)
                 | Ins::CallInterface(..)
                 | Ins::CallDirect(_)
+                | Ins::CallDirectIn(..)
                 | Ins::Digest(_)
                 | Ins::Cipher(_)
                 | Ins::Number(_)

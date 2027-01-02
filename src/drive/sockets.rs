@@ -195,7 +195,7 @@ impl World {
             PacketKind::Datagram(from, to, b) => {
                 Some(Undelivered { from: *from, to: *to, bytes: b.clone(), arrived: false })
             }
-            _ => None,
+            PacketKind::ToPort(..) | PacketKind::Unreachable(..) => None,
         });
         at_sockets.chain(on_their_way).collect()
     }

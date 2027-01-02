@@ -71,7 +71,7 @@ impl Agrees {
             Agrees::XWing if public.len() != mlkem::WING_PUBLIC => Err(DECODES),
             Agrees::XWing => mlkem::wing_agrees(public, seed).ok_or(INSIDE),
             _ if !mlkem::is_public(self.size(), public) => Err(DECODES),
-            _ => Ok(mlkem::agrees(self.size(), public, seed)),
+            Agrees::MlKem768 | Agrees::MlKem1024 => Ok(mlkem::agrees(self.size(), public, seed)),
         }
     }
 
@@ -88,7 +88,7 @@ impl Agrees {
             Agrees::XWing if sent.len() != mlkem::WING_SENT => Err(DECODES),
             Agrees::XWing => mlkem::wing_opens(secret, sent).ok_or(INSIDE),
             _ if sent.len() != mlkem::sent_size(self.size()) => Err(INSIDE),
-            _ => Ok(mlkem::opens(self.size(), secret, sent)),
+            Agrees::MlKem768 | Agrees::MlKem1024 => Ok(mlkem::opens(self.size(), secret, sent)),
         }
     }
 

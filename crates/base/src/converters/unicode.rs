@@ -17,7 +17,7 @@ impl Order {
     fn bytes(self, number: u32, size: usize) -> Vec<u8> {
         match self {
             Order::Low => number.to_le_bytes()[..size].to_vec(),
-            _ => number.to_be_bytes()[4 - size..].to_vec(),
+            Order::High | Order::Marked => number.to_be_bytes()[4 - size..].to_vec(),
         }
     }
 

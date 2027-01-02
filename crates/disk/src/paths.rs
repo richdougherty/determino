@@ -118,7 +118,9 @@ impl Disk {
     pub fn asked_of(&self, place: &Place) -> Result<Asked, Error> {
         match place {
             Place::Device(_) if self.system.is_windows() => Err("EINVAL"),
-            place => Ok(Asked::About(self.about(place))),
+            place @ Place::Node(_) | place @ Place::Jdk(_) | place @ Place::Device(_) => {
+                Ok(Asked::About(self.about(place)))
+            }
         }
     }
 
@@ -305,7 +307,7 @@ impl Disk {
             return Err(match d {
                 _ if self.system.is_windows() => "EINVAL",
                 Device::Folder => "EBUSY",
-                _ => "EACCES",
+                Device::Null | Device::Zero | Device::Full | Device::Random | Device::Urandom => "EACCES",
             });
         }
         // That is a directory which is there, and never a name to give or to take away.

@@ -382,12 +382,17 @@ impl Disk {
         // There is one journal for all: what was changed before, of any file, is safe with it.
         let counts = |e: &Entry| match e.change {
             Change::Names(_) | Change::Mode(_) | Change::Owner(_) | Change::Attributes(_) => !contents_only,
-            _ => true,
+            Change::New { .. } | Change::Size { .. } | Change::Cut { .. } | Change::Placed(..) => true,
         };
         let in_directory = |e: &Entry| match &e.change {
             Change::New { name, .. } => name.0 == n,
             Change::Names(names) => names.iter().any(|c| c.0 == n),
-            _ => false,
+            Change::Size { .. }
+            | Change::Cut { .. }
+            | Change::Mode(_)
+            | Change::Owner(_)
+            | Change::Attributes(_)
+            | Change::Placed(..) => false,
         };
         let waits = |e: &Ext4| e.journal.iter().any(|c| (c.of == n && counts(c)) || in_directory(c));
         if self.ext4.as_ref().is_some_and(waits) {

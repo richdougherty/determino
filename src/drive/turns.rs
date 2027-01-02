@@ -40,7 +40,7 @@ impl World {
         let Process { program, threads, .. } = self.machines.get_mut(m as usize)?.processes.get_mut(p as usize)?;
         match program {
             Program::Jvm(j) => Some((j, threads)),
-            _ => None,
+            Program::Toy(_) | Program::Scripted(_) => None,
         }
     }
 
@@ -89,7 +89,7 @@ impl World {
             return Err(NotTurned::Stuck);
         }
         if let Some((jvm, threads)) = self.of_jvm((who.0, who.1)) {
-            if let Body::Jvm(t) = &mut threads[who.2].body {
+            if let Some(Body::Jvm(t)) = threads.get_mut(who.2).map(|t| &mut t.body) {
                 t.takes_back_a_call(jvm);
             }
         }
@@ -120,7 +120,7 @@ impl World {
             Body::Jvm(b) => {
                 !t.gone && b.has_begun() && b.first.is_none() && b.slots.all_there() && !b.frames.is_empty()
             }
-            _ => false,
+            Body::Toy(_) | Body::Scripted(_) => false,
         });
         let does = does.ok_or(NotChanged::Stuck)?.0;
         for (class, bytes) in all {
@@ -133,13 +133,13 @@ impl World {
         }
         let made = jvm.begins_new_code();
         jvm.methods[made as usize].bytecode = vec![0, RETURNED];
-        let Body::Jvm(thread) = &mut threads[does].body else { return Err(NotChanged::Stuck) };
+        let Some(Body::Jvm(thread)) = threads.get_mut(does).map(|t| &mut t.body) else { return Err(NotChanged::Stuck) };
         let found = thread.asked(jvm, made, &[]).ok_or(NotChanged::Stuck)?;
         if !self.comes_to_the_end((of.0, of.1, does), made) {
             return Err(NotChanged::Stuck);
         }
         if let Some((_, threads)) = self.of_jvm(of) {
-            if let Body::Jvm(thread) = &mut threads[does].body {
+            if let Some(Body::Jvm(thread)) = threads.get_mut(does).map(|t| &mut t.body) {
                 thread.answered(found);
             }
         }

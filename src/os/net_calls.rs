@@ -656,7 +656,10 @@ impl Machine {
                 let before = peeks.then(|| self.sockets.at(s).clone());
                 let six = self.sockets.at(s).six;
                 let got = if self.sockets.at(s).kind == Kind::Datagram {
-                    self.sockets.receive(s, *max as usize)?.map(|(from, b)| Answer::From(from, six, b))
+                    self.sockets.receive(s, *max as usize)?.map(|(from, b)| match from {
+                        Some(from) => Answer::From(from, six, b),
+                        None => Answer::Bytes(b),
+                    })
                 } else {
                     match self.sockets.read(s, *max as usize)? {
                         // Unlike a read, a receive waits even for no bytes.
@@ -751,6 +754,18 @@ mod tests {
     fn word(answer: Option<Result<Answer, Error>>) -> u32 {
         let Some(Ok(Answer::Word(n))) = answer else { panic!("{answer:?}") };
         n as u32
+    }
+
+    /// As on a Linux 6.18: the shutdown fails for want of a peer, and the receive that waited ends with nothing from nobody.
+    #[test]
+    fn a_shutdown_ends_a_receive_that_waits_at_a_datagram_socket_without_a_peer() {
+        let (mut m, fd) = listens();
+        let receive =
+            Request::Net { fd, call: NetCall::Receive { max: 9, peeks: false, at_once: false, urgent: false } };
+        assert_eq!(m.kernel(0, 0, &receive), Some(Ok(Answer::Asleep)));
+        let shutdown = Request::Net { fd, call: NetCall::Shutdown { receiving: true, sending: true } };
+        assert_eq!(m.kernel(0, 1, &shutdown), Some(Err("ENOTCONN")));
+        assert_eq!(m.kernel(0, 0, &receive), Some(Ok(Answer::Bytes(vec![]))));
     }
 
     #[test]

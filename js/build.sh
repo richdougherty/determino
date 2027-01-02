@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds determino as WebAssembly with its JavaScript, js/pkg, which js/determino.js uses. Needs Rust's target for it
-# (rustup target add wasm32-unknown-unknown) and `wasm-bindgen` of the version in Cargo.lock. PROFILE=release makes a
-# faster and smaller one, in some minutes more.
+# (rustup target add wasm32-unknown-unknown) and `wasm-bindgen` of the version in Cargo.lock. PROFILE=wasm makes the
+# one that is published, smaller and faster, in some minutes more.
 set -e
 cd "$(dirname "$0")"
 profile=${PROFILE:-quick}

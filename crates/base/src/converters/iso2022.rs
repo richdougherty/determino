@@ -80,7 +80,7 @@ impl Set {
         match self {
             Ascii | Roman | Kana | Japanese => true,
             MoreJapanese => version >= 1,
-            _ => version >= 2,
+            Latin1 | Greek | Chinese | Korean => version >= 2,
         }
     }
 
@@ -211,7 +211,7 @@ fn in_set(set: Set, tables: &Tables, version: u32, half: &Half, c: u32) -> Resul
             Some((_, byte, comes_back)) if byte >= 0xa0 => Some((set, 2, byte - 0x80, 1, comes_back)),
             _ => None,
         }),
-        _ => Ok(match tables.of_set(set)?.entry_or_extension(c) {
+        Japanese | MoreJapanese | Chinese | Korean => Ok(match tables.of_set(set)?.entry_or_extension(c) {
             Some((2, bytes, comes_back)) => match set {
                 Japanese => of_shift_jis(bytes),
                 Korean => lowered(bytes),

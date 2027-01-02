@@ -32,6 +32,10 @@ public class ValueFiles extends ClassLoader {
     static Consumer<ClassBuilder> plain(ClassDesc above) {
         return init(x -> x.aload(0).invokespecial(above, "<init>", MTD_void).return_());
     }
+    static Consumer<ClassBuilder> noNulls(ClassDesc type) {
+        Annotation never = Annotation.of(ClassDesc.of("jdk.internal.vm.annotation.NullRestricted"));
+        return c -> c.withField("f", type, f -> f.with(RuntimeVisibleAnnotationsAttribute.of(never)));
+    }
     static Consumer<ClassBuilder> field(int flags) { return c -> c.withField("f", CD_int, flags); }
     static Consumer<ClassBuilder> sets(CodeBuilder[] none, boolean before, boolean after) {
         return init(x -> {
@@ -67,6 +71,8 @@ public class ValueFiles extends ClassLoader {
         tries("synchronized, abstract", 0x401, OBJECT, plain(OBJECT).andThen(c -> c.withMethodBody("m", MTD_void, 0x21, CodeBuilder::return_)), true);
         tries("interface with identity", 0x621, OBJECT, c -> {}, true);
         tries("interface", 0x601, OBJECT, c -> {}, true);
+        tries("an int that can't be null", identity, OBJECT, noNulls(CD_int).andThen(plain(OBJECT)), true);
+        tries("never null without previews", identity, OBJECT, noNulls(CD_String).andThen(plain(OBJECT)), false);
         tries("holds itself", value, OBJECT, c -> { c.withField("f", V, FINAL | STRICT); init(x -> x.aload(0).aconst_null().putfield(V, "f", V).aload(0).invokespecial(OBJECT, "<init>", MTD_void).return_()).accept(c); }, true);
     }
     public static class Open {}

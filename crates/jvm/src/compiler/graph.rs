@@ -1244,6 +1244,7 @@ impl<'m> Graph<'m> {
                 }
                 Ins::Call(m)
                 | Ins::CallDirect(m)
+                | Ins::CallDirectIn(m, _)
                 | Ins::CallVirtual(_, m)
                 | Ins::CallInterface(_, m, _)
                 | Ins::Linked(m, _)
@@ -1788,7 +1789,7 @@ impl<'m> Graph<'m> {
     /// The method that a call comes to, if there is but one.
     fn only_method(&self, jvm: &Jvm, ins: Ins) -> Option<u32> {
         match ins {
-            Ins::Call(m) | Ins::CallDirect(m) => Some(m),
+            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) => Some(m),
             Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => only_one(jvm, s, m),
             _ => None,
         }
@@ -1989,7 +1990,11 @@ const CURRENT_THREAD: &str = "java/lang/Thread.currentThread()Ljava/lang/Thread;
 /// A call of it is none in compiled code: that has instructions in its place, or, by a `VarHandle`, as a rule. Or it is a
 /// call that has to do with no memory.
 fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
-    let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::LinkedOn(m, _)) = ins else { return false };
+    let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) | Ins::CallVirtual(_, m) | Ins::LinkedOn(m, _)) =
+        ins
+    else {
+        return false;
+    };
     let name = &*jvm.methods[m as usize].name;
     match ins {
         Ins::LinkedOn(..) => name.starts_with("java/lang/invoke/VarHandleGuards."),
@@ -2191,6 +2196,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
             i if is_an_instruction(jvm, i) => true,
             Ins::Call(m)
             | Ins::CallDirect(m)
+            | Ins::CallDirectIn(m, _)
             | Ins::CallVirtual(_, m)
             | Ins::CallInterface(_, m, _)
             | Ins::Linked(m, _)
@@ -2200,7 +2206,7 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
                     break;
                 }
                 // Once it has a call it doesn't matter how many.
-                let is_plain = matches!(i, Ins::Call(_) | Ins::CallDirect(_));
+                let is_plain = matches!(i, Ins::Call(_) | Ins::CallDirect(_) | Ins::CallDirectIn(..));
                 is_plain && found == Fits::Whole && fits(jvm, m, callers)? == Fits::Whole
             }
             Ins::New(_) | Ins::NewArray(_) | Ins::Lambda(..) => false,

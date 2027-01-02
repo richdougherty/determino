@@ -107,7 +107,7 @@ impl Stub<'_> {
                     Const::Long(n) => pool.add([vec![5], n.to_be_bytes().to_vec()].concat()),
                     Const::Double(n) => pool.add([vec![6], n.to_be_bytes().to_vec()].concat()),
                     Const::Text(8, n) => pool.of_text(8, self.file.text(*n).unwrap_or_default()),
-                    _ => 0,
+                    Const::Utf8(_) | Const::Text(..) | Const::Pair(..) | Const::Other(_) => 0,
                 };
                 if n != 0 {
                     attributes.push(attribute(pool, "ConstantValue", n.to_be_bytes().to_vec()));

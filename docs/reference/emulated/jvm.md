@@ -305,7 +305,7 @@ Value classes (JEP 401) work with `--enable-preview`:
 - `synchronized`, `wait`, `WeakReference`, and `Cleaner` throw for a value object, with HotSpot's messages.
 - `compareAndSet` on a reference, in `VarHandle` and the `java.util.concurrent.atomic` classes, compares as `==` does.
 - An invalid class file is rejected as by HotSpot, including one whose constructor does not set each strict field before `super()`.
-- A field or an array element always holds a reference to a value, as HotSpot does with `-XX:-UseFieldFlattening -XX:-UseArrayFlattening`. The JDK's internal arrays that cannot hold `null` are not modelled, and neither are static fields marked strict: both stop the run with an error. `javac` generates neither.
+- A field or an array element always holds a reference to a value, as HotSpot does with `-XX:-UseFieldFlattening -XX:-UseArrayFlattening`. The JDK's internal arrays that cannot hold `null` are not modelled, and neither are static fields marked strict or fields with the JDK's internal annotation `@NullRestricted`: each stops the run with an error. `javac` generates none of them on its own, and no class of the JDK has such a field.
 - C2 compares two references directly if one of them is known to have identity. Otherwise, it inlines the comparison, whose call of `ValueObjectMethods.isSubstitutable` it can also inline.
 - In a class with strict fields, the store-store barrier for those fields precedes the call of the superclass's constructor. The barrier for other final fields stays at the end of the constructor.
 

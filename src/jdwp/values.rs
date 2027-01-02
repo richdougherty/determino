@@ -64,7 +64,7 @@ impl Debugger {
             Init::Done => READY | 4,
             Init::Failed => READY | 8,
             _ if self.class(c).element.is_some() => 0,
-            _ => READY,
+            Init::No | Init::By(_) => READY,
         }
     }
 
@@ -427,7 +427,9 @@ impl Debugger {
     pub(super) fn sets_local(&mut self, t: u32, frame: usize, slot: usize, v: i64) -> Result<(), Refused> {
         let (m, p) = self.of;
         let process = &mut self.world.machines[m as usize].processes[p as usize];
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&process.program, &mut process.threads[t].body) else {
+        let (Program::Jvm(jvm), Some(Body::Jvm(thread))) =
+            (&process.program, process.threads.get_mut(t).map(|t| &mut t.body))
+        else {
             return Err(NO_THREAD);
         };
         let f = thread.frames.get(frame).ok_or(NO_FRAME)?;

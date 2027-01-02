@@ -22,4 +22,6 @@ synchronized and static: defined true, made true
 synchronized, abstract: java.lang.ClassFormatError: [Method m in class V (not an identity class) has illegal modifiers: 0x21]
 interface with identity: java.lang.ClassFormatError: [Illegal class modifiers in class V: 0x621]
 interface: java.lang.NoSuchMethodException: [V.<init>()]
+an int that can't be null: java.lang.ClassFormatError: [Illegal use of @jdk.internal.vm.annotation.NullRestricted annotation on field V.f with signature I (primitive types can never be null)]
+never null without previews: java.lang.ClassFormatError: [Illegal use of @jdk.internal.vm.annotation.NullRestricted annotation on field V.f in non-preview class file]
 holds itself: defined true, made true

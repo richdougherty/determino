@@ -2,7 +2,6 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
-use std::ops::{Index, IndexMut};
 
 /// Entries numbered from 0 as they come. One that was taken out leaves nothing, and its number isn't used again.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -60,6 +59,20 @@ impl<T> Sparse<T> {
     #[inline]
     pub fn get(&self, n: u32) -> Option<&T> {
         Some(&self.all[self.place(n)?])
+    }
+
+    /// One that is known to be there still, such as the thread that acts: it panics for one that was taken out.
+    #[inline]
+    #[track_caller]
+    pub fn living(&self, n: u32) -> &T {
+        self.get(n).expect("it was taken out")
+    }
+
+    /// The same, to change it.
+    #[inline]
+    #[track_caller]
+    pub fn living_mut(&mut self, n: u32) -> &mut T {
+        self.get_mut(n).expect("it was taken out")
     }
 
     #[inline]
@@ -121,22 +134,6 @@ impl<T: Default> Sparse<T> {
     }
 }
 
-impl<T> Index<u32> for Sparse<T> {
-    type Output = T;
-
-    #[inline]
-    fn index(&self, n: u32) -> &T {
-        self.get(n).expect("it is there")
-    }
-}
-
-impl<T> IndexMut<u32> for Sparse<T> {
-    #[inline]
-    fn index_mut(&mut self, n: u32) -> &mut T {
-        self.get_mut(n).expect("it is there")
-    }
-}
-
 /// Each under its number. The last one is there though it was taken out: it says how many there were.
 impl<T: Serialize> Serialize for Sparse<T> {
     fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
@@ -184,9 +181,9 @@ mod tests {
         assert!(all.ever() > 100 && all.count() < 20);
         // One comes back in its place.
         *all.or_default(50) = 7;
-        assert_eq!((all[50], all[0], all.numbers().nth(1)), (7, 0, Some(50)));
+        assert_eq!((*all.get(50).unwrap(), *all.get(0).unwrap(), all.numbers().nth(1)), (7, 0, Some(50)));
         *all.or_default(200) = 8;
-        assert_eq!((all.ever(), all[200], all[199]), (201, 8, 0));
+        assert_eq!((all.ever(), *all.get(200).unwrap(), *all.get(199).unwrap()), (201, 8, 0));
         all.retain(|_, _| false);
         assert_eq!((all.count(), all.push(9), all.get(0)), (0, 201, None));
     }

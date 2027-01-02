@@ -27,7 +27,7 @@ impl OnPower {
     fn did(&self, loaded: i64, stored: bool, known: Known) -> Swapped {
         match &self.what {
             Access::Swap(s) => s.did(loaded, stored, known),
-            _ => Swapped { result: loaded, known, loaded, stored },
+            Access::Load | Access::Store { .. } => Swapped { result: loaded, known, loaded, stored },
         }
     }
 }

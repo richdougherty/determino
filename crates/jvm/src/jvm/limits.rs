@@ -16,7 +16,7 @@ use crate::jvm::loaders::is_lambda;
 use crate::jvm::mains::MainOf;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::thread::Frame;
-use crate::jvm::{First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
+use crate::jvm::{ClassLibrary, First, Flavour, If, Ins, Jvm, Kind, Method, Ref, Thread, Trouble, Width};
 use serde::{Deserialize, Serialize};
 use Ins::*;
 
@@ -154,9 +154,12 @@ impl Jvm {
     fn stacks(&self) -> Stacks {
         let of = |call, word, rounds, monitor| Stack { call, word, rounds, monitor, ..Stack::default() };
         let (intel, arm) = (of(88, 8, 8, 16), of(96, 8, 16, 16));
-        if self.flavour == Flavour::OpenJ9 {
-            let each = Stack { synchronized: 8, ..of(24, 8, 8, 0) };
-            return Stacks { size: K * K, least: 0, kept: 328, each, page: 4 * K };
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                let each = Stack { synchronized: 8, ..of(24, 8, 8, 0) };
+                return Stacks { size: K * K, least: 0, kept: 328, each, page: 4 * K };
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         if self.flavour == Flavour::Art {
             // What its fast interpreter takes: the registers that a call keeps, and each of DEX's twice, as number and as reference.
@@ -201,10 +204,14 @@ impl Jvm {
             return Stack { room: size - kept, says: size / K, ..s.each };
         }
         let usual = self.usual_stack();
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         let size = match asked.room {
             0 => usual,
             // It hands on the default.
-            _ if self.flavour == Flavour::OpenJ9 => usual,
+            _ if is_openj9 => usual,
             asks => asks.max(s.least).next_multiple_of(s.page),
         };
         // The JDK's own calls below `main` or `run`, some four with twenty words, were measured as used before. Here they are
@@ -271,9 +278,11 @@ impl Jvm {
         let (new, first) = (self.new_generation, self.nursery[0]);
         match (self.flavour, self.collector().option) {
             (Flavour::HotSpot, _) => new,
-            (_, "gencon") => new.max(first) / 2,
-            (_, "balanced") => first,
-            _ => 0,
+            (Flavour::OpenJ9, "gencon") => new.max(first) / 2,
+            (Flavour::OpenJ9, "balanced") => first,
+            (Flavour::OpenJ9, _) => 0,
+            // It has no option for that.
+            (Flavour::Art, _) => 0,
         }
     }
 
@@ -301,7 +310,10 @@ impl Jvm {
         }
         let ram = if self.width == Width::Bits32 { RAM.min(4 << 30) } else { RAM };
         // OpenJ9 takes no notice of it.
-        let said = self.value_given(COUNTED).filter(|_| self.flavour == Flavour::HotSpot);
+        let said = self.value_given(COUNTED).filter(|_| match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        });
         let counted = said.and_then(bytes).filter(|n| *n > 0).map_or(ram, |n| n.min(ram));
         match self.value_given(SHARE).and_then(|v| v.parse::<f64>().ok()) {
             Some(percent) => ((counted as f64 * percent / 100.0) as u64).max(1 << 20),
@@ -329,7 +341,10 @@ impl Jvm {
         if does_nothing(text) {
             return Some(Ok(()));
         }
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         if does_nothing_to_openj9(text) || text == IGNORES_REQUESTS {
             return Some(if is_openj9 { Ok(()) } else { Err(format!("not an option that this JVM has: {text}")) });
         }
@@ -464,11 +479,18 @@ impl Jvm {
             ]);
         }
         code.add(&[Local(1), If(self::If::Eq, label(0))]);
-        if self.is_semeru {
-            code.add(&[Local(0), Local(0), self.put(THROWABLE, "walkback", OBJECT)]).mark(0);
-        } else {
-            code.add(&[Local(0), Local(0), self.put(THROWABLE, "backtrace", OBJECT)]);
-            code.add(&[Local(0), Local(1), self.put(THROWABLE, "depth", "I")]).mark(0);
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                code.add(&[Local(0), Local(0), self.put(THROWABLE, "walkback", OBJECT)]).mark(0);
+            }
+            ClassLibrary::OpenJdk => {
+                code.add(&[Local(0), Local(0), self.put(THROWABLE, "backtrace", OBJECT)]);
+                code.add(&[Local(0), Local(1), self.put(THROWABLE, "depth", "I")]).mark(0);
+            }
+            // Its `Throwable` keeps no length beside the trace.
+            ClassLibrary::Android => {
+                code.add(&[Local(0), Local(0), self.put(THROWABLE, "backtrace", OBJECT)]).mark(0);
+            }
         }
         // HotSpot forgets the bindings of scoped values then; who asks for one looks through the stack again.
         if self.version.has_scoped_values {
@@ -484,7 +506,10 @@ impl Jvm {
             return *m;
         }
         let text = self.refer(Ref::Text(message.into()));
-        let is_hotspot = self.flavour == Flavour::HotSpot;
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
         let is_on = |option: &str| self.is_given(option) == Some(true);
         let ends = match () {
             _ if is_hotspot && is_on("CrashOnOutOfMemoryError") => Some(("Aborting", 134)),
@@ -707,7 +732,11 @@ impl Thread {
         // OpenJ9 looks for a native method before it has a frame. That of the start of a thread isn't told either.
         let without = ["java/lang/UnsatisfiedLinkError", "java/lang/IllegalThreadStateException"];
         let of_them = |n: &str| own.class_names.get(n).is_some_and(|c| above.contains(c));
-        let in_no_library = own.flavour == Flavour::OpenJ9 && without.into_iter().any(of_them);
+        let is_openj9 = match own.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        let in_no_library = is_openj9 && without.into_iter().any(of_them);
         const NULL: &str = "java/lang/NullPointerException";
         let is_null = &*jvm.class_of(e)?.name == NULL;
         let throwable = own.class_names.get("java/lang/Throwable").filter(|_| own.flavour == Flavour::Art);
@@ -753,9 +782,10 @@ impl Thread {
         match ins {
             New(_) | NewArray(_) | NewLike | Lambda(..) => Some(self::Fails::Heap),
             Ins::Fails => Some(self::Fails::Start),
-            Call(m) | CallDirect(m) | Linked(m, _) | LinkedOn(m, _) if !jvm.is_real(m) => None,
+            Call(m) | CallDirect(m) | CallDirectIn(m, _) | Linked(m, _) | LinkedOn(m, _) if !jvm.is_real(m) => None,
             Call(_)
             | CallDirect(_)
+            | CallDirectIn(..)
             | Linked(..)
             | LinkedOn(..)
             | CallVirtual(..)

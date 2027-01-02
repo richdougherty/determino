@@ -355,7 +355,11 @@ impl Jvm {
                 ("java/lang/System", "mapLibraryName(Ljava/lang/String;)Ljava/lang/String;") => {
                     let concat = call(VIRTUAL, "java/lang/String", "concat(Ljava/lang/String;)Ljava/lang/String;");
                     let (concat, end) = (self.refer(concat), self.refer(Ref::Text(self.system.library_ends().into())));
-                    let says = (self.flavour == Flavour::OpenJ9).then(String::new);
+                    let is_openj9 = match self.flavour {
+                        Flavour::OpenJ9 => true,
+                        Flavour::HotSpot | Flavour::Art => false,
+                    };
+                    let says = is_openj9.then(String::new);
                     let null = Call(self.thrower("java/lang/NullPointerException", says));
                     vec![
                         Local(0),

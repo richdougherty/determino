@@ -17,8 +17,11 @@ const TO_REFERENCE: &str = "Ljava/lang/ref/Reference;";
 
 impl Jvm {
     pub(crate) fn openj9_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
-        if self.flavour != Flavour::OpenJ9 {
-            return None;
+        match self.flavour {
+            Flavour::HotSpot | Flavour::Art => {
+                return None;
+            }
+            Flavour::OpenJ9 => {}
         }
         Some(match (class, method) {
             (REFERENCE, "startReferenceHandlerThread(Ljava/lang/ThreadGroup;)V") => vec![Return],

@@ -489,7 +489,12 @@ impl Jvm {
             "vmVersion()Ljava/lang/String;" => says("2.1.0"),
             "vmLibrary()Ljava/lang/String;" => says("libart.so"),
             "vmInstructionSet()Ljava/lang/String;" | "getCurrentInstructionSet()Ljava/lang/String;" => says("x86_64"),
-            "properties()[Ljava/lang/String;" => self.texts(0, &[]),
+            // What `-Dname=value` gave.
+            "properties()[Ljava/lang/String;" => {
+                let all: Vec<_> = self.options.iter().map(|(name, value)| format!("{name}={value}")).collect();
+                let all: Vec<_> = all.iter().enumerate().map(|(i, t)| (i as i64, &**t)).collect();
+                self.texts(all.len() as i64, &all)
+            }
             "is64Bit()Z" => vec![Const(1), ReturnValue],
             "isCheckJniEnabled()Z" | "isNativeDebuggable()Z" | "isJavaDebuggable()Z" => vec![Const(0), ReturnValue],
             "getNotifyNativeInterval()I" => vec![Const(64), ReturnValue],

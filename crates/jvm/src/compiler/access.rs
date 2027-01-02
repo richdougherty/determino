@@ -241,7 +241,7 @@ impl Graph<'_> {
                 let Some(found) = by_handle(jvm, self.memory, handle, with) else { return Ok(None) };
                 return self.by_handle(jvm, b, found, &of[1..], at, before, depth);
             }
-            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) => m,
+            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) | Ins::CallVirtual(_, m) => m,
             _ => return Ok(None),
         };
         let Some(access) = of_unsafe(&jvm.methods[m as usize].name, self.by_statements) else { return Ok(None) };

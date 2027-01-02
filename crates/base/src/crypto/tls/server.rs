@@ -453,7 +453,7 @@ impl Step<'_, '_> {
                 let Some(sent) = r.only(|r| r.with1()) else { return Err(self.fails(alert::DECODE_ERROR, bad(1444))) };
                 self.link.hs.shares[0].opens(sent.0).map_err(|told| self.fails(alert::ILLEGAL_PARAMETER, told))?
             }
-            _ => vec![],
+            Agreed::Psk | Agreed::Any => vec![],
         };
         if suite.by == By::Shared {
             let hint = self.link.config.psk_hint.clone();
@@ -462,7 +462,7 @@ impl Step<'_, '_> {
                     return Err(self.fails(alert::INTERNAL_ERROR, told!("internal error", "handshake_server", 1478)));
                 }
                 Answer::Bytes(key) if !key.is_empty() => key,
-                _ => {
+                Answer::No | Answer::Yes | Answer::Number(_) | Answer::Bytes(_) | Answer::Psk { .. } => {
                     let told = told!("PSK_IDENTITY_NOT_FOUND", "handshake_server", 1483);
                     return Err(self.fails(alert::UNKNOWN_PSK_IDENTITY, told));
                 }

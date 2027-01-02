@@ -98,7 +98,7 @@ pub fn sizes(suite: &Suite, version: u16) -> (usize, usize, usize) {
         Enciphers::ChaCha20 => 12,
         Enciphers::Aes128Gcm | Enciphers::Aes256Gcm => 4,
         _ if version == TLS_1 => suite.block(),
-        _ => 0,
+        Enciphers::TripleDes | Enciphers::Aes128 | Enciphers::Aes256 => 0,
     };
     (suite.mac.map_or(0, Kind::size), suite.key_size(), if version >= TLS_1_3 { 12 } else { iv })
 }
@@ -142,14 +142,22 @@ impl Way {
     fn sealed(&self) -> Sealed {
         match self.suite().with {
             Enciphers::ChaCha20 => Sealed::ChaCha20Poly1305,
-            _ => Sealed::AesGcm,
+            Enciphers::TripleDes
+            | Enciphers::Aes128
+            | Enciphers::Aes256
+            | Enciphers::Aes128Gcm
+            | Enciphers::Aes256Gcm => Sealed::AesGcm,
         }
     }
 
     fn block(&self) -> Block {
         match self.suite().with {
             Enciphers::TripleDes => Block::Des(Des::new(&self.key).expect("24 bytes")),
-            _ => Block::Aes(Aes::new(&self.key).expect("16 or 32 bytes")),
+            Enciphers::Aes128
+            | Enciphers::Aes256
+            | Enciphers::Aes128Gcm
+            | Enciphers::Aes256Gcm
+            | Enciphers::ChaCha20 => Block::Aes(Aes::new(&self.key).expect("16 or 32 bytes")),
         }
     }
 
@@ -160,7 +168,7 @@ impl Way {
             Enciphers::ChaCha20 => 0,
             Enciphers::Aes128Gcm | Enciphers::Aes256Gcm => 8,
             _ if self.version == TLS_1 => 0,
-            _ => self.suite().block(),
+            Enciphers::TripleDes | Enciphers::Aes128 | Enciphers::Aes256 => self.suite().block(),
         }
     }
 
@@ -236,7 +244,7 @@ impl Way {
             let text = self.sealed().opens(16, &self.key, &nonce, &beside, body);
             let text = text.ok_or_else(|| match self.sealed() {
                 Sealed::AesGcm => bad("fipsmodule/cipher/e_aes.cc.inc", 862),
-                _ => bad("cipher/e_chacha20poly1305.cc", 328),
+                Sealed::AesGcmSiv | Sealed::ChaCha20Poly1305 => bad("cipher/e_chacha20poly1305.cc", 328),
             })?;
             self.count += 1;
             return Ok(text);

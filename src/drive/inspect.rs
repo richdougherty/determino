@@ -230,7 +230,7 @@ impl World {
                 }
                 Kind::Array(_) | Kind::Bytes(_) | Kind::Raw => continue,
                 Kind::Statics => &c.statics,
-                _ => &c.fields,
+                Kind::Instance | Kind::Lambda(_) | Kind::Mirror(_) => &c.fields,
             };
             let references = fields.iter().filter(|f| Element::of(&f.descriptor) == Element::Reference);
             found.extend(references.map(|f| o.at + f.at as u64).filter(has).take(left));
@@ -287,9 +287,9 @@ impl Process {
         match jvm.thing(object, 0..0, &self.memory)? {
             HeapObject::Object(_, fields) => match fields.iter().find(|f| f.0 == "name")?.1 {
                 Value::Reference(name) => jvm.java_text(name, &self.memory),
-                _ => None,
+                Value::Truth(_) | Value::Char(_) | Value::Whole(_) | Value::Float(_) => None,
             },
-            _ => None,
+            HeapObject::Text(_) | HeapObject::Array(..) | HeapObject::Class(_) => None,
         }
     }
 }
@@ -408,7 +408,7 @@ impl Inspects for Jvm {
     fn java_text(&self, reference: i64, memory: &Memory) -> Option<String> {
         match self.thing(reference, 0..0, memory)? {
             HeapObject::Text(t) => Some(t),
-            _ => None,
+            HeapObject::Array(..) | HeapObject::Object(..) | HeapObject::Class(_) => None,
         }
     }
 
@@ -437,7 +437,7 @@ impl Inspects for Jvm {
                 }
                 HeapObject::Object(named(&class.name), fields)
             }
-            _ => return None,
+            Kind::Statics | Kind::Raw | Kind::Bytes(_) => return None,
         })
     }
 

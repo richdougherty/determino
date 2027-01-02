@@ -108,7 +108,10 @@ fn plain(path: &str) -> PathBuf {
             Component::ParentDir if matches!(to.components().next_back(), Some(Component::Normal(_))) => {
                 to.pop();
             }
-            part => to.push(part),
+            part @ Component::Prefix(_)
+            | part @ Component::RootDir
+            | part @ Component::ParentDir
+            | part @ Component::Normal(_) => to.push(part),
         }
     }
     if to.as_os_str().is_empty() {
@@ -282,7 +285,9 @@ fn kind(value: &Value) -> String {
     match value {
         Value::Array(_) => "a list".into(),
         Value::Object(_) => "an object".into(),
-        other => other.to_string(),
+        other @ Value::Null | other @ Value::Bool(_) | other @ Value::Number(_) | other @ Value::String(_) => {
+            other.to_string()
+        }
     }
 }
 

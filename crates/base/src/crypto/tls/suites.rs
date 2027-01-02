@@ -189,14 +189,14 @@ impl Suite {
         match self.with {
             TripleDes => 112,
             Aes128 | Aes128Gcm => 128,
-            _ => 256,
+            Aes256 | Aes256Gcm | ChaCha20 => 256,
         }
     }
 
     pub fn key_size(&self) -> usize {
         match self.with {
             TripleDes => 24,
-            _ => self.bits() as usize / 8,
+            Aes128 | Aes256 | Aes128Gcm | Aes256Gcm | ChaCha20 => self.bits() as usize / 8,
         }
     }
 
@@ -264,7 +264,7 @@ impl List {
                 Rule::Adds if !is_on => moved.push((suite, true, in_group)),
                 Rule::Orders if is_on => moved.push((suite, true, false)),
                 Rule::Deletes if is_on => moved.push((suite, false, false)),
-                _ => stay.push((suite, is_on, group)),
+                Rule::Adds | Rule::Deletes | Rule::Orders | Rule::Special => stay.push((suite, is_on, group)),
             }
         }
         self.0 = if rule == Rule::Deletes { [moved, stay].concat() } else { [stay, moved].concat() };

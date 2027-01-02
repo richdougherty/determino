@@ -100,4 +100,4 @@ Bundlers that follow `new URL(..., import.meta.url)`, such as Vite, include the 
     cargo install wasm-bindgen-cli --version 0.2.131 --locked
     make js
 
-This builds `js/pkg` and runs the tests using the JDK in `JAVA_HOME`. Run `PROFILE=release make js` to build a faster, smaller module. `js/pack.sh` makes the npm package.
+This builds `js/pkg` and runs the tests using the JDK in `JAVA_HOME`. Run `PROFILE=wasm make js` to build the module that is published: smaller, and faster than the default build. `js/pack.sh` makes the npm package.

@@ -17,7 +17,7 @@ use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::type_shown;
 use crate::jvm::resolve::{ABSTRACT, IS_INTERFACE, OVERPASS, PUBLIC};
 use crate::jvm::Ins::{self, *};
-use crate::jvm::{Class, Flavour, Jvm, Ref, Trouble};
+use crate::jvm::{Class, ClassLibrary, Flavour, Jvm, Ref, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -268,17 +268,21 @@ impl Jvm {
             return Ok(());
         }
         let object = self.loader_object(&seen_by(loader, &name));
-        if self.flavour == Flavour::OpenJ9 {
-            let mut says = vec![Piece::Text("loading constraint violation: loader ".into())];
-            let then =
-                format!(" previously initiated loading for a different type with name \"{name}\" defined by loader ");
-            says.extend(self.hashed_loader(self.key_of(object), &then));
-            says.extend(self.hashed(there, ""));
-            return Err(self.throws(
-                LINKAGE,
-                &format!("throw that loader {loader} may not have {name}, as {there} is"),
-                says,
-            ));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                let mut says = vec![Piece::Text("loading constraint violation: loader ".into())];
+                let then = format!(
+                    " previously initiated loading for a different type with name \"{name}\" defined by loader "
+                );
+                says.extend(self.hashed_loader(self.key_of(object), &then));
+                says.extend(self.hashed(there, ""));
+                return Err(self.throws(
+                    LINKAGE,
+                    &format!("throw that loader {loader} may not have {name}, as {there} is"),
+                    says,
+                ));
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let mut says = vec![Piece::Text("loader constraint violation: loader ".into()), Piece::Loader(object)];
         let wants = format!(" wants to load {kind} {}. A different ", shown(&name));
@@ -327,12 +331,15 @@ impl Jvm {
     ) -> Result<(), Trouble> {
         let Some(on) = self.agree(types, self.loader_of(by), self.loader_of(of)) else { return Ok(()) };
         let is_field = kind == "field";
-        if self.flavour == Flavour::OpenJ9 {
-            if is_field {
-                return Err(Trouble::Throw("java/lang/VerifyError", None));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                if is_field {
+                    return Err(Trouble::Throw("java/lang/VerifyError", None));
+                }
+                let begins = format!("when resolving method \"{}\" : loader ", self.in_full(of, name, types));
+                return self.disagree_on_openj9(&begins, by, of, &format!("{name}{types} of {of} for {by}"));
             }
-            let begins = format!("when resolving method \"{}\" : loader ", self.in_full(of, name, types));
-            return self.disagree_on_openj9(&begins, by, of, &format!("{name}{types} of {of} for {by}"));
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let class = |c: u32| match is_field {
             true => shown(&self.classes[c as usize].name),
@@ -405,8 +412,11 @@ impl Jvm {
             let [of, by] = [old, new].map(|m| self.methods[m as usize].class);
             let descriptor = self.descriptor_of_method(new);
             let Some(on) = self.agree(&descriptor, self.loader_of(by), self.loader_of(of)) else { continue };
-            if self.flavour == Flavour::OpenJ9 {
-                return self.overrides_wrongly(c, new, of, by);
+            match self.flavour {
+                Flavour::OpenJ9 => {
+                    return self.overrides_wrongly(c, new, of, by);
+                }
+                Flavour::HotSpot | Flavour::Art => {}
             }
             let [c, by_name, of_name] = [c, by, of].map(|c| shown(&self.classes[c as usize].name));
             let begins = format!(
@@ -439,8 +449,11 @@ impl Jvm {
             let [of, by] = [asked, found].map(|m| self.methods[m as usize].class);
             let descriptor = self.descriptor_of_method(found);
             let Some(on) = self.agree(&descriptor, self.loader_of(by), self.loader_of(of)) else { continue };
-            if self.flavour == Flavour::OpenJ9 {
-                return self.overrides_wrongly(c, found, of, by);
+            match self.flavour {
+                Flavour::OpenJ9 => {
+                    return self.overrides_wrongly(c, found, of, by);
+                }
+                Flavour::HotSpot | Flavour::Art => {}
             }
             let [c, by_name, of_name] = [c, by, of].map(|c| shown(&self.classes[c as usize].name));
             let begins = format!(
@@ -621,7 +634,11 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
-        if self.is_semeru || self.flavour == Flavour::Art {
+        let finds_by_itself = match self.class_library {
+            ClassLibrary::Semeru | ClassLibrary::Android => true,
+            ClassLibrary::OpenJdk => false,
+        };
+        if finds_by_itself {
             // OpenJ9 has locks of its own for that, and Android takes none.
             return self.made(name, arguments, arguments, [does, &[ReturnValue]].concat());
         }
@@ -675,7 +692,7 @@ impl Jvm {
                 let says = format!("ClassLoader.loadClass returned null for {}", shown(name));
                 ("java/lang/NullPointerException", self.refer(Ref::Text(says)))
             }
-            _ => (error, says),
+            Flavour::HotSpot | Flavour::OpenJ9 => (error, says),
         };
         let mut code = Code::new(&[Const(loader), dotted, load, Initiated(text)]);
         code.add(&[If(crate::jvm::If::Ne, label(0)), self.refer(Ref::New(error.into())), Dup(1, 0), says]);
@@ -775,7 +792,11 @@ impl Jvm {
             | Ref::Named { class: c, .. } => c,
             _ => return self.kept_plainly(name),
         };
-        match self.flavour == Flavour::OpenJ9 || named.starts_with('[') {
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        match is_openj9 || named.starts_with('[') {
             true => plain(named),
             false => name.into(),
         }
@@ -791,10 +812,9 @@ impl Jvm {
     }
 
     pub(crate) fn kept_plainly(&self, name: &str) -> String {
-        if self.flavour == Flavour::OpenJ9 {
-            plain(name)
-        } else {
-            name.into()
+        match self.flavour {
+            Flavour::OpenJ9 => plain(name),
+            Flavour::HotSpot | Flavour::Art => name.into(),
         }
     }
 
@@ -804,11 +824,14 @@ impl Jvm {
         let first = "something else as why a class isn't there";
         let init = |class: &str, takes: &str| call(SPECIAL, class, &format!("<init>({takes})V"));
         let says = self.refer(Ref::Text(plain(name)));
-        if self.flavour == Flavour::OpenJ9 {
-            // It keeps only that it failed. What throws this takes the reason off the stack.
-            let (new, init) = (self.refer(Ref::New(NONE.into())), self.refer(init(NONE, TEXT)));
-            let method = format!("throw again that there is no {name}");
-            return Ok(self.made(&method, 1, 1, vec![new, Dup(1, 0), says, init, Throw]));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                // It keeps only that it failed. What throws this takes the reason off the stack.
+                let (new, init) = (self.refer(Ref::New(NONE.into())), self.refer(init(NONE, TEXT)));
+                let method = format!("throw again that there is no {name}");
+                return Ok(self.made(&method, 1, 1, vec![new, Dup(1, 0), says, init, Throw]));
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let named = |j: &Jvm, o: i64| -> Result<String, Stop> {
             let class = j.object(o).map_err(|_| Stop(first.into()))?.class;
@@ -1058,8 +1081,11 @@ impl Jvm {
             }
             return Err(Trouble::Do(self.method_names[&*name]));
         }
-        if self.flavour == Flavour::OpenJ9 {
-            return Err(self.refused_by_openj9(caller, c, to.flags));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                return Err(self.refused_by_openj9(caller, c, to.flags));
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let what = format!("failed to access class {} from class {} ", shown(&to.name), shown(&from.name));
         let mut says = vec![Piece::Text(what)];
@@ -1069,8 +1095,11 @@ impl Jvm {
 
     /// How OpenJ9's library refuses a type that names a class that its caller may not.
     pub(crate) fn type_refused(&self, by: u32, c: u32, why: Trouble) -> Trouble {
-        if !self.is_semeru {
-            return why;
+        match self.class_library {
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {
+                return why;
+            }
+            ClassLibrary::Semeru => {}
         }
         let [by, c] = [by, c].map(|c| {
             let c = &self.classes[c as usize];
@@ -1111,8 +1140,11 @@ impl Jvm {
         if ok {
             return Ok(());
         }
-        if self.flavour == Flavour::OpenJ9 {
-            return Err(self.refused_by_openj9(caller, holder, flags));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                return Err(self.refused_by_openj9(caller, holder, flags));
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let how = ["", "", "private ", "", "protected "][flags as usize & 4 | flags as usize & 2];
         let mut says = vec![Piece::Text(format!("class {} tried to access {how}{what} ", shown(&from.name)))];
@@ -1140,9 +1172,12 @@ impl Jvm {
 
     /// Throws that a loader has a class of that name.
     pub(crate) fn duplicate(&mut self, name: &str, kind: &str) -> u32 {
-        if self.flavour == Flavour::OpenJ9 {
-            let says = format!("A duplicate class definition for {} is found", plain(name));
-            return self.thrower(LINKAGE, Some(says));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                let says = format!("A duplicate class definition for {} is found", plain(name));
+                return self.thrower(LINKAGE, Some(says));
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let (class, loader) = (shown(name), self.loader_object(name));
         let attempts =

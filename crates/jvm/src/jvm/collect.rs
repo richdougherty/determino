@@ -15,6 +15,7 @@
 //! one's method, has the loader, and that has all its classes and what is in their static fields (`Homes`).
 
 use crate::jvm::heap::word_of;
+use crate::jvm::layout::OUTSIDE;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::told;
 use crate::jvm::native::files::{label, Code};
@@ -585,7 +586,7 @@ impl Jvm {
             let usual = match self.flavour {
                 // Android puts each that it finds before the others, and finds older ones first.
                 Flavour::Art => u64::MAX - *n as u64,
-                _ => *n as u64,
+                Flavour::HotSpot | Flavour::OpenJ9 => *n as u64,
             };
             (wished, if self.salt == 0 { usual } else { crate::random::mixed(self.salt, *n as u64) })
         });
@@ -660,9 +661,11 @@ impl Jvm {
     pub fn gives_back(&mut self, stays: &[bool]) -> Vec<(u64, u64)> {
         // Blocks outside the heap that were freed are known until their addresses are needed.
         let again = self.addresses.are_used_again && !self.reuses_native();
+        // Of those, the older ones go before that: a program frees them for as long as it runs.
+        let old = self.old_freed_blocks();
         let goes = |n: usize, o: &Object| match o.kind {
             Kind::Instance | Kind::Array(_) | Kind::Lambda(_) => !stays[n],
-            Kind::Bytes(n) => again && n == 0,
+            Kind::Bytes(n) => n == 0 && (again || old.contains(&(o.at + OUTSIDE as u64))),
             _ => false,
         };
         let gone: Vec<(usize, usize)> = self
@@ -693,10 +696,15 @@ impl Jvm {
         self.traces.retain(|at, _| is_there(at));
         self.reports.retain(|at, _| is_there(at));
         self.waits.retain(|at, _| is_there(at));
-        self.threads.retain(|at, _| is_there(at));
+        self.threads.retain(|at| is_there(&at));
         self.kept_bytes.retain(|at, _| is_there(at));
         self.hidden_tops.retain(is_there);
         self.unregistered_files.retain(is_there);
+        if self.interned_by_call.iter().any(|at| !is_there(at)) {
+            let by_call = &mut self.interned_by_call;
+            self.interned.retain(|_, at| is_there(at) || !by_call.contains(at));
+            by_call.retain(is_there);
+        }
         // So that a long run keeps no list of what its heap had long ago.
         self.owners.joins(0);
         // The first page has words of the JVM's own.
@@ -717,8 +725,11 @@ impl Jvm {
     /// What the JVM itself holds, each with the home that it is held for.
     fn held_for_classes(&self, homes: &Homes) -> Vec<(u32, i64)> {
         let home = |c: u32| homes.of[c as usize];
-        let all = self.interned.values().chain(self.last_errors.values()).chain(self.reports.values().flatten());
+        let interned = self.interned.values().filter(|v| !self.interned_by_call.contains(v));
+        let all = interned.chain(self.last_errors.values()).chain(self.reports.values().flatten());
         let mut out: Vec<_> = all.map(|v| (0, *v)).collect();
+        // What the program has set: a number that is no address marks nothing.
+        out.extend(self.settings.values().map(|v| (0, *v)));
         out.extend(self.finalizing.objects().map(|v| (0, v)));
         out.extend(self.expat.buffers().map(|v| (0, v)));
         out.push((0, self.class_paths_domain));
@@ -769,7 +780,7 @@ impl Jvm {
         if self.flavour == Flavour::Art {
             let starts = self.refer(call(STATICALLY, "java/lang/Daemons", "start()V"));
             code.add(&[starts, Return]);
-        } else if self.is_semeru {
+        } else if self.has_semerus_library() {
             let starts = self.starts_finalizer();
             code.add(&[starts, Return]);
         } else if !self.version.starts_reference_threads {
@@ -825,9 +836,9 @@ impl Jvm {
             ("java/lang/Runtime", "gc()V") if self.ignores_requests() => vec![Return],
             ("java/lang/Runtime", "gc()V") => match when {
                 Collects::Never => vec![Return],
-                Collects::Always if self.is_semeru => vec![Collect, self.runs_finalizers(), Return],
+                Collects::Always if self.has_semerus_library() => vec![Collect, self.runs_finalizers(), Return],
                 Collects::Always => vec![Collect, Return],
-                Collects::Asked if self.is_semeru => {
+                Collects::Asked if self.has_semerus_library() => {
                     vec![self.collectors_threads(), self.registers_files(), Collect, self.runs_finalizers(), Return]
                 }
                 Collects::Asked => vec![self.collectors_threads(), self.registers_files(), Collect, Return],
@@ -848,14 +859,16 @@ impl Jvm {
                 vec![Const((when != Collects::Never && self.choices.finalization) as i64), ReturnValue]
             }
             ("java/lang/ref/Finalizer", "reportComplete(Ljava/lang/Object;)V") => vec![Return],
-            ("java/lang/Object", "<init>()V") if when != Collects::Never && self.is_semeru => {
+            ("java/lang/Object", "<init>()V") if when != Collects::Never && self.has_semerus_library() => {
                 [&[UnlessFinalized][..], &self.keeps_finalizer(), &[Return]].concat()
             }
             ("java/lang/Object", "<init>()V") if when != Collects::Never => {
                 let register = match self.flavour {
                     // Simple: it does this where it makes the object, ahead of the constructor.
                     Flavour::Art => call(STATICALLY, "java/lang/ref/FinalizerReference", "add(Ljava/lang/Object;)V"),
-                    _ => call(STATICALLY, "java/lang/ref/Finalizer", "register(Ljava/lang/Object;)V"),
+                    Flavour::HotSpot | Flavour::OpenJ9 => {
+                        call(STATICALLY, "java/lang/ref/Finalizer", "register(Ljava/lang/Object;)V")
+                    }
                 };
                 vec![UnlessFinalized, Local(0), self.refer(register), Return]
             }

@@ -32,7 +32,7 @@ use crate::jvm::flavour::Flavour;
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
-use crate::jvm::{About, Do, Element, Handler, If, Ins, Jvm, Ref, Ty, Until};
+use crate::jvm::{About, ClassLibrary, Do, Element, Handler, If, Ins, Jvm, Ref, Ty, Until};
 use Ins::*;
 
 const THREAD: &str = "java/lang/Thread";
@@ -174,7 +174,7 @@ impl Jvm {
 
     /// In OpenJ9's library for 17 the whole class `Thread` is its own.
     pub(crate) fn has_openj9s_thread(&self) -> bool {
-        self.is_semeru && self.version.threads_hold_their_state
+        self.has_semerus_library() && self.version.threads_hold_their_state
     }
 
     /// The constructor of 17 takes the priority of the current thread, and of these there is none before.
@@ -215,12 +215,15 @@ impl Jvm {
         end.extend([self.put_status(), Local(0), ConstWide(0), self.put(THREAD, self.handle(), "J")]);
         let notify = Call(self.notify(true));
         end.extend([Local(0), notify, Local(0), Leave, Return]);
-        if self.is_semeru {
-            end = self.ends_semeru();
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                end = self.ends_semeru();
+            }
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {}
         }
         let end = self.made("the JVM's end of a thread", 1, 1, end);
         // What is thrown meanwhile goes no further than to a line of the JVM's own.
-        let takes = if self.is_semeru { "uncaughtException" } else { "dispatchUncaughtException" };
+        let takes = if self.has_semerus_library() { "uncaughtException" } else { "dispatchUncaughtException" };
         let uncaught = self.refer(call(VIRTUAL, THREAD, &format!("{takes}(Ljava/lang/Throwable;)V")));
         let string = "java/lang/String";
         let (value, coder) = (self.get(string, "value", "[B"), self.get(string, "coder", "B"));
@@ -232,9 +235,9 @@ impl Jvm {
         let uncaught_method = uncaught;
         let uncaught = Call(uncaught);
 
-        let run = match self.is_semeru {
-            true => self.runs_semeru(),
-            false => self.runs_if_it_may("stillborn"),
+        let run = match self.class_library {
+            ClassLibrary::Semeru => self.runs_semeru(),
+            ClassLibrary::OpenJdk | ClassLibrary::Android => self.runs_if_it_may("stillborn"),
         };
         let code = vec![Local(0), run, Goto(7), SetLocal(1), Local(0), Local(1), uncaught, Local(0), Call(end), Return];
         let m = self.made("the JVM's call of a thread", 1, 2, code);
@@ -252,7 +255,7 @@ impl Jvm {
         code.extend([Local(1), Sys(crate::jvm::native::sys::Sys::End), Return]);
         let last = self.made("the JVM's end", 2, 3, code);
 
-        let mut code = if self.is_semeru { self.starts_semeru() } else { self.starts_the_jdk() };
+        let mut code = if self.has_semerus_library() { self.starts_semeru() } else { self.starts_the_jdk() };
         if !self.java_loads {
             // Before any class of the program's is there. Otherwise Java's code does it.
             code.extend([Call(self.makes_class_paths_domain()), Pop(1)]);
@@ -386,7 +389,7 @@ impl Jvm {
         if matches!(method, "registerNatives()V" | "initIDs()V") {
             return Some(vec![Return]);
         }
-        if self.is_semeru && semeru::is_java_there(class, method) {
+        if self.has_semerus_library() && semeru::is_java_there(class, method) {
             return None;
         }
         if self.flavour == Flavour::Art {

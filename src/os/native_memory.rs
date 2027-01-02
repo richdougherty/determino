@@ -87,7 +87,7 @@ impl Process {
                 let parts = self.parts(t, *from, *count).into_iter().filter(|p| p.1 > 0);
                 parts.map(|(at, n)| (at, n, true, false, "system call")).collect()
             }
-            _ => vec![],
+            Bytes::Text { .. } | Bytes::Wide { .. } | Bytes::Own(_) | Bytes::Urgent(_) => vec![],
         };
         match r {
             Request::Load { at, size, .. } => vec![(*at, *size as u64, true, false, "load")],

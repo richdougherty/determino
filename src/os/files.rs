@@ -175,7 +175,7 @@ impl Machine {
                 IoTarget::Path(path) => {
                     let path = match self.system {
                         System::Linux => self.path_given(p, t, &path)?,
-                        _ => self.processes[p as usize].whole(self.raw(p, t, &path)),
+                        System::Mac | System::Windows => self.processes[p as usize].whole(self.raw(p, t, &path)),
                     };
                     self.disk.asked(&path, None)?.into()
                 }
@@ -203,7 +203,7 @@ impl Machine {
                 let place = self.disk.find(&self.path_given(p, t, &path)?)?;
                 let names = match place {
                     Place::Node(n) => self.disk.stream_names(n),
-                    _ => Vec::new(),
+                    Place::Jdk(_) | Place::Device(_) => Vec::new(),
                 };
                 Ok(Answer::Names(names, Vec::new()))
             }
@@ -726,7 +726,7 @@ impl Machine {
                 let place = self.disk.find_nofollow(&path)?;
                 return match place {
                     Place::Node(n) if self.disk.is_link(n) => Ok(Answer::Bytes(self.disk.bytes(&place)?.into())),
-                    _ => Err("EINVAL"),
+                    Place::Node(_) | Place::Jdk(_) | Place::Device(_) => Err("EINVAL"),
                 };
             }
             // The link is copied.
@@ -893,7 +893,7 @@ impl Machine {
             Place::Node(n) if self.disk.nodes[&n].mode & 0o170000 == 0o140000 => {
                 self.rules().opens_sockets.map_or(Ok(place), Err)
             }
-            _ => Ok(place),
+            Place::Node(_) | Place::Jdk(_) | Place::Device(_) => Ok(place),
         }
     }
 
@@ -971,7 +971,7 @@ impl Machine {
         let space = &self.processes[p as usize].memory.space;
         let bytes = |b: &Bytes| match b {
             Bytes::At { from, count } => space.is_there(*from, *count as u64),
-            _ => true,
+            Bytes::Parts { .. } | Bytes::Text { .. } | Bytes::Wide { .. } | Bytes::Own(_) | Bytes::Urgent(_) => true,
         };
         match r {
             Request::Load { at, size, .. } | Request::Store { at, size, .. } => space.is_there(*at, *size as u64),

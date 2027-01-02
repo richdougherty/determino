@@ -91,7 +91,12 @@ impl Memory {
             Deferred::Store { part: p, value, known, .. } if *p == part => {
                 Some(known.open().is_none().then_some(*value))
             }
-            _ => None,
+            Deferred::Barrier(_)
+            | Deferred::Load(_)
+            | Deferred::Store { .. }
+            | Deferred::Swap { .. }
+            | Deferred::LetsGo(_)
+            | Deferred::Frees(_) => None,
         });
         buffered.chain(later).collect()
     }

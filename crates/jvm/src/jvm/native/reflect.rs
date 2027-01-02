@@ -11,7 +11,7 @@ use crate::jvm::link::{call, class_in, descriptor_of, types, INTERFACE, SPECIAL,
 use crate::jvm::loaders::{hidden_told, plain};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
-use crate::jvm::{About, Do, Element, Flavour, Handler, If, Ins, Jvm, Ref, Ty};
+use crate::jvm::{About, ClassLibrary, Do, Element, Flavour, Handler, If, Ins, Jvm, Ref, Ty};
 use Ins::*;
 
 const STATIC: u16 = 8;
@@ -271,7 +271,10 @@ impl Jvm {
 
         // Local 0: the object; 1: the arguments; 2: one of them.
         let mut code = Code::new(&[]);
-        let is_hotspot = self.flavour == Flavour::HotSpot;
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
         // HotSpot initializes the class before it looks at anything.
         let initializes = [self.refer(Ref::Mirror(class.clone())), InitClass];
         if is_hotspot {
@@ -399,10 +402,13 @@ impl Jvm {
         });
         let empty = Call(self.thrower(ILLEGAL, None));
         let mut nothing = Vec::new();
-        if self.is_semeru {
-            let says = "Cannot read the array length because \"dimensions\" is null";
-            let throw = Call(self.thrower("java/lang/NullPointerException", Some(says.into())));
-            nothing = vec![Local(1), If(self::If::Ne, 3), throw];
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                let says = "Cannot read the array length because \"dimensions\" is null";
+                let throw = Call(self.thrower("java/lang/NullPointerException", Some(says.into())));
+                nothing = vec![Local(1), If(self::If::Ne, 3), throw];
+            }
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {}
         }
         // Whether any length is negative is asked before an array is made, by making none of that length.
         let art = self.flavour == Flavour::Art;
@@ -547,6 +553,10 @@ impl Jvm {
             return Ok(*m);
         }
         let mirror = |j: &mut Jvm, c: &str| j.refer(Ref::Mirror(c.into()));
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
         let mut code = match (what, &file) {
             (About::Interfaces, f) => {
                 let all: Vec<String> = match f {
@@ -680,7 +690,7 @@ impl Jvm {
                 let mut code = vec![Const(f.inner.len() as i64), self.refer(Ref::NewArray(CLASSES.into()))];
                 for (i, n) in f.inner.iter().enumerate() {
                     // OpenJ9 looks for them by name, not by the constant.
-                    let by = if self.flavour == Flavour::HotSpot { c } else { 0 };
+                    let by = if is_hotspot { c } else { 0 };
                     let class = self.refer(Ref::Named { by, class: n.clone() });
                     code.extend([Dup(1, 0), Const(i as i64), class, PutElement(Element::Reference)]);
                 }
@@ -712,7 +722,7 @@ impl Jvm {
                 }
                 Some((Some(outer), _)) => vec![mirror(self, outer)],
                 // It has none, but HotSpot looks whether the class around its method lists it. OpenJ9's library asks for that itself.
-                Some((None, _)) if f.program && self.flavour == Flavour::HotSpot => match &f.enclosing {
+                Some((None, _)) if f.program && is_hotspot => match &f.enclosing {
                     Some((of, _)) => vec![mirror(self, of), AboutClass(About::Holds(c)), Pop(1), Const(0)],
                     None => vec![Const(0)],
                 },

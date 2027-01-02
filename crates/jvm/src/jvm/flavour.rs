@@ -14,6 +14,18 @@ use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Whose class library a JVM runs. OpenJ9 runs OpenJDK's too, HotSpot only that, and Android's runtime only Android's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ClassLibrary {
+    /// OpenJDK's, as the JDKs with HotSpot have it.
+    #[default]
+    OpenJdk,
+    /// OpenJ9's own, as IBM's Semeru has it, which no other JVM can run. See `native/semeru.rs`.
+    Semeru,
+    /// Android's, whose classes are in DEX files.
+    Android,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Flavour {
     #[default]
@@ -118,13 +130,38 @@ const OPENJ9: Rules = Rules {
     traces_hold_classes: false,
 };
 
-/// So far those of HotSpot where nothing else is said: a prototype's.
+/// Each answer is ART's own. Where Android has nothing that could ask, the answer is HotSpot's and the line says so.
 const ART: Rules = Rules {
+    // Nothing on Android asks these three: it has no `java.lang.management`.
+    tells_what_it_waits_for_again: true,
+    tells_what_it_enters: false,
+    tells_who_waits_for_a_circle: false,
     keeps_what_an_initializer_threw: true,
-    looks_at_a_handle_first: false,
+    // Not asked: the words on what was null are ART's own.
+    shortens_names: true,
+    // 28 bits of the lock word.
+    hashes_can_be_below_zero: false,
+    // Not asked: its reflection has an order of its own.
+    gives_methods_in_order: false,
     can_wake_too_late: false,
+    // Not asked: its compiler is apart.
+    compiles_statements: false,
     has_a_quick_compiler: false,
-    ..HOTSPOT
+    // Not settled: ART lets go of such a monitor and throws IllegalMonitorStateException. No compiler makes such code.
+    lets_go_of_what_a_call_left_locked: true,
+    // Not settled: a native method without `@FastNative` changes the thread's state on its way in and out.
+    fences_calls_of_native_methods: true,
+    looks_at_a_handle_first: false,
+    // `InitializeDefaultInterfaceRecursive` goes to the interfaces above first.
+    has_bodies_above_first: true,
+    // Not asked: it has no continuations.
+    counts_hidden_frames: true,
+    // Not asked: it takes no agents.
+    knows_arrays_of_numbers_by_loader: false,
+    // ART knows no such annotation, though the library's code has it.
+    heeds_reserved_stack: false,
+    // Its trace is an array with the methods' classes after the first element.
+    traces_hold_classes: true,
 };
 
 impl std::ops::Deref for Flavour {
@@ -168,7 +205,12 @@ impl Flavour {
 
     /// Whether this JVM can have it. Those of a system are none of its own.
     pub fn can_have(self, quirk: Quirk) -> bool {
-        quirk.is_openj9s() == (self == OpenJ9)
+        let is_openj9 = match self {
+            OpenJ9 => true,
+            // No quirk is Android's so far.
+            HotSpot | Art => false,
+        };
+        quirk.is_openj9s() == is_openj9
     }
 
     fn or(self, hotspot: &str, openj9: Option<&str>) -> Option<String> {
@@ -179,7 +221,10 @@ impl Flavour {
     }
 
     pub(crate) fn by_zero(self) -> Trouble {
-        let text = if self == HotSpot { "/ by zero" } else { "divide by zero" };
+        let text = match self {
+            HotSpot => "/ by zero",
+            OpenJ9 | Art => "divide by zero",
+        };
         Trouble::Throw("java/lang/ArithmeticException", Some(text.into()))
     }
 
@@ -213,7 +258,10 @@ impl Flavour {
     }
 
     pub(crate) fn sleep_interrupted(self) -> Option<&'static str> {
-        (self == HotSpot).then_some("sleep interrupted")
+        match self {
+            HotSpot => Some("sleep interrupted"),
+            OpenJ9 | Art => None,
+        }
     }
 
     pub(crate) fn not_cloneable(self, class: String) -> Option<String> {
@@ -292,7 +340,11 @@ impl Flavour {
 
     /// What is said of a class that is above itself.
     pub(crate) fn circular(self, class: &str) -> Option<String> {
-        (self == HotSpot).then(|| plain(class))
+        match self {
+            HotSpot => Some(plain(class)),
+            // What Android says then isn't held against a real one.
+            OpenJ9 | Art => None,
+        }
     }
 
     /// So many frames of a trace are kept: HotSpot's MaxJavaStackTraceDepth.
@@ -306,12 +358,18 @@ impl Flavour {
     /// The first thread's own number, and from where on the others are counted: before them came the JVM's own, its compiler's, its
     /// collector's and others, that aren't here. None: as in the JDK's code.
     pub(crate) fn thread_ids(self) -> Option<(i64, i64)> {
-        (self == OpenJ9).then_some((2, 24))
+        match self {
+            OpenJ9 => Some((2, 24)),
+            HotSpot | Art => None,
+        }
     }
 
     /// A system property that only HotSpot has.
     pub(crate) fn lacks(self, property: &str) -> bool {
-        self == OpenJ9 && matches!(property, "java.vm.compressedOopsMode" | "sun.management.compiler")
+        match self {
+            OpenJ9 => matches!(property, "java.vm.compressedOopsMode" | "sun.management.compiler"),
+            HotSpot | Art => false,
+        }
     }
 
     /// A system property that a program can't be given another value of: `-D` with its name changes nothing.
@@ -348,10 +406,12 @@ impl Flavour {
         version: &str,
         released: &BTreeMap<String, String>,
         architecture: &str,
-        is_semeru: bool,
+        classes: ClassLibrary,
     ) -> Vec<(&'static str, String)> {
-        if self == HotSpot {
-            return vec![];
+        match self {
+            // Android's library asks its runtime for them in a way of its own, and never comes here.
+            HotSpot | Art => return vec![],
+            OpenJ9 => {}
         }
         let jdk = version.split(['.', '+']).next().unwrap_or("21");
         let is_17 = jdk == "17";
@@ -372,6 +432,10 @@ impl Flavour {
         let info =
             format!("JRE {jdk} Linux {architecture}-64-Bit Compressed References (JIT enabled, AOT enabled)\n{parts}");
         let is_big = ByteOrder::of(architecture).is_big();
+        let is_semeru = match classes {
+            ClassLibrary::Semeru => true,
+            ClassLibrary::OpenJdk | ClassLibrary::Android => false,
+        };
         let mut all = vec![
             ("java.vm.name", "Eclipse OpenJ9 VM".into()),
             ("java.vm.vendor", "Eclipse OpenJ9".into()),

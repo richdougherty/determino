@@ -21,7 +21,16 @@ pub enum System {
 }
 
 /// macOS's numbers for errors where Linux has others, and its words where those are others.
-const MAC_NUMBERS: [(&str, i64); 24] = [
+const MAC_NUMBERS: [(&str, i64); 33] = [
+    ("ENOLCK", 77),
+    ("ENOSYS", 78),
+    ("EPROTO", 100),
+    ("EOVERFLOW", 84),
+    ("ENETDOWN", 50),
+    ("ENOBUFS", 55),
+    ("EHOSTDOWN", 64),
+    ("ESTALE", 70),
+    ("EDQUOT", 69),
     ("EAFNOSUPPORT", 47),
     ("EDEADLK", 11),
     ("EAGAIN", 35),
@@ -193,7 +202,7 @@ pub const MAC_TEMPORARY: &str = "/var/folders/us/er/T/";
 pub const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub const ERRORS: [(&str, i64, &str); 64] = [
+pub const ERRORS: [(&str, i64, &str); 76] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
     ("EIO", 5, "Input/output error"),
@@ -248,6 +257,18 @@ pub const ERRORS: [(&str, i64, &str); 64] = [
     ("ENXIO", 6, "No such device or address"),
     ("EFAULT", 14, "Bad address"),
     ("EDEADLK", 35, "Resource deadlock avoided"),
+    ("ESRCH", 3, "No such process"),
+    ("ENFILE", 23, "Too many open files in system"),
+    ("ETXTBSY", 26, "Text file busy"),
+    ("ENOLCK", 37, "No locks available"),
+    ("ENOSYS", 38, "Function not implemented"),
+    ("EPROTO", 71, "Protocol error"),
+    ("EOVERFLOW", 75, "Value too large for defined data type"),
+    ("ENETDOWN", 100, "Network is down"),
+    ("ENOBUFS", 105, "No buffer space available"),
+    ("EHOSTDOWN", 112, "Host is down"),
+    ("ESTALE", 116, "Stale file handle"),
+    ("EDQUOT", 122, "Disk quota exceeded"),
     // Windows's own.
     ("WSAEMFILE", 10_024, "Too many open files"),
     ("ESHARED", 10_032, "The process cannot access the file because it is being used by another process"),

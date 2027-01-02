@@ -8,6 +8,7 @@ Drives
 Entering
 Full
 FusedNans
+InterfaceCalls
 InvokedBoxes
 Itself
 Kinds

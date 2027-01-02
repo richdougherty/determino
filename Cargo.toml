@@ -4,7 +4,7 @@ members = [".", "crates/*", "python", "java/native", "js"]
 default-members = [".", "crates/*"]
 
 [workspace.package]
-version = "0.132.0"
+version = "0.133.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -16,12 +16,12 @@ categories = ["development-tools::testing", "emulators", "simulation"]
 
 [workspace.dependencies]
 # Our own, always of one version.
-determino-base = { path = "crates/base", version = "=0.132.0" }
-determino-dex = { path = "crates/dex", version = "=0.132.0" }
-determino-disk = { path = "crates/disk", version = "=0.132.0" }
-determino-guest = { path = "crates/guest", version = "=0.132.0" }
-determino-jvm = { path = "crates/jvm", version = "=0.132.0" }
-determino-memory = { path = "crates/memory", version = "=0.132.0" }
+determino-base = { path = "crates/base", version = "=0.133.0" }
+determino-dex = { path = "crates/dex", version = "=0.133.0" }
+determino-disk = { path = "crates/disk", version = "=0.133.0" }
+determino-guest = { path = "crates/guest", version = "=0.133.0" }
+determino-jvm = { path = "crates/jvm", version = "=0.133.0" }
+determino-memory = { path = "crates/memory", version = "=0.133.0" }
 # Both MIT or Apache-2.0: a world's written form.
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
@@ -68,7 +68,7 @@ serde_json.workspace = true
 
 # MIT. Locks on parts of real files, which `std` can't ask for.
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.30", default-features = false, features = ["fs"] }
+nix = { version = "0.30", default-features = false, features = ["fs", "signal", "time"] }
 
 # Tests step an interpreter: unoptimised, that is what they would spend their time on.
 [profile.dev]
@@ -85,6 +85,19 @@ inherits = "release"
 lto = false
 codegen-units = 16
 incremental = true
+
+# For the WebAssembly module that is published, which a browser fetches before anything runs: a quarter smaller than
+# `release`. What steps a program is built for speed all the same, so runs are as fast.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+strip = true
+
+[profile.wasm.package.determino-jvm]
+opt-level = 3
+
+[profile.wasm.package.determino-memory]
+opt-level = 3
 
 [lints]
 workspace = true

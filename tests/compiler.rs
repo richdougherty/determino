@@ -365,7 +365,7 @@ fn outcomes(mut w: World) -> BTreeSet<String> {
         }
     }
     // Whose fields the two share: the call's one argument. What else is stored is known by the steps that did it.
-    let a = serde_json::to_value(&w.machines[0].processes[0].threads[1]).unwrap();
+    let a = serde_json::to_value(w.machines[0].processes[0].threads.living(1)).unwrap();
     let object = a.pointer("/body/Jvm/slots/values").unwrap().as_array().unwrap().last().unwrap().as_u64().unwrap();
     let (mut to_do, mut seen, mut out) = (vec![(w, BTreeMap::new())], BTreeSet::new(), BTreeSet::new());
     while let Some((mut w, stored)) = to_do.pop() {

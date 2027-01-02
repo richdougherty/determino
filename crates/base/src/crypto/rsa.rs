@@ -414,7 +414,7 @@ pub fn name_of(kind: Kind) -> Vec<u8> {
     match kind {
         Kind::Md5 => name(&[1, 2, 840, 113549, 2, 5]),
         Kind::Sha1 => name(&[1, 3, 14, 3, 2, 26]),
-        _ => {
+        Kind::Sha224 | Kind::Sha256 | Kind::Sha384 | Kind::Sha512 => {
             let last = [4, 1, 2, 3][kind as usize - Kind::Sha224 as usize];
             name(&[2, 16, 840, 1, 101, 3, 4, 2, last])
         }

@@ -22,6 +22,23 @@ class NativeMemory(unittest.TestCase):
         self.assertTrue(any(c.startswith("OffHeap.free") for c in error.block.freed.calls))
         self.assertNotIn(error.block.address, [b.address for b in jvm.native_blocks])
 
+    def test_only_the_last_freed_blocks_stay_known(self):
+        blocks = "machines/0/processes/0/program/Jvm/native/blocks"
+        pages = "machines/0/processes/0/memory/space/own/pages"
+        w, jvm = world("FreesMany", arguments=["6000", "last"])
+        with self.assertRaisesRegex(NativeMemoryError, r"use after free: load of 4 bytes at \d+, offset 0 in the block of 4096 bytes"):
+            w.run()
+        self.assertTrue(any(c.startswith("FreesMany.main") for c in jvm.native_memory_errors[0].block.freed.calls))
+        # Each block had a page of its own: those of the forgotten ones are gone too.
+        self.assertEqual(w.state(blocks, depth=0), {"...": "4096 entries"})
+        self.assertLess(int(w.state(pages, depth=0)["..."].split()[0]), 4500)
+        w, jvm = world("FreesMany", arguments=["6000"])
+        with self.assertRaisesRegex(NativeMemoryError, r"out of bounds: load of 4 bytes at \d+, in no block"):
+            w.run()
+        w, jvm = world("FreesMany", arguments=["3000"])
+        self.assertRaisesRegex(NativeMemoryError, "use after free", w.run)
+        self.assertEqual(w.state(blocks, depth=0), {"...": "3000 entries"})
+
     def test_compiled_code_finds_a_use_after_free_too(self):
         for jvm in ("hotspot", "openj9") if is_for_linux() else ("hotspot",):
             for arguments, does, method in (([], "load", "reads"), (["write"], "store", "writes")):

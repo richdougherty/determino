@@ -418,16 +418,24 @@ impl crate::jvm::Jvm {
 
     /// What its monitors do of their own.
     pub fn rules(&self) -> MonitorRules {
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
         MonitorRules {
             wakes_too_late: self.flavour.can_wake_too_late,
-            queues: self.version.queues_for_monitors && self.flavour == Flavour::HotSpot,
-            virtual_apart: self.version.threads_own_monitors && self.flavour == Flavour::OpenJ9,
+            queues: self.version.queues_for_monitors && is_hotspot,
+            virtual_apart: self.version.threads_own_monitors && is_openj9,
             strands: self.quirks.contains(&Quirk::PlatformThreadStranded),
             notifies_in_two_steps: self.quirks.contains(&Quirk::InterruptTakesNotify),
-            looks_at_the_time_first: self.flavour == Flavour::OpenJ9 || self.quirks.contains(&Quirk::WindowsParkUntil),
-            interrupts_leave_no_permit: self.flavour == Flavour::OpenJ9,
+            looks_at_the_time_first: is_openj9 || self.quirks.contains(&Quirk::WindowsParkUntil),
+            interrupts_leave_no_permit: is_openj9,
             wakes_when_let_go: self.flavour == Flavour::Art,
-            stops_interrupt: self.flavour == Flavour::HotSpot,
+            stops_interrupt: is_hotspot,
         }
     }
 }

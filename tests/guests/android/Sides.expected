@@ -1,0 +1,17 @@
+sleep: java.lang.InterruptedException
+false
+wait: java.lang.InterruptedException
+library: java.lang.NullPointerException
+liba.so
+parked once true
+second park waited true
+after both waited true
+zero: java.lang.ArithmeticException: divide by zero
+remainder: java.lang.ArithmeticException: divide by zero
+array: java.lang.NegativeArraySizeException: Dimension 1: -1
+cast: java.lang.ClassCastException: java.lang.Integer cannot be cast to java.lang.String
+store: java.lang.ArrayStoreException: java.lang.Integer cannot be stored in an array of type java.lang.String[]
+1
+index: nothing
+class: java.lang.ClassNotFoundException: not.There
+new: java.lang.NegativeArraySizeException: -1

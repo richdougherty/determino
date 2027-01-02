@@ -20,7 +20,7 @@ impl Process {
         let Program::Jvm(j) = &self.program else { return };
         let Some((by, object)) = self.platform_threads(j).first().map(|t| (t.0, t.1.object)) else { return };
         let new = self.spawn(None);
-        if let Body::Jvm(t) = &mut self.threads[new].body {
+        if let Body::Jvm(t) = &mut self.threads.living_mut(new).body {
             t.dispatches(signal, object);
         }
         self.memory.begin(by, new);
@@ -315,7 +315,7 @@ impl Machine {
         running
             .filter_map(|(n, p)| match &p.program {
                 Program::Jvm(j) => Some(format!("{n}\n{}\n", j.program_line())),
-                _ => None,
+                Program::Toy(_) | Program::Scripted(_) => None,
             })
             .collect()
     }
@@ -335,7 +335,7 @@ impl Machine {
                 t.stands_in(&old);
             }
         }
-        if let Body::Jvm(t) = &mut process.threads[new].body {
+        if let Body::Jvm(t) = &mut process.threads.living_mut(new).body {
             t.begins_in(begins, object);
         }
         process.memory.begin(by, new);

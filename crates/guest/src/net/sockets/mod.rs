@@ -41,6 +41,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Rest {
     pub until: i64,
+    /// When it began.
+    #[serde(default)]
+    pub since: i64,
     /// Its socket had `SO_REUSEADDR`.
     pub reuse: bool,
     pub local: Ip,
@@ -76,10 +79,17 @@ pub struct Sockets {
     pub begun: Vec<Begun>,
     /// TCP ports at rest, with the connections that they had, the oldest first.
     pub resting: BTreeMap<u16, VecDeque<Rest>>,
+    /// When each of these is over, and its port, in the order in which they began.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    pub rests_end: VecDeque<(i64, u16)>,
     /// The next number for one of these: none is used twice.
     next: u32,
     /// The port that is given out next if it's free. Linux takes one at random.
     pub next_port: u16,
+    /// Those that reset a connection in this step whose other end isn't on this machine: how much that had room for is
+    /// known only to who knows both machines, and is asked for with the same step.
+    #[serde(default, skip)]
+    pub reset_to_elsewhere: Vec<u32>,
 }
 
 impl Default for Sockets {
@@ -102,8 +112,10 @@ impl Default for Sockets {
             joined: BTreeMap::new(),
             begun: Vec::new(),
             resting: BTreeMap::new(),
+            rests_end: VecDeque::new(),
             next: 0,
             next_port: System::Linux.ports().0,
+            reset_to_elsewhere: Vec::new(),
         }
     }
 }
@@ -286,6 +298,30 @@ impl Sockets {
         Err("EADDRINUSE")
     }
 
+    /// A port for a stream socket that connects without one, where connections to different places can have the same port:
+    /// one that no socket has by a call for it, that no connection from this address to that place has, and that rests from
+    /// none such; or, between two loopback addresses, has rested from it for `again_after`.
+    fn port_to_connect(&mut self, ip: Ip, to: Address, again_after: i64, now: i64) -> Result<u16, Error> {
+        let (first, last) = self.system.ports();
+        let is_same = |local: Ip, remote: Option<Address>| local == ip && remote == Some(to);
+        let is_soon = |r: &Rest| !(ip.is_loopback() && to.ip.is_loopback() && now - r.since >= again_after);
+        // Those that some socket keeps from it, found once: there may be as many sockets as ports.
+        let mut kept = vec![false; (last - first) as usize + 1];
+        let keeps = |s: &&Socket| s.kind == Kind::Stream && (!s.by_connect || is_same(s.local.ip, s.remote));
+        for s in self.sockets.values().filter(keeps).filter(|s| (first..=last).contains(&s.local.port)) {
+            kept[(s.local.port - first) as usize] = true;
+        }
+        for _ in first..=last {
+            let port = self.next_port;
+            self.next_port = if port == last { first } else { port + 1 };
+            let rests = self.rests(port, now).any(|r| is_same(r.local, r.remote) && is_soon(r));
+            if !rests && !kept[(port - first) as usize] {
+                return Ok(port);
+            }
+        }
+        Err(self.rules().no_port_to_connect)
+    }
+
     pub fn bind(&mut self, n: u32, mut a: Address, now: i64) -> Result<(), Error> {
         let s = self.at(n);
         let (kind, reuse, reuse_port) = (s.kind, s.has(options::REUSE), s.has(options::REUSE_PORT));
@@ -368,7 +404,9 @@ impl Sockets {
         Ok(match own {
             _ if !own.is_any() => own,
             _ if to.is_loopback() => to.loopback(),
-            _ => self.six().filter(|_| !to.is_four()).unwrap_or(Ip::Four(self.ip)),
+            determino_base::ip::Ip::Four(_) | determino_base::ip::Ip::Six(..) => {
+                self.six().filter(|_| !to.is_four()).unwrap_or(Ip::Four(self.ip))
+            }
         })
     }
 
@@ -412,7 +450,15 @@ impl Sockets {
             }
             Err(e) => return Err(e),
         };
-        let port = if local.port == 0 { self.port(kind, ip, now)? } else { local.port };
+        let port = match (local.port, kind, rules.connect_shares_ports) {
+            (0, Kind::Stream, Some(again_after)) => {
+                let port = self.port_to_connect(ip, to, again_after, now)?;
+                self.at(n).by_connect = true;
+                port
+            }
+            (0, ..) => self.port(kind, ip, now)?,
+            (port, ..) => port,
+        };
         if kind == Kind::Stream && rules.rest_keeps_pair {
             let same = |r: &Rest| r.local == ip && r.remote == Some(to);
             if self.rests(port, now).any(same) {
@@ -437,7 +483,7 @@ impl Sockets {
         match s.state {
             State::Connecting => Ok(Err(Waits(0))),
             State::Connected => Ok(Ok(())),
-            _ => Err(self.failed(n)),
+            State::New | State::Listening | State::Over => Err(self.failed(n)),
         }
     }
 
@@ -488,7 +534,7 @@ impl Sockets {
     pub fn connect_by_path(&mut self, n: u32, file: u32, process: u32) -> Outcome<()> {
         match self.at(n).state {
             State::New => {}
-            _ => return Err("EISCONN"),
+            State::Listening | State::Connecting | State::Connected | State::Over => return Err("EISCONN"),
         }
         let l = self.listener_by_path(file).ok_or("ECONNREFUSED")?;
         if self.is_full(l) {
@@ -527,7 +573,7 @@ impl Sockets {
     }
 
     pub fn shutdown(&mut self, n: u32, receiving: bool, sending: bool) -> Result<(), Error> {
-        let again = self.rules().connects_again;
+        let (again, though) = (self.rules().connects_again, self.rules().shuts_though_unconnected);
         let s = self.at(n);
         match (s.kind, s.state) {
             (_, State::Listening) => {
@@ -543,6 +589,11 @@ impl Sockets {
                 return Ok(());
             }
             (Kind::Datagram, _) if s.remote.is_some() => {}
+            (Kind::Datagram, _) if though => {
+                s.shut_sending |= sending;
+                s.shut_receiving |= receiving;
+                return Err("ENOTCONN");
+            }
             (_, State::Connected) => {}
             _ => return Err("ENOTCONN"),
         }
@@ -590,6 +641,7 @@ impl Sockets {
             } else {
                 s.orphan = true;
                 s.resets(room);
+                self.is_reset_to_elsewhere(c);
                 self.tidy(c);
             }
         }
@@ -612,6 +664,21 @@ impl Sockets {
         let s = &self.sockets[&n];
         let there = s.peer.and_then(|p| self.sockets.get(&p.1)).filter(|o| o.peer.is_some_and(|p| p.1 == n));
         there.filter(|o| Some(o.local) == s.remote && o.remote == Some(s.local))
+    }
+
+    /// After a reset: of an end that isn't here, the room wasn't known.
+    fn is_reset_to_elsewhere(&mut self, n: u32) {
+        let s = &self.sockets[&n];
+        if s.way.reset && s.peer.is_some() && self.other_here(n).is_none() {
+            self.reset_to_elsewhere.push(n);
+        }
+    }
+
+    /// The other end of a connection that was reset had room for so much, and no more of what was sent is on its way.
+    pub fn had_room_there(&mut self, n: u32, room: usize) {
+        if let Some(s) = self.sockets.get_mut(&n).filter(|s| s.way.reset) {
+            s.way.cut(room);
+        }
     }
 
     fn holds_there(&self, n: u32) -> usize {
@@ -648,6 +715,7 @@ impl Sockets {
             }
         }
         let (room, time) = (self.room_there(n), self.rules().rest_time);
+        let mut is_reset = false;
         let s = self.at(n);
         match (s.kind, s.state) {
             (_, State::Listening) => {
@@ -659,19 +727,30 @@ impl Sockets {
                 s.orphan = true;
                 if !s.arrived.is_empty() || s.options.get(&options::LINGER) == Some(&0) {
                     s.resets(room);
+                    is_reset = true;
                 } else if !s.shut_sending {
                     s.ends();
                 }
                 if s.first && !s.way.reset {
                     let (port, reuse) = (s.local.port, s.has(options::REUSE));
-                    let rest = Rest { until: now.saturating_add(time), reuse, local: s.local.ip, remote: s.remote };
-                    self.resting.retain(|_, all| {
-                        while all.front().is_some_and(|r| r.until <= now) {
+                    let (local, remote) = (s.local.ip, s.remote);
+                    let rest = Rest { until: now.saturating_add(time), since: now, reuse, local, remote };
+                    // Those whose time is over, without a look at all the others.
+                    while self.rests_end.front().is_some_and(|r| r.0 <= now) {
+                        let port = self.rests_end.pop_front().map_or(0, |r| r.1);
+                        let Some(all) = self.resting.get_mut(&port) else { continue };
+                        if all.front().is_some_and(|r| r.until <= now) {
                             all.pop_front();
                         }
-                        !all.is_empty()
-                    });
+                        if all.is_empty() {
+                            self.resting.remove(&port);
+                        }
+                    }
+                    self.rests_end.push_back((rest.until, port));
                     self.resting.entry(port).or_default().push_back(rest);
+                }
+                if is_reset {
+                    self.is_reset_to_elsewhere(n);
                 }
                 self.tidy(n);
             }
@@ -741,7 +820,7 @@ impl Sockets {
             State::Connecting => return Ok(Err(Waits(0))),
             State::Connected if !s.shut_sending => {}
             State::New | State::Listening => return Err(rules.write_when_new),
-            _ => return Err(rules.write_when_shut),
+            State::Connected | State::Over => return Err(rules.write_when_shut),
         }
         if rules.takes_whole_writes {
             if s.way.kept() >= sends {
@@ -766,7 +845,7 @@ impl Sockets {
             State::New | State::Listening => return Err("ENOTCONN"),
             _ if peer.is_none() => return Err(rules.write_when_left),
             _ if shut => return Err(rules.write_when_shut),
-            _ => {}
+            State::Connecting | State::Connected | State::Over => {}
         }
         let Some(o) = peer.and_then(|p| self.sockets.get_mut(&p.1)) else { return Err("EPIPE") };
         let mut done = 0;
@@ -791,7 +870,7 @@ impl Sockets {
         match s.state {
             State::New | State::Listening => return Err("ENOTCONN"),
             State::Connecting => return Ok(Err(Waits(0))),
-            _ => {}
+            State::Connected | State::Over => {}
         }
         if max == 0 || s.readable(system) > 0 {
             return Ok(Ok(s.takes(max, system)));
@@ -864,7 +943,10 @@ impl Sockets {
     }
 
     /// The oldest datagram, cut to what was asked for.
-    pub fn receive(&mut self, n: u32, max: usize) -> Outcome<(Address, Vec<u8>)> {
+    ///
+    /// After a shutdown there is an end, which nobody sent. Simple: also for one that doesn't wait, whom Linux tells to try
+    /// again.
+    pub fn receive(&mut self, n: u32, max: usize) -> Outcome<(Option<Address>, Vec<u8>)> {
         let s = self.at(n);
         s.take_error()?;
         // Whoever comes to a damaged one throws it away and looks at the next.
@@ -873,9 +955,9 @@ impl Sockets {
         match s.datagrams.pop_front() {
             Some((from, mut bytes)) => {
                 bytes.truncate(max);
-                Ok(Ok((from, bytes)))
+                Ok(Ok((Some(from), bytes)))
             }
-            None if s.shut_receiving => Ok(Ok((Address::default(), vec![]))),
+            None if s.shut_receiving => Ok(Ok((None, vec![]))),
             None => Ok(Err(Waits(0))),
         }
     }
@@ -961,7 +1043,7 @@ impl Sockets {
                 let used = s.peer.and_then(|p| self.sockets.get(&p.1)).map_or(0, |o| o.costs());
                 (self.rules().has_room_by_path)(used, keeps)
             }
-            _ => (self.rules().has_room)(s.way.kept(), s.sends(self.system)),
+            Kind::Stream | Kind::Datagram => (self.rules().has_room)(s.way.kept(), s.sends(self.system)),
         };
         out | if s.shut_sending || room { OUT } else { 0 }
     }

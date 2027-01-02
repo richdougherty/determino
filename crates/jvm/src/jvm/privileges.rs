@@ -6,7 +6,7 @@ use crate::jvm::link::{call, SPECIAL, STATICALLY};
 use crate::jvm::loaders::stands_in;
 use crate::jvm::native::files::Code;
 use crate::jvm::Ins::{self, *};
-use crate::jvm::{Element, Jvm, Method, Ref, Thread};
+use crate::jvm::{ClassLibrary, Element, Jvm, Method, Ref, Thread};
 
 const CONTROLLER: &str = "java/security/AccessController";
 const CONTEXT: &str = "java/security/AccessControlContext";
@@ -65,9 +65,9 @@ impl Jvm {
         let told = c.map(|c| self.has_domain(c)).filter(|c| self.domain_of(*c).is_some());
         let Some(c) = told else { return vec![Const(0)] };
         let of = call(SPECIAL, "java/lang/Class", "getProtectionDomain0()Ljava/security/ProtectionDomain;");
-        let of = match self.is_semeru {
-            true => Call(self.domain_asked()),
-            false => self.refer(of),
+        let of = match self.class_library {
+            ClassLibrary::Semeru => Call(self.domain_asked()),
+            ClassLibrary::OpenJdk | ClassLibrary::Android => self.refer(of),
         };
         vec![Const(self.mirror(c)), of]
     }

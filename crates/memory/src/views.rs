@@ -73,8 +73,8 @@ pub(super) struct Views {
     /// By cell, those stored to since: the first is what was there before.
     pub(super) history: Pieces<Vec<Stored>>,
     /// How many stores that has.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub(super) kept: u32,
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub(super) kept: u64,
     pub(super) threads: Sparse<Seen>,
     /// Of each cell the bytes that were read or stored to as volatile, a bit for each.
     pub(super) volatile: Pieces<u8>,
@@ -123,6 +123,10 @@ fn with_this(h: &[Stored], p: Part) -> [u32; 8] {
 
 fn is_nothing(n: &[u32; 2]) -> bool {
     *n == [0; 2]
+}
+
+fn is_none(n: &u64) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -288,7 +292,7 @@ impl Views {
 
     /// The thread's volatile stores, and those that it has seen, come before its volatile load of now.
     pub(super) fn agree(&mut self, t: u32) {
-        let (agreed, volatile, s) = (&mut self.agreed, &self.volatile, &mut self.threads[t]);
+        let (agreed, volatile, s) = (&mut self.agreed, &self.volatile, self.threads.living_mut(t));
         let (view, before) = (&s.view, &s.has_agreed.0);
         let mut joins = |cell, mask: &u8, seen: &[u32; 8]| {
             let is_new = |to: &[u32; 8], b: usize| mask >> b & 1 != 0 && seen[b] > to[b];
@@ -307,7 +311,7 @@ impl Views {
     pub(super) fn fence(&mut self, t: u32) {
         self.sees_elsewhere(t);
         self.load_fence(t);
-        let s = &mut self.threads[t];
+        let s = self.threads.living_mut(t);
         join(&mut s.view, &self.agreed);
         join(&mut s.view, &self.fenced);
         self.fenced.clone_from(&s.view);
@@ -442,7 +446,7 @@ impl Views {
         if !before.is_empty() {
             join(self.before_part(p), &before);
         }
-        self.threads[t].before = before;
+        self.threads.living_mut(t).before = before;
     }
 
     pub(super) fn before_part(&mut self, p: Part) -> &mut View {
@@ -535,7 +539,7 @@ impl Views {
             p.bytes().for_each(|b| own[b] = at as u32);
             self.before_part(p).clone_from(&before);
             self.history.get_mut(&p.cell).expect("made above")[at].before.clone_from(&before);
-            let s = &mut self.threads[t];
+            let s = self.threads.living_mut(t);
             s.before = before;
             s.at_volatile.clone_from(&s.view);
         }

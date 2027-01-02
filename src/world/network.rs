@@ -98,7 +98,7 @@ impl World {
     pub(crate) fn arrives_at(&self, m: u32, s: u32) -> Option<i64> {
         match self.next_of(m, s) {
             Next::Later(due) => Some(due),
-            _ => None,
+            Next::Request(_) | Next::More(..) | Next::Nothing => None,
         }
     }
 
@@ -145,6 +145,25 @@ impl World {
             self.network.latency.insert((from, to), n);
         }
         true
+    }
+
+    /// After each step. A machine that reset a connection to another machine couldn't know how much room that end had:
+    /// only so much of what it had sent can be on its way, as a sender has no more on the wire than the receiver said it
+    /// has room for.
+    pub(super) fn cuts_what_was_reset(&mut self) {
+        for m in 0..self.machines.len() {
+            for s in std::mem::take(&mut self.machines[m].sockets.reset_to_elsewhere) {
+                let peer = self.machines[m].sockets.sockets.get(&s).and_then(|s| s.peer);
+                let Some((to, other)) = peer.filter(|p| p.0 as usize != m) else { continue };
+                let there = self.machines.get(to as usize).map(|t| &t.sockets);
+                let is_its_end = |o: &Socket| o.peer == Some((m as u32, s));
+                if let Some(room) =
+                    there.filter(|t| t.sockets.get(&other).is_some_and(is_its_end)).map(|t| t.room(other))
+                {
+                    self.machines[m].sockets.had_room_there(s, room);
+                }
+            }
+        }
     }
 
     /// After each step.

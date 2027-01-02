@@ -89,7 +89,7 @@ impl Chaos {
         match self.policy.threads {
             Threads::RandomQuantum => {}
             Threads::RandomPriority => return self.until.saturating_sub(n).max(1),
-            _ => return self.policy.quantum,
+            Threads::RoundRobin | Threads::Random => return self.policy.quantum,
         }
         let bits = if self.dice.one_in(32) { 17 } else { 12 };
         self.dice.any_size(bits)
@@ -105,7 +105,7 @@ impl Chaos {
                 threads.sort_by_key(|who| std::cmp::Reverse(self.ranks[who]));
                 return threads;
             }
-            _ => {}
+            Threads::Random | Threads::RandomQuantum => {}
         }
         if n >= self.until && self.policy.threads == Threads::RandomQuantum {
             self.slow = if self.dice.one_in(2) { self.dice.one_of(&threads) } else { None };

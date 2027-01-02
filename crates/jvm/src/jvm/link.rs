@@ -13,8 +13,8 @@ use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::invoke::{HANDLE, VAR_HANDLE};
 use crate::jvm::verify::length;
 use crate::jvm::{
-    Asked, Class, Collects, Do, Element, Field, Flavour, Handler, If, Init, Ins, Jvm, Kind, Method, Must, Narrow, Ref,
-    Switch, Trouble, Ty,
+    Asked, Class, ClassLibrary, Collects, Do, Element, Field, Flavour, Handler, If, Init, Ins, Jvm, Kind, Method, Must,
+    Narrow, Ref, Switch, Trouble, Ty,
 };
 use crate::memory::Order;
 use determino_base::locales::misread;
@@ -337,30 +337,39 @@ impl Jvm {
         const WITHIN: &str = "java/lang/ExceptionInInitializerError";
         let handler = code.len();
         code.add(&[Ins::SetLocal(0)]);
-        if !self.is_semeru {
-            code.add(&[Ins::Local(0), Ins::Call(self.kept_failure())]);
+        match self.class_library {
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {
+                code.add(&[Ins::Local(0), Ins::Call(self.kept_failure())]);
+            }
+            ClassLibrary::Semeru => {}
         }
-        if self.flavour.keeps_what_an_initializer_threw && !self.is_semeru {
+        if self.flavour.keeps_what_an_initializer_threw && !self.has_semerus_library() {
             code.add(&[Ins::SetLocal(0), Ins::Local(0)]);
         }
         // The method that tells OpenJ9's library of it throws in the end.
         let telling = (code.len(), code.len() + 3);
-        if self.is_semeru {
-            let tell = "recordInitializationFailure(Ljava/lang/Class;Ljava/lang/Throwable;)V";
-            let tell = self.refer(call(STATICALLY, "java/lang/J9VMInternals", tell));
-            code.add(&[Ins::Const(self.mirror(c)), Ins::Local(0), tell]);
-            code.add(&[Ins::SetLocal(0), Ins::Const(0)]);
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                let tell = "recordInitializationFailure(Ljava/lang/Class;Ljava/lang/Throwable;)V";
+                let tell = self.refer(call(STATICALLY, "java/lang/J9VMInternals", tell));
+                code.add(&[Ins::Const(self.mirror(c)), Ins::Local(0), tell]);
+                code.add(&[Ins::SetLocal(0), Ins::Const(0)]);
+            }
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {}
         }
         code.add(&[Ins::InitEnter(c), Ins::InitFails(c)]);
         code.add(&[Ins::Const(at as i64), tells, Ins::InitLeave(c), Ins::Local(0)]);
-        if self.is_semeru {
-            let m = self.made(&name, 0, 2, code.add(&[Ins::Throw]).end());
-            let (from_telling, to_telling) = telling;
-            self.methods[m as usize].handlers.extend([
-                Handler { from, to, at: handler, class: None },
-                Handler { from: from_telling, to: to_telling, at: to_telling, class: None },
-            ]);
-            return m;
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                let m = self.made(&name, 0, 2, code.add(&[Ins::Throw]).end());
+                let (from_telling, to_telling) = telling;
+                self.methods[m as usize].handlers.extend([
+                    Handler { from, to, at: handler, class: None },
+                    Handler { from: from_telling, to: to_telling, at: to_telling, class: None },
+                ]);
+                return m;
+            }
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {}
         }
         code.add(&[self.refer(Ref::InstanceOf("java/lang/Error".into())), Ins::If(If::Eq, label(4))]);
         code.add(&[Ins::Local(0), Ins::Throw]).mark(4);
@@ -394,11 +403,14 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name.as_str()) {
             return *m;
         }
-        if self.is_semeru {
-            let says = "initializationAlreadyFailed(Ljava/lang/Class;)V";
-            let says = self.refer(call(STATICALLY, "java/lang/J9VMInternals", says));
-            let code = vec![Ins::Const(self.mirror(c)), says, Ins::Return];
-            return self.made(&name, 0, 0, code);
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                let says = "initializationAlreadyFailed(Ljava/lang/Class;)V";
+                let says = self.refer(call(STATICALLY, "java/lang/J9VMInternals", says));
+                let code = vec![Ins::Const(self.mirror(c)), says, Ins::Return];
+                return self.made(&name, 0, 0, code);
+            }
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {}
         }
         let text = self.refer(Ref::Text(self.flavour.not_initialized(class)));
         let init = self.refer(call(SPECIAL, NONE, "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V"));
@@ -471,7 +483,7 @@ impl Jvm {
         let own: Vec<_> = own.collect();
         let has = |m: &Member| m.name == "finalize" && m.descriptor == "()V";
         let finalizes = above.is_some() && file.methods.iter().any(has);
-        let more = layout_openj9::hidden(&file.name, self.version, self.is_semeru);
+        let more = layout_openj9::hidden(&file.name, self.version, self.class_library);
         // As the processors have it that the memory models are of.
         let line = file.contended.then_some(match &*self.architecture {
             "ppc64le" => 128,
@@ -528,7 +540,11 @@ impl Jvm {
             (fields.collect::<Vec<_>>(), hidden, out.size)
         };
         let above_apart = above.is_some_and(|a| self.classes[a as usize].apart);
-        let openj9 = (self.flavour == Flavour::OpenJ9).then(|| self.placed_by_openj9(&file, above));
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        let openj9 = is_openj9.then(|| self.placed_by_openj9(&file, above));
         let art = (self.flavour == Flavour::Art).then(|| {
             let of: Vec<_> = file.fields.iter().filter(|f| is(f, false)).map(|f| f.descriptor.as_bytes()[0]).collect();
             android::place(above.map_or(0, |a| self.classes[a as usize].size), &of)
@@ -554,7 +570,7 @@ impl Jvm {
         }
         let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
         all.extend(own);
-        if openj9.is_some() && self.is_semeru && file.name == "java/lang/ref/Reference" {
+        if openj9.is_some() && self.has_semerus_library() && file.name == "java/lang/ref/Reference" {
             // OpenJ9 has one link there. The other is where it has the word of the monitor, which is not in the memory here.
             hidden.insert(0, (layout_openj9::HEADER, 4));
             for ((at, _), name) in std::mem::take(&mut hidden).into_iter().zip(["next", "discovered"]) {
@@ -814,6 +830,16 @@ impl Jvm {
     }
 
     /// The number that a native method has for a text.
+    /// `String.intern` of this String with this text: the one that stands for the text, which is this one if there was none.
+    pub(crate) fn interns(&mut self, text: String, s: i64) -> i64 {
+        if let Some(there) = self.interned.get(&text) {
+            return *there;
+        }
+        self.interned.insert(text, s);
+        self.interned_by_call.insert(s);
+        s
+    }
+
     pub(crate) fn hears(&mut self, text: String) -> i64 {
         if let Some(n) = self.heard_as.get(&text) {
             return !(*n as i64);
@@ -859,7 +885,7 @@ impl Jvm {
     /// Where that field is and a new object for it, if this text is that one; or the class to load first.
     pub fn tells_of_wide_texts(&mut self, text: &str) -> Result<Option<(u64, i64)>, String> {
         const FLAG: &str = "java/lang/String$StringCompressionFlag";
-        if !self.is_semeru || self.knows_of_wide_texts || text.chars().all(|c| (c as u32) < 256) {
+        if !self.has_semerus_library() || self.knows_of_wide_texts || text.chars().all(|c| (c as u32) < 256) {
             return Ok(None);
         }
         let string = self.known("java/lang/String")?;
@@ -949,10 +975,14 @@ impl Jvm {
             | Ref::Mirror(c)
             | Ref::Named { class: c, .. } => c,
             Ref::Text(t) => {
-                return Ok(match self.interned.get(t) {
-                    Some(s) => Found::Keep(Ins::Const(*s)),
+                return Ok(match self.interned.get(t).copied() {
+                    Some(s) => {
+                        // A constant from now on.
+                        self.interned_by_call.remove(&s);
+                        Found::Keep(Ins::Const(s))
+                    }
                     None => Found::Text(t.clone()),
-                })
+                });
             }
             Ref::Lambda { interface, method, captured, site: (of, _), .. } => {
                 let (takes, gives) = types(&method[method.find('(').unwrap_or(0)..]);
@@ -1125,7 +1155,11 @@ impl Jvm {
                                 &types,
                             )?;
                         }
-                        Found::Keep(Ins::CallDirect(found))
+                        let in_interface = programs && !self.choices.reads_dex && self.is_interface(caller);
+                        match in_interface && !name.starts_with("<init>") {
+                            true => Found::Keep(Ins::CallDirectIn(found, caller)),
+                            false => Found::Keep(Ins::CallDirect(found)),
+                        }
                     }
                     _ if of.flags & PRIVATE != 0 => Found::Keep(Ins::CallDirect(m)),
                     INTERFACE => Found::Keep(Ins::CallInterface(self.selector_of(m), m, c)),
@@ -1324,7 +1358,9 @@ impl Jvm {
     /// An instruction with names in place of numbers.
     pub fn named(&self, i: Ins) -> String {
         match i {
-            Ins::Call(m) | Ins::CallDirect(m) => format!("call {}", self.methods[m as usize].name),
+            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) => {
+                format!("call {}", self.methods[m as usize].name)
+            }
             Ins::CallVirtual(s, _) | Ins::CallInterface(s, ..) => {
                 format!("call virtual {}", self.selectors.iter().find(|x| *x.1 == s).map_or("?", |x| x.0))
             }
@@ -1394,7 +1430,11 @@ impl Jvm {
         let file = self.classes[m.class as usize].file.clone().expect("only a class file's method has no code yet");
         let Some(code) = &file.methods[m.member.expect("the same") as usize].code else {
             // A handle for `super` can lead to it on OpenJ9: HotSpot makes none.
-            if m.flags & ABSTRACT != 0 && self.flavour == Flavour::OpenJ9 {
+            let is_openj9 = match self.flavour {
+                Flavour::OpenJ9 => true,
+                Flavour::HotSpot | Flavour::Art => false,
+            };
+            if m.flags & ABSTRACT != 0 && is_openj9 {
                 let throw = self.thrower("java/lang/AbstractMethodError", Some(m.name.to_string()));
                 self.methods[id as usize].code = vec![Ins::Call(throw)];
                 return Ok(());
@@ -1413,7 +1453,11 @@ impl Jvm {
         // stores to such a field. Simple: of its own class.
         let volatile = || {
             let is = file.fields.iter().any(|f| f.flags & (VOLATILE | STATIC) == VOLATILE);
-            is && self.flavour == Flavour::HotSpot && self.architecture == "ppc64le"
+            let is_hotspot = match self.flavour {
+                Flavour::HotSpot => true,
+                Flavour::OpenJ9 | Flavour::Art => false,
+            };
+            is && is_hotspot && self.architecture == "ppc64le"
         };
         if let Some(all) = &code.dalvik {
             let (ins, at, handlers) = self.of_dalvik(&m, &file, code, all, finals(0) && is_constructor)?;
@@ -1423,7 +1467,13 @@ impl Jvm {
             return Ok(());
         }
         let asks = |f: &Member| f.flags & (FINAL | STATIC | strict) == FINAL || f.flags & VOLATILE != 0 && volatile();
-        let stores = || self.flavour != Flavour::HotSpot || stores_to(&file, &code.bytes, asks);
+        let stores = || {
+            let is_not_hotspot = match self.flavour {
+                Flavour::OpenJ9 | Flavour::Art => true,
+                Flavour::HotSpot => false,
+            };
+            is_not_hotspot || stores_to(&file, &code.bytes, asks)
+        };
         let at_end = (finals(0) || volatile()) && is_constructor && stores();
         let freeze = [at_end, strict != 0 && finals(strict) && is_constructor];
         let (ins, bytecode) =
@@ -1932,7 +1982,7 @@ impl Jvm {
                 ]);
             }
             if loader != 0 && self.flavour != Flavour::Art {
-                let field = if self.is_semeru { "classLoaderName" } else { "name" };
+                let field = if self.has_semerus_library() { "classLoaderName" } else { "name" };
                 let name = self.get("java/lang/ClassLoader", field, STRING);
                 code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference)]);
                 code.extend([Ins::Const(loader), name, put(self, "classLoaderName", STRING)]);
@@ -1950,7 +2000,9 @@ impl Jvm {
                 code.push(put(self, line.0, line.1));
                 continue;
             }
-            for (field, d, v) in if self.is_semeru { [&[line][..], &shows].concat() } else { vec![line, of_class] } {
+            for (field, d, v) in
+                if self.has_semerus_library() { [&[line][..], &shows].concat() } else { vec![line, of_class] }
+            {
                 code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference), v]);
                 code.push(put(self, field, d));
             }

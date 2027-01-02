@@ -170,7 +170,7 @@ impl World {
     pub fn run_until_loop(&mut self, who: Who) -> Result<Option<(u32, u32)>, Stop> {
         let at = |w: &World| match &w.process_of((who.0, who.1))?.threads.get(who.2)?.body {
             Body::Jvm(t) => t.frames.last().map(|f| (t.frames.len(), f.method, f.at)),
-            _ => None,
+            Body::Toy(_) | Body::Scripted(_) => None,
         };
         let Some((deep, method, mut last)) = at(self) else { return Ok(None) };
         while self.step(Step::Thread(who.0, who.1, who.2))? {

@@ -368,7 +368,11 @@ impl Calculation {
     /// The code for its method.
     pub(crate) fn code(self, jvm: &Jvm, id: u32) -> Vec<Ins> {
         use Calculation::*;
-        if matches!(self, HalfToFloat | FloatToHalf) && jvm.flavour == Flavour::OpenJ9 {
+        let is_openj9 = match jvm.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        if matches!(self, HalfToFloat | FloatToHalf) && is_openj9 {
             return vec![InJava(id)];
         }
         let m = &jvm.methods[id as usize];
@@ -390,7 +394,10 @@ impl Calculation {
             FmaFloat => Some(FloatIsFinite),
             _ => None,
         };
-        let asks = asks.filter(|_| jvm.flavour == Flavour::OpenJ9);
+        let asks = asks.filter(|_| match jvm.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        });
         if let Some(asks) = asks {
             for p in &parameters {
                 code.add(&[*p, Calculate(asks, false), If(self::If::Eq, label(0))]);

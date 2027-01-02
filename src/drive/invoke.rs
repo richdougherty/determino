@@ -125,7 +125,9 @@ impl World {
         jvm.methods[made as usize].handlers.push(Handler { from: 0, to, at: to + 1, class: None });
         let found = thread.asked(jvm, made, &arguments).ok_or(NotStopped)?;
         let (threw, others) = self.waits_for(who, made, call)?;
-        let Body::Jvm(thread) = &mut self.machines[m].processes[p].threads[t].body else { return Err(NotStopped) };
+        let Some(Body::Jvm(thread)) = self.machines[m].processes[p].threads.get_mut(t).map(|t| &mut t.body) else {
+            return Err(NotStopped);
+        };
         let last = thread.slots.len() - 1;
         let value = match returns == "V" && !threw && !matches!(call.on, On::New(_)) {
             true => 0,

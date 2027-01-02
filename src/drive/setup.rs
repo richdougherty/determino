@@ -133,7 +133,9 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     if is_semeru && !version.knows_semerus {
         return Err(format!("OpenJ9 class library requires JDK 17, 21 or 25, got {version}"));
     }
-    jvm.is_semeru = is_semeru;
+    if is_semeru {
+        jvm.runs_semerus_library();
+    }
     let is_android = jdk.is_androids();
     if is_android {
         if !memory.has_instructions_of(Maker::Art) {
@@ -365,7 +367,7 @@ impl Machine {
     pub fn java(&mut self, java: &Java) -> Result<u32, String> {
         let first = self.starts.iter().find_map(|s| match &s.1 {
             Program::Jvm(j) => Some((s.0.clone(), j)),
-            _ => None,
+            Program::Toy(_) | Program::Scripted(_) => None,
         });
         let (memory, first) = first.ok_or("cannot infer JDK from a machine without a JVM")?;
         let jar = java.files.filter(|f| f.extension().is_some_and(|e| e == "jar")).map(jar_of);
@@ -399,13 +401,15 @@ impl Machine {
 /// but for what it asked of it beside the JDK's files. So it is also the start of a machine whose disk answers the same,
 /// and that is the same in all else.
 pub fn started(m: Machine) -> Result<Machine, String> {
-    let is_new = |p: &Process| p.threads.ever() == 1 && matches!(&p.threads[0].body, Body::Jvm(t) if !t.has_begun());
+    let is_new = |p: &Process| {
+        p.threads.ever() == 1 && matches!(p.threads.get(0).map(|t| &t.body), Some(Body::Jvm(t)) if !t.has_begun())
+    };
     if !matches!(&m.processes[..], [p] if is_new(p)) {
         return Err("expected a machine with one unstarted JVM".into());
     }
     let another = |m: &mut Machine, main: &str| match &mut m.processes[0].program {
         Program::Jvm(j) => j.replace_main(main),
-        _ => None,
+        Program::Toy(_) | Program::Scripted(_) => None,
     };
     let mut key = m.clone();
     let Some(main) = another(&mut key, "") else { return goes_to_main(start_of(m)?.machine) };

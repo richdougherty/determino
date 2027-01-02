@@ -178,7 +178,12 @@ fn usual_errors(system: System, r: &Request) -> Vec<Error> {
             NetCall::Send { .. } => vec!["ENETUNREACH", "EHOSTUNREACH", "EMSGSIZE", "EPERM"],
             NetCall::Receive { .. } => vec!["ECONNREFUSED", "ENOMEM"],
             NetCall::SetOption(..) | NetCall::Group { .. } => vec!["EINVAL", "ENOMEM"],
-            _ => vec![],
+            NetCall::Shutdown { .. }
+            | NetCall::Name { .. }
+            | NetCall::Path { .. }
+            | NetCall::Option(_)
+            | NetCall::Waits(_)
+            | NetCall::Partner => vec![],
         },
         _ => vec![],
     };

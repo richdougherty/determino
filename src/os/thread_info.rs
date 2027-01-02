@@ -76,7 +76,7 @@ impl Process {
     pub(crate) fn spent(&self, t: u32, of: i64, bytes: bool) -> Option<u64> {
         let Program::Jvm(j) = &self.program else { return None };
         let count = |n: u32| {
-            let o = &self.threads[n];
+            let o = self.threads.living(n);
             if bytes {
                 o.made
             } else {

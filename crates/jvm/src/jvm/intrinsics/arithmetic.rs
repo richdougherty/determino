@@ -190,7 +190,7 @@ impl Alone<'_> {
                     *array.now.get_mut(usize::try_from(i).ok()?)? = e.cut(v);
                     array.is_changed = true;
                 }
-                Call(m) | CallDirect(m) | CallVirtual(_, m) => {
+                Call(m) | CallDirect(m) | CallDirectIn(m, _) | CallVirtual(_, m) => {
                     let from = slots.len().checked_sub(self.jvm.methods[m as usize].arguments as usize)?;
                     let given = slots.split_off(from);
                     let m = match ins {
@@ -199,6 +199,7 @@ impl Alone<'_> {
                         }
                         CallVirtual(..) => return None,
                         CallDirect(_) if given[0] == 0 => return None,
+                        CallDirectIn(..) => return None,
                         _ => m,
                     };
                     slots.extend(self.runs(m, given)?);

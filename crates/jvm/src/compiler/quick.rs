@@ -294,7 +294,7 @@ impl Taken {
     /// The method that is called is taken in, if it can be. If not, there can be something of it left to throw away.
     fn takes_in(&mut self, jvm: &mut Jvm, ins: Ins, own: u32, callers: &mut Vec<u32>) -> Result<bool, Stop> {
         let (m, selector) = match ins {
-            Ins::Call(m) | Ins::CallDirect(m) => (m, None),
+            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) => (m, None),
             Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) if callers.len() == 1 => {
                 match only_one_of(jvm, ins, s, m) {
                     Some(m) => (m, Some(s)),
@@ -360,7 +360,7 @@ impl Taken {
                 Ins::GetField(..) if is_object(&self.known, 0) => ins,
                 Ins::PutField(.., e) if is_object(&self.known, 1 + e.wide()) => ins,
                 Ins::Do(Ty::Int | Ty::Long, Do::Div | Do::Rem) => return Ok(false),
-                Ins::Call(_) | Ins::CallDirect(_) => {
+                Ins::Call(_) | Ins::CallDirect(_) | Ins::CallDirectIn(..) => {
                     if !self.takes_in(jvm, ins, own, callers)? {
                         return Ok(false);
                     }
@@ -479,7 +479,7 @@ impl Taken {
         callers: &mut Vec<Caller>,
     ) -> Result<bool, Stop> {
         let m = match ins {
-            Ins::Call(m) | Ins::CallDirect(m) => m,
+            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) => m,
             Ins::CallVirtual(s, m) | Ins::CallInterface(s, m, _) => match only_one_of(jvm, ins, s, m) {
                 Some(m) => m,
                 None => return Ok(false),
@@ -606,6 +606,7 @@ impl Taken {
                 | Ins::Lambda(..)
                 | Ins::Call(_)
                 | Ins::CallDirect(_)
+                | Ins::CallDirectIn(..)
                 | Ins::CallVirtual(..)
                 | Ins::CallInterface(..) => {
                     let makes = jvm.is_made(&by, &of.code, &depths, at);
@@ -856,7 +857,11 @@ impl Jvm {
             Ins::Length | Ins::Cast(_) | Ins::InstanceOf(_) | Ins::NewArray(_) => (1, 1),
             Ins::AreOfValues => (2, 1),
             Ins::Lambda(_, n) => (n as usize, 1),
-            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::CallInterface(_, m, _) => {
+            Ins::Call(m)
+            | Ins::CallDirect(m)
+            | Ins::CallDirectIn(m, _)
+            | Ins::CallVirtual(_, m)
+            | Ins::CallInterface(_, m, _) => {
                 (self.methods[m as usize].arguments as usize, gives(self, m).ok()? as usize)
             }
             ins => {

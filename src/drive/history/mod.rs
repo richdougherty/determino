@@ -479,7 +479,7 @@ impl History {
     fn next_recorded(&self) -> Option<Step> {
         match &self.done.get(self.at.0)?.does {
             Does::Steps(all) => all.get(self.at.1 as usize).copied(),
-            _ => None,
+            Does::Run(_) | Does::Unknown => None,
         }
     }
 

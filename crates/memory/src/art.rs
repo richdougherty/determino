@@ -59,7 +59,7 @@ impl Art {
             Swaps::Acquire if self.is_compiled() => self.atomic(true, false),
             Swaps::Release if self.is_compiled() => self.atomic(false, true),
             Swaps::Plain if self.is_compiled() => self.atomic(false, false),
-            _ => self.atomic(true, true),
+            Swaps::Volatile | Swaps::Acquire | Swaps::Release | Swaps::Plain | Swaps::Unused => self.atomic(true, true),
         };
         Made { before: &[], how: Atomic { weak: weak && self.pairs && self.is_compiled(), ..how }, after: None }
     }

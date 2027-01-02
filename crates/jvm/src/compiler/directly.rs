@@ -125,7 +125,14 @@ impl Graph<'_> {
             (Op::Result, End::Call(Ins::NewArray(c), ..)) => Some(*c),
             (
                 Op::Result,
-                End::Call(Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::CallInterface(_, m, _), ..),
+                End::Call(
+                    Ins::Call(m)
+                    | Ins::CallDirect(m)
+                    | Ins::CallDirectIn(m, _)
+                    | Ins::CallVirtual(_, m)
+                    | Ins::CallInterface(_, m, _),
+                    ..,
+                ),
             ) => {
                 let m = &jvm.methods[*m as usize];
                 self.class_named(jvm, m.class, m.name.rsplit_once(')')?.1)

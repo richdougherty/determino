@@ -115,7 +115,11 @@ impl Addresses {
 impl Jvm {
     /// So many bytes with its header, rounded up to a multiple of eight.
     pub(crate) fn make(&mut self, class: u32, size: u64, kind: Kind) -> i64 {
-        let is_small = self.flavour == Flavour::OpenJ9 && kind.is_in_heap();
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        let is_small = is_openj9 && kind.is_in_heap();
         let size = if is_small { size.max(layout_openj9::SMALLEST as u64) } else { size };
         self.used += if kind.is_in_heap() { 8 * size.div_ceil(8) } else { 0 };
         self.most_used = self.most_used.max(self.used);
@@ -174,7 +178,11 @@ impl Jvm {
             Kind::Array(count) => self.size_of_array(o.class, count),
             _ => self.classes[o.class as usize].size as u64,
         };
-        let size = if self.flavour == Flavour::OpenJ9 { size.max(layout_openj9::SMALLEST as u64) } else { size };
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        let size = if is_openj9 { size.max(layout_openj9::SMALLEST as u64) } else { size };
         Ok(size.next_multiple_of(8))
     }
 
@@ -198,9 +206,12 @@ impl Jvm {
 
     /// How far into an array its elements begin.
     pub fn first(&self, each: Element) -> u64 {
-        if self.flavour == Flavour::OpenJ9 {
-            // The class pointer, and how many they are; and with some policy where they are.
-            return layout_openj9::HEADER as u64 + if self.keeps_where_elements_are() { 12 } else { 4 };
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                // The class pointer, and how many they are; and with some policy where they are.
+                return layout_openj9::HEADER as u64 + if self.keeps_where_elements_are() { 12 } else { 4 };
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         self.own_width().before(each.size()) as u64
     }
@@ -225,7 +236,11 @@ impl Jvm {
 
     /// With this policy an array of OpenJ9's says where its elements are, and Unsafe counts from there.
     fn keeps_where_elements_are(&self) -> bool {
-        self.flavour == Flavour::OpenJ9 && self.chosen_collector.as_deref() == Some("balanced")
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        is_openj9 && self.chosen_collector.as_deref() == Some("balanced")
     }
 
     /// Where the elements of an array of bytes begin.

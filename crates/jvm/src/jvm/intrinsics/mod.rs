@@ -610,7 +610,14 @@ impl Jvm {
     pub fn can_have(&self, i: Intrinsic, way: Way) -> bool {
         match way {
             Way::Compiled => self.own_way(i) == Way::Compiled,
-            _ => i.has(way) && (!i.is_ours() || self.flavour == Flavour::HotSpot || way == Way::Java),
+            _ => {
+                // OpenJ9 has what is ours only as the JDK's Java code.
+                let any = match self.flavour {
+                    Flavour::HotSpot | Flavour::Art => true,
+                    Flavour::OpenJ9 => false,
+                };
+                i.has(way) && (!i.is_ours() || any || way == Way::Java)
+            }
         }
     }
 
@@ -619,8 +626,11 @@ impl Jvm {
         if i == Intrinsic::Arithmetic {
             return Way::Java;
         }
-        if self.flavour == Flavour::HotSpot || i.is_everywhere() {
-            return Way::default();
+        match self.flavour {
+            // Android's as `own_code_for` gives them: its runtime has no code of the interpreter's and the compiler's apart.
+            Flavour::HotSpot | Flavour::Art => return Way::default(),
+            Flavour::OpenJ9 if i.is_everywhere() => return Way::default(),
+            Flavour::OpenJ9 => {}
         }
         let methods = all().find(|a| a.0 == i).map_or(&[][..], |a| a.2).iter().copied();
         let more = openj9::MORE.iter().filter(|m| m.1 == i).map(|m| m.0);
@@ -676,7 +686,10 @@ impl Jvm {
     pub(crate) fn own_code_for(&mut self, id: u32, marked: bool) {
         let m = &self.methods[id as usize];
         let name = (self.version.intrinsics)(&m.name).map_or(m.name.clone(), Into::into);
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         let more = openj9::MORE.iter().find(|a| is_openj9 && a.0 == &*name).map(|a| a.1);
         // Those that are ours are no methods that a JVM may have code for, and the others are.
         let is_ours = |i: Intrinsic| i.is_ours() || i == Intrinsic::Arithmetic;

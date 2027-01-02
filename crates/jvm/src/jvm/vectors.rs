@@ -24,8 +24,11 @@ impl Jvm {
     /// `-XX:MaxVectorSize=`, if it is that one.
     pub(crate) fn vector_option(&mut self, text: &str) -> Option<Result<(), String>> {
         let n = text.strip_prefix(WIDTH)?;
-        if self.flavour == Flavour::OpenJ9 {
-            return Some(Err(format!("not an option that this JVM has: {text}")));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                return Some(Err(format!("not an option that this JVM has: {text}")));
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let most = match &*self.architecture {
             "riscv64" => return Some(Err(format!("this processor has no vectors: {text}"))),
@@ -58,12 +61,16 @@ impl Jvm {
         if width == 0 {
             return Ok(-1);
         }
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         let each = match &*self.classes[class as usize].name {
             "byte" => 1,
             "short" => 2,
             "int" | "float" => 4,
             "long" | "double" => 8,
-            _ if self.flavour == Flavour::OpenJ9 => {
+            _ if is_openj9 => {
                 return Err(Trouble::Throw("java/lang/IllegalArgumentException", None));
             }
             "boolean" => 1,

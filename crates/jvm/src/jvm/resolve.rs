@@ -60,7 +60,7 @@ impl Jvm {
         short: &str,
     ) -> Trouble {
         let named = format!("{}.{short}", plain(&self.classes[holder as usize].name));
-        let Some(by) = by.filter(|_| self.is_semeru) else { return Trouble::Throw(class, Some(named)) };
+        let Some(by) = by.filter(|_| self.has_semerus_library()) else { return Trouble::Throw(class, Some(named)) };
         const TEXT: &str = "Ljava/lang/String;";
         const CLASS: &str = "Ljava/lang/Class;";
         let name = format!("throw {class} of {named} of {asked} for {by}");
@@ -126,7 +126,8 @@ impl Jvm {
             let what = match self.flavour {
                 Flavour::HotSpot if self.version.names_only_the_field => name.into(),
                 Flavour::OpenJ9 => self.flavour.no_field(&plain(&self.classes[c as usize].name), "", name),
-                _ => self.flavour.no_field(&class, &type_shown(descriptor), name),
+                // Android's has its own words before this.
+                Flavour::HotSpot | Flavour::Art => self.flavour.no_field(&class, &type_shown(descriptor), name),
             };
             return throws(NO_FIELD, what);
         };
@@ -210,8 +211,11 @@ impl Jvm {
             return throws(CHANGED, format!("Method '{}' must be {kind} constant", self.external(c, short)));
         }
         let Some(m) = self.resolve_method(c, short) else {
-            if self.flavour == Flavour::OpenJ9 {
-                return Err(self.no_method_on_openj9(NO_METHOD, caller, c, c, short));
+            match self.flavour {
+                Flavour::OpenJ9 => {
+                    return Err(self.no_method_on_openj9(NO_METHOD, caller, c, c, short));
+                }
+                Flavour::HotSpot | Flavour::Art => {}
             }
             return throws(NO_METHOD, format!("'{}'", self.external(c, short)));
         };
@@ -230,8 +234,11 @@ impl Jvm {
             return throws(NO_METHOD, what);
         }
         if (flags & STATIC != 0) != (op == STATICALLY) {
-            if self.flavour == Flavour::OpenJ9 {
-                return Err(self.no_method_on_openj9(CHANGED, caller, c, holder, short));
+            match self.flavour {
+                Flavour::OpenJ9 => {
+                    return Err(self.no_method_on_openj9(CHANGED, caller, c, holder, short));
+                }
+                Flavour::HotSpot | Flavour::Art => {}
             }
             let (what, of) = match op {
                 STATICALLY => ("Expected static", holder),
@@ -259,13 +266,20 @@ impl Jvm {
             if self.flavour == Flavour::Art {
                 return self.abstract_on_art(caller, found);
             }
+            let is_hotspot = match self.flavour {
+                Flavour::HotSpot => true,
+                Flavour::OpenJ9 | Flavour::Art => false,
+            };
             return match from.filter(by_interface) {
-                Some(a) if self.flavour == Flavour::HotSpot => Ok(self.overpass(a, &short, &[])),
+                Some(a) if is_hotspot => Ok(self.overpass(a, &short, &[])),
                 Some(_) => throws(ABSTRACT_CALLED, plain(&self.methods[found as usize].name)),
                 None => throws(ABSTRACT_CALLED, format!("'{}'", self.external(c, &short))),
             };
         }
-        if let Some(a) = from.filter(|_| self.flavour == Flavour::OpenJ9) {
+        if let Some(a) = from.filter(|_| match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        }) {
             if self.methods[found as usize].flags & OVERPASS != 0 {
                 let (name, descriptor) = parts(&short);
                 let class = plain(&self.classes[a as usize].name);
@@ -287,12 +301,35 @@ impl Jvm {
         Err(self.is_of_another(self.object(receiver)?.class, of.class))
     }
 
+    /// A direct call in an interface's own code, of whatever method: the object must be of that interface (JVMS 6.5,
+    /// `invokespecial`). The verifier doesn't see to it, for the same reason.
+    pub(crate) fn is_of_callers(&self, receiver: i64, interface: u32) -> Result<(), Trouble> {
+        let c = self.object(receiver)?.class;
+        if self.is_a(c, interface) {
+            return Ok(());
+        }
+        let shown = |c: u32| match self.flavour {
+            Flavour::OpenJ9 => plain(&self.classes[c as usize].name),
+            _ => self.shown_class(c),
+        };
+        let says = format!(
+            "Receiver class {} must be the current class or a subtype of interface {}",
+            shown(c),
+            shown(interface)
+        );
+        Err(Trouble::Throw(ACCESS, Some(says)))
+    }
+
     /// An object's class isn't of the interface that a call names. OpenJ9 has no words for it.
     fn is_of_another(&self, c: u32, i: u32) -> Trouble {
         let says = || {
             format!("Class {} does not implement the requested interface {}", self.shown_class(c), self.shown_class(i))
         };
-        Trouble::Throw(CHANGED, (self.flavour == Flavour::HotSpot).then(says))
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
+        Trouble::Throw(CHANGED, is_hotspot.then(says))
     }
 
     /// What of a receiver's class a call comes to (JVMS 5.4.6). `m` is what was resolved, `interface` the one that it was
