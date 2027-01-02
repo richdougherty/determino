@@ -271,7 +271,7 @@ static Object copy(NativeCall call, int done) {
 
 `getLong`, `getString`, and `getObject` return an argument by its index. Where a Python function uses `yield`, a Java function returns the call and says with `thenApply` what happens after it. `exceptionally` handles an exception. `function` adds a C function, and `thread.nativeCall()` performs a call by hand.
 
-## What to keep in mind
+## Rules for native methods in Python
 
 - Keep the library's state in native memory rather than in Python variables. A copy of the world has its own memory, but calls the same functions.
 - Each `read` or `write` is one memory access that all threads see at once, whatever its size. The thread's earlier stores are in memory before the call begins.

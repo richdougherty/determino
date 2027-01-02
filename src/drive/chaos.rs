@@ -10,6 +10,7 @@ use crate::jvm::collect::Collects;
 use std::collections::HashMap;
 
 /// A run of numbers that seem random: Steele, Lea and Flood's SplitMix.
+#[derive(Clone)]
 struct Dice(u64);
 
 impl Dice {
@@ -54,6 +55,7 @@ impl Dice {
 const PUT_OFF: usize = 4;
 
 /// What a run by chance is up to.
+#[derive(Clone)]
 pub(super) struct Chaos {
     /// Which parts are by chance. Where one isn't, no number is taken for it.
     policy: Policy,

@@ -644,4 +644,25 @@ public class Shapes {
         int b() { int i = y; VarHandle.fullFence(); int j = x; return 10 * i + j; }
         public static void main(String[] args) throws Exception { new MessagePassingFences().run(); }
     }
+
+    /** The constructor that stores to the final field is the other one, and ends before the last store. */
+    static final class StoreAfterOtherConstructor extends Shape {
+        static final class Pair {
+            final int first;
+            int second;
+
+            Pair(int first) { this.first = first; }
+
+            Pair() {
+                this(1);
+                second = 1;
+            }
+        }
+
+        Pair pair;
+
+        int a() { pair = new Pair(); return 0; }
+        int b() { Pair p = pair; return p == null ? 0 : 10 + p.second; }
+        public static void main(String[] args) throws Exception { new StoreAfterOtherConstructor().run(); }
+    }
 }

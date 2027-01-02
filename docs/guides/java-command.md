@@ -1,6 +1,6 @@
 # Run a program as `java` does
 
-`determino-java` runs a Java program with the same arguments as `java`, using your real files, network, clock, terminal, and environment. You can also isolate a run from your system, save a run to debug afterwards, or control a real-world run in a Python script.
+`determino-java` accepts the same arguments as `java` and runs your program with your host's files, network, clock, terminal, and environment. You can also isolate a run from your system, save a run for later debugging, or control a host-passthrough run from Python.
 
 ```sh
 determino-java -Xmx512m -Dstage=test -cp target/classes:lib/* Main one two
@@ -14,7 +14,7 @@ determino-java Hello.java
 - **Real effects:** What the program writes, sends, and starts is real.
 - **Speed:** It runs about a hundred times slower than `java` when computing, and at the same speed when waiting.
 - **Options:** It accepts the JVM options that programs are commonly started with. See [the list](../reference/emulated/jvm.md#options).
-- **Platforms:** Real-world runs work on Linux and macOS, using a JDK for that computer. See [what differs from `java`](../reference/emulated/real-world.md) for a short list of differences.
+- **Platforms:** Host passthrough runs on Linux and macOS with a JDK for that OS. See [differences from `java`](../reference/emulated/host-passthrough.md) for the short list of differences.
 
 ## Isolate a run from your system
 
@@ -57,7 +57,7 @@ python3 -m determino --load crash
 
 In the debugger, `reverse-continue`, `reverse-next`, and the other commands [go back from the end](debugger.md#step-backwards-in-time) to where the program failed. [VS Code opens it](vs-code.md#save-and-share-a-session) as well, and you can share the file with someone else.
 
-For a real-world run, the file stores everything that came from outside: data read from files, connections, and the terminal, plus the time. You can step through it anywhere with the same JDK, without touching anything on that machine.
+For a host-passthrough run, the saved file records all input from the host: data read from files, connections, and the terminal, as well as the clock. You can step through the recording anywhere with the same JDK without accessing the host.
 
 **Warning:** Treat the file like a heap dump: it contains everything the program read, including environment variables and the names and contents of files. The recording stays in memory until the program exits.
 
@@ -71,7 +71,7 @@ Place `determino-java` options before `java` options:
 | `--jdk DIR` | JDK to use instead of `JAVA_HOME`, including one for [another system](../reference/emulated/README.md) |
 | `--chaos 1` | Run with a [legal but unusual](chaos.md) thread order, delays, and short reads and writes. The number is the seed |
 | `--policy "quantum=50"` | Another [run policy](run-policy.md): here a thread switch after 50 steps instead of 10,000 |
-| `--max-steps N` | Stop after this many steps |
+| `--max-steps N` | Stop after `N` steps. By default, there is no limit. |
 | `--save FILE` | Save the run |
 | `--isolated` | Run in an isolated world (the next two options also enable this) |
 | `--input FILE` | Input typed at the program's console |
@@ -79,9 +79,9 @@ Place `determino-java` options before `java` options:
 
 One run shows one thread order. To reach an order that breaks something, [write a test](tests.md) that controls when each thread runs.
 
-## Control a real-world run in a script
+## Control a host-passthrough run in a script
 
-[`World.real_java`](../reference/python.md) provides the same behaviour in a Python script. It lets you pause and inspect threads while the outside world continues. Take this `Server` program:
+[`World.java`](../reference/python.md) with `os="host-passthrough"` gives you the same behaviour from Python. You can pause and inspect threads while the host continues running. Consider this `Server` program:
 
 ```java
 import com.sun.net.httpserver.HttpServer;
@@ -105,9 +105,9 @@ This script starts `Server`, pauses at line 12, and prints the `main` thread:
 import determino
 
 world = determino.World()
-server = world.real_java("classes", "Server")
+server = world.java("classes", "Server", os="host-passthrough")
 world.history = True
-world.run("Server.main:12")       # it listens from here on, on this computer's port 8123
+world.run("Server.main:12")       # it listens from here on, on the host's port 8123
 print([t.name for t in world.threads if t.name == "main"])
 ```
 

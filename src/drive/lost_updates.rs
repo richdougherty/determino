@@ -115,7 +115,7 @@ fn can_be_lost(load: &Access, store: &Access, other: &Access) -> bool {
 impl World {
     /// Those of the runs since [`World::detect_races`], in the order of their stores; of the same places in the code one.
     pub fn lost_updates(&self) -> Vec<LostUpdate> {
-        let Some(races) = &self.outside.notes.races else { return vec![] };
+        let Some(races) = &self.runtime.notes.races else { return vec![] };
         let mut found: Vec<LostUpdate> = vec![];
         for ((at, _), value) in races.updates.0.in_order() {
             let Some(process) = self.process_of(at.0) else { continue };

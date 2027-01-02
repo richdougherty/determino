@@ -13,7 +13,7 @@ use crate::guest::{stop, Answer, Request, Stop};
 use crate::net::Network;
 use crate::os::clock::Clock;
 use crate::os::Machine;
-use crate::outside::Outside;
+use crate::runtime::Runtime;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::File;
@@ -27,10 +27,11 @@ pub type Who = (u32, u32, u32);
 pub struct World {
     pub machines: Vec<Machine>,
     pub network: Network,
-    /// The machine that has this computer's files, network, clock and terminal, if one has. See [`crate::outside`].
-    pub real: Option<u32>,
+    /// The machine that has this computer's files, network, clock and terminal, if one has. See [`crate::host`].
+    pub passthrough_machine: Option<u32>,
+    /// Steps done, connection to the host, run policy, and changes made by hand. Not compared by `==`.
     #[serde(default)]
-    pub outside: Outside,
+    pub runtime: Runtime,
 }
 
 impl World {
@@ -54,7 +55,7 @@ impl World {
             let mut timer = None;
             let mut nearly = vec![];
             for (p, process) in (0..).zip(&machine.processes) {
-                for t in 0..process.threads.len() as u32 {
+                for &t in &process.living {
                     let r = machine.next_request(p, t)?;
                     timer = timer.into_iter().chain(r.as_ref().and_then(|r| machine.timer(p, t, r))).min();
                     nearly.extend(r.as_ref().and_then(|r| machine.nearly(r)));
@@ -119,13 +120,13 @@ impl World {
             Step::Overlook(m, p, t) => self.steps_overlooked((m, p, t)),
             s => self.does(s),
         };
-        self.outside.is_midway = false;
+        self.runtime.is_midway = false;
         done
     }
 
     /// A panic within a step can leave half of it done. Whoever caught that gets no further steps of this world.
     pub(crate) fn begins_to_change(&mut self) -> Result<(), Stop> {
-        if std::mem::replace(&mut self.outside.is_midway, true) {
+        if std::mem::replace(&mut self.runtime.is_midway, true) {
             return stop("an internal error ended an earlier step of this world, so its state is incomplete");
         }
         Ok(())
@@ -138,7 +139,7 @@ impl World {
             return done;
         }
         self.stamps_what_was_sent();
-        self.outside.steps += matches!(done, Ok(true)) as u64;
+        self.runtime.steps += matches!(done, Ok(true)) as u64;
         // Whatever of a mapped file it stored is in the file with the same step.
         self.machines.iter_mut().for_each(|m| m.write_mapped_stores());
         self.after_step(before, matches!(done, Ok(true)));
@@ -177,8 +178,8 @@ impl World {
 
     /// Whoever can answers the request. `way`: which of [`Machine::ways`].
     fn answer_to(&mut self, (m, p, t): Who, r: Request, way: usize) -> Result<Answer, Stop> {
-        let outside = if self.real == Some(m) { self.asks_outside((m, p, t), &r)? } else { None };
-        match outside.map_or_else(|| self.asks((m, p, t), &r), |a| Ok(Some(a)))? {
+        let of_host = if self.passthrough_machine == Some(m) { self.ask_host((m, p, t), &r)? } else { None };
+        match of_host.map_or_else(|| self.asks((m, p, t), &r), |a| Ok(Some(a)))? {
             Some(a) => Ok(a),
             None => self.machines[m as usize].serve(p, t, r, way),
         }
@@ -306,7 +307,7 @@ impl World {
             Step::Refused(m, p, t, error) => {
                 let Some(machine) = self.machines.get(m as usize) else { return Ok(false) };
                 let Some(r) = machine.system_call(p, t)? else { return Ok(false) };
-                if self.has_answer_from_outside((m, p, t)) {
+                if self.has_host_answer((m, p, t)) {
                     return Ok(false);
                 }
                 // One that waits is never told to come back.
@@ -317,7 +318,7 @@ impl World {
                 if let Request::Close { .. } = r {
                     self.answer_to((m, p, t), r.clone(), 0)?;
                 }
-                if let Some(ledgers) = &mut self.outside.notes.ledgers {
+                if let Some(ledgers) = &mut self.runtime.notes.ledgers {
                     ledgers.answered = Some(Err(error.into()));
                 }
                 let machine = &mut self.machines[m as usize];
@@ -328,7 +329,7 @@ impl World {
             Step::Short(m, p, t, n) => {
                 let Some(machine) = self.machines.get(m as usize) else { return Ok(false) };
                 let Some(r) = machine.cut_short(p, t, n)?.filter(|r| machine.ready(p, t, r)) else { return Ok(false) };
-                if self.has_answer_from_outside((m, p, t)) {
+                if self.has_host_answer((m, p, t)) {
                     return Ok(false);
                 }
                 self.answers((m, p, t), r, 0)?;
@@ -487,7 +488,7 @@ impl World {
     }
 
     fn may_be_written(&self) -> Result<(), String> {
-        if self.real.is_some() {
+        if self.passthrough_machine.is_some() {
             return Err("a world that uses the real network, files, or clock can only be saved with its history".into());
         }
         Ok(())

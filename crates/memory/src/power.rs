@@ -25,14 +25,17 @@ use determino_base::shared::Pieces;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Of a store or a barrier that has gone out.
-pub type Number = u32;
+/// Of a store or a barrier that has gone out. 64 bits, so that no run comes to the end of them.
+pub type Number = u64;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub struct Power {
     /// A second thread has begun. Until then memory is what it is, and nothing is on its way.
     several: bool,
     next: Number,
+    /// What that was when all threads had seen all last.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    last_settled: Number,
     /// What has gone out, until it makes no difference any more: it is everywhere, and so is all that was before it.
     sent: BTreeMap<Number, Sent>,
     /// Of each of the stores among those, which of them come later: at its place, or as a barrier says.
@@ -40,6 +43,8 @@ pub struct Power {
     /// The last store by which a lock was let go.
     locks: BTreeMap<u64, Number>,
     cores: Vec<Core>,
+    /// The threads that haven't ended, in order: a program can have had very many.
+    living: Vec<u32>,
     /// Stores that are everywhere, in their order: for the memory.
     settled: Vec<(Part, i64)>,
     /// A load can take the value of its thread's own store that is still put off, also while an earlier load of that
@@ -121,7 +126,7 @@ struct Core {
     ahead: Option<u64>,
     /// What was put off, in the program's order, and barriers that it is before.
     put_off: Vec<Deferred>,
-    next: u32,
+    next: u64,
     /// What was read and stored since it began to note that.
     noted: Vec<Vec<Part>>,
 }
@@ -179,6 +184,7 @@ fn lets_barrier_go(before: &[Deferred], kind: Barrier) -> bool {
 impl Power {
     fn core(&mut self, t: u32) -> &mut Core {
         if self.cores.len() <= t as usize {
+            self.living.extend(self.cores.len() as u32..=t);
             self.cores.resize(t as usize + 1, Core::default());
         }
         &mut self.cores[t as usize]
@@ -189,9 +195,10 @@ impl Power {
         Power { forwards: true, ..Power::default() }
     }
 
-    /// Whether hardly any numbers are left for stores and barriers.
-    pub fn is_spent(&self) -> bool {
-        self.next > Number::MAX - (1 << 20)
+    /// How many stores and barriers went out since all threads had seen all. What a thread that stands still could read of
+    /// them is kept for it.
+    pub fn kept(&self) -> u64 {
+        self.next.saturating_sub(self.last_settled)
     }
 
     pub fn several(&self) -> bool {
@@ -229,7 +236,12 @@ impl Power {
         }
         let from = &self.cores[by as usize];
         let mut came = from.came.clone();
-        came.values_mut().flatten().for_each(|c| c.own = None);
+        // The rest it shares with the other.
+        let own: Vec<_> =
+            came.iter().filter(|(_, all)| all.iter().any(|c| c.own.is_some())).map(|(at, _)| *at).collect();
+        for at in own {
+            came.get_mut(&at).into_iter().flatten().for_each(|c| c.own = None);
+        }
         let (now, locks) = (from.now, from.locks.clone());
         self.cores[t as usize] = Core { now, floor: now, came, locks, ..Core::default() };
         for s in self.sent.values_mut() {
@@ -263,6 +275,7 @@ impl Power {
         let c = self.core(t);
         debug_assert!(c.put_off.is_empty());
         *c = Core { gone: true, now: c.now, next: c.next, ..Core::default() };
+        self.living.retain(|o| *o != t);
         for s in self.sent.values_mut() {
             if s.missing.remove(&t) && s.missing.is_empty() && s.what == SentKind::Barrier(Barrier::Full) {
                 let c = &mut self.cores[s.by as usize];
@@ -489,12 +502,24 @@ impl Power {
 
     /// Something goes out: it is with its own thread. None if there is no order of stores in which it can.
     fn goes_out(&mut self, t: u32, sent: Sent, own: Moment, last: &impl Fn(u64) -> u64) -> Option<Number> {
+        let is_shared =
+            self.shared_from.is_some_and(|from| matches!(sent.what, SentKind::Store { part, .. } if part.cell >= from));
+        let n = self.is_sent(t, sent)?;
+        self.comes(n, t, Some(own), last);
+        if is_shared {
+            self.brings_to_all(n, last);
+        }
+        Some(n)
+    }
+
+    /// It has a place in the order of stores, if there is one. So far no thread has it, not even its own.
+    fn is_sent(&mut self, t: u32, sent: Sent) -> Option<Number> {
         self.next += 1;
         let n = self.next;
         let there = |s: &&Sent| !s.missing.contains(&t);
         let barriers: BTreeSet<_> =
             self.sent.iter().filter(|(_, s)| s.what.is_barrier() && there(s)).map(|(n, _)| *n).collect();
-        let missing = (0..).zip(&self.cores).filter(|(_, c)| !c.gone).map(|(o, _)| o).collect();
+        let missing = self.living.iter().copied().collect();
         if !sent.what.is_barrier() {
             let mut before: BTreeSet<_> = barriers.iter().flat_map(|b| self.sent[b].stores.iter().copied()).collect();
             before.extend(self.sent.iter().filter(|(_, s)| there(s) && s.what.over(&sent.what)).map(|(n, _)| *n));
@@ -503,12 +528,6 @@ impl Power {
             self.later = self.ordered(before.into_iter().map(|v| (v, n)).collect())?;
         } else {
             self.sent.insert(n, Sent { missing, barriers, ..sent });
-        }
-        let is_shared =
-            self.shared_from.is_some_and(|from| matches!(sent.what, SentKind::Store { part, .. } if part.cell >= from));
-        self.comes(n, t, Some(own), last);
-        if is_shared {
-            self.brings_to_all(n, last);
         }
         Some(n)
     }
@@ -728,12 +747,11 @@ impl Power {
 
     /// Whether a store there can come right after what was read.
     fn could_store(&self, t: u32, part: Part, r: &Read) -> bool {
-        // The threads' own histories have no part in that, and can be long.
-        let cores = self.cores.iter().map(|c| Core { gone: c.gone, ..Core::default() }).collect();
+        // What each thread has seen has no part in that, and can be long.
         let (sent, later) = (self.sent.clone(), self.later.clone());
-        let mut then = Power { cores, sent, later, next: self.next, ..Power::default() };
+        let mut then = Power { living: self.living.clone(), sent, later, next: self.next, ..Power::default() };
         let what = SentKind::Store { part, value: 0 };
-        then.goes_out(t, Sent { read: self.sources(t, part, r), ..Sent::of(t, what) }, 0, &|_| 0).is_some()
+        then.is_sent(t, Sent { read: self.sources(t, part, r), ..Sent::of(t, what) }).is_some()
     }
 
     fn exclusive(
@@ -807,7 +825,7 @@ impl Power {
     }
 
     /// Does it. If that is a load: its number, its value, and when that was known.
-    pub fn done(&mut self, t: u32, n: usize, way: usize, last: &impl Fn(u64) -> u64) -> Option<(u32, i64, Known)> {
+    pub fn done(&mut self, t: u32, n: usize, way: usize, last: &impl Fn(u64) -> u64) -> Option<(u64, i64, Known)> {
         let reads = self.late_reads(t, n, last);
         let mut loaded = None;
         match self.core(t).put_off.remove(n) {
@@ -836,7 +854,7 @@ impl Power {
     }
 
     /// A number that was still to come is known now: stores of it can go out.
-    pub fn number_comes(&mut self, t: u32, number: u32, result: i64, moment: Known) {
+    pub fn number_comes(&mut self, t: u32, number: u64, result: i64, moment: Known) {
         for l in &mut self.core(t).put_off {
             if let Deferred::Store { value, known, .. } = l {
                 if known.open() == Some(number) {
@@ -888,12 +906,12 @@ impl Power {
         self.later = self.later.iter().map(|(n, l)| (new[n], set(l))).collect();
         self.locks.values_mut().for_each(|n| *n = or_0(n));
         self.cores.iter_mut().flat_map(|c| c.came.values_mut().flatten()).for_each(|c| c.number = or_0(&c.number));
-        self.next = new.len() as Number;
+        (self.next, self.last_settled) = (new.len() as Number, 0);
     }
 
     /// Whether there is another thread that something may not have reached.
     pub fn is_seen_by_others(&self) -> bool {
-        self.several && self.cores.iter().filter(|c| !c.gone).count() > 1
+        self.several && self.living.len() > 1
     }
 
     /// Whether the thread can go on, so that a barrier goes out.
@@ -995,6 +1013,7 @@ impl Power {
         self.propagate_all(last);
         self.tidies();
         debug_assert!(self.sent.is_empty(), "{:?}", self.sent);
+        self.last_settled = self.next;
         for c in &mut self.cores {
             debug_assert!(c.put_off.is_empty());
             c.floor = c.now;
@@ -1007,7 +1026,7 @@ impl Power {
 }
 
 impl Core {
-    fn number(&mut self) -> u32 {
+    fn number(&mut self) -> u64 {
         self.next += 1;
         self.next - 1
     }
@@ -1371,7 +1390,7 @@ mod tests {
                         for (i, does) in c.iter().enumerate().take(s.got[t as usize].len()) {
                             if let Does::Store { value: v, adds, from: Some(from), .. } = does {
                                 if is_it(&s.got[t as usize][*from]) {
-                                    let made = Known::made(i as u32).open().unwrap();
+                                    let made = Known::made(i as u64).open().unwrap();
                                     let v = if adds.is_some() { v + value } else { *v };
                                     o.power.number_comes(t, made, v, known);
                                 }
@@ -1427,7 +1446,7 @@ mod tests {
                     let (part, a) = (Part::of(8 * at, 4), known(address));
                     let v = known(from);
                     let value = value + adds.map_or(0, |i| got[i].0);
-                    let here = got.len() as u32;
+                    let here = got.len() as u64;
                     let v = if v.open().is_some() { Known::made(here) } else { v };
                     if s.power.can_store(t, part, v, false) {
                         for all in [false, true] {

@@ -34,10 +34,10 @@ impl World {
         self.machines.iter().position(|m| m.sockets.is_known_as(ip)).map(|m| m as u32)
     }
 
-    /// Whether this address is one of the real world's for that machine: nobody inside has it, or it is the machine's own and
+    /// Whether this address is the host's to reach for that machine: no emulated machine has it, or it is the machine's own and
     /// nobody listens there.
-    pub(crate) fn is_outside(&self, m: u32, to: Address) -> bool {
-        self.real == Some(m)
+    pub(crate) fn routed_to_host(&self, m: u32, to: Address) -> bool {
+        self.passthrough_machine == Some(m)
             && match self.machine_at(m, to.ip) {
                 None => true,
                 Some(other) => other == m && !self.machines[m as usize].sockets.has_listener(to),
@@ -71,7 +71,7 @@ impl World {
         if socket.state == State::Connecting {
             let to = socket.remote.and_then(|r| self.machine_at(m, r.ip));
             return match to {
-                Some(_) if socket.remote.is_some_and(|r| self.is_outside(m, r)) => Next::Nothing,
+                Some(_) if socket.remote.is_some_and(|r| self.routed_to_host(m, r)) => Next::Nothing,
                 Some(to) if !self.is_apart(m, to) && !self.takes_request(to, socket.remote).is_empty() => {
                     // There, and the answer back.
                     let took = self.network.takes(m, to) + self.network.takes(to, m);

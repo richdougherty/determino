@@ -60,7 +60,7 @@ impl Recorders {
 
 impl World {
     pub(crate) fn before_step(&mut self, s: Step) -> BeforeStep {
-        let notes = &self.outside.notes;
+        let notes = &self.runtime.notes;
         let seen = if notes.ledgers.is_some() { self.sees(s) } else { None };
         let looks = if notes.races.is_some() { self.looks(s) } else { None };
         let who = match s {
@@ -70,14 +70,14 @@ impl World {
             _ => None,
         };
         let used_again = self.addresses_used_again();
-        self.outside.notes.carried = Carried::Nothing;
+        self.runtime.notes.carried = Carried::Nothing;
         BeforeStep { seen, looks, who, used_again }
     }
 
     /// `is_done`: something has changed by it, and it was no error.
     pub(crate) fn after_step(&mut self, before: BeforeStep, is_done: bool) {
         if is_done {
-            let carried = self.outside.notes.carried;
+            let carried = self.runtime.notes.carried;
             if let Some(seen) = before.seen {
                 self.notes(seen, carried);
             }
@@ -94,10 +94,10 @@ impl World {
     }
 
     pub(crate) fn before_request(&mut self, who: Who, r: &Request) -> Option<BeforeRequest> {
-        if !self.outside.notes.notes_requests() && !self.may_notify(r) {
+        if !self.runtime.notes.notes_requests() && !self.may_notify(r) {
             return None;
         }
-        if self.outside.notes.files.is_some() {
+        if self.runtime.notes.files.is_some() {
             self.before_an_end(who, r);
         }
         Some(BeforeRequest {
@@ -105,19 +105,19 @@ impl World {
             logged: self.logs(who, r),
             access: self.before_an_access(who, r),
             notice: self.may_notify(r).then(|| r.clone()),
-            output: if self.outside.notes.unsynced.is_some() { self.sees_output(who, r) } else { None },
+            output: if self.runtime.notes.unsynced.is_some() { self.sees_output(who, r) } else { None },
             order: self.sees_order(who, r),
         })
     }
 
     /// The thread hasn't gone on yet.
     pub(crate) fn after_request(&mut self, before: Option<BeforeRequest>, answer: &Answer) {
-        self.outside.notes.carried = match answer {
+        self.runtime.notes.carried = match answer {
             Answer::Asleep => Carried::Nothing,
             Answer::Swapped(s) if !s.stored => Carried::NoStore,
             _ => Carried::Out,
         };
-        if let Some(ledgers) = &mut self.outside.notes.ledgers {
+        if let Some(ledgers) = &mut self.runtime.notes.ledgers {
             ledgers.answered = match answer {
                 Answer::Word(n) => Some(Ok(*n)),
                 Answer::Error(e) => Some(Err(e.clone())),
@@ -131,7 +131,7 @@ impl World {
         if let Some(r) = before.notice {
             self.notes_notice(before.who, &r, answer);
         }
-        if self.outside.notes.files.is_some() {
+        if self.runtime.notes.files.is_some() {
             self.notes_open_files(before.who);
         }
         if let Some(l) = before.logged {
@@ -147,7 +147,7 @@ impl World {
 
     /// The thread goes on, and its access is done later.
     pub(crate) fn after_it_was_put_off(&mut self, before: Option<BeforeRequest>) {
-        self.outside.notes.carried = Carried::PutOff;
+        self.runtime.notes.carried = Carried::PutOff;
         let Some(before) = before else { return };
         if let Some(l) = before.logged {
             self.notes_access(l, None);
@@ -159,14 +159,14 @@ impl World {
 
     /// What was noted beside another world goes on beside this one, which was made from it by something that no step did.
     pub(crate) fn takes_notes_of(&mut self, other: &mut World) {
-        self.outside.notes = std::mem::take(&mut other.outside.notes);
-        let known = other.outside.changed.len().min(self.outside.changed.len());
-        let changed = self.outside.changed.clone();
+        self.runtime.notes = std::mem::take(&mut other.runtime.notes);
+        let known = other.runtime.changed.len().min(self.runtime.changed.len());
+        let changed = self.runtime.changed.clone();
         changed[known..].iter().for_each(|c| self.notes_change(c));
     }
 
     pub(super) fn notes_change(&mut self, c: &ByHand) {
-        if let Some(ledgers) = &mut self.outside.notes.ledgers {
+        if let Some(ledgers) = &mut self.runtime.notes.ledgers {
             ledgers.notes_change(c);
         }
         self.notes_change_in_order(c);
@@ -174,7 +174,7 @@ impl World {
 
     /// How often a JVM began to use addresses again. Nobody asks if nothing is noted by them.
     fn addresses_used_again(&self) -> u64 {
-        let n = &self.outside.notes;
+        let n = &self.runtime.notes;
         if n.ledgers.is_none() && n.races.is_none() && n.accesses.is_none() && n.stale.is_none() {
             return 0;
         }
@@ -189,7 +189,7 @@ impl World {
             let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
             process.and_then(|p| p.jvm()).is_some_and(|j| j.was_collected(*at as i64))
         };
-        let notes = &mut self.outside.notes;
+        let notes = &mut self.runtime.notes;
         if let Some(l) = &mut notes.ledgers {
             l.forgets(went);
         }
@@ -207,7 +207,7 @@ impl World {
     /// Drops what is noted of a machine's processes: others are going to have their numbers, and their threads and addresses.
     pub(crate) fn forgets_threads_of(&mut self, m: u32) {
         let went = |(of, _): &Place| of.0 == m;
-        let notes = &mut self.outside.notes;
+        let notes = &mut self.runtime.notes;
         if let Some(l) = &mut notes.ledgers {
             l.forgets(went);
         }

@@ -203,12 +203,12 @@ class Console:
         self.printed = len(text)
 
 
-def run(world: World, machine: Machine, max_steps: Optional[int], is_real: bool) -> int:
+def run(world: World, machine: Machine, max_steps: Optional[int], uses_host: bool) -> int:
     """Runs the program until it ends or can't go on, and returns the status to exit with. On this computer the program's
     output appears without us, and it waits forever if nothing is happening, like `java`: a signal can still arrive."""
-    signals = Signals() if is_real else None
-    console = None if is_real else Console(machine)
-    longest = KEPT_SLICE if is_real and world.history else SLICE
+    signals = Signals() if uses_host else None
+    console = None if uses_host else Console(machine)
+    longest = KEPT_SLICE if uses_host and world.history else SLICE
     steps = 0
     while True:
         try:
@@ -247,14 +247,14 @@ def isolated(world: World, command: Command, a: argparse.Namespace) -> Machine:
                       options=command.options, arguments=command.arguments, pace=10)
 
 
-def on_this_computer(world: World, command: Command, a: argparse.Namespace) -> Machine:
+def on_host(world: World, command: Command, a: argparse.Namespace) -> Machine:
     # As `java` has it: no class path that nobody named beside a module.
     if command.modules is not None or command.is_module:
         command.options.insert(0, f"--module-path={command.modules or ''}")
     if command.is_module and not command.has_path:
         command.path = ""
-    return world.real_java(command.main if command.is_jar else command.path, command.main_class,
-                           memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed, options=command.options, arguments=command.arguments)
+    return world.java(command.main if command.is_jar else command.path, command.main_class, os="host-passthrough",
+                      memory=a.memory, jdk=a.jdk, jvm=a.jvm, seed=a.seed, options=command.options, arguments=command.arguments)
 
 
 def main(args: Optional[list[str]] = None) -> int:
@@ -268,24 +268,24 @@ def main(args: Optional[list[str]] = None) -> int:
     chooses = p.add_mutually_exclusive_group()
     chooses.add_argument("--policy", metavar="TEXT", help="what a run does where nothing else decides, such as `--policy \"quantum=50 network=delayed\"`: a thread switch every 50 steps, and late network data")
     chooses.add_argument("--chaos", type=int, metavar="SEED", help="run with legal but unusual thread order, delays, and short reads and writes")
-    p.add_argument("--max-steps", type=int, help="maximum number of steps to run before stopping")
+    p.add_argument("--max-steps", type=int, help="maximum number of steps to run before stopping; by default there is no limit")
     words = sys.argv[1:] if args is None else args
     # Each of ours but two has a word after it. From the first other on they are those of `java`, which begin with a hyphen, too.
     ours = 0
     while ours < len(words) and words[ours].split("=")[0] in p._option_string_actions:
         ours += 1 if "=" in words[ours] or words[ours] in ("-h", "--help", "--isolated") else 2
     a = p.parse_args(words[:ours])
-    is_real = not (a.isolated or a.input or a.file)
+    uses_host = not (a.isolated or a.input or a.file)
     print_any_letter()
     try:
         command = Command(words[ours:])
-        if a.save and not is_real and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
+        if a.save and not uses_host and any(pathlib.Path(p).resolve() in pathlib.Path(a.save).resolve().parents for p in command.files.split(os.pathsep)):
             raise ValueError(f"--save {a.save}: target path is on the class path and would be read by the next run")
         world = World()
         world.policy = a.policy or "" if a.chaos is None else f"chaos={a.chaos}"
-        is_real |= command.only_tells
-        machine = (on_this_computer if is_real else isolated)(world, command, a)
-        for name in a.file + ([command.source] if command.source and not is_real else []):
+        uses_host |= command.only_tells
+        machine = (on_host if uses_host else isolated)(world, command, a)
+        for name in a.file + ([command.source] if command.source and not uses_host else []):
             with open(name, "rb") as f:
                 machine.write_file(name.replace(os.sep, "/"), f.read())
         if a.input:
@@ -295,7 +295,7 @@ def main(args: Optional[list[str]] = None) -> int:
         print(f"determino-java: {e}", file=sys.stderr)
         return 2
     world.history = bool(a.save)
-    status = run(world, machine, a.max_steps, is_real)
+    status = run(world, machine, a.max_steps, uses_host)
     if a.save:
         world.save(a.save)
     return status

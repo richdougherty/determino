@@ -1746,6 +1746,11 @@ public final class World implements AutoCloseable {
             return this;
         }
 
+        /** The run goes on for as many steps as it takes. Methods with a parameter {@code maxSteps} take {@link Long#MAX_VALUE} for that. */
+        public Run noStepLimit() {
+            return maxSteps(Long.MAX_VALUE);
+        }
+
         /** Prevents time from advancing, even if nothing else can happen. */
         public Run holdTime() {
             time = 0;

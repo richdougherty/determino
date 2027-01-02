@@ -531,7 +531,7 @@ pub enum Ref {
 
 impl Jvm {
     /// Its files are those of this computer.
-    pub(crate) fn is_in_the_real_world(&self) -> bool {
+    pub(crate) fn uses_host(&self) -> bool {
         !self.here.is_empty()
     }
 
@@ -739,7 +739,7 @@ impl Jvm {
     /// A path of the disk's as the program is told of it. One that begins nowhere stays so.
     pub(crate) fn absolute(&self, path: &str) -> String {
         match self.system.is_windows() {
-            true if path.starts_with('/') => crate::disk::windows::outside(path),
+            true if path.starts_with('/') => crate::disk::windows::to_windows_path(path),
             true => path.replace('/', "\\"),
             false => path.into(),
         }
@@ -834,6 +834,11 @@ impl Jvm {
     /// What the class file says of a method: none if the JVM made it.
     pub fn member_of(&self, m: &Method) -> Option<&crate::jvm::classfile::Member> {
         self.classes[m.class as usize].file.as_ref()?.methods.get(m.member? as usize)
+    }
+
+    /// How many bytes its code has in the class file.
+    pub fn code_size(&self, m: &Method) -> usize {
+        self.member_of(m).and_then(|m| m.code.as_ref()).map_or(0, |c| c.bytes.len())
     }
 
     pub fn is_a(&self, class: u32, above: u32) -> bool {

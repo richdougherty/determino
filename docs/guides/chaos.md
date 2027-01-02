@@ -59,7 +59,7 @@ With seed 0 the first read returned two bytes, and `park` returned before the ot
 
 The same seed on the same world with the same JDK always gives the same run. Once a seed shows a problem, set `world.history = True` and step backwards from the failure, or use the seed again with `until` to stop at a point on the way. If you run on from that point, the threads take new turns.
 
-## What changes
+## Behaviour that chaos varies
 
 | Part | Under chaos |
 |---|---|
@@ -84,7 +84,7 @@ In Java:
 world.run().chaos(1).go();
 ```
 
-With [`determino-java`](java-command.md), also for a program that uses this computer's files and network:
+With [`determino-java`](java-command.md), also for a program with host passthrough:
 
 ```text
 determino-java --chaos 1 -cp classes Hasty
@@ -92,4 +92,4 @@ determino-java --chaos 1 -cp classes Hasty
 
 In the [debugger](debugger.md), `chaos 1` applies to each `continue` from then on, until `chaos off`.
 
-In a program that uses this computer, the clock and the network are real, so the same seed does not repeat the run. Chaos then affects threads, memory, waits, and the size of reads and writes.
+With host passthrough, the clock and the network are the host's, so the same seed does not repeat the run. Chaos then affects threads, memory, waits, and the size of reads and writes.

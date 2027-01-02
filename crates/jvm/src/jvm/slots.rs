@@ -17,17 +17,17 @@ pub struct Slots {
     known: Vec<Known>,
     taken: Known,
     /// Loads that some of them are still to come from, and what each is of.
-    open: Vec<(u32, Element)>,
+    open: Vec<(u64, Element)>,
     /// What was made from those: it is still to come too.
     made: Vec<Made>,
     /// How many of these there have been.
-    count: u32,
+    count: u64,
 }
 
 /// What an instruction makes that only calculates.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 struct Made {
-    number: u32,
+    number: u64,
     ins: Ins,
     /// The slots it takes, and when each was known.
     of: Vec<(i64, Known)>,
@@ -182,7 +182,7 @@ impl Slots {
     }
 
     /// The first load that any of them is still to come from.
-    pub fn first_open(&self) -> Option<u32> {
+    pub fn first_open(&self) -> Option<u64> {
         self.known.iter().find_map(|k| k.open())
     }
 
@@ -233,14 +233,14 @@ impl Slots {
     }
 
     /// The load of this number has come with this: its kind, and what it is as a value of that.
-    pub fn loaded(&mut self, number: u32, value: i64) -> Option<(Element, i64)> {
+    pub fn loaded(&mut self, number: u64, value: i64) -> Option<(Element, i64)> {
         let i = self.open.iter().position(|o| o.0 == number)?;
         let kind = self.open.remove(i).1;
         Some((kind, kind.loaded(value)))
     }
 
     /// The number of this number is known now, wherever it stands.
-    pub fn is(&mut self, number: u32, value: i64, known: Known) {
+    pub fn is(&mut self, number: u64, value: i64, known: Known) {
         let slots = self.values.iter_mut().zip(&mut self.known);
         let of = self.made.iter_mut().flat_map(|m| m.of.iter_mut().map(|(v, k)| (v, k)));
         for (v, k) in slots.chain(of) {
@@ -251,7 +251,7 @@ impl Slots {
     }
 
     /// One that can be made now: its number, what it is and when that was known.
-    pub fn next_made(&mut self) -> Option<(u32, i64, Known)> {
+    pub fn next_made(&mut self) -> Option<(u64, i64, Known)> {
         let i = self.made.iter().position(|m| m.of.iter().all(|o| o.1.open().is_none()))?;
         let m = self.made.remove(i);
         let known = m.of.iter().fold(Known::default(), |k, o| k.and(o.1));

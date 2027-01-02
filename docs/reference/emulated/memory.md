@@ -96,7 +96,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 - `arm-8.0` is a processor without atomic instructions (a Raspberry Pi 4, the first Graviton), where a compare-and-swap is a loop of a load-exclusive and a store-exclusive.
 - With `-mixed` memory models, each thread's accesses follow how its current method runs (see [compiler.md](compiler.md)). The others treat all code as compiled, or all as interpreted with `-interpreted`.
 
-### What can happen
+### Permitted reorderings
 
 - There is one memory. A store goes out at some point and is then seen by all (except on [`armv7`](#32-bits)).
 - A load can return the newest value or an older one, but none older than what the thread must already have seen.
@@ -118,7 +118,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 ### Compiled code, interpreter and JDK versions
 
 - A volatile store followed by a plain load of another place can be reordered in compiled code, not in the interpreter.
-- After the constructor of an object with a `final` field, JDK 21's compiled code has a barrier for everything. The interpreter and JDK 25 have a barrier for stores only, so a later load can run early.
+- In JDK 21 compiled code, a constructor that stores to a `final` field ends with a full barrier. A constructor that does not store to a `final` field itself emits no barrier in compiled code, even if it calls another constructor that does. The interpreter and JDK 25 emit a store-only barrier, so a subsequent load can be reordered before it.
 - The interpreter has a barrier for stores at every `return` of a `void` method and behind every object or array that it makes, so a store after one of these is not seen before a store ahead of it. Compiled code has none there.
 - On JDK 25, entering a monitor lets an earlier plain store move into the monitor; on JDK 21 it does not. This was read in HotSpot's sources; it has not been seen in compiled code.
 - A store after a monitor can be seen before what was stored inside it, except in JDK 21's interpreter, which leaves a monitor using an atomic instruction that acts as a barrier.
@@ -138,7 +138,7 @@ An ARM processor, running the instructions that HotSpot of JDK 21 or 25 uses for
 
 A 64-bit RISC-V processor (RVWMO, the memory model of the unprivileged manual, not the stricter Ztso) running the instructions that HotSpot of JDK 17, 21, 25 or 28 uses. For JDK 17 they are those of OpenJDK's RISC-V port of that version; its compiled code, compare-and-swaps, and monitors have the same fences as JDK 21's. OpenJ9 on RISC-V is not modelled: `jvm="openj9"` with this memory is an error.
 
-RVWMO orders the same pairs of accesses as 64-bit ARM. What [`arm`](#what-can-happen) can do, `riscv` can do too, with the same steps. HotSpot uses different instructions on RISC-V: it puts a fence beside a plain load or store, where on ARM it uses a load that acquires or a store that releases.
+RVWMO orders the same pairs of accesses as 64-bit ARM, so `riscv` permits the same reorderings as [`arm`](#permitted-reorderings) with the same steps. HotSpot uses different instructions on RISC-V: it emits a fence next to a plain load or store, whereas on ARM it uses load-acquire and store-release instructions.
 
 | Java | C2 (`riscv`) | Interpreter (`riscv-interpreted`) |
 |---|---|---|
@@ -146,7 +146,7 @@ RVWMO orders the same pairs of accesses as 64-bit ARM. What [`arm`](#what-can-ha
 | Volatile store | `fence rw,w`, store, `fence w,r` | `fence rw,w`, store, `fence w,rw` |
 | `setRelease` | `fence rw,w`, store | as a volatile store |
 | `acquireFence`, `releaseFence`, `storeStoreFence` | `fence r,rw`, `fence rw,w`, `fence w,w` | the same |
-| End of a constructor with `final` fields | JDK 21 `fence rw,w`, JDK 25 `fence w,w` | `fence w,w` |
+| End of a constructor that stores to a `final` field | JDK 21: `fence rw,w`; JDK 25: `fence w,w` | `fence w,w` |
 
 C1 puts `fence rw,rw` behind a volatile store, which orders the same accesses as the interpreter's fences.
 
@@ -195,7 +195,7 @@ The interpreter has an `lwsync` at every `return` of a `void` method and behind 
 | `compareAndSet` | `sync`, a loop, `isync` | `sync`, a loop, `sync` |
 | `fullFence` | `sync` | |
 | other fences | `lwsync` | `sync` |
-| end of a constructor of a class with `final` or `volatile` fields | `lwsync` | |
+| End of a constructor that stores to a `final` or `volatile` field | `lwsync` | |
 | taking a monitor | a loop and `isync`; on JDK 21 with `lwsync` before | |
 | leaving a monitor | `lwsync`, then a store | |
 
@@ -247,7 +247,7 @@ The interpreter has a barrier for stores behind every object or array that it ma
 | `compareAndSet` | `dmb`, a loop of a load-exclusive and a store-exclusive, `dmb` |
 | `weakCompareAndSet` of any mode | the same: it never fails for no reason |
 | fences | `dmb`; between stores only, `dmb st` |
-| end of a constructor with `final` fields | JDK 21: `dmb` compiled, `dmb st` interpreted; JDK 25: `dmb st` compiled, nothing interpreted ([JDK-8333957](https://bugs.openjdk.org/browse/JDK-8333957)) |
+| End of a constructor that stores to a `final` field | JDK 21: `dmb` (compiled), `dmb st` (interpreted); JDK 25: `dmb st` (compiled), none (interpreted) ([JDK-8333957](https://bugs.openjdk.org/browse/JDK-8333957)) |
 | monitor | `dmb` after taking, and before and after leaving |
 | monitor the thread already holds | taking it: nothing on JDK 21, `dmb` on 25; leaving it: nothing |
 
@@ -264,9 +264,9 @@ The interpreter has a barrier for stores behind every object or array that it ma
 
 ## Settling
 
-`views` keeps every older value, and each ordered store carries a copy of its thread's view, so a long run becomes slow and large. The memory leaves nothing out by itself. `machine.flush_stores()`, or the step `settle 0`, puts all stores in memory and lets all threads see them. That is one way the run could have gone; older values from before settling can no longer be seen. On `x86`, settling empties the store buffers. On `arm`, put-off operations finish first. On `power`, everything on its way arrives. `world.possible_steps()` does not list it.
+`views` retains every older value, and each ordered store carries a copy of its thread's view, so runs with many stores become slow and consume more memory. `arm`, `riscv`, and `power` also retain older values; memory does not discard them automatically. Calling `machine.flush_stores()` or taking the `settle 0` step commits all pending stores to memory and makes them visible to all threads. That represents one possible execution; values from before settling can no longer be read. On `x86`, settling drains the store buffers. On `arm`, deferred operations complete first. On `power`, all in-flight operations arrive. `world.possible_steps()` does not list this step.
 
-A JVM that a program starts itself performs its whole startup within the run, and on `views` that alone keeps about 4 GB. Settling periodically during startup, such as after each `world.run(max_steps=100_000)`, brings memory use to about 300 MB.
+`world.run(...)` settles automatically once a process has performed 262,144 stores since the last settle, allowing long runs in bounded memory. No processor lags that far behind, and every garbage collection also settles. Runs that hold a thread (`hold` or `only`) do not settle automatically, so the held thread can still read older values. To preserve older values in other cases, advance the run with `world.step(...)`.
 
 ## In order for a while
 

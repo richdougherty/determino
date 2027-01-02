@@ -2,7 +2,7 @@
 
 The JDK's networking runs unmodified over an emulated kernel. Sent data stays with the sender until a step lets it arrive.
 
-## What runs
+## Supported networking APIs
 
 `Socket`, `ServerSocket`, `DatagramSocket`, `InetAddress`, `java.nio` channels (sockets, datagrams, pipes, and sockets with a path), `Selector` (epoll), asynchronous channels, virtual threads blocked on sockets, `jdk.httpserver`, `HttpURLConnection`, and `java.net.http.HttpClient` all run. The test programs `Sockets` and `Web` match the output of real JDKs 21 and 25 with `-Djava.net.preferIPv4Stack=true`.
 
@@ -64,6 +64,18 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 - `InetAddress.isReachable` queries the other machine's port 7, as a JDK does when it cannot ping: an answer that nobody listens there is enough.
 - `machine.look("net")` shows sockets, pipes, epoll watches, what is in flight, and what is cut.
 - `machine.look("links")` shows each link between two machines as open or cut, with its latency, and each datagram in flight with whether a cut link holds it.
+
+### Ports in TIME_WAIT
+
+After a TCP connection closes, the port of the side that initiated the close stays in `TIME_WAIT`. The `RestingPort` test program matches the output of real machines:
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Duration | 60 seconds | 30 seconds | 120 seconds |
+| Binding another socket to the port | Only if both the old and new sockets set `SO_REUSEADDR` | Only if the new socket sets `SO_REUSEADDR` | Always |
+| Reconnecting to the same address | Immediately | Fails with `Address already in use` until `TIME_WAIT` expires | Fails with `Address already in use: connect` until `TIME_WAIT` expires |
+
+On Linux and macOS, `ServerSocket` and the sockets it accepts have `SO_REUSEADDR` enabled by default, so a server can restart on the same port immediately.
 
 ### Damaged datagrams
 

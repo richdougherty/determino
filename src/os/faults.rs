@@ -96,7 +96,7 @@ impl Machine {
     pub(crate) fn waits_at_socket(&self, p: u32, r: &Request) -> bool {
         let fd = match *r {
             Request::Read { fd, .. } | Request::Write { fd, .. } => fd,
-            Request::Net { fd, call: NetCall::Send { .. } | NetCall::Receive { .. } } => fd,
+            Request::Net { fd, call: NetCall::Send { .. } | NetCall::Receive { at_once: false, .. } } => fd,
             _ => return false,
         };
         let open = self.processes[p as usize].number(fd).map(|o| &self.open[&o]);
@@ -129,7 +129,7 @@ impl Machine {
                 // A datagram goes in one piece or not at all.
                 Thing::Socket(s) => self.sockets.sockets.get(s).is_none_or(|s| s.kind == Kind::Datagram),
                 Thing::Pipe { .. } | Thing::Console => false,
-                Thing::File(_) | Thing::Real(_) => self.rules().files_are_done_whole,
+                Thing::File(_) | Thing::HostFile(_) => self.rules().files_are_done_whole,
                 _ => true,
             })
         };

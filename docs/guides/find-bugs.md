@@ -50,7 +50,7 @@ Choose a point at the method that represents the library's concept: handling one
 - **Let both threads arrive before watching.** Two threads started one after the other are often ordered by unrelated synchronization: a lock taken while loading a class, class initialization, or a shared `println`. When that happens, no access of one thread is concurrent with the other's, and `races()` is empty even though the race exists. Run each thread to the call under test, hold it there, and call `detect_races()` only then.
 - **Atomic state, wrong logic.** A flag that is given back after the last look at the work, or a check and an act that are each locked, will not appear in any list of races because every access is ordered. Hold the thread between the two steps instead, using `hold_at` or `each_delayed_hit`.
 
-## What determino's clock does to a test program
+## Effect of the emulated clock on a test program
 
 Time stands still while any thread can run, so two close calls to `System.nanoTime()` can return the same value. A program that names things by the clock will produce duplicate names, and a thread that runs until the clock moves on [never ends](tests.md#find-out-why-a-run-does-not-end). With `pace=1`, each step takes a nanosecond.
 

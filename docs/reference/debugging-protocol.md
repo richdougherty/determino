@@ -10,7 +10,7 @@ Any tool that speaks JDWP (the Java Debug Wire Protocol) can debug a world, incl
 
 The port is on this computer and cannot be reached from other computers. The program cannot see it because it is not on the emulated machine. The debugger attaches to the first JVM of the first machine, starting from its main class. Other machines and processes continue running alongside it.
 
-## How it runs
+## Execution under a debugger
 
 - **While the debugger inspects state, everything stops.** This applies even when a breakpoint stops only its thread. Once the debugger lets anything resume, every thread that is not held continues.
 - **The thread order is fixed.** Threads take turns as in `world.run()`. The same program with the same commands produces the same run. To try another thread order, hold a thread with `suspend`.
@@ -18,7 +18,7 @@ The port is on this computer and cannot be reached from other computers. The pro
 - **Values are those in memory.** With `--memory x86` and others, a store still waiting in its thread's buffer is not in memory yet. Any value the debugger sets is visible to all threads at once.
 - **An expression with a method call runs that method.** It runs in the paused thread, and the world state changes afterward as with a real JVM. Other threads stay stopped meanwhile, unless the call needs them, such as for a lock held by one of them. Breakpoints inside the call are not reported. If the call cannot finish at all, an error occurs, and everything returns to its state before the call.
 
-## What is supported
+## Supported debugger features
 
 | | |
 |---|---|

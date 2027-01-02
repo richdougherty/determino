@@ -305,6 +305,7 @@ impl Flavour {
             }
             _ => "OpenJ9   - 0.63.1".into(),
         };
+        let own_version = released.get("JVM_VERSION").filter(|v| v.contains("openj9")).cloned();
         // Simple: a real one has the date and the number of its build before the brackets.
         let info =
             format!("JRE {jdk} Linux {architecture}-64-Bit Compressed References (JIT enabled, AOT enabled)\n{parts}");
@@ -312,7 +313,7 @@ impl Flavour {
         let mut all = vec![
             ("java.vm.name", "Eclipse OpenJ9 VM".into()),
             ("java.vm.vendor", "Eclipse OpenJ9".into()),
-            ("java.vm.version", format!("{}-openj9-0.63.1", &version[..build])),
+            ("java.vm.version", own_version.unwrap_or_else(|| format!("{}-openj9-0.63.1", &version[..build]))),
         ];
         // Its own library puts the version before it.
         all.push(("java.fullversion", if is_semeru { info.clone() } else { format!("{version}\n{info}") }));

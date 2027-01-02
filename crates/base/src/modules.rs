@@ -133,12 +133,12 @@ impl Image {
                 let ends = ["modules", "src.zip", ".so", ".dylib", ".dll", ".lib", "/jexec", "/jspawnhelper"];
                 n == "lib/server" || n.contains(".dSYM") || ends.iter().any(|e| n.ends_with(e))
             };
-            of_lib.iter().filter(|n| !left_out(n)).for_each(|n| i.outside(home, n));
-            i.outside(home, "release");
-            i.outside(home, "conf");
+            of_lib.iter().filter(|n| !left_out(n)).for_each(|n| i.add_from_home(home, n));
+            i.add_from_home(home, "release");
+            i.add_from_home(home, "conf");
             // A program may start these: each is a JVM with a main class of its own.
             for tool in TOOLS {
-                [format!("bin/{tool}"), format!("bin/{tool}.exe")].iter().for_each(|t| i.outside(home, t));
+                [format!("bin/{tool}"), format!("bin/{tool}.exe")].iter().for_each(|t| i.add_from_home(home, t));
             }
         }
         let i = i.whole();
@@ -225,12 +225,12 @@ impl Image {
 
 impl Inner {
     /// A file of the JDK's directory, or all in one of its directories. One that isn't there isn't here either.
-    fn outside(&mut self, home: &std::path::Path, path: &str) {
+    fn add_from_home(&mut self, home: &std::path::Path, path: &str) {
         let of = home.join(path);
         if let Ok(all) = std::fs::read_dir(&of) {
             let mut names: Vec<_> = all.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
             names.sort();
-            names.iter().for_each(|n| self.outside(home, &format!("{path}/{n}")));
+            names.iter().for_each(|n| self.add_from_home(home, &format!("{path}/{n}")));
         } else if let Ok(bytes) = std::fs::read(&of) {
             self.add(path, &bytes);
         }

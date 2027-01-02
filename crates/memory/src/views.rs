@@ -71,6 +71,9 @@ pub(super) struct Views {
     pub(super) several: bool,
     /// By cell, those stored to since: the first is what was there before.
     pub(super) history: Pieces<Vec<Stored>>,
+    /// How many stores that has.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(super) kept: u32,
     pub(super) threads: Vec<Seen>,
     /// Of each cell the bytes that were read or stored to as volatile, a bit for each.
     pub(super) volatile: Pieces<u8>,
@@ -386,6 +389,7 @@ impl Views {
                 elsewhere: 0,
             }]
         });
+        self.kept += 1;
         let at = h.len();
         h.push(Stored {
             mask: p.mask(),

@@ -58,6 +58,7 @@ pub struct FileSyscall {
 }
 
 /// What a run has seen of them.
+#[derive(Clone)]
 pub(super) struct Calls {
     fails: Option<(u64, SyscallFault)>,
     pub(super) found: Vec<FileSyscall>,

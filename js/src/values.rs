@@ -1,6 +1,7 @@
 //! From Rust's values to plain ones of JavaScript, and back.
 
 use determino::drive::change::Given;
+use determino::drive::expressions::Named;
 use determino::drive::{Value, Who};
 use determino::guest::Stop;
 use js_sys::{Array, BigInt, Error, Object, Reflect, Uint8Array};
@@ -106,6 +107,21 @@ pub fn given(v: &JsValue) -> Result<Given> {
     }
     let n = i64::try_from(v.clone()).map_err(|_| wrong("a value is a number, a text, true, false or null"))?;
     Ok(Given::Value(Value::Whole(n)))
+}
+
+/// What a name in an expression stands for: a value, an object of the program's, or `{slot, descriptor}` of the call.
+pub fn named(v: &JsValue) -> Result<Named> {
+    let number = |name| option(v, name).and_then(|n| n.as_f64());
+    if let Some(slot) = number("slot") {
+        if slot.fract() != 0.0 || !(0.0..=65535.0).contains(&slot) {
+            return Err(wrong(format!("{slot} is not the number of a slot")));
+        }
+        return Ok(Named::Slot(slot as u16, text(v, "descriptor")?.unwrap_or_default()));
+    }
+    Ok(Named::Value(match number("address") {
+        Some(at) => Given::Value(Value::Reference(at as i64)),
+        None => given(v)?,
+    }))
 }
 
 /// A field of an object of options; none if it is undefined or null.

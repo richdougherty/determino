@@ -1,0 +1,14 @@
+client, before false, after false, to the same: connect: java.net.BindException: Address already in use: connect
+client, before false, after false, to another: connected
+server, before false, after false: bound
+client, before false, after true, to the same: connect: java.net.BindException: Address already in use: connect
+client, before false, after true, to another: connected
+server, before false, after true: bound
+client, before true, after false, to the same: connect: java.net.BindException: Address already in use: connect
+client, before true, after false, to another: connected
+server, before true, after false: bound
+client, before true, after true, to the same: connect: java.net.BindException: Address already in use: connect
+client, before true, after true, to another: connected
+server, before true, after true: bound
+00 seconds: connect: java.net.BindException: Address already in use: connect
+120 seconds: connected

@@ -10,7 +10,10 @@ from ._compiled import Compiled, Way
 from ._errors import NotReached
 from ._native_library import NativeCall
 from ._points import Point, as_point, is_class, next_line_point
-from ._values import Call, to_native
+from ._values import Call, Slot, to_native
+
+# More steps than any run takes: `max_steps=None`.
+NO_LIMIT = (1 << 63) - 1
 
 if TYPE_CHECKING:
     from ._failed import FileSyscall
@@ -171,7 +174,7 @@ class Thread(SuggestsNames):
     def evaluate(self, expression: str, variables: Optional[Mapping[str, object]] = None, *, call: int = 0) -> Any:
         """The value of a Java expression in one of the thread's active calls, the innermost by default, such as
         `list.size() > 3` or `order.customer().name`. It can use local variables, `this`, fields, classes, and method calls,
-        and private members too. `variables` provides more.
+        and private members too. `variables` provides more: values, objects, or a `Slot` of the call, which its class file need not name.
 
         This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
         If they changed anything, a returned object belongs to that copy. Raises `ValueError` if the expression is wrong, throws
@@ -180,7 +183,10 @@ class Thread(SuggestsNames):
         The expression is compiled by the Eclipse compiler for Java: see `determino.use_expression_compiler`. The name of a
         variable alone needs no compiler."""
         copy = self._world.copy()
-        given = [(name, *to_native(value)) for name, value in (variables or {}).items()]
+        given = [
+            (name, *(("slot", tuple(value)) if isinstance(value, Slot) else to_native(value)))
+            for name, value in (variables or {}).items()
+        ]
         found, is_new = copy._native.evaluate(self.who, call, expression, given)
         world = copy if is_new else self._world
         return type(self)(world, self.who).process._from_native(found)
@@ -210,7 +216,7 @@ class Thread(SuggestsNames):
             self._world.step(self._step_id)
         return self
 
-    def until(self, *points: Union[Point, str], next_hit: bool = False, max_steps: int = 10_000_000) -> Thread:
+    def until(self, *points: Union[Point, str], next_hit: bool = False, max_steps: Optional[int] = 10_000_000) -> Thread:
         """Runs this thread alone until it stands at one of these points; it may already stand there unless `next_hit` is true.
         Anything it waits for must already be done, because other threads do not run. Its stores reach memory only when it
         cannot proceed without them. After `max_steps` steps, it is assumed not to get there."""
@@ -222,14 +228,14 @@ class Thread(SuggestsNames):
                              + "".join("; " + d for d in ended.diagnostics))
         return self
 
-    def accesses(self, *until: Union[Point, str], max_steps: int = 100_000) -> Accesses:
+    def accesses(self, *until: Union[Point, str], max_steps: Optional[int] = 100_000) -> Accesses:
         """Returns what this thread would touch if it ran alone from here until it stands at one of these points: each value
         it would load or store, and each object whose monitor it would use. The world stays as it is; the thread runs in a
         copy. `Accesses.conflicts_with` compares two such results and lists where the two threads can affect each other, which
         are the places to hold one of them at.
 
         max_steps: the thread stops after this many steps if it has not reached a point; `Accesses.reached` tells."""
-        reached, steps, all = self._world._native.touches(self.who, [as_point(p).words for p in until], max_steps)
+        reached, steps, all = self._world._native.touches(self.who, [as_point(p).words for p in until], NO_LIMIT if max_steps is None else max_steps)
         return Accesses(self.name or self._step_id, reached is not None, steps, [AccessSummary(*t) for t in all])
 
     def next_line(self, into: bool = False, *, all: bool = False, hold: Union[Hold, Iterable[Hold]] = ()) -> Ended:

@@ -1,4 +1,4 @@
-//! What is asked of a real system of the POSIX kind, Linux or macOS: a thin layer, and all that this program does outside goes
+//! What is asked of a real system of the POSIX kind, Linux or macOS: a thin layer, and all that this program does on the host goes
 //! through it. What goes in and comes out is plain data, so that another can stand in its place, as a made-up one does in
 //! tests. Windows would have a layer of its own.
 //!

@@ -566,7 +566,7 @@ server.connections().get(0).release(1);
 
 A replayed server knows only the recorded conversation. If the program takes a path that the real client did not take, the server sends nothing more. The run stops with the program waiting, and `world.where()` shows where.
 
-## How the server gets its turns
+## Scheduling of the scripted server
 
 The server's scripted process waits, as a real server does in `epoll_wait`, until its listener or one of its connections has something to read. It wakes by a step of its own (listed by `world.possible_steps()`), and a run then calls the server's handlers before doing anything else. Time moves only when nothing else can happen, so an answer that is due arrives before a timeout that would give up on it.
 

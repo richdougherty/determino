@@ -1,7 +1,7 @@
 //! What Windows has of files that others don't: paths with a drive, attributes, and how its calls lay them out.
 //!
 //! The disk here has paths as Linux's: `C:\tmp\a` is its `/tmp/a`. Java's native methods give paths in Windows's way and
-//! are given such; they are translated where they come to the kernel (`inside`) and where they leave (`outside`).
+//! are given such; they are translated where they come to the kernel (`to_disk_path`) and where they leave (`to_windows_path`).
 
 use crate::Error;
 
@@ -67,7 +67,7 @@ pub fn is_nul(name: &str) -> bool {
 }
 
 /// The path as the disk has it.
-pub fn inside(path: &str) -> Result<String, Error> {
+pub fn to_disk_path(path: &str) -> Result<String, Error> {
     let Tidy { names, mut is_directory } = tidy(path)?;
     let mut out = String::new();
     for (i, name) in names.iter().enumerate() {
@@ -229,7 +229,7 @@ pub fn parts(line: &str) -> Vec<(String, bool)> {
 }
 
 /// The disk's path as Windows has it.
-pub fn outside(path: &str) -> String {
+pub fn to_windows_path(path: &str) -> String {
     format!("C:{}", if path == "/" { "\\".into() } else { path.replace('/', "\\") })
 }
 
@@ -261,19 +261,19 @@ pub fn mode_of_link(to_directory: bool) -> u32 {
 }
 
 /// Where a link leads, as it is kept here: `C:\tmp\a` as `/tmp/a`.
-pub fn link_inside(to: &str) -> Result<String, Error> {
+pub fn to_disk_link(to: &str) -> Result<String, Error> {
     let is_whole = to.starts_with(['\\', '/']) || to.as_bytes().get(1) == Some(&b':');
     if is_whole {
-        inside(to)
+        to_disk_path(to)
     } else {
         Ok(to.replace('\\', "/"))
     }
 }
 
 /// The same as Windows has it.
-pub fn link_outside(to: &str) -> String {
+pub fn to_windows_link(to: &str) -> String {
     if to.starts_with('/') {
-        outside(to)
+        to_windows_path(to)
     } else {
         to.replace('/', "\\")
     }
@@ -413,9 +413,9 @@ mod tests {
             (r"C:\a*b", Err("ENONAME")),
             (r"\\server\share", Err("ENOSHARE")),
         ] {
-            assert_eq!(inside(path), there.map(String::from), "{path}");
+            assert_eq!(to_disk_path(path), there.map(String::from), "{path}");
         }
-        assert_eq!((outside("/tmp/a"), outside("/")), (r"C:\tmp\a".into(), r"C:\".into()));
+        assert_eq!((to_windows_path("/tmp/a"), to_windows_path("/")), (r"C:\tmp\a".into(), r"C:\".into()));
     }
 
     #[test]

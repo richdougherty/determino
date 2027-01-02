@@ -45,7 +45,7 @@ impl World {
     pub fn pending(&self) -> Result<Vec<Pending>, Stop> {
         let mut pending = vec![];
         for (m, machine) in (0..).zip(&self.machines) {
-            // One of the real world goes by itself.
+            // The host's goes by itself.
             if machine.counter.is_set {
                 continue;
             }
@@ -53,7 +53,7 @@ impl World {
                 pending.extend(cycles.filter(|n| *n > 0).map(|cycles| Pending { machine: m, cycles, due }));
             };
             for (p, process) in (0..).zip(&machine.processes) {
-                for t in 0..process.threads.len() as u32 {
+                for &t in &process.living {
                     let request = machine.next_request(p, t)?;
                     waits(request.and_then(|r| machine.timer(p, t, &r)), Due::Thread((m, p, t)));
                 }
@@ -91,7 +91,7 @@ impl World {
     }
 
     /// The ticks by which the clocks of all machines go on alike until the first of what is pending is due. Empty: nothing is.
-    /// The machines of the real world have clocks that go by themselves.
+    /// A machine with host passthrough has a clock that goes by itself.
     pub fn ticks_to_next(&self) -> Result<Vec<Step>, Stop> {
         let Some(next) = self.pending()?.first().copied() else { return Ok(vec![]) };
         Ok(self.ticks_alike(next.machine, next.cycles, &[]))

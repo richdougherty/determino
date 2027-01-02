@@ -15,7 +15,7 @@ const DOMAIN: &str = "java/security/ProtectionDomain";
 const OF_MODULE: &str = "jdk/internal/loader/BuiltinClassLoader.findClassInModuleOrNull(";
 
 /// Whose permissions a class has: null is the JDK's, which may do all.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Domain {
     /// What it was defined with.
     Given(i64),
@@ -181,6 +181,10 @@ impl Thread {
         };
         classes.retain(|c| is_new(c));
         self.slots.push(privileged.unwrap_or(0));
+        let name = format!("the access of {classes:?}, privileged: {:?}", privileged.map(|p| p != 0));
+        if let Some(m) = jvm.method_names.get(name.as_str()) {
+            return *m;
+        }
         let code = if classes.is_empty() && privileged == Some(0) {
             vec![Const(0), ReturnValue]
         } else {
@@ -200,7 +204,7 @@ impl Thread {
             code.add(&[Local(1), Const(privileged.is_some() as i64), is, Local(1), Const(1), trusted]);
             code.add(&[Local(1), ReturnValue]).end()
         };
-        jvm.made(&format!("the access of {classes:?}, privileged: {:?}", privileged.map(|p| p != 0)), 1, 2, code)
+        jvm.made(&name, 1, 2, code)
     }
 
     /// OpenJ9's: an array of the context, of the domain of who called the last `doPrivileged`, and of all domains up to
@@ -255,9 +259,18 @@ impl Thread {
             None => {}
         }
         let first = first.and_then(|n| classes.get(n - 1).copied());
+        match &parts[..] {
+            [] => self.slots.push(context),
+            parts => self.slots.extend(parts.iter().flat_map(|p| [p.context, p.permissions])),
+        }
+        let of: Vec<_> = classes.iter().map(|c| (c, jvm.domain_of(*c))).collect();
+        let ends: Vec<_> = parts.iter().map(|p| p.to).collect();
+        let name = format!("the access of {of:?}, in parts {ends:?}, combines: {combines}, first: {first:?}");
+        if let Some(m) = jvm.method_names.get(name.as_str()) {
+            return *m;
+        }
         let mut code;
         if parts.is_empty() {
-            self.slots.push(context);
             let caller = jvm.domain_code(classes.last().copied());
             let (then, size) = match combines {
                 true => (vec![jvm.domain_code(first)], 4),
@@ -271,7 +284,6 @@ impl Thread {
             code = vec![Const(parts.len() as i64 * 3), jvm.refer(Ref::NewArray(format!("[L{OBJECT};")))];
             let mut from = 0;
             for (i, p) in parts.iter().enumerate() {
-                self.slots.extend([p.context, p.permissions]);
                 let caller = |to: usize| to.checked_sub(1).and_then(|at| classes.get(at).copied());
                 let ends = jvm.domain_code(caller(p.to));
                 let domains = match (combines, i) {
@@ -297,8 +309,6 @@ impl Thread {
             }
             code.push(ReturnValue);
         }
-        let ends: Vec<_> = parts.iter().map(|p| p.to).collect();
-        let name = format!("the access of {classes:?}, in parts {ends:?}, combines: {combines}, first: {first:?}");
         let takes = 1.max(parts.len() as u32 * 2);
         jvm.made(&name, takes, takes, code)
     }
@@ -308,8 +318,12 @@ impl Thread {
         let is_real = |m: &Method| !jvm.member_of(m).is_some_and(|m| m.veiled) && !reflects(jvm, m);
         let all = self.callers(jvm).into_iter().skip(skip).map(|(_, m)| &jvm.methods[m as usize]);
         let found = all.into_iter().find(|m| is_real(m)).map(|m| m.class);
+        let name = format!("the domain of {found:?}: {:?}", found.and_then(|c| jvm.domain_of(c)));
+        if let Some(m) = jvm.method_names.get(name.as_str()) {
+            return *m;
+        }
         let mut code = jvm.domain_code(found);
         code.push(ReturnValue);
-        jvm.made(&format!("the domain of {found:?}"), 0, 0, code)
+        jvm.made(&name, 0, 0, code)
     }
 }

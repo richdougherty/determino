@@ -586,6 +586,8 @@ impl Jvm {
         self.kept_bytes.retain(|at, _| is_there(at));
         self.hidden_tops.retain(is_there);
         self.unregistered_files.retain(is_there);
+        // So that a long run keeps no list of what its heap had long ago.
+        self.owners.joins(0);
         // The first page has words of the JVM's own.
         let pages: Vec<(usize, usize)> = self.owners.pieces_of(0).filter(|(_, to)| *to > PIECE).collect();
         let pages = pages.into_iter().map(|(from, to)| (from.max(PIECE), to));

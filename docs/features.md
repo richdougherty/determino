@@ -1,4 +1,4 @@
-# What works, and what is still to do
+# Supported features and known gaps
 
 <!-- Written by scripts/what_works.py from features.toml. -->
 
@@ -23,7 +23,7 @@
 | [Debuggers](#debuggers) | 16 | 2 | 1 |  |  |
 | [Installation and startup](#installation-and-startup) | 8 | 1 | 2 |  |  |
 
-## What comes next
+## Planned features
 
 In this order, as planned today.
 
@@ -327,4 +327,4 @@ A single protocol is planned, so that every debugger supports the same features.
 | ✅ | Running JUnit tests under script control | [how](guides/junit.md) |
 | ⬜ | JUnit extension |  |
 | ✅ | `determino-java` | takes a class, JAR file, module, or source file, and the [common JVM options](reference/emulated/jvm.md#options). [How](guides/java-command.md) |
-| 🟡 | Running with the host's real files, network, clock, and processes | Linux and macOS only. [How](guides/java-command.md) and [what differs](reference/emulated/real-world.md) |
+| 🟡 | Host passthrough: the host's files, network, clock, and processes | Linux and macOS only. [How](guides/java-command.md) and [what differs](reference/emulated/host-passthrough.md) |

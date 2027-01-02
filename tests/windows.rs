@@ -224,7 +224,7 @@ fn who_hears_from_a_completion_port_has_seen_what_was_read() {
     use determino::memory::{Key, Order};
     let mut m = Memory::views();
     (0..3).for_each(|t| m.begin(0, t));
-    m.store_from_outside(64, &[7], Key::Told(8));
+    m.store_by_kernel(64, &[7], Key::Told(8));
     assert_eq!(m.older(2, 64, 1, Order::Plain, 64), 1);
     m.take_last(1, Key::Told(8));
     assert_eq!((m.older(1, 64, 1, Order::Plain, 64), m.latest_value(1, 64, 1)), (0, 7));
@@ -417,4 +417,9 @@ fn a_datagram_comes_to_who_asks_for_it_without_ever_waiting() {
             assert_eq!(w.console(0).split_whitespace().collect::<Vec<_>>().join(" "), says);
         }
     }
+}
+
+#[test]
+fn a_port_that_rests_can_be_had_at_once_but_doesnt_connect_to_the_same_place_for_two_minutes() {
+    gives("RestingPort", &[], &[]);
 }

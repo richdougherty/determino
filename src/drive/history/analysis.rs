@@ -72,8 +72,8 @@ impl History {
         self.has_changed();
         let mut world = self.begins()?;
         if wanted.races || wanted.potential_races {
-            let races = self.now.outside.notes.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
-            world.outside.notes.races = Some(Arc::new(races));
+            let races = self.now.runtime.notes.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
+            world.runtime.notes.races = Some(Arc::new(races));
         }
         if wanted.potential_races {
             world.detect_races_through_locks();
@@ -101,6 +101,7 @@ impl History {
         }
         let mut history = self.clone();
         history.observed = None;
+        history.near.clear();
         let (i, n) = history.at;
         let total = history.done[..i].iter().map(|d| d.steps).sum::<u64>() + n;
         Ok(Analysis { history, world, done: 0, runner: None, among: 0, steps: 0, total })

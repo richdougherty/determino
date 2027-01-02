@@ -342,7 +342,11 @@ impl World {
         for (m, machine) in (0..).zip(&self.machines) {
             let threads: usize = machine.processes.iter().map(|p| p.threads.iter().filter(|t| !t.gone).count()).sum();
             let running = machine.processes.iter().filter(|p| p.ended.is_none()).count();
-            let real = if self.real == Some(m) { ", this machine's filesystem, network, and clock" } else { "" };
+            let real = if self.passthrough_machine == Some(m) {
+                ", this machine's filesystem, network, and clock"
+            } else {
+                ""
+            };
             out += &format!(
                 "machine {m} {}: {:?}, {}, {running} of {} processes running, {threads} threads{real}\n",
                 machine.name,

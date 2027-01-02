@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Iterator, Union
+from typing import TYPE_CHECKING, Any, Iterator, NamedTuple, Union
 
 if TYPE_CHECKING:
     from ._process import Process
+
+
+class Slot(NamedTuple):
+    """What an active call has in one of its slots, as a variable with this descriptor: `Slot(1, "Ljava/lang/String;")`. For
+    `Thread.evaluate` in methods whose class files don't name their variables."""
+
+    number: int
+    descriptor: str
 
 
 def to_native(value: object) -> tuple[str, object]:

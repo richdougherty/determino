@@ -50,6 +50,32 @@ class ScriptedProcess(Process):
         """Renames a file, replacing whatever was at the new name."""
         self._call(now, "rename", path, to)
 
+    def attributes(self, path: str, *, now: bool = True) -> List[str]:
+        """The names of a file's extended attributes (`listxattr`). What Java's `UserDefinedFileAttributeView` calls `note` is
+        `user.note` here."""
+        return self._call(now, "attributes", path)
+
+    def get_attribute(self, path: str, name: str, *, now: bool = True) -> bytes:
+        return self._call(now, "get attribute", path, name)
+
+    def set_attribute(self, path: str, name: str, value: bytes, *, now: bool = True) -> None:
+        """Sets an extended attribute of a file (`setxattr`). On Linux the name begins with `user.`; those that begin with `trusted.`
+        or `security.` are for root."""
+        self._call(now, "set attribute", path, name, value.decode("latin-1"))
+
+    def remove_attribute(self, path: str, name: str, *, now: bool = True) -> None:
+        self._call(now, "remove attribute", path, name)
+
+    def memory_file(self, *, now: bool = True) -> File:
+        """Creates a file without a name (Linux's `memfd_create`), open for reading and writing. It is gone when the last process that
+        has it open closes it."""
+        return self._call(now, "memory file")
+
+    def umask(self, mask: int, *, now: bool = True) -> int:
+        """Sets the permission bits that new files and directories of this process will lack, such as `0o077`, and returns the
+        previous ones. The default is `0o022`. A process that it starts inherits them."""
+        return self._call(now, "umask", mask)
+
     def connect(self, port: int, to: Optional[Machine] = None, *, now: bool = True) -> File:
         """Connects to a listener on this machine or another machine. Its connection request must arrive as a network step, so
         this is mostly used with `now=False`."""
@@ -206,10 +232,22 @@ class File:
         data = data.encode() if isinstance(data, str) else bytes(data)
         return self._call(True, "send to", address[0], address[1], data.decode("latin-1"))
 
-    def receive_from(self, count: int = 65535, *, now: bool = True) -> Tuple[bytes, Tuple[str, int]]:
+    def receive_from(self, count: int = 65535, *, peek: bool = False, wait: bool = True,
+                     now: bool = True) -> Tuple[bytes, Tuple[str, int]]:
         """Receives the next datagram: its data, and the sender's address as `(address, port)`. A datagram longer than `count` is
-        cut off, as in a real system."""
-        return self._call(now, "receive from", count)
+        cut off, as in a real system.
+
+        peek: the datagram stays there for the next call (`MSG_PEEK`).
+        wait: with False, `BlockingIOError` if there is none (`MSG_DONTWAIT`)."""
+        return self._call(now, "receive from", count, peek, not wait)
+
+    def receive(self, count: int = 1 << 20, *, peek: bool = False, wait: bool = True, now: bool = True) -> bytes:
+        """Receives at most the given number of bytes from a connection, like `read`. Returns no bytes once the other end has
+        closed it.
+
+        peek: the bytes stay there for the next call (`MSG_PEEK`).
+        wait: with False, `BlockingIOError` if nothing has arrived (`MSG_DONTWAIT`)."""
+        return self._call(now, "receive from", count, peek, not wait)
 
     def on(self, world: World) -> File:
         """This file in a copy of its world (`World.copy`)."""

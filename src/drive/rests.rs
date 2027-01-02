@@ -166,9 +166,7 @@ impl World {
         let mut of_threads = 0;
         for (m, machine) in (0..).zip(&self.machines) {
             let mut timed = false;
-            for who in
-                (0..).zip(&machine.processes).flat_map(|(p, of)| (0..of.threads.len() as u32).map(move |t| (p, t)))
-            {
+            for who in (0..).zip(&machine.processes).flat_map(|(p, of)| of.living.iter().map(move |t| (p, *t))) {
                 let Some(r) = machine.next_request(who.0, who.1)? else { continue };
                 if machine.timer(who.0, who.1, &r).is_some() {
                     if !self.is_idle_cleaner((m, who.0, who.1)) {
@@ -209,7 +207,7 @@ impl World {
         if !circle.is_empty() {
             return Ok(Rest::Deadlock(circle));
         }
-        if self.threads().into_iter().all(|t| self.is_gone(t)) {
+        if self.living_threads().is_empty() {
             return Ok(Rest::Over);
         }
         let is_for_cleaners = self.is_time_for_cleaners_only(&can)?;

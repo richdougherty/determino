@@ -240,9 +240,9 @@ impl Settings {
     }
 }
 
-/// One for the real world, before [`World::connect_to_host`]: nothing is on its disk but the JDK. The class path is as the `java`
+/// One for host passthrough, before [`World::connect_to_host`]: nothing is on its disk but the JDK. The class path is as the `java`
 /// command has it on this computer; the main class is one of it, or nothing, and then it is a jar with its own.
-pub fn java_machine_outside(
+pub fn java_machine_on_host(
     jdk: Image,
     name: &str,
     memory: Memory,

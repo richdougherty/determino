@@ -1,4 +1,4 @@
-"""Programs in the real world: they do what they do with this computer's own `java`, which is asked, too."""
+"""Programs with host passthrough: they do what they do with the host's own `java`, which is asked, too."""
 import http.server
 import os
 import pathlib
@@ -228,7 +228,7 @@ class Real(unittest.TestCase):
         code = """
 import determino
 world = determino.World()
-machine = world.real_java("classes", "Echoes", arguments=["0"])
+machine = world.java("classes", "Echoes", arguments=["0"], os="host-passthrough")
 world.history = True
 world.run("Echoes.main")
 world.run()
@@ -247,7 +247,7 @@ except determino.NotModelled as e:
 
     def test_threads_can_be_held_and_without_a_history_nothing_is_kept(self):
         world = determino.World()
-        machine = world.real_java(os.path.join(self.at, "classes"), "Served")
+        machine = world.java(os.path.join(self.at, "classes"), "Served", os="host-passthrough")
         main = world.run("Served.main").thread
         self.assertEqual(main.name, "main")
         for what in (world.copy, lambda: world.save("nowhere")):
@@ -257,9 +257,18 @@ except determino.NotModelled as e:
 
     def test_there_is_one_such_machine_at_most(self):
         world = determino.World()
-        world.real_java("nowhere", "A")
+        world.java("nowhere", "A", os="host-passthrough")
         with self.assertRaisesRegex(ValueError, "only one"):
-            world.real_java("nowhere", "B")
+            world.java("nowhere", "B", os="host-passthrough")
+
+    def test_settings_of_an_emulated_system_are_refused(self):
+        world = determino.World()
+        for name, value in [("disk", "ext4"), ("user", 0), ("ipv6", True), ("start", False), ("environment", {"A": "1"})]:
+            with self.assertRaisesRegex(ValueError, f"`{name}` is a setting of the emulated system"):
+                world.java("nowhere", "A", os="host-passthrough", **{name: value})
+        with self.assertRaisesRegex(ValueError, 'os must be "emulated" or "host-passthrough"'):
+            world.java("nowhere", "A", os="linux")
+        self.assertEqual(world.machines, [])
 
 
 if __name__ == "__main__":

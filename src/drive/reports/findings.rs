@@ -176,7 +176,7 @@ impl History {
     }
 
     fn has_noted(&self, kind: Kind) -> bool {
-        let (races, outside) = (self.outside.notes.races.as_ref(), &self.outside);
+        let (races, outside) = (self.runtime.notes.races.as_ref(), &self.runtime);
         match kind {
             Kind::DataRace | Kind::ConcurrentCalls | Kind::LostUpdate => races.is_some_and(|r| r.looks_for_races()),
             Kind::PotentialRace => races.is_some_and(|r| r.looks_through_locks()),

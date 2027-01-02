@@ -29,7 +29,7 @@ impl World {
 
     /// The thread goes on alone until it is at a moment that it was at before.
     fn spins(&mut self, who: Who) -> Result<Option<String>, Stop> {
-        self.outside = Default::default();
+        self.runtime = Default::default();
         // The moment that later ones are held against is replaced by a new one after twice as many steps each time.
         let (mut before, mut since, mut most) = (self.process(who).clone(), 0, 1);
         for _ in 0..MOST {

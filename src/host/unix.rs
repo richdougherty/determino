@@ -159,7 +159,7 @@ fn real(a: Address) -> SocketAddr {
     SocketAddr::new(ip, a.port)
 }
 
-fn inside(a: SocketAddr) -> Address {
+fn from_socket_addr(a: SocketAddr) -> Address {
     let ip = match a.ip().to_canonical() {
         IpAddr::V4(ip) => Ip::Four(ip.into()),
         IpAddr::V6(ip) => Ip::of_bytes(&ip.octets()).expect("sixteen"),
@@ -666,7 +666,7 @@ impl Posix for Here {
 
     fn binds(&mut self, at: Address) -> Result<(Number, Address), Error> {
         let own = told(TcpListener::bind(real(at)))?;
-        let at = inside(told(own.local_addr())?);
+        let at = from_socket_addr(told(own.local_addr())?);
         Ok((self.has(There::Bound(own)), at))
     }
 
@@ -688,7 +688,7 @@ impl Posix for Here {
             let Ok(local) = stream.local_addr() else { continue };
             let new = next.fetch_add(1, Ordering::Relaxed);
             _ = comes.send((new, stream));
-            _ = tells.send(Event::Accepted(n, new, inside(local), inside(from)));
+            _ = tells.send(Event::Accepted(n, new, from_socket_addr(local), from_socket_addr(from)));
         });
         self.all.insert(n, There::Listener(Waiter { over, thread: Some(thread) }, at));
     }
@@ -698,7 +698,7 @@ impl Posix for Here {
         let comes = self.comes.clone();
         self.asks(move || {
             let made = TcpStream::connect(real(to)).and_then(|own| {
-                let at = (inside(own.local_addr()?), inside(own.peer_addr()?));
+                let at = (from_socket_addr(own.local_addr()?), from_socket_addr(own.peer_addr()?));
                 _ = comes.send((n, own));
                 Ok(at)
             });
@@ -709,7 +709,7 @@ impl Posix for Here {
 
     fn has_datagrams(&mut self, at: Address) -> Result<(Number, Address), Error> {
         let own = told(UdpSocket::bind(real(at)))?;
-        let at = inside(told(own.local_addr())?);
+        let at = from_socket_addr(told(own.local_addr())?);
         let reads = told(own.try_clone())?;
         // In case that the word to wake it is lost.
         told(own.set_read_timeout(Some(Duration::from_secs(1))))?;
@@ -721,7 +721,7 @@ impl Posix for Here {
             while !is_over.load(Ordering::SeqCst) {
                 let Ok((count, from)) = reads.recv_from(&mut bytes) else { continue };
                 if !is_over.load(Ordering::SeqCst) {
-                    _ = tells.send(Event::Datagram(n, inside(from), bytes[..count].to_vec()));
+                    _ = tells.send(Event::Datagram(n, from_socket_addr(from), bytes[..count].to_vec()));
                 }
             }
         });

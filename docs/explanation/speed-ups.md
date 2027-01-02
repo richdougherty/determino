@@ -8,7 +8,7 @@ Control high costs in the script or the test driver: use `flush_stores()`, use a
 
 ## In the components
 
-- [ ] **ARM and POWER: old stores take memory.** Each location keeps every store that reached it until `settle 0`, because a thread that stands still may read any of them later. A load does not search through them, so it takes no longer after many stores, but a program whose threads store to one location millions of times needs gigabytes. The idea: forget the stores that no thread can read any more.
+- [ ] **ARM, POWER, and `views`: old stores take memory.** Each location keeps every store that reached it until [settling](../reference/emulated/memory.md#settling), because a thread that stands still may read any of them later. A run settles by itself after 262,144 stores, unless it holds a thread. The idea: forget the stores that no thread can read any more, so that memory use is also bounded while a thread is held.
   - Show first that nothing else looks at those entries: loads that were put off, the check that loads of one location do not go backwards, and a compare-and-swap's choice of the store it read.
   - Without it: `settle 0` at times that the script chooses.
 

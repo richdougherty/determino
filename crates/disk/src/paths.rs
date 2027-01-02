@@ -14,7 +14,7 @@ impl Disk {
             return Err("ENAMETOOLONG");
         }
         if self.system.is_windows() {
-            windows::inside(path)
+            windows::to_disk_path(path)
         } else {
             Ok(path.into())
         }
@@ -23,7 +23,7 @@ impl Disk {
     /// What a path is for a program.
     pub fn absolute(&self, path: &str) -> String {
         if self.system.is_windows() {
-            windows::outside(path)
+            windows::to_windows_path(path)
         } else {
             path.into()
         }

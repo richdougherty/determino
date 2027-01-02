@@ -2035,14 +2035,14 @@ pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
 const PRIVILEGED: [&str; 2] = ["/AccessController.executePrivileged(", "/AccessController.doPrivileged("];
 
 /// So many bytes a method can have that C2 takes in where the call is hot (`FreqInlineSize`): on POWER, s390x and ARMv7, and elsewhere.
-const LARGEST: [u16; 2] = [175, 325];
+const LARGEST: [usize; 2] = [175, 325];
 
 /// Whether C2 never takes the method in for its size. Simple: OpenJ9 weighs what the code does, and here it has no limit.
 fn is_large(jvm: &Jvm, of: &Method) -> bool {
     let is_lower = ["ppc64", "ppc64le", "s390x", "arm"].contains(&&*jvm.architecture);
     let most = LARGEST[!is_lower as usize];
     let is_forced = jvm.member_of(of).is_some_and(|m| m.forced);
-    !jvm.flavour.compiles_statements && !is_forced && of.bytecode.last().is_some_and(|b| *b >= most)
+    !jvm.flavour.compiles_statements && !is_forced && jvm.code_size(of) > most
 }
 
 fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
@@ -2203,7 +2203,7 @@ fn turns(
         // One that is a call sets all that the method was given.
         let is_plain = !all.iter().any(|p| is_call(pieces[*p].to - 1));
         let tree = Tree::of(&now)?;
-        let counted = is_plain.then(|| is_counted(pieces, &tree, code, first, &all)).flatten();
+        let counted = is_plain.then(|| is_counted(pieces, &tree, code, first, &all, by_statements)).flatten();
         // OpenJ9 too has no poll in a loop that it takes to end soon.
         let poll = counted.is_none() || draw.pick(About::Poll, 2, what) == 0;
         for p in all.iter().filter(|p| pieces[**p].next.iter().any(|n| n.1 == first)) {
@@ -2383,8 +2383,17 @@ pub(super) struct Counted {
 }
 
 /// Whether C2 would count its turns: one local goes up or down by a fixed step in every turn, and a test of it leaves.
-/// Simple: as javac writes a `for` loop.
-fn is_counted(pieces: &[Piece], tree: &Tree, code: &[Ins], first: usize, all: &BTreeSet<usize>) -> Option<Counted> {
+/// The test may ask for a field each time, if nothing in the loop could change what it gives; be for `!=`; and come before
+/// the step, as in `n-- > 0`. Simple: with any call in the loop such a field is none, and nor is what a method taken in gives,
+/// as in `i < list.size()`; a step is an `iinc`. By statements, as OpenJ9 compiles, these three shapes aren't looked for.
+fn is_counted(
+    pieces: &[Piece],
+    tree: &Tree,
+    code: &[Ins],
+    first: usize,
+    all: &BTreeSet<usize>,
+    by_statements: bool,
+) -> Option<Counted> {
     let ins = |p: &usize| pieces[*p].from..pieces[*p].to;
     let sets = |l: u16| all.iter().flat_map(ins).any(|i| matches!(code[i as usize], Ins::SetLocal(x) if x == l));
     let steps = |l: u16| {
@@ -2393,6 +2402,16 @@ fn is_counted(pieces: &[Piece], tree: &Tree, code: &[Ins], first: usize, all: &B
             .filter(|i| i.1 == l)
             .map(|i| (i.0, i.2 as i64))
             .collect::<Vec<_>>()
+    };
+    // Whether a field that is read there is the same in every turn: nobody stores to it, and no other thread has to be heard.
+    let stays = |read: Ins| {
+        !by_statements
+            && all.iter().flat_map(ins).map(|i| code[i as usize]).all(|i| match (i, read) {
+                (Ins::PutField(f, ..), Ins::GetField(g, ..)) if f == g => false,
+                (Ins::PutStatic(f, ..), Ins::GetStatic(g, ..)) if f == g => false,
+                (Ins::Enter | Ins::Leave | Ins::StoreFence(_) | Ins::Find(_), _) => false,
+                _ => is_known(i) && crate::compiler::rewrite::element(i).is_none_or(|e| e.1 == Order::Plain),
+            })
     };
     let ways_back = || all.iter().filter(|p| pieces[**p].next.iter().any(|n| n.1 == first));
     all.iter().find_map(|p| {
@@ -2410,6 +2429,9 @@ fn is_counted(pieces: &[Piece], tree: &Tree, code: &[Ins], first: usize, all: &B
                     Ins::Local(l) if count == 1 => return Some(l),
                     Ins::Do(Ty::Int, Do::Add | Do::Sub | Do::Mul) => count -= 1,
                     Ins::Length => {}
+                    Ins::GetField(..) if stays(*i) => {}
+                    Ins::GetStatic(..) if stays(*i) => count += 1,
+                    Ins::Inc(..) if !by_statements => {}
                     i if fixed(i) => count += 1,
                     _ => return None,
                 }
@@ -2419,6 +2441,7 @@ fn is_counted(pieces: &[Piece], tree: &Tree, code: &[Ins], first: usize, all: &B
         let (local, how, to) = match code[piece.from as usize..piece.to as usize] {
             [ref all @ .., Ins::IfTwo(how, to)] => (against(all)?, how, to),
             [.., Ins::Local(a), Ins::If(how, to)] => (a, how, to),
+            [.., Ins::Local(a), Ins::Inc(..), Ins::If(how, to)] if !by_statements => (a, how, to),
             _ => return None,
         };
         let [(within, by)] = *steps(local) else { return None };
@@ -2428,6 +2451,12 @@ fn is_counted(pieces: &[Piece], tree: &Tree, code: &[Ins], first: usize, all: &B
             (true, false) => (how, to),
             (false, true) => (how.opposite(), piece.to),
             _ => return None,
+        };
+        // With a step of 1 it is the same as the other two: C2 looks once, ahead of the loop, whether it starts on the right side.
+        let how = match (how, by) {
+            (If::Ne, 1) if !by_statements => If::Lt,
+            (If::Ne, -1) if !by_statements => If::Gt,
+            _ => how,
         };
         let is_right = by > 0 && matches!(how, If::Lt | If::Le) || by < 0 && matches!(how, If::Gt | If::Ge);
         let each = tree.turns[within] == tree.turns[first] && ways_back().all(|b| tree.is_above(within, *b));

@@ -136,9 +136,13 @@ fn wildcards(path: &str, directory: &str, disk: &Disk) -> String {
 /// The names that a word with `*` or `?` stands for, in the order in which Windows lists them; none if there are none.
 fn matching(word: &str, directory: &str, disk: &Disk) -> Option<Vec<String>> {
     let (above, pattern) = word.rfind(['\\', '/']).map_or(("", word), |at| word.split_at(at + 1));
-    let whole = crate::disk::windows::inside(&format!("{}\\{above}", crate::disk::windows::outside(directory)));
     let whole =
-        if above.contains(':') || above.starts_with(['\\', '/']) { crate::disk::windows::inside(above) } else { whole };
+        crate::disk::windows::to_disk_path(&format!("{}\\{above}", crate::disk::windows::to_windows_path(directory)));
+    let whole = if above.contains(':') || above.starts_with(['\\', '/']) {
+        crate::disk::windows::to_disk_path(above)
+    } else {
+        whole
+    };
     let mut names = disk.listed(&disk.find(&whole.ok()?).ok()?)?;
     let pattern: Vec<char> = letters::large(pattern).chars().collect();
     names.retain(|n| fits(&letters::large(n).chars().collect::<Vec<_>>(), &pattern));
@@ -203,7 +207,7 @@ impl Jvm {
                 return Ok(if is_windows { path.replace('\\', "/") } else { path.into() });
             }
             let (path, star) = path.strip_suffix('*').map_or((path, ""), |p| (p, "*"));
-            crate::disk::windows::inside(path)
+            crate::disk::windows::to_disk_path(path)
                 .map(|p| p + star)
                 .map_err(|e| format!("not emulated: the class path {path}: {e}"))
         };
@@ -272,7 +276,7 @@ impl Jvm {
         let main = if is_jar { here(main)? } else { main.to_string() };
         let is_there = |name: &str| {
             let name = here(name).unwrap_or_default();
-            let at = if is_windows { crate::disk::windows::inside(directory) } else { Ok(directory.into()) };
+            let at = if is_windows { crate::disk::windows::to_disk_path(directory) } else { Ok(directory.into()) };
             let whole = if name.starts_with('/') { name } else { format!("{}/{name}", at.unwrap_or_default()) };
             matches!(disk.find(&whole), Ok(Place::Node(_)))
         };
@@ -290,8 +294,11 @@ impl Jvm {
             options.insert(0, format!("--module-path={p}"));
         }
         // Where the disk has it.
-        let at =
-            if is_windows { crate::disk::windows::inside(directory).map_err(String::from)? } else { directory.into() };
+        let at = if is_windows {
+            crate::disk::windows::to_disk_path(directory).map_err(String::from)?
+        } else {
+            directory.into()
+        };
         if is_jar && !main.ends_with(".jar") {
             return Err(format!("not emulated: java -jar {main}, whose name doesn't end in .jar"));
         }

@@ -41,6 +41,7 @@ CLASSES = [
     "PowerCut",
     "Thread",
     "Call",
+    "Slot",
     "Object",
     "Array",
     "Ended",

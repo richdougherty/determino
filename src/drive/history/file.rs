@@ -9,7 +9,7 @@ use crate::drive::policy::{of_one_word, one_word, Policy};
 use crate::drive::Run;
 use crate::drive::Who;
 use crate::guest::Stop;
-use crate::outside::Log;
+use crate::host::Log;
 use crate::world::{Step, World};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -145,7 +145,7 @@ struct Session<W> {
     at: (usize, u64),
     /// After so many of what was done.
     worlds: Vec<(usize, W)>,
-    /// What came from the real world, if it was in touch with that.
+    /// What came from the host, with host passthrough.
     log: Option<Log>,
     #[serde(default)]
     /// The session's own, as text.

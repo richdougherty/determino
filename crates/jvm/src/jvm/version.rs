@@ -92,6 +92,8 @@ pub struct Release {
     /// Who lets a monitor go wakes one who waits for it. In 21 all that wait are threads of the machine: it makes no
     /// difference there which is woken, and any may be quicker, so there is no account of them.
     queues_for_monitors: bool,
+    /// The version of its management interface, as `RuntimeMXBean` tells it.
+    pub(crate) management: &'static str,
     /// `ReferenceQueue` has a subclass that is locked in another way than by a monitor, and so waits by a method of its own.
     pub(crate) may_lock_queues_by_conditions: bool,
     /// Where the class above ends with a reference, its own begin with those.
@@ -220,6 +222,7 @@ const JDK_17: Release = Release {
     frames_are_objects: false,
     threads_own_monitors: false,
     queues_for_monitors: false,
+    management: "3.0",
     may_lock_queues_by_conditions: true,
     joins_references: false,
     calls_what_stands_for_no_default: false,
@@ -298,6 +301,7 @@ const JDK_21: Release = Release {
     fault: "a fault occurred in an unsafe memory access operation",
     has_a_concurrent_manager: true,
     previews_other_mains: true,
+    management: "4.0",
     ..JDK_17
 };
 
@@ -345,6 +349,7 @@ const JDK_25: Release = Release {
 /// Held against a build of 28, and for that one. What changed on the way isn't told apart.
 const JDK_26: Release = Release {
     from: 26,
+    management: "5.0",
     says_which_java_is_too_old: true,
     tells_of_class_in_descriptor: false,
     names: newer::name_in_25,

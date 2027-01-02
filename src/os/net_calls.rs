@@ -26,7 +26,7 @@ fn events_of(open: &std::collections::BTreeMap<u32, Open>, sockets: &Sockets, n:
         Some(Thing::Queue(q)) if sockets.has_queued(*q, |s, n, writes| tells_queue(open, s, n, writes)) => events::IN,
         Some(Thing::Changes(c)) if !sockets.changes[c].events.is_empty() => events::IN,
         Some(Thing::Queue(_) | Thing::Port(_) | Thing::Changes(_)) => 0,
-        Some(Thing::File(_) | Thing::Console | Thing::Real(_)) => always,
+        Some(Thing::File(_) | Thing::Console | Thing::HostFile(_)) => always,
     }
 }
 
@@ -63,7 +63,9 @@ impl Machine {
             _ => None,
         };
         match r {
-            Request::Read { .. } | Request::Scatter { .. } => said(events::IN | events::ERROR | events::GONE),
+            Request::Read { .. } | Request::Scatter { .. } | Request::Net { call: NetCall::Receive { .. }, .. } => {
+                said(events::IN | events::ERROR | events::GONE)
+            }
             // Any room will do, and that isn't yet enough for `poll`.
             Request::Write { .. } => match socket {
                 Some(s) if s.state == State::Connecting => false,
@@ -73,7 +75,6 @@ impl Machine {
                 None => said(events::OUT | events::ERROR),
             },
             Request::Net { call: NetCall::Accept, .. } => said(events::IN) || socket.is_none_or(|s| !s.is_listening()),
-            Request::Net { call: NetCall::Receive { .. }, .. } => said(events::IN | events::ERROR),
             Request::Net { call: NetCall::Connect(_), .. } => socket.is_none_or(|s| s.state != State::Connecting),
             Request::Net { call: NetCall::ConnectPath(_), .. } => {
                 socket.and_then(|s| s.waits_at).is_none_or(|f| self.sockets.lets_in_by_path(f))
@@ -142,7 +143,7 @@ impl Machine {
             | Request::Mode { fd, .. }
             | Request::Owner { fd, .. }
             | Request::CopyStreams { fd, .. }
-            | Request::Attribute { fd, .. }
+            | Request::Attribute { of: IoTarget::Number(fd), .. }
             | Request::PathOf { fd }
             | Request::LinkOf { fd }
             | Request::Sync { fd, .. }
@@ -194,7 +195,9 @@ impl Machine {
                 };
                 let over = r.deadline().is_some_and(|d| self.clocks.reached(&self.counter, d));
                 let is_late = until.is_some_and(|d| self.clocks.reached(&self.counter, d));
-                let may_wait = asleep.is_some() || waits_anyway || self.open[&open].flags & flags::NO_WAIT == 0;
+                let at_once = matches!(r, Request::Net { call: NetCall::Receive { at_once: true, .. }, .. });
+                let may_wait =
+                    asleep.is_some() || waits_anyway || !at_once && self.open[&open].flags & flags::NO_WAIT == 0;
                 if over {
                     Ok(if let Request::Poll { .. } = r { Answer::Word(0) } else { Answer::Words(vec![]) })
                 } else if asleep.is_some_and(|c| c.signalled) {
@@ -262,6 +265,11 @@ impl Machine {
             CreateKind::Counter => Thing::Counter(self.sockets.counter()),
             CreateKind::Changes => Thing::Changes(self.sockets.watch_of_files()),
             CreateKind::Port => Thing::Port(self.sockets.port_of_completions()),
+            CreateKind::Memory if self.system != crate::os::System::Linux => return Err("ENOSYS"),
+            CreateKind::Memory => {
+                let now = self.clocks.read(&self.counter, Clock::Real);
+                Thing::File(Place::Node(self.disk.make_unnamed(0o100777, now)))
+            }
             CreateKind::Pipe { waits } => {
                 let flags = if waits { flags } else { flags | flags::NO_WAIT };
                 let of = self.sockets.pipe();
@@ -319,7 +327,7 @@ impl Machine {
             }
             (Request::Watch { what, of, events, .. }, Thing::Watch(w)) => {
                 let of_open = self.processes[p as usize].number(*of).ok_or("EBADF")?;
-                if let Thing::File(_) | Thing::Real(_) = self.open[&of_open].thing {
+                if let Thing::File(_) | Thing::HostFile(_) = self.open[&of_open].thing {
                     return Err("EPERM");
                 }
                 let next = |open: u32| match self.open.get(&open)?.thing {
@@ -600,9 +608,23 @@ impl Machine {
                 self.sockets.change_membership(s, *what, *group, *by, *sender)?;
                 Ok(Ok(Answer::Done))
             }
-            NetCall::Receive { max } => {
+            NetCall::Receive { max, peeks, .. } => {
+                // Simple: the whole socket as it was is put back after a look.
+                let before = peeks.then(|| self.sockets.at(s).clone());
                 let six = self.sockets.at(s).six;
-                Ok(self.sockets.receive(s, *max as usize)?.map(|(from, b)| Answer::From(from, six, b)))
+                let got = if self.sockets.at(s).kind == Kind::Datagram {
+                    self.sockets.receive(s, *max as usize)?.map(|(from, b)| Answer::From(from, six, b))
+                } else {
+                    match self.sockets.read(s, *max as usize)? {
+                        // Unlike a read, a receive waits even for no bytes.
+                        Ok(b) if *max == 0 && b.is_empty() && self.sockets.awaits_bytes(s) => Err(Waits(0)),
+                        got => got.map(Answer::Bytes),
+                    }
+                };
+                if let Some(before) = before {
+                    *self.sockets.at(s) = before;
+                }
+                Ok(got)
             }
             NetCall::Send { .. } => unreachable!("the world's"),
             NetCall::Waits(_) => unreachable!("done before"),
@@ -683,6 +705,22 @@ mod tests {
         (m, fd as u32)
     }
 
+    #[test]
+    fn a_file_without_a_name_has_bytes_and_is_in_no_directory() {
+        let (mut m, _) = listens();
+        let files = m.disk.nodes.len();
+        let Some(Ok(Answer::Word(fd))) = m.kernel(0, 0, &Request::Make(CreateKind::Memory)) else { panic!("no file") };
+        let fd = fd as u32;
+        let write = Request::Write { fd, bytes: Bytes::Own(b"kept".to_vec()), at: None };
+        assert_eq!(m.serve(0, 0, write, 0), Ok(Answer::Word(4)));
+        let Ok(Answer::Bytes(b)) = m.serve(0, 0, Request::Read { fd, max: 9, at: Some(0) }, 0) else { panic!() };
+        assert_eq!((b, m.disk.nodes.len()), (b"kept".to_vec(), files + 1));
+        m.serve(0, 0, Request::Close { fd }, 0).unwrap();
+        assert_eq!(m.disk.nodes.len(), files);
+        m.system = crate::os::System::Mac;
+        assert_eq!(m.kernel(0, 0, &Request::Make(CreateKind::Memory)), Some(Err("ENOSYS")));
+    }
+
     /// As seen on Linux 6.18. To look into one that watches itself would never end.
     #[test]
     fn watches_dont_watch_themselves_nor_each_other() {
@@ -721,7 +759,7 @@ mod tests {
     fn a_receive_ends_when_the_time_is_over_that_its_socket_was_given() {
         let (mut m, fd) = listens();
         let set = |value| Request::Net { fd, call: NetCall::SetOption(options::RECEIVE_TIME, value) };
-        let receives = Request::Net { fd, call: NetCall::Receive { max: 10 } };
+        let receives = Request::Net { fd, call: NetCall::Receive { max: 10, peeks: false, at_once: false } };
         assert_eq!(m.kernel(0, 0, &set(50)), Some(Ok(Answer::Done)));
         assert_eq!(m.kernel(0, 0, &receives), Some(Ok(Answer::Asleep)));
         assert!(!m.ready(0, 0, &receives));

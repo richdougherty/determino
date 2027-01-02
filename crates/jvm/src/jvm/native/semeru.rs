@@ -180,7 +180,7 @@ impl Thread {
                 jvm.has_limit(pool, after, bytes);
             }
             Asks::Frames => {
-                let (flags, key, continuation) = (self.pop(), self.pop(), self.pop());
+                let (flags, _key, continuation) = (self.pop(), self.pop(), self.pop());
                 let all = flags & HIDDEN_FRAMES != 0 && flags & CALLERS_CLASS == 0;
                 let walk = match continuation {
                     0 => self.walk(jvm, 0, 0, all),
@@ -196,7 +196,7 @@ impl Thread {
                 };
                 let shows = flags & (REFLECTIONS_FRAMES | HIDDEN_FRAMES) != 0;
                 let frames: Vec<_> = walk.frames().filter(|f| shows || !is_reflection(&f.0)).collect();
-                let m = jvm.walked_frames(key, &frames, flags & KEEPS_CLASSES != 0);
+                let m = jvm.walked_frames(&frames, flags & KEEPS_CLASSES != 0);
                 self.call(jvm, m)?;
             }
         }
@@ -212,8 +212,12 @@ const CALLERS_CLASS: i64 = 32;
 
 impl Jvm {
     /// A method that makes the array of these frames.
-    fn walked_frames(&mut self, key: i64, frames: &[(u32, u32)], keeps_classes: bool) -> u32 {
+    fn walked_frames(&mut self, frames: &[(u32, u32)], keeps_classes: bool) -> u32 {
         const FRAME: &str = "java/lang/StackWalker$StackFrameImpl";
+        let key = format!("the frames {frames:?} of a walk, with classes: {keeps_classes}");
+        if let Some(m) = self.method_names.get(key.as_str()) {
+            return *m;
+        }
         let new = self.refer(Ref::New(FRAME.into()));
         let array = self.refer(Ref::NewArray(format!("[L{FRAME};")));
         let mut code = vec![Const(frames.len() as i64), array, SetLocal(0)];
@@ -256,7 +260,7 @@ impl Jvm {
             }
         }
         code.extend([Local(0), ReturnValue]);
-        self.made(&format!("the frames of the walk {key}"), 0, 2, code)
+        self.made_for(key, "the frames of a walk", 0, 2, code)
     }
 
     /// The JVM's call of `Thread.run`, or for its own thread what that does.

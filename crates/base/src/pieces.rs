@@ -3,7 +3,7 @@
 //! its number as quickly as in a vector, or nearly.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// So many numbers are in a piece of [`Numbers`].
@@ -86,6 +86,24 @@ impl Numbers {
             p = (from..end).find(|p| !is(*p)).unwrap_or(end);
             Some((from * PIECE, p * PIECE))
         })
+    }
+
+    /// Whole pieces that have this number all through become one piece in memory.
+    pub fn joins(&mut self, n: u32) {
+        let mut first: Option<Arc<_>> = None;
+        for piece in &mut self.pieces[..self.len / PIECE] {
+            match &first {
+                Some(f) if Arc::ptr_eq(f, piece) => {}
+                _ if piece.iter().any(|m| *m != n) => {}
+                Some(f) => *piece = f.clone(),
+                None => first = Some(piece.clone()),
+            }
+        }
+    }
+
+    /// How many pieces it has in memory.
+    pub fn in_memory(&self) -> usize {
+        self.pieces.iter().map(Arc::as_ptr).collect::<BTreeSet<_>>().len()
     }
 
     /// The runs of the same number: where each begins, where it ends, and the number.
@@ -305,6 +323,19 @@ mod tests {
         assert!(copies[0].0 != copies[1].0);
         // The list that this was before is no such text.
         assert!(serde_json::from_str::<Numbers>("[0,0,1,1]").is_err());
+    }
+
+    #[test]
+    fn pieces_that_became_one_number_little_by_little_are_one_piece_again() {
+        let mut all = Numbers::default();
+        (1..=5 * PIECE as u32).for_each(|n| all.extend(4, n));
+        assert_eq!(all.in_memory(), 20);
+        // All but what the sixth piece has goes, four at a time.
+        (0..5 * PIECE).filter(|n| n * 4 / PIECE != 5).for_each(|n| all.set(4 * n, 4 * n + 4, 0));
+        let before = all.clone();
+        all.joins(0);
+        assert!(all == before);
+        assert_eq!((before.in_memory(), all.in_memory()), (20, 2));
     }
 
     /// Counted, not timed: a copy costs a list of pieces, a change after it the pieces that it is in, and a long run of one number

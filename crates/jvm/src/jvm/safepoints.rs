@@ -16,7 +16,7 @@ use crate::jvm::compiled::next;
 use crate::jvm::{Flavour, Init, Ins, Jvm, Method, Ref, Thread};
 
 /// HotSpot compiles no method with more bytes of code than this (`HugeMethodLimit`).
-const HUGE: u16 = 8000;
+const HUGE: usize = 8000;
 
 /// What stops a thread for a collection.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -123,7 +123,7 @@ impl Jvm {
     pub fn safepoint(&self, thread: &Thread, frame: usize) -> Option<Safepoint> {
         let is_hotspot = self.flavour == Flavour::HotSpot;
         let method = |i: usize| &self.methods[thread.frames[i].method as usize];
-        if is_hotspot && method(frame).bytecode.last().is_some_and(|b| *b >= HUGE) {
+        if is_hotspot && self.code_size(method(frame)) > HUGE {
             return None;
         }
         // The innermost with bytecode: above it are native methods, and what the JVM has in the place of others.

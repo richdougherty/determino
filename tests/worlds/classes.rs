@@ -2,9 +2,10 @@
 
 use crate::support::*;
 use determino::drive::{java_machine, java_machine_on, java_machine_with, started, Run, Who};
+use determino::jvm::collect::Collects;
 use determino::jvm::image::Image;
 use determino::memory::Memory;
-use determino::world::World;
+use determino::world::{Step, World};
 use std::path::Path;
 
 #[test]
@@ -634,4 +635,62 @@ fn on_power_a_constructor_that_stores_a_volatile_field_ends_with_a_barrier() {
         assert!(code.contains("PutField"), "{code}");
         assert_eq!(code.contains("StoreFence"), is_there, "{memory}, {jvm}: {code}");
     }
+}
+
+/// The JVM makes methods of its own, such as one that fills in the trace of an exception. In a program that runs for months it has to
+/// use those again: what happens the same way a second time needs no new one.
+#[test]
+fn what_happens_again_and_again_makes_no_new_methods() {
+    for jvm in ["hotspot", "openj9"] {
+        let made = |turns: u32| {
+            let mut w = from_the_start(CLASSES, "RepeatsEvents", Memory::plain());
+            w.machines[0].set_jvm(jvm).unwrap();
+            w.machines[0].set_arguments(&[turns.to_string()]);
+            let mut w = start(w);
+            w.run(&Run::default()).unwrap();
+            assert!(w.console(0).starts_with(&format!("{turns} at RepeatsEvents.main")), "{}", w.console(0));
+            // What is done at each step looks only at those threads that haven't ended.
+            let p = &w.machines[0].processes[0];
+            let living: Vec<_> = (0..p.threads.len() as u32).filter(|t| !p.threads[*t as usize].gone).collect();
+            assert_eq!(p.living, living);
+            assert!(p.threads.len() > turns as usize + living.len(), "{}", p.threads.len());
+            let of = w.jvm(0, 0).unwrap();
+            (of.methods.len(), of.refs.len())
+        };
+        assert_eq!(made(20), made(10), "{jvm}");
+    }
+}
+
+/// A method's size counts all bytes of its last instruction too, such as the branch at the end of an endless loop.
+#[test]
+fn a_method_is_as_large_as_its_code_in_the_class_file() {
+    let mut w = java("Arithmetic", Memory::plain());
+    w.run(&Run::default()).unwrap();
+    let determino::os::Program::Jvm(j) = &w.machines[0].processes[0].program else { panic!() };
+    let after = |m: &determino::jvm::Method| Some(j.code_size(m) as u64 - *m.bytecode.last()? as u64);
+    let after: Vec<_> = j.methods.iter().filter(|m| m.member.is_some()).filter_map(after).collect();
+    assert!(after.iter().all(|n| *n > 0), "{after:?}");
+    assert!(after.contains(&1) && after.contains(&3), "{after:?}");
+}
+
+/// The JVM's list of what is at each place in the heap forgets what was collected: in a long run only what is there now counts.
+#[test]
+fn a_long_run_keeps_nothing_of_what_was_collected() {
+    let mut w = from_the_start(CLASSES, "GoesOn", Memory::plain());
+    w.machines[0].set_collects(Collects::Always);
+    let mut w = start(w);
+    let mut goes_on = |most| {
+        w.run(&Run { most, ..Run::default() }).unwrap();
+        // Long enough for each thread to have its turn, and so to come out of an instruction that takes several steps.
+        let mut stood = (0..100).map(|n| {
+            w.run(&Run { most: 20_000 + n, ..Run::default() }).unwrap();
+            w.step(Step::Collect(0, 0, false)).unwrap()
+        });
+        assert!(stood.any(|s| s));
+        let of = &w.jvm(0, 0).unwrap().owners;
+        (of.len() / 512, of.in_memory())
+    };
+    let (first, before) = goes_on(4_000_000);
+    let (all, after) = goes_on(8_000_000);
+    assert!(all > first + 50 && after < before + 10, "{first} {before}, {all} {after}");
 }

@@ -86,12 +86,12 @@ class _ProcessBase(SuggestsNames):
             return found[0]
         raise NotReached(f"no thread named {name!r} on {self}; use `begin` to advance until one starts")
 
-    def begin(self, name: str, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: int = 1_000_000_000) -> Thread:
+    def begin(self, name: str, hold: Union[Hold, Iterable[Hold]] = (), *, max_steps: Optional[int] = 1_000_000_000) -> Thread:
         """Returns the thread with this name at its very beginning. If it has not started yet, runs all non-held threads until it
         begins. For multiple threads, see `begin_all`."""
         return self.begin_all(name, hold=hold, max_steps=max_steps)[0]
 
-    def begin_all(self, *names: str, hold: Union[Hold, Iterable[Hold]] = (), max_steps: int = 1_000_000_000) -> list[Thread]:
+    def begin_all(self, *names: str, hold: Union[Hold, Iterable[Hold]] = (), max_steps: Optional[int] = 1_000_000_000) -> list[Thread]:
         """Returns the threads with these names, each held at its very beginning until all have begun, in whatever order they
         start. If `max_steps` steps pass without one starting, none is assumed to start; a program with a large library may need more."""
         named = [(t.name, t) for t in reversed(self._own_threads()) if t.name in names]

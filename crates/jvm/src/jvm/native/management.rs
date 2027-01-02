@@ -121,7 +121,9 @@ impl Jvm {
             ("sun/management/VMManagementImpl", m) => {
                 let yes = |yes: bool| vec![Const(yes as i64), ReturnValue];
                 match m {
-                    "getVersion0()Ljava/lang/String;" => vec![self.refer(Ref::Text("4.0".into())), ReturnValue],
+                    "getVersion0()Ljava/lang/String;" => {
+                        vec![self.refer(Ref::Text(self.version.management.into())), ReturnValue]
+                    }
                     // HotSpot has all of them. What isn't here stops when it is asked for.
                     "initOptionalSupportFields()V" => {
                         let mut code = vec![];

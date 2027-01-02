@@ -128,7 +128,7 @@ pub struct About {
     /// Its mode, number, how many names, size and time.
     pub words: Vec<i64>,
     pub owner: Owner,
-    /// The number of the device that it is on: 0 but in the real world.
+    /// The number of the device that it is on: 0 but for a file of the host's.
     pub device: i64,
 }
 
@@ -523,6 +523,18 @@ impl Disk {
                 };
             }
         }
+    }
+
+    /// A new file that no directory has: it goes with the last who has it open.
+    pub fn make_unnamed(&mut self, mode: u32, now: i64) -> Node {
+        let n = self.next;
+        self.next += 1;
+        let what = FileKind::File(Shared::default());
+        self.nodes.insert(
+            n,
+            File { what, names: 0, mode, changed: now, owner: self.user, attributes: vec![], streams: BTreeMap::new() },
+        );
+        n
     }
 
     /// The name isn't there.

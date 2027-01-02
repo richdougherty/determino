@@ -44,13 +44,13 @@ pub fn from_the_start(classes: &str, main: &str, memory: Memory) -> World {
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join(classes);
     let mut w = World::default();
     let mut m = java_machine("m0", memory, &classes, main).unwrap();
-    uses_the_inside(&mut m, main);
+    adds_internal_exports(&mut m, main);
     w.add(m);
     w
 }
 
 /// Two guests use classes that `java.base` keeps to itself.
-pub fn uses_the_inside(m: &mut determino::os::Machine, main: &str) {
+pub fn adds_internal_exports(m: &mut determino::os::Machine, main: &str) {
     if matches!(main, "Layout" | "Resumes") {
         for package in ["misc", "vm"] {
             m.add_option(&format!("--add-exports=java.base/jdk.internal.{package}=ALL-UNNAMED")).unwrap();
@@ -157,7 +157,7 @@ pub fn new_with(home: &str, memory: Memory, main: &str) -> Option<determino::os:
     };
     let classes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
     let mut m = java_machine_on(jdk, "m25", memory, &classes, None, main).unwrap();
-    uses_the_inside(&mut m, main);
+    adds_internal_exports(&mut m, main);
     Some(m)
 }
 

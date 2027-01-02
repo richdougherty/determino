@@ -781,12 +781,13 @@ impl Thread {
             self.first = Some(First::Room(u64::MAX));
             return Ok(true);
         }
-        let before = self.clone();
+        // The call may have linked the method before it turns out that it can't fail there.
+        let before = (self.clone(), jvm.clone());
         self.fails = true;
         let done = self.done(jvm, t, crate::guest::Answer::Own);
         let failed = !self.fails;
         if !failed || done.is_err() {
-            *self = before;
+            (*self, *jvm) = before;
         }
         done.map(|_| failed)
     }

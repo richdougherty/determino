@@ -1,9 +1,9 @@
 //! Processes that the program starts, as the real system runs them. For the machine each is a process that does nothing by itself.
 //! What goes through the pipes between the two is carried.
 
+use super::connection::{bytes_of, Reader, WAITS};
 use super::files::{joined, Files};
 use super::posix::{ChildStdio, Command, FileTarget, Number, Posix};
-use super::real::{bytes_of, Reader, WAITS};
 use crate::disk::Error;
 use crate::guest::calls::Launch;
 use crate::guest::{stop, Answer, Request, Stop};
@@ -116,7 +116,7 @@ impl Children {
         let text = |b| bytes_of(machine, (p, t), b).split(|b| *b == 0).next().unwrap_or_default().to_vec();
         let program = text(&l.program);
         let directory = match &l.directory {
-            Some(d) => joined(&by.directory, &files.outside(&text(d))),
+            Some(d) => joined(&by.directory, &files.to_host_path(&text(d))),
             None => by.directory.clone().into_bytes(),
         };
         let about = os.stat(FileTarget::Path(&directory));
@@ -125,7 +125,7 @@ impl Children {
         }
         let shown = String::from_utf8_lossy(&directory).into_owned();
         let path = jvm.environment.iter().find_map(|e| e.strip_prefix("PATH=")).unwrap_or("/bin:/usr/bin");
-        let found = match finds(os, &files.outside(&program), &shown, path) {
+        let found = match finds(os, &files.to_host_path(&program), &shown, path) {
             Ok(found) => found,
             Err(e) => return Ok(Err(e)),
         };
@@ -142,22 +142,22 @@ impl Children {
             has[i] = match &of.thing {
                 Thing::Console if i == 0 => ChildStdio::Ours(0),
                 Thing::Console => ChildStdio::Ours(if of.flags & flags::ERRORS != 0 { 2 } else { 1 }),
-                Thing::Real(f) => ChildStdio::File(*f),
+                Thing::HostFile(f) => ChildStdio::File(*f),
                 Thing::Pipe { writes: true, .. } if i == 2 && theirs[1] == *open => ChildStdio::Same,
                 Thing::Pipe { writes, .. } if *writes == (i > 0) => ChildStdio::Pipe,
                 other => {
-                    return stop(format!("not emulated: a process of the real world with {other:?} as its number {i}"))
+                    return stop(format!("not emulated: a host process with {other:?} as its file descriptor {i}"))
                 }
             };
         }
-        let all = |bytes: &[u8]| words(bytes).into_iter().map(|w| files.outside(w)).collect::<Vec<_>>();
+        let all = |bytes: &[u8]| words(bytes).into_iter().map(|w| files.to_host_path(w)).collect::<Vec<_>>();
         let environment = words(&environment).into_iter().map(|e| match e.iter().position(|b| *b == b'=') {
-            Some(at) => [&e[..=at], &files.outside(&e[at + 1..])].concat(),
+            Some(at) => [&e[..=at], &files.to_host_path(&e[at + 1..])].concat(),
             None => e.to_vec(),
         });
         let command = Command {
             path: found,
-            words: [vec![files.outside(&program)], all(&arguments)].concat(),
+            words: [vec![files.to_host_path(&program)], all(&arguments)].concat(),
             environment: environment.collect(),
             directory,
             has,

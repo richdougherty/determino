@@ -2,8 +2,8 @@
 //!
 //! What there is no way to is told: attributes beside a file's contents aren't there.
 
+use super::connection::bytes_of;
 use super::posix::{DirOp, FileTarget, Number, Posix, Stat};
-use super::real::bytes_of;
 use crate::disk::{plain, About, Error, Node, Owner, Place};
 use crate::guest::{Answer, AttributeCall, Bytes, IoTarget, PathCall, Request, Stop};
 use crate::memory::mapped::PAGE;
@@ -35,7 +35,7 @@ struct Copy {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Files {
-    /// Where the JDK is outside.
+    /// Where the JDK is on the host.
     home: Vec<u8>,
     /// The paths by which they were opened.
     open: BTreeMap<Number, Vec<u8>>,
@@ -73,8 +73,8 @@ impl Files {
         Files { home, open: BTreeMap::new(), copies: BTreeMap::new(), watched: BTreeMap::new() }
     }
 
-    /// What the machine calls the JDK's directory is somewhere else outside.
-    pub(super) fn outside(&self, word: &[u8]) -> Vec<u8> {
+    /// What the machine calls the JDK's directory is somewhere else on the host.
+    pub(super) fn to_host_path(&self, word: &[u8]) -> Vec<u8> {
         if is_of_the_jdk(word) {
             [&self.home, &word[4..]].concat()
         } else {
@@ -88,7 +88,7 @@ impl Files {
         (!is_of_the_jdk(&bytes)).then(|| joined(&machine.processes[who.0 as usize].directory, &bytes))
     }
 
-    /// None: the call isn't about a file outside.
+    /// None: the call isn't about a file of the host's.
     pub(super) fn answers(
         &mut self,
         machine: &mut Machine,
@@ -145,7 +145,7 @@ impl Files {
             return Err("EINVAL");
         }
         os.may(path, 4)?;
-        let watch = machine.changes(changes).watch(Watched::Outside(about.file.0, about.file.1), what);
+        let watch = machine.changes(changes).watch(Watched::HostFile(about.file.0, about.file.1), what);
         if !self.watched.values().any(|w| *w == (changes, watch)) {
             self.watched.insert(os.watches(path)?, (changes, watch));
         }
@@ -177,13 +177,13 @@ impl Files {
         machine.may_open(p, 1)?;
         let n = os.open(&path, flags, mode)?;
         self.open.insert(n, path);
-        Ok(Answer::Word(machine.leads_to(p, Thing::Real(n), flags)? as i64))
+        Ok(Answer::Word(machine.leads_to(p, Thing::HostFile(n), flags)? as i64))
     }
 
     /// The real file that a process has open as this.
     pub(super) fn number(&self, machine: &Machine, p: u32, fd: u32) -> Option<Number> {
         match machine.open[&machine.processes[p as usize].number(fd)?].thing {
-            Thing::Real(n) if self.open.contains_key(&n) => Some(n),
+            Thing::HostFile(n) if self.open.contains_key(&n) => Some(n),
             _ => None,
         }
     }
@@ -206,7 +206,7 @@ impl Files {
             | Request::Changed { fd, .. }
             | Request::Mode { fd, .. }
             | Request::Owner { fd, .. }
-            | Request::Attribute { fd, .. }
+            | Request::Attribute { of: IoTarget::Number(fd), .. }
             | Request::PathOf { fd }
             | Request::LinkOf { fd }
             | Request::Sync { fd, .. }
@@ -215,7 +215,7 @@ impl Files {
             _ => return None,
         };
         let open = &machine.open[&machine.processes[p as usize].number(fd)?];
-        let (Thing::Real(n), flags) = (&open.thing, open.flags) else { return None };
+        let (Thing::HostFile(n), flags) = (&open.thing, open.flags) else { return None };
         let (n, writes) = (*n, flags & 3 != 0);
         let size = |os: &mut dyn Posix| os.stat(FileTarget::Open(n)).map(|m| m.size);
         let done = |done: Result<(), Error>| done.map(|()| Answer::Done);
@@ -322,7 +322,7 @@ impl Files {
                 Place::Node(node)
             }
             None => {
-                let path = format!("/outside/{file}");
+                let path = format!("/host/{file}");
                 machine.disk.put(&path, bytes.clone())?;
                 let Place::Node(node) = machine.disk.find(&path)? else { unreachable!("it was put there") };
                 machine.goes_through.insert(node);

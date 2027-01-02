@@ -24,12 +24,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// HotSpot's `C1MaxInlineSize` in bytes, and `C1MaxInlineLevel`.
-const LARGEST: u16 = 35;
+const LARGEST: usize = 35;
 const DEEPEST: usize = 9;
 /// `MaxForceInlineLevel`, of the JDK's methods with `@ForceInline`.
 const DEEPEST_FORCED: usize = 100;
 /// So small a method is never too large.
-const TRIVIAL: u16 = 6;
+const TRIVIAL: usize = 6;
 
 /// Something that was calculated, by a number that nothing else has.
 type Value = u32;
@@ -805,7 +805,7 @@ fn is_simple(ins: Ins) -> bool {
 fn is_large(jvm: &Jvm, of: &Method, deep: usize) -> bool {
     let most = (1..deep).fold(LARGEST, |most, _| (most * 9 / 10).max(TRIVIAL));
     let is_forced = jvm.member_of(of).is_some_and(|m| m.forced);
-    !is_forced && of.bytecode.last().is_some_and(|b| *b >= most)
+    !is_forced && jvm.code_size(of) > most
 }
 
 fn slots_back(taken: &mut Taken, slots: impl Iterator<Item = u32>, own: u32, of: (u32, u32)) {

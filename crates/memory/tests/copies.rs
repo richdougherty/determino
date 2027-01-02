@@ -32,7 +32,7 @@ fn asked<T>(f: impl FnOnce() -> T) -> (T, usize) {
 
 #[test]
 fn a_copy_and_a_store_to_it_cost_little_however_much_was_stored() {
-    const CELLS: u64 = 50_000;
+    const CELLS: u64 = 100_000;
     for name in ["x86", "views", "jam", "arm", "riscv", "power"] {
         let mut m = Memory::named(name).unwrap();
         m.begin(0, 1);

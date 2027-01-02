@@ -1,7 +1,7 @@
 //! Expressions of Java's, evaluated on a thread that stands still.
 
 use determino::drive::change::Given;
-use determino::drive::expressions::Evaluated;
+use determino::drive::expressions::{Evaluated, Named};
 use determino::drive::{java_machine, started, Ended, HeapObject, Point, Run, Value, Who};
 use determino::memory::Memory;
 use determino::world::World;
@@ -239,9 +239,56 @@ fn a_thread_reads_its_own_store_that_waits() {
 fn names_can_be_given() {
     let mut w = stands();
     let names =
-        [("hits".to_string(), Given::Value(Value::Whole(3))), ("thread".to_string(), Given::Text("main".into()))];
+        [("hits".to_string(), Given::Value(Value::Whole(3))), ("thread".to_string(), Given::Text("main".into()))]
+            .map(|(name, v)| (name, Named::Value(v)));
     let found = w.evaluate(MAIN, 1, "hits > 2 && thread.equals(\"main\") && n == 5", &names).unwrap();
     assert_eq!(found.value, Value::Truth(true));
+}
+
+/// For a method whose class file names no variables.
+#[test]
+fn a_name_can_stand_for_a_slot() {
+    let with = |w: &World, call: usize, slot: u16, descriptor: &str, text: &str| {
+        let names = [("x".to_string(), Named::Slot(slot, descriptor.into()))];
+        w.clone().evaluate(MAIN, call, text, &names).map(|e| (e.type_name, e.value))
+    };
+    // this, n, list, map
+    let w = stands();
+    let whole = |of: &str, n| Ok((of.to_string(), Value::Whole(n)));
+    assert_eq!(with(&w, 1, 1, "I", "x"), whole("int", 5));
+    assert_eq!(with(&w, 1, 1, "B", "x"), whole("byte", 5));
+    assert_eq!(with(&w, 1, 1, "I", "x / 2 + n"), whole("int", 7));
+    assert_eq!(
+        with(&w, 1, 1, "S", "((Object) x).getClass() == Short.class"),
+        Ok(("boolean".into(), Value::Truth(true)))
+    );
+    // The object itself, and no copy.
+    assert_eq!(with(&w, 1, 2, "Ljava/util/List;", "x.size()"), whole("int", 2));
+    assert_eq!(with(&w, 1, 2, "Ljava/util/List;", "x == list"), Ok(("boolean".into(), Value::Truth(true))));
+    for object in ["Ljava/util/ArrayList;", "Ljava/lang/Object;", "Ljava/lang/Iterable;"] {
+        assert!(with(&w, 1, 2, object, "x").is_ok(), "{object}");
+    }
+    for (slot, descriptor, wrong) in [
+        (4, "I", "x: the call has 4 slots, and no I in slot 4"),
+        (3, "J", "x: the call has 4 slots, and no J in slot 3"),
+        (1, "Ljava/util/List;", "x: slot 1 holds no Ljava/util/List;"),
+        (1, "Z", "x: slot 1 holds no Z"),
+        (2, "Ljava/util/Map;", "x: slot 2 holds no Ljava/util/Map;"),
+        (2, "[I", "x: slot 2 holds no [I"),
+        (1, "int", "x: \"int\" is not the descriptor of a type, such as I or Ljava/lang/String;"),
+        (1, "", "x: \"\" is not the descriptor of a type, such as I or Ljava/lang/String;"),
+    ] {
+        assert_eq!(with(&w, 1, slot, descriptor, "x"), Err(wrong.to_string()));
+        assert_eq!(with(&w, 1, slot, descriptor, "1 + 1"), Err(wrong.to_string()));
+    }
+    // A method of the JDK's. A double and a long take two slots.
+    let mut w = guest("Evaluates", "plain");
+    runs_to(&mut w, MAIN, Point::Method("java.lang.Double.toString(D)Ljava/lang/String;".into()));
+    let float = |v| Ok(("double".to_string(), Value::Float(v)));
+    assert_eq!(with(&w, 0, 0, "D", "x"), float(1.0 / 3.0));
+    assert_eq!(with(&w, 0, 0, "D", "x * 3 / 2"), float(0.5));
+    assert_eq!(with(&w, 0, 0, "J", "x"), whole("long", (1.0f64 / 3.0).to_bits() as i64));
+    assert!(with(&w, 0, 1, "D", "x").is_err());
 }
 
 /// A real JVM printed what each of these is, compiled where the thread stands.

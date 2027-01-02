@@ -30,6 +30,8 @@ pub struct Process {
     pub parent: Option<u32>,
     /// From where paths are meant that don't begin at the root.
     pub directory: String,
+    /// What the mode of a file that it makes may not have.
+    pub umask: u32,
     /// What it said of signals. Of the others the kernel's own way holds.
     pub heeds: BTreeMap<i32, SignalAction>,
     /// What it wrote to the console.
@@ -38,6 +40,9 @@ pub struct Process {
     pub since: i64,
     pub program: Program,
     pub threads: Vec<Thread>,
+    /// The numbers of those that aren't gone, in order. A server starts a thread for each request, and nothing that is done at each
+    /// step may look at all that there ever were.
+    pub living: Vec<u32>,
 }
 
 /// What runs in a process: the part of its state that its threads share and that isn't in its memory.
@@ -219,7 +224,17 @@ impl Process {
             Program::Scripted(_) => Body::Scripted(scripted::Thread::default()),
         };
         self.threads.push(Thread { gone: false, cycles: 0, made: 0, body });
-        self.threads.len() as u32 - 1
+        let new = self.threads.len() as u32 - 1;
+        self.living.push(new);
+        new
+    }
+
+    pub(super) fn leaves(&mut self, t: u32) {
+        let thread = &mut self.threads[t as usize];
+        thread.gone = true;
+        // A copy has no more room than it needs, where the thread's own stack has kept all that it ever had.
+        thread.body = thread.body.clone();
+        self.living.retain(|o| *o != t);
     }
 
     pub(super) fn next(&self, thread: &Thread) -> Result<Option<Request>, Stop> {

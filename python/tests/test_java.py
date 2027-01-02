@@ -1,4 +1,4 @@
-"""determino-java: the words of the `java` command, in a world of its own. test_real.py has it in the real one."""
+"""determino-java: the words of the `java` command, in a world of its own. test_host_passthrough.py has it with the host."""
 import contextlib
 import io
 import os

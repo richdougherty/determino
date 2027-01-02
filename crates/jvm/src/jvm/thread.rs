@@ -464,6 +464,11 @@ impl Thread {
             && self.frames.last().is_some_and(|f| !f.enters && !f.again)
     }
 
+    /// Whether one of its instructions waits for what it needs first, such as the initialization of a class, and then begins again.
+    pub fn comes_again(&self) -> bool {
+        self.frames.iter().any(|f| f.again)
+    }
+
     pub(crate) fn frame(&mut self) -> &mut Frame {
         self.frames.last_mut().expect("a frame")
     }
@@ -948,7 +953,7 @@ impl Thread {
 
     /// The load that has to be done before the instruction can: it needs the value, and that was left open. What moves a
     /// value, or stores it, doesn't need it.
-    fn waits_for(&self, jvm: &Jvm, ins: Ins) -> Option<u32> {
+    fn waits_for(&self, jvm: &Jvm, ins: Ins) -> Option<u64> {
         let slot = |t: Ty| 1 + t.wide() as usize;
         let last = |n: usize| 0..n;
         // Where it has to be known, counted from the top.
@@ -1910,7 +1915,7 @@ impl Thread {
 
     /// A load that was left open is done, or an atomic instruction. Gives all numbers that are known by that, this one too, as
     /// memory has them: a store of one can wait there.
-    pub fn comes(&mut self, number: u32, value: i64, known: Known) -> Vec<(u32, i64, Known)> {
+    pub fn comes(&mut self, number: u64, value: i64, known: Known) -> Vec<(u64, i64, Known)> {
         let mut out = vec![];
         let mut now = self.slots.loaded(number, value).map(|(e, v)| (number, v, known, e));
         while let Some((n, v, k, e)) = now {

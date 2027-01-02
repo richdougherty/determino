@@ -194,6 +194,42 @@ fn a_loop_to_an_arrays_end_is_a_counted_one() {
     }
 }
 
+/// Also with a limit in a field that nothing in the loop changes, with `!=`, and with the step in the test.
+#[test]
+fn a_loop_to_a_limit_in_a_field_is_a_counted_one() {
+    let methods = [
+        ("field", 1),
+        ("array", 1),
+        ("statics", 1),
+        ("unequal", 2),
+        ("before", 2),
+        ("stores", 0),
+        ("looks", 0),
+        ("far", 0),
+    ];
+    let full = |name: &str| format!("CountedLoops.{name}(LCountedLoops;)I");
+    let mut w = java("CountedLoops", "plain");
+    while w.console(0).lines().count() < 1 {
+        w.must_step(step(MAIN)).unwrap();
+    }
+    let polls = |w: &World, name: &str| {
+        let (_, c) = w.jvm(0, 0).unwrap().compiled_of(method(w, &full(name))).next().unwrap();
+        c.choices.iter().filter(|c| c.about == About::Poll).count()
+    };
+    let mut last = 3;
+    for bits in [0, 10, 20, 30, 40, 50, 60, 60, 60] {
+        let mut w = w.clone();
+        for (name, count) in methods {
+            compile(&mut w, &full(name), 0, any(&mut last, bits));
+            if bits == 0 {
+                assert_eq!(polls(&w, name), count, "{name}");
+            }
+        }
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), include_str!("guests/CountedLoops.expected"));
+    }
+}
+
 /// So too where the memory lets a thread do things late, and does so by what runs each method.
 #[test]
 fn compiled_code_gives_one_thread_the_same_on_arm() {
@@ -1465,6 +1501,28 @@ fn accesses_by_a_var_handle_give_in_compiled_code_what_a_real_jvm_prints() {
             w.run_cooperative(u64::MAX).unwrap();
             assert_eq!(w.console(0), expected, "{memory}");
         }
+    }
+}
+
+/// It asks of which kind the array is, as the JDK's own code does by a cast. Without that it read and stored four bytes in an
+/// array of bytes.
+#[test]
+fn a_var_handle_for_an_array_throws_in_compiled_code_for_one_of_another_kind() {
+    let expected = include_str!("guests/WrongArrays.expected");
+    for memory in ["plain", "arm", "power"] {
+        let mut w = java("WrongArrays", memory);
+        while !w.console(0).contains("now others") {
+            if !w.step(step(MAIN)).unwrap() {
+                w.must_step(Step::Drain(0, 0, 0)).unwrap();
+            }
+        }
+        for (m, gives) in
+            [("plain", "I"), ("ordered", "I"), ("store", "V"), ("swap", "Z"), ("ofBytes", "B"), ("ofBooleans", "Z")]
+        {
+            compile(&mut w, &format!("WrongArrays.{m}(Ljava/lang/Object;I){gives}"), 0, 0);
+        }
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0), expected, "{memory}");
     }
 }
 

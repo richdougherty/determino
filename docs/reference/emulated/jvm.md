@@ -210,7 +210,7 @@ Test programs compared against real JDK 21 output: `Handles`, `Proxies`, `Vars`,
 - Reflection works on methods, constructors, fields, and arrays, with a real JVM's checks, widening, and messages. Generic signatures, nesting, records, and enclosing classes work.
 - Runtime annotations work, including defaults, repeated annotations, inherited annotations, and parameter annotations.
 - Object streams work with records, enums, serializable lambdas, and `writeObject`/`readObject`.
-- The order of methods and constructors returned by reflection is one of the behaviours [Java leaves open](#what-java-leaves-open).
+- The order of methods and constructors returned by reflection is one of the behaviours [Java leaves open](#behaviour-that-java-does-not-specify).
 
 ## Null-pointer messages
 
@@ -403,7 +403,7 @@ Any other option, including logging (`-Xlog`, `-verbose`), is refused before the
 - With `fail`, a call can fail even though a deeper call before it had room. On a real JVM that requires a larger frame or compiled code.
 - Two states also observed on real JDKs 21 and 25: when an `ArrayDeque` cannot grow due to lack of memory, all its elements are lost; `HashMap.put` can throw even though the entry is in the map.
 
-## What Java leaves open
+## Behaviour that Java does not specify
 
 A real JVM may answer these differently in each run or on each machine: identity hash codes of objects without their own `hashCode`, the order of `Set.of` and `Map.of`, the order of methods and constructors returned by reflection, the kernel's random bytes, and the order of cleared references.
 
@@ -419,7 +419,7 @@ A real JVM may answer these differently in each run or on each machine: identity
 - Compression is determino's own code, and its state is part of the world. It makes the same choices as zlib 1.3, so sizes and bytes match the JVM it was compared against. It was tested against that JVM on roughly 45,000 random inputs (all levels, three strategies, flushes, dictionaries, small buffers, level changes, and corrupted data); no difference was found, which does not show that there is none. A JDK built with another zlib may produce different bytes.
 - Roughly 130 class paths and 1,576 lines of `Deflater` and `Inflater` output were also compared; the remaining differences are listed on this page.
 
-## What works
+## Features checked against OpenJDK 21
 
 With output matching OpenJDK 21's, among others: all number types, exceptions and stack traces, static initialization, interfaces with default methods, enums, records, pattern switches, multidimensional arrays, `HashMap`, `TreeMap`, `ConcurrentHashMap`, sorting, streams and parallel streams, `toUpperCase`, `ReentrantLock`, `Condition`, read-write locks, `Semaphore`, `CyclicBarrier`, `CountDownLatch`, blocking queues, `ConcurrentLinkedQueue`, atomics, thread pools, `CompletableFuture`, `FutureTask`, clocks, `sleep`, timed waits, scheduled pools, `printf` and `String.format` of numbers, `DecimalFormat`, `NumberFormat`, `MessageFormat`, `Scanner`, `DateTimeFormatter` patterns, time zones, non-English locales, `MessageDigest` (MD5, SHA-1, SHA-2, SHA-3), `UUID`, and `Base64`.
 

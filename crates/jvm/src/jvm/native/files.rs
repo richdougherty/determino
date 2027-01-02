@@ -840,10 +840,10 @@ impl Jvm {
         let mut simple = |ins: &[Ins]| Some(code.add(ins).or(throw, &[]).add(&[Return]).end());
         Some(match method {
             // What only some systems have. On macOS the JDK does not get as far as asking. Simple: when a file was made isn't
-            // kept, so the JDK isn't told that it could ask. In the real world a link can be given times, and no more (16):
+            // kept, so the JDK isn't told that it could ask. With host passthrough a link can be given times, and no more (16):
             // files aren't opened by the number of their directory there.
             "init()I" => {
-                let can = match (self.system.is_mac(), self.is_in_the_real_world()) {
+                let can = match (self.system.is_mac(), self.uses_host()) {
                     (true, _) => 0,
                     (_, true) => 16,
                     _ => self.version.file_calls,

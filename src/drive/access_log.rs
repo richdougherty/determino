@@ -65,22 +65,22 @@ impl World {
     /// From now on each access to one of these places is noted. The world takes the same steps, more slowly.
     pub fn log_accesses(&mut self, points: Vec<Point>) {
         let places = Places::of(points.iter()).map(Places::kept);
-        self.outside.notes.accesses = Some(Box::new(AccessLog { points, places, ..Default::default() }));
+        self.runtime.notes.accesses = Some(Box::new(AccessLog { points, places, ..Default::default() }));
     }
 
     /// Whether just the accesses to these places are noted.
     pub(crate) fn is_logging(&self, points: &[Point]) -> bool {
-        self.outside.notes.accesses.as_ref().is_some_and(|l| l.points == points)
+        self.runtime.notes.accesses.as_ref().is_some_and(|l| l.points == points)
     }
 
     /// The accesses that were noted, the first first.
     pub fn logged_accesses(&self) -> &[LoggedAccess] {
-        self.outside.notes.accesses.as_ref().map_or(&[], |l| &l.all)
+        self.runtime.notes.accesses.as_ref().map_or(&[], |l| &l.all)
     }
 
     /// Before a thread's request is answered, if accesses are noted.
     pub(crate) fn logs(&self, who: Who, r: &Request) -> Option<Logged> {
-        let log = self.outside.notes.accesses.as_ref()?;
+        let log = self.runtime.notes.accesses.as_ref()?;
         let (at, size) = match r {
             Request::Load { at, size, .. } | Request::Store { at, size, .. } => (*at, *size),
             Request::Swap(s) => (s.at, s.size),
@@ -93,7 +93,7 @@ impl World {
         }
         let origin = Origin {
             who,
-            step: self.outside.steps + 1,
+            step: self.runtime.steps + 1,
             place: process.accesses_in(who.2),
             thread: process.thread_object(who.2),
         };
@@ -115,7 +115,7 @@ impl World {
         let Some(process) = self.machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize)) else {
             return;
         };
-        let Some(log) = &mut self.outside.notes.accesses else { return };
+        let Some(log) = &mut self.runtime.notes.accesses else { return };
         // On POWER only the barrier before it went out, and the access is still to come.
         if matches!(
             (&l.request, answer),
@@ -189,7 +189,7 @@ mod tests {
                     [("HashMap.table", ""), ("Map.Node.next", "store"), ("String.hash", ""), ("HashMap$Node[]", "")];
                 world.log_accesses(all.iter().map(|(name, kind)| place(name, kind)).collect());
                 if one_by_one {
-                    world.outside.notes.accesses.as_mut().unwrap().places = None;
+                    world.runtime.notes.accesses.as_mut().unwrap().places = None;
                 }
                 world.run(&Run { most: 100_000, ..Run::default() }).unwrap();
                 (world.logged_accesses().to_vec(), world)

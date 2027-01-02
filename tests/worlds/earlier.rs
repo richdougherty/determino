@@ -145,4 +145,5 @@ same! {
     the_remainder_by_what_isnt_a_number_on_17: "Remainders",
     what_is_no_number_goes_through_a_fused_sum_on_17: "FusedNans",
     boxes_from_reflection_and_arguments_that_dont_fit_on_17: "InvokedBoxes",
+    the_version_of_the_management_interface_of_17: "JvmVersions",
 }
