@@ -14,8 +14,7 @@ python3 tools/growth/state_growth.py --steps 20000000 --counts 6 GoesOnWide dire
 the program itself, so what grows is the emulator's. `GoesOn` is the plain one.
 
 Known to grow, and meant to: the console and the output of a process (`prints`), and what a script asked to be kept.
-Known to grow, and open: the classes of class loaders that were unloaded (`classes`), and ports that rest after a
-connection (`channels` ends when none is left).
+Known to grow, and open: the classes of class loaders that were unloaded (`classes`).
 
 Run it before a release with each part; it needs the Python library built from the same tree.
 
