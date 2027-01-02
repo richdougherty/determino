@@ -89,7 +89,7 @@ impl Rest {
         match self {
             Rest::Deadlock(threads) => (threads, vec![]),
             Rest::Time(steps) | Rest::Held(steps) => (vec![], steps),
-            _ => (vec![], vec![]),
+            Rest::Goes | Rest::Over | Rest::Waits => (vec![], vec![]),
         }
     }
 }

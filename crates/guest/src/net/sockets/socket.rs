@@ -123,6 +123,9 @@ pub struct Socket {
     pub bound: bool,
     /// The program chose the port itself.
     pub chose_port: bool,
+    /// A connect took the port by itself. Where the system has it so, other connections can have the same port, to other places.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_connect: bool,
     /// A connection failed, and it asked for no other since: the port that it had then. Only its name still tells of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port_of_failure: Option<u16>,
@@ -212,6 +215,7 @@ impl Socket {
             local: Address::default(),
             bound: false,
             chose_port: false,
+            by_connect: false,
             port_of_failure: None,
             turn: 0,
             remote: None,

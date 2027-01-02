@@ -111,7 +111,7 @@ impl Changes {
     fn of_process(&mut self, of: (u32, u32), old: &Process, new: &Process) {
         let objects = |p: &Process| match &p.program {
             Program::Jvm(j) => j.objects.len(),
-            _ => 0,
+            Program::Toy(_) | Program::Scripted(_) => 0,
         };
         let (were, are) = (objects(old), objects(new));
         if let Program::Jvm(j) = &new.program {
@@ -125,7 +125,7 @@ impl Changes {
         // Whose word this is: 0 for nobody's, else the object's number and one.
         let owner = |a: u64| match &new.program {
             Program::Jvm(j) => j.owners.get(crate::jvm::heap::word_of(a as i64)) as usize,
-            _ => 0,
+            Program::Toy(_) | Program::Scripted(_) => 0,
         };
         // A collection gave its memory back.
         let went = |a: u64| new.jvm().is_some_and(|j| j.was_collected(a as i64));
@@ -152,10 +152,10 @@ impl Changes {
             }
             at = (from + size.max(1) as u64).max(at + 1);
         }
-        for t in new.threads.numbers() {
+        for (t, is) in new.threads.numbered() {
             let who = (of.0, of.1, t);
             let all = |p: &Process| p.whereabouts(t).lines().next().unwrap_or("").trim().to_string();
-            let moved = match (old.threads.get(t), &new.threads[t]) {
+            let moved = match (old.threads.get(t), is) {
                 (None, _) => Moved::Began,
                 (Some(was), is) if !was.gone && is.gone => Moved::Ended,
                 (Some(was), is) if was.gone || is.gone => continue,

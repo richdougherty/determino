@@ -416,7 +416,12 @@ impl Debugger {
                     // A static field is in its class.
                     let holder = match holder.kind {
                         Kind::Statics => self.class(holder.class).mirror,
-                        _ => holder.at as i64,
+                        Kind::Instance
+                        | Kind::Array(_)
+                        | Kind::Lambda(_)
+                        | Kind::Mirror(_)
+                        | Kind::Raw
+                        | Kind::Bytes(_) => holder.at as i64,
                     };
                     if holder != 0 && !all.contains(&holder) {
                         all.push(holder);

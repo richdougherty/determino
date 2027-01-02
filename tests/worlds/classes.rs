@@ -651,7 +651,7 @@ fn what_happens_again_and_again_makes_no_new_methods() {
             assert!(w.console(0).starts_with(&format!("{turns} at RepeatsEvents.main")), "{}", w.console(0));
             // What is done at each step looks only at those threads that haven't ended.
             let p = &w.machines[0].processes[0];
-            let living: Vec<_> = p.threads.numbers().filter(|t| !p.threads[*t].gone).collect();
+            let living: Vec<_> = p.threads.numbers().filter(|t| !p.threads.living(*t).gone).collect();
             assert_eq!(p.living, living);
             assert!(p.threads.ever() > turns + living.len() as u32, "{}", p.threads.ever());
             let of = w.jvm(0, 0).unwrap();
@@ -683,6 +683,48 @@ fn threads_that_have_ended_leave_nothing() {
         assert!(few.0 > 100 && many.0 < 530, "{name}: {few:?} {many:?}");
         assert!((0..2).all(|i| many.1[i] < few.1[i] + 200), "{name}: {few:?} {many:?}");
     }
+}
+
+/// A thread's end, `notifyAll` and a list of all threads find their threads by number: what a program sees of them is
+/// the same however many Thread objects of ended threads it keeps.
+#[test]
+fn waking_and_listing_threads_is_the_same_with_many_ended_threads_kept() {
+    let said = |ended: u32| {
+        let mut w = from_the_start(CLASSES, "WakesMany", Memory::plain());
+        w.machines[0].set_arguments(&[ended.to_string()]);
+        let mut w = start(w);
+        w.run(&Run::default()).unwrap();
+        w.console(0)
+    };
+    let few = said(3);
+    let expected = "main RUNNABLE\nwaiter-0 WAITING\nwaiter-2 WAITING\nwaiter-4 WAITING\n\
+        waiter-0 is through as number 0\nwaiter-1 is through as number 1\nwaiter-2 is through as number 2\n\
+        waiter-4 is through as number 3\nwaiter-3 is through as number 4\nwaiter-5 is through as number 5\n\
+        6 are left, and TERMINATED\n";
+    assert_eq!(few, expected);
+    assert_eq!(said(700), few);
+}
+
+/// What only `String.intern` has made the one String of its text goes when nothing else has it: a program that interns
+/// other texts for as long as it runs keeps no list of all of them. One that is kept is the constant of a class that
+/// is loaded later, and a constant stays.
+#[test]
+fn interned_strings_that_nothing_keeps_go_with_a_collection() {
+    let run = |arguments: &[&str]| {
+        let mut w = from_the_start(CLASSES, "InternsMany", Memory::plain());
+        w.machines[0].set_arguments(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let mut w = start(w);
+        w.run(&Run::default()).unwrap();
+        let determino::os::Program::Jvm(j) = &w.machines[0].processes[0].program else { panic!() };
+        (w.console(0), j.interned.len(), j.interned.contains_key("later-7"))
+    };
+    let (said, many, has) = run(&["50000"]);
+    assert_eq!(said, "interned 50000 of 488890\ntrue\ntrue\n");
+    assert!(has);
+    let (said, as_many, _) = run(&["20", "another"]);
+    assert_eq!(said, "interned 20 of 130\nfalse\ntrue\n");
+    // The second run has a few more: the text that it kept is no constant of the class.
+    assert!(many < as_many && as_many < many + 5, "{many} and {as_many}");
 }
 
 /// A method's size counts all bytes of its last instruction too, such as the branch at the end of an endless loop.

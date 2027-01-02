@@ -160,7 +160,10 @@ impl Debugger {
             if let Err(why) = self.world.takes_back_a_call((self.of.0, self.of.1, t)) {
                 self.world = before;
                 // For OpenJ9 a method without bytecode has called the last.
-                let is_openj9 = self.jvm().flavour == Flavour::OpenJ9;
+                let is_openj9 = match self.jvm().flavour {
+                    Flavour::OpenJ9 => true,
+                    Flavour::HotSpot | Flavour::Art => false,
+                };
                 return Err(if is_openj9 && why == NotTurned::NoCaller { OPAQUE_FRAME } else { why.into() });
             }
         }

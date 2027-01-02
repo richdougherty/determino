@@ -295,14 +295,14 @@ impl Public {
     fn size(&self) -> usize {
         match self {
             Public::Rsa(k) => k.size(),
-            _ => usize::MAX,
+            Public::Ec(..) | Public::Ed25519(_) | Public::MlDsa(..) => usize::MAX,
         }
     }
 
     pub fn curve(&self) -> Option<&Curve> {
         match self {
             Public::Ec(curve, _) => Some(curve),
-            _ => None,
+            Public::Rsa(_) | Public::Ed25519(_) | Public::MlDsa(..) => None,
         }
     }
 
@@ -402,14 +402,14 @@ impl Private {
         match self {
             Private::Rsa(k) => k.size(),
             Private::ElsewhereRsa(_, size) => *size,
-            _ => usize::MAX,
+            Private::Ec(..) | Private::Ed25519(_) | Private::MlDsa(..) | Private::ElsewhereEc(..) => usize::MAX,
         }
     }
 
     pub fn curve(&self) -> Option<&Curve> {
         match self {
             Private::Ec(curve, _) | Private::ElsewhereEc(_, curve) => Some(curve),
-            _ => None,
+            Private::Rsa(_) | Private::Ed25519(_) | Private::MlDsa(..) | Private::ElsewhereRsa(..) => None,
         }
     }
 

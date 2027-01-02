@@ -393,7 +393,7 @@ impl Table {
             Match::Is(0, value) if length_of(value) <= 3 => {
                 Some((length_of(value), value & 0xff_ffff, value >> 31 != 0))
             }
-            _ => None,
+            Match::None | Match::Open(_) | Match::Is(..) => None,
         })
     }
 
@@ -570,7 +570,7 @@ impl Extension {
         match found {
             Match::Is(0, _) => Match::None,
             Match::Is(count, value) => Match::Is(count, value & !(1 << 23)),
-            _ => found,
+            Match::None | Match::Open(_) => found,
         }
     }
 
@@ -633,7 +633,7 @@ impl Extension {
         match found {
             // No bytes for it, and only which of two others to put there.
             Match::Is(_, 0x8000_0001) => Match::None,
-            _ => found,
+            Match::None | Match::Open(_) | Match::Is(..) => found,
         }
     }
 

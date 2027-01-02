@@ -98,6 +98,8 @@ These errors stop the run, for memory from every source named above:
 | `use after unmap` | an access to a mapped file after its mapping was removed |
 | `uninitialized read` | reading bytes that were never written. This check is [off by default](#find-reads-of-uninitialized-memory) |
 
+The last 4,096 freed blocks stay known, so a use of one names who freed it. A block that was freed before those is forgotten at the next garbage collection, so that a long run keeps no more of them; an access to it is reported as `out of bounds`, in no block. Its address is still not given to another block.
+
 The check covers `Unsafe`, buffers, memory segments, checksums, and system calls that read or write a direct buffer. `ByteBuffer` and `MemorySegment` check their own bounds first and throw exceptions as usual.
 
 ## Show what the program reads instead

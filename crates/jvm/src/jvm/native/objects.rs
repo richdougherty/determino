@@ -3,7 +3,7 @@
 use crate::jvm::link::{call, types, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
-use crate::jvm::{Do, Element, Flavour, If, Ins, Jvm, Swapping, Ty, Until};
+use crate::jvm::{ClassLibrary, Do, Element, Flavour, If, Ins, Jvm, Swapping, Ty, Until};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swaps};
 use determino_base::strict_math::Function;
@@ -63,9 +63,12 @@ impl Jvm {
                 self.status_by(&mut code, 1, IN_WAIT, IN_TIMED_WAIT, 6);
                 code.mark(1).add(&[CurrentCarrier, interrupted, If(self::If::Eq, label(2))]);
                 let clear = self.put(THREAD, "interrupted", "Z");
-                if self.is_semeru {
-                    // HotSpot's library does this itself for a virtual thread.
-                    code.add(&[CurrentThread, Const(0), clear]);
+                match self.class_library {
+                    ClassLibrary::Semeru => {
+                        // HotSpot's library does this itself for a virtual thread.
+                        code.add(&[CurrentThread, Const(0), clear]);
+                    }
+                    ClassLibrary::OpenJdk | ClassLibrary::Android => {}
                 }
                 code.add(&[CurrentCarrier, Const(0), clear, ClearInterrupt]).add(&self.over());
                 code.add(&[Call(self.thrower("java/lang/InterruptedException", None))]);

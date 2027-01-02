@@ -14,5 +14,5 @@ public class Memories { public static void main(String[] a) {
     double[] e = {1, Double.NaN, -0d}; d.asDoubleBuffer().put(e); double[] e2 = new double[3]; d.asDoubleBuffer().get(e2); System.out.println(Arrays.toString(e2));
     ((Buffer) d).position(3); d.put(b.duplicate()); System.out.println(d.position() + " " + d.hashCode() + " " + d.compareTo(b)); ((Buffer) d).position(2); d.limit(20); d.compact(); System.out.println(d + " " + d.get(0) + d.get(1) + d.get(2)); ByteBuffer g = d.slice(); System.out.println(g + " " + g.get(5) + " " + g.isDirect());
   }
-  System.getenv().keySet().stream().filter(k -> k.startsWith("ANDROID")).sorted().forEach(k -> System.out.println(k + "=" + System.getenv(k)));
+  System.getenv().keySet().stream().filter(k -> k.startsWith("ANDROID") || k.equals("PATH") || k.endsWith("_STORAGE") || k.startsWith("ASEC")).sorted().forEach(k -> System.out.println(k + "=" + System.getenv(k)));
 } }

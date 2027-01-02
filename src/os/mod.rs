@@ -158,7 +158,7 @@ impl Machine {
     pub(crate) fn count_step(&mut self, p: u32, t: u32) {
         let pace = self.counter.pace;
         self.counter.goes_by(pace);
-        let thread = &mut self.processes[p as usize].threads[t];
+        let thread = self.processes[p as usize].threads.living_mut(t);
         thread.cycles = thread.cycles.saturating_add(pace);
     }
 
@@ -263,7 +263,7 @@ impl Machine {
         let programs = self.processes.iter().map(|p| &p.program).chain(self.starts.iter().map(|s| &s.1));
         let jvms = programs.filter_map(|p| match p {
             Program::Jvm(j) => Some((j.version.0, j.flavour, &j.quirks)),
-            _ => None,
+            Program::Toy(_) | Program::Scripted(_) => None,
         });
         // The system's need no JVM.
         let all: Vec<_> = jvms.chain([(FIRST.0, Flavour::default(), &self.quirks)]).collect();
@@ -377,7 +377,11 @@ impl Machine {
         if self.processes.iter().any(|p| p.threads.iter().any(has_begun)) {
             return Err("a JVM that has begun stays what it is".into());
         }
-        if flavour != Flavour::OpenJ9 && self.jvms().any(|j| j.is_semeru) {
+        let is_not_openj9 = match flavour {
+            Flavour::HotSpot | Flavour::Art => true,
+            Flavour::OpenJ9 => false,
+        };
+        if is_not_openj9 && self.jvms().any(|j| j.has_semerus_library()) {
             return Err(format!("{name} can't run this JDK: its class library is OpenJ9's own"));
         }
         if flavour != Flavour::Art && self.jvms().any(|j| j.has_androids_library()) {
@@ -388,14 +392,20 @@ impl Machine {
         }
         // Whoever chooses a JVM gets that JVM's code for the processor, and never another's under its name.
         let memories = || self.processes.iter().map(|p| &p.memory).chain(self.starts.iter().map(|s| &s.0));
-        if flavour == Flavour::OpenJ9 && memories().any(Memory::is_riscv) {
+        let is_openj9 = match flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        if is_openj9 && memories().any(Memory::is_riscv) {
             return Err(format!(
                 "{name} isn't modelled for RISC-V: its instructions there aren't here. riscv memory is for HotSpot"
             ));
         }
-        if flavour == Flavour::OpenJ9
-            && !memories().all(|m| m.has_instructions_of(crate::memory::hotspot::Maker::OpenJ9))
-        {
+        let is_openj9 = match flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        if is_openj9 && !memories().all(|m| m.has_instructions_of(crate::memory::hotspot::Maker::OpenJ9)) {
             return Err(format!("{name} isn't modelled for a processor of 32 bits, as armv7 memory is: its instructions there aren't here"));
         }
         for j in self.jvms().filter(|j| j.flavour != flavour) {
@@ -454,7 +464,7 @@ impl Machine {
         let programs = self.processes.iter_mut().map(|p| &mut p.program);
         programs.chain(self.starts.iter_mut().map(|s| &mut s.1)).filter_map(|p| match p {
             Program::Jvm(j) => Some(&mut **j),
-            _ => None,
+            Program::Toy(_) | Program::Scripted(_) => None,
         })
     }
 
@@ -481,7 +491,7 @@ impl Machine {
         }
         let directory = match &program {
             Program::Jvm(j) => j.directory.clone(),
-            _ => "/".into(),
+            Program::Toy(_) | Program::Scripted(_) => "/".into(),
         };
         let console = self.opened(Machine::console_opened());
         let mut p = Process {
@@ -716,14 +726,14 @@ impl Machine {
     pub fn scripted(&self, p: u32) -> Option<&scripted::Thread> {
         match &self.processes.get(p as usize)?.threads.get(0)?.body {
             Body::Scripted(t) => Some(t),
-            _ => None,
+            Body::Jvm(_) | Body::Toy(_) => None,
         }
     }
 
     pub fn scripted_mut(&mut self, p: u32) -> Option<&mut scripted::Thread> {
         match &mut self.processes.get_mut(p as usize)?.threads.get_mut(0)?.body {
             Body::Scripted(t) => Some(t),
-            _ => None,
+            Body::Jvm(_) | Body::Toy(_) => None,
         }
     }
 
@@ -748,13 +758,13 @@ impl Machine {
         self.leaves_wait(p);
         let process =
             self.processes.get_mut(p as usize).filter(|p| p.ended.is_none()).ok_or("the process has ended")?;
-        match &mut process.threads[0].body {
+        match &mut process.threads.living_mut(0).body {
             Body::Scripted(t) if t.is_in_call() => Err(format!("it is still in the last call:\n{}", t.format_state())),
             Body::Scripted(t) => {
                 (t.call, t.answer) = (Some(call), None);
                 Ok(())
             }
-            _ => Err("it has a program of its own".into()),
+            Body::Jvm(_) | Body::Toy(_) => Err("it has a program of its own".into()),
         }
     }
 
@@ -762,7 +772,7 @@ impl Machine {
     pub(crate) fn first_jvm(&self) -> Option<(&Memory, &Jvm)> {
         self.starts.iter().find_map(|s| match &s.1 {
             Program::Jvm(j) => Some((&s.0, &**j)),
-            _ => None,
+            Program::Toy(_) | Program::Scripted(_) => None,
         })
     }
 

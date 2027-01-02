@@ -1269,7 +1269,11 @@ impl Jvm {
     /// OpenJ9 goes over all methods' instructions as it reads a class: whether there is each, and the local variables and the
     /// places that it names. A class with others isn't defined at all.
     pub(crate) fn has_all_that_is_used(&self, file: &ClassFile, name: &str) -> Result<(), Trouble> {
-        if self.flavour != Flavour::OpenJ9 || !self.choices.verifies {
+        let is_not_openj9 = match self.flavour {
+            Flavour::HotSpot | Flavour::Art => true,
+            Flavour::OpenJ9 => false,
+        };
+        if is_not_openj9 || !self.choices.verifies {
             return Ok(());
         }
         let codes = || file.methods.iter().filter_map(|m| m.code.as_ref().map(|code| (m, code)));
@@ -1368,7 +1372,11 @@ impl Jvm {
             if !self.checks.contains_key(&c) {
                 let file = self.classes[c as usize].file.clone().expect("it has one");
                 let is_old = file.version < FIRST;
-                if is_old && self.flavour == Flavour::HotSpot {
+                let is_hotspot = match self.flavour {
+                    Flavour::HotSpot => true,
+                    Flavour::OpenJ9 | Flavour::Art => false,
+                };
+                if is_old && is_hotspot {
                     if let Some((m, wrong)) = old_fault(&file, &(&*self, c))? {
                         let (class, m) = (plain(&file.name), &file.methods[m]);
                         let (name, descriptor) = (&m.name, plain(&m.descriptor));
@@ -1380,11 +1388,21 @@ impl Jvm {
                 }
                 let checked = if is_old {
                     // With HotSpot it was looked at just now.
-                    let is_openj9 = self.flavour == Flavour::OpenJ9;
+                    let is_openj9 = match self.flavour {
+                        Flavour::OpenJ9 => true,
+                        Flavour::HotSpot | Flavour::Art => false,
+                    };
                     let fault = if is_openj9 { flow_fault(&file, &(&*self, c), true)? } else { None };
                     Checked { asks: vec![], fault }
                 } else {
-                    check(&file, &(&*self, c), self.flavour == Flavour::OpenJ9)
+                    check(
+                        &file,
+                        &(&*self, c),
+                        match self.flavour {
+                            Flavour::OpenJ9 => true,
+                            Flavour::HotSpot | Flavour::Art => false,
+                        },
+                    )
                 };
                 self.checks.insert(c, (checked, 0));
             }
@@ -1591,7 +1609,14 @@ pub(crate) fn is_followed(file: &ClassFile, flavour: Flavour) {
         Flavour::HotSpot | Flavour::Art => old_fault(file, &tests::Nothing).map(|f| f.is_some()),
         Flavour::OpenJ9 => flow_fault(file, &tests::Nothing, true).map(|f| f.is_some()),
     };
-    check(file, &tests::Nothing, flavour == Flavour::OpenJ9);
+    check(
+        file,
+        &tests::Nothing,
+        match flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        },
+    );
 }
 
 #[cfg(test)]

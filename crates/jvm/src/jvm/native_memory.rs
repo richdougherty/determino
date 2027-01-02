@@ -10,7 +10,7 @@ use crate::jvm::native::foreign::C_FUNCTION;
 use crate::jvm::{Jvm, Thread};
 use determino_base::shared::Shared;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// In an address: that access has to be looked at. No process has an address as high.
 pub const SUSPECT: u64 = determino_base::places::SUSPECT;
@@ -129,12 +129,20 @@ pub struct NativeMemory {
     pub maps: Shared<BTreeMap<u64, Block>>,
     /// Freed and to be given out again, the last freed at the end.
     free: Vec<u64>,
+    /// Where none is given out again: those that were freed and are still known, the oldest first.
+    #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
+    resting: VecDeque<u64>,
     /// Of blocks that were allocated while it is asked for: a bit for each byte that nobody has written yet.
     unwritten: BTreeMap<u64, Shared<Vec<u64>>>,
     /// What a thread that copies from one block to another has just loaded: which of the bytes were never written.
     copied: BTreeMap<u32, u8>,
     pub errors: Vec<NativeError>,
 }
+
+/// So many freed blocks stay known where none is given out again, so that a use of one says who freed it. An older
+/// one is forgotten at the next collection, and its memory with it: a program that frees as much as it allocates
+/// keeps no more of them, however long it runs. Its address still isn't given to another block.
+pub const RESTING: usize = 4096;
 
 /// Each block is as large as a multiple of this, where it can be given out again.
 const ROOM: u64 = 16;
@@ -306,7 +314,17 @@ impl Jvm {
         self.native.unwritten.remove(&at);
         if self.native.checks.reuses {
             self.native.free.push(at);
+        } else {
+            self.native.resting.push_back(at);
         }
+    }
+
+    /// The freed blocks that are too old to stay known: nothing is kept of them from now on.
+    pub(super) fn old_freed_blocks(&mut self) -> BTreeSet<u64> {
+        let resting = &mut self.native.resting;
+        let old: BTreeSet<u64> = resting.drain(..resting.len().saturating_sub(RESTING)).collect();
+        old.iter().for_each(|at| drop(self.native.blocks.remove(at)));
+        old
     }
 
     /// Those whose addresses can be used again.
@@ -315,6 +333,9 @@ impl Jvm {
         let gone: Vec<u64> = blocks.keys().copied().filter(|at| owners.get(word_of(*at as i64)) == 0).collect();
         if !gone.is_empty() {
             gone.iter().for_each(|at| drop(self.native.blocks.remove(at)));
+            // Another block can have such an address from now on.
+            let blocks = &self.native.blocks;
+            self.native.resting.retain(|at| blocks.contains_key(at));
         }
     }
 

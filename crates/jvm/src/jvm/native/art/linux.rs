@@ -27,13 +27,23 @@ const DOES_NOT_WAIT: i64 = 0x800;
 const HOW_MUCH: i64 = 0x541b;
 const AND: Ins = Do(Ty::Int, self::Do::And);
 
+/// Where the C library looks for programs when nothing else is said; the first process sets it as `PATH`.
+const PATH: &str = "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/apex/com.android.virt/bin:\
+                    /system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin";
+
 /// What the system's first process gives to all others: where its parts are.
-const VARIABLES: [(&str, &str); 5] = [
+const VARIABLES: [(&str, &str); 11] = [
+    ("PATH", PATH),
+    ("ANDROID_BOOTLOGO", "1"),
     ("ANDROID_ROOT", "/system"),
+    ("ANDROID_ASSETS", "/system/app"),
     ("ANDROID_DATA", "/data"),
+    ("ANDROID_STORAGE", "/storage"),
     ("ANDROID_ART_ROOT", "/apex/com.android.art"),
     ("ANDROID_I18N_ROOT", "/apex/com.android.i18n"),
     ("ANDROID_TZDATA_ROOT", "/apex/com.android.tzdata"),
+    ("EXTERNAL_STORAGE", "/sdcard"),
+    ("ASEC_MOUNTPOINT", "/mnt/asec"),
 ];
 
 /// The two numbers by which the system knows an option.

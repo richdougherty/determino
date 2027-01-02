@@ -165,7 +165,9 @@ pub enum Way {
 fn holds(before: &[Deferred], part: Part, loads: bool) -> bool {
     before.iter().any(|l| match l {
         Deferred::Load(Open { part: p, .. }) | Deferred::Store { part: p, .. } => p.over(part),
-        l => !loads || keeps_loads(l),
+        l @ Deferred::Barrier(_) | l @ Deferred::Swap { .. } | l @ Deferred::LetsGo(_) | l @ Deferred::Frees(_) => {
+            !loads || keeps_loads(l)
+        }
     })
 }
 
@@ -230,7 +232,7 @@ impl Power {
         if by == t {
             return;
         }
-        let from = &self.cores[by];
+        let from = self.cores.living(by);
         let mut came = from.came.clone();
         // The rest it shares with the other.
         let own: Vec<_> =
@@ -239,7 +241,7 @@ impl Power {
             came.get_mut(&at).into_iter().flatten().for_each(|c| c.own = None);
         }
         let (now, locks) = (from.now, from.locks.clone());
-        self.cores[t] = Core { now, floor: now, came, locks, ..Core::default() };
+        *self.cores.living_mut(t) = Core { now, floor: now, came, locks, ..Core::default() };
         for s in self.sent.values_mut() {
             if s.missing.contains(&by) {
                 s.missing.insert(t);
@@ -388,7 +390,7 @@ impl Power {
                 let there = self.sent.iter().filter(|(_, s)| !s.missing.contains(&t));
                 let newer = there.filter(|(m, _)| self.comes_later(**m, n)).filter_map(|(_, s)| match s.what {
                     SentKind::Store { part: p, .. } if p.cell == part.cell => Some(p.mask),
-                    _ => None,
+                    SentKind::Store { .. } | SentKind::LetsGo(_) | SentKind::Barrier(_) => None,
                 });
                 let mask = part.mask & !newer.fold(0, |all, m| all | m);
                 if mask != 0 {
@@ -441,7 +443,7 @@ impl Power {
                             newer.map(|m| if let SentKind::Store { part, .. } = m.what { part.mask } else { 0 });
                         part.mask & !masks.fold(0, |all, m| all | m) == 0
                     }
-                    _ => newer.count() > 0,
+                    SentKind::LetsGo(_) | SentKind::Barrier(_) => newer.count() > 0,
                 };
                 if covered {
                     over.push((*n, *t));
@@ -489,7 +491,7 @@ impl Power {
                     }
                 }
                 SentKind::LetsGo(lock) if self.locks.get(&lock) == Some(&n) => _ = self.locks.remove(&lock),
-                _ => {}
+                SentKind::LetsGo(_) | SentKind::Barrier(_) => {}
             }
         }
     }
@@ -612,7 +614,9 @@ impl Power {
         }
         let stops = |l: &&Deferred| match l {
             Deferred::Load(Open { part: p, .. }) | Deferred::Store { part: p, .. } => p.over(part),
-            l => keeps_loads(l),
+            l @ Deferred::Barrier(_) | l @ Deferred::Swap { .. } | l @ Deferred::LetsGo(_) | l @ Deferred::Frees(_) => {
+                keeps_loads(l)
+            }
         };
         match self.put_off(t).iter().rev().find(stops)? {
             Deferred::Store { part: p, value, known, address, .. }
@@ -621,7 +625,12 @@ impl Power {
                 let moment = known.and(*address).moment();
                 Some(Read { value: part.cut(p.put(0, *value)), moment, from: [0; 8] })
             }
-            _ => None,
+            Deferred::Barrier(_)
+            | Deferred::Load(_)
+            | Deferred::Store { .. }
+            | Deferred::Swap { .. }
+            | Deferred::LetsGo(_)
+            | Deferred::Frees(_) => None,
         }
     }
 
@@ -734,7 +743,7 @@ impl Power {
 
     /// The stores that these bytes came from, by number, and which bytes: 0 for one that is long everywhere.
     fn sources(&self, t: u32, part: Part, r: &Read) -> BTreeMap<Number, u8> {
-        let came = self.cores[t].came.get(&part.cell);
+        let came = self.cores.living(t).came.get(&part.cell);
         let mut out = BTreeMap::new();
         for b in part.bytes() {
             let from = came.into_iter().flatten().find(|c| c.moment == r.from[b] && c.mask >> b & 1 != 0);
@@ -815,7 +824,7 @@ impl Power {
     }
 
     fn late_reads(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Read> {
-        let c = &self.cores[t];
+        let c = self.cores.living(t);
         let Some(Deferred::Load(o)) = c.put_off.get(n) else { return vec![] };
         if holds(&c.put_off[..n], o.part, true) {
             return vec![];
@@ -839,7 +848,9 @@ impl Power {
                     self.brings_to_all(number, last);
                 }
             }
-            l => unreachable!("not put off by itself: {l:?}"),
+            l @ Deferred::Barrier(_) | l @ Deferred::Swap { .. } | l @ Deferred::LetsGo(_) | l @ Deferred::Frees(_) => {
+                unreachable!("not put off by itself: {l:?}")
+            }
         }
         let goes = |all: &[Deferred]| {
             let one = |i: usize| if let Deferred::Barrier(b) = all[i] { Some((i, b)) } else { None };

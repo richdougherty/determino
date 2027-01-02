@@ -43,6 +43,9 @@ pub struct Member {
     /// Of a field: once it has a value that isn't zero, compilers take it for a constant: `@Stable`.
     #[serde(default)]
     pub stable: bool,
+    /// Of a field: it can't hold null, `@NullRestricted` of the JDK's own. Anybody's class can say so.
+    #[serde(default)]
+    pub null_restricted: bool,
     /// Traces leave it out: `@Hidden`.
     pub veiled: bool,
     /// Made of a form of `java.lang.invoke`: who asks for its caller doesn't mean it. `@Compiled`.
@@ -569,7 +572,7 @@ impl ClassFile {
         let (name, descriptor) = (self.text(r.u2()?)?.into(), self.text(r.u2()?)?.into());
         let (mut code, mut constant, mut in_place, mut contended) = (None, None, false, None);
         let (mut veiled, mut of_form, mut reserved, mut scoped, mut forced) = (false, false, false, false, false);
-        let (mut typed, mut parameters, mut stable) = (None, None, false);
+        let (mut typed, mut parameters, mut stable, mut null_restricted) = (None, None, false, false);
         let (mut sensitive, mut annotations, mut signature, mut exceptions) =
             (false, [None, None, None], 0, Vec::new());
         for _ in 0..r.u2()? {
@@ -600,6 +603,7 @@ impl ClassFile {
                 for (name, value) in self.annotations(&mut a) {
                     forced |= name == "Ljdk/internal/vm/annotation/ForceInline;";
                     stable |= name == "Ljdk/internal/vm/annotation/Stable;";
+                    null_restricted |= name == "Ljdk/internal/vm/annotation/NullRestricted;";
                     in_place |= name == "Ljdk/internal/vm/annotation/IntrinsicCandidate;";
                     sensitive |= name == "Ljdk/internal/reflect/CallerSensitive;";
                     veiled |= name == "Ljdk/internal/vm/annotation/Hidden;";
@@ -672,6 +676,7 @@ impl ClassFile {
             in_place,
             forced,
             stable,
+            null_restricted,
             sensitive,
             reserved,
             scoped,

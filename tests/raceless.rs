@@ -61,7 +61,7 @@ fn thread_of(s: &Step) -> Option<u32> {
 
 /// What the program prints at the end, in all orders of what the two threads can do in their methods. None: too many.
 fn outcomes(w: World, own: &str) -> Option<BTreeSet<String>> {
-    let a = serde_json::to_value(&w.machines[0].processes[0].threads[1]).unwrap();
+    let a = serde_json::to_value(w.machines[0].processes[0].threads.living(1)).unwrap();
     // The method's own locals are behind its object, and still 0.
     let slots = a.pointer("/body/Jvm/slots/values").unwrap().as_array().unwrap();
     let object = slots.iter().rev().filter_map(|v| v.as_u64()).find(|v| *v != 0).unwrap();

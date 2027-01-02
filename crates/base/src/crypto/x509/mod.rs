@@ -460,7 +460,7 @@ impl Found {
     fn node(self) -> Option<Node> {
         match self {
             Found::One(n) => Some(n),
-            _ => None,
+            Found::Missing | Found::Bad(_) => None,
         }
     }
 }
@@ -828,7 +828,7 @@ impl List {
             match found(&made.extensions, name, shape) {
                 Found::Bad(UNTOLD) => return Err(asn1("AUX_ERROR")),
                 Found::Bad(wrong) => return Err(wrong),
-                _ => {}
+                Found::Missing | Found::One(_) => {}
             }
         }
         for one in made.revoked.iter().flatten() {

@@ -175,6 +175,27 @@ fn a_shutdown_ends_the_request_for_a_connection() {
     }
 }
 
+/// As a Linux 6.18 does: the shutdown fails, a receive then finds the end, a send fails, and what comes later is still taken.
+#[test]
+fn on_linux_a_shutdown_of_a_datagram_socket_without_a_peer_fails_and_is_done() {
+    let at = Address { ip: Ip::Four(127 << 24 | 1), port: 5_000 };
+    let mut s = Sockets::default();
+    let n = s.socket(Kind::Datagram);
+    s.bind(n, at, 0).unwrap();
+    assert_eq!(s.receive(n, 10), Ok(Err(Waits(0))));
+    assert_eq!(s.shutdown(n, true, true), Err("ENOTCONN"));
+    assert_eq!(s.receive(n, 10), Ok(Ok((None, vec![]))));
+    assert_eq!(s.send(n, Some(at), 1, 0).unwrap_err(), "EPIPE");
+    s.keeps_datagram(n, at, vec![7]);
+    assert_eq!(s.receive(n, 10), Ok(Ok((Some(at), vec![7]))));
+    for system in [System::Mac, System::Windows] {
+        let mut s = Sockets { system, ..Sockets::default() };
+        let n = s.socket(Kind::Datagram);
+        assert_eq!(s.shutdown(n, true, true), Err("ENOTCONN"));
+        assert_eq!(s.receive(n, 10), Ok(Err(Waits(0))));
+    }
+}
+
 #[test]
 fn of_two_datagram_sockets_at_a_port_the_one_bound_last_gets_what_comes() {
     let at = Address { ip: Ip::Four(127 << 24 | 1), port: 5_000 };
@@ -297,4 +318,64 @@ fn on_linux_a_socket_bound_to_the_machine_itself_can_send_to_a_group() {
     let from = Address { ip: Ip::Four(own), port: 7 };
     assert_eq!(s.send(sender, Some(to), 1, 0), Ok((from, to)));
     assert_eq!(s.receivers_in_group(from, to, true), [by_own]);
+}
+
+/// As Linux 6.18 does with its usual settings (`tcp_tw_reuse` is 2), seen there with a range of 8 ports: a program that
+/// connects again and again runs out of ports only if it has that many connections to one place at a time.
+#[test]
+fn on_linux_connections_to_other_places_share_a_port_and_a_resting_one_is_taken_again_after_a_second() {
+    const SECOND: i64 = 1_000_000_000;
+    let at = |port| Address { ip: Ip::Four(127 << 24 | 1), port };
+    let mut s = Sockets::default();
+    let (first, last) = s.system.ports();
+    let connects = |s: &mut Sockets, to: u16, now: i64| {
+        let n = s.socket(Kind::Stream);
+        s.connect(n, Some(at(to)), now)?.unwrap_err();
+        let own = s.at(n);
+        (own.state, own.first) = (State::Connected, true);
+        Ok::<_, Error>((n, own.local.port))
+    };
+    // All but eight of the ports rest from a connection to that place, so that the test has few sockets to go through.
+    let local = Ip::Four(127 << 24 | 1);
+    for port in first + 8..=last {
+        let rest = Rest { until: 60 * SECOND, since: 0, reuse: false, local, remote: Some(at(80)) };
+        s.resting.entry(port).or_default().push_back(rest);
+    }
+    let all: Vec<_> = (0..8).map(|_| connects(&mut s, 80, 0).unwrap()).collect();
+    let ports: Vec<u16> = all.iter().map(|c| c.1).collect();
+    assert_eq!(ports, (first..first + 8).collect::<Vec<_>>());
+    assert_eq!(connects(&mut s, 80, 0), Err("EADDRNOTAVAIL"));
+    // To another place each of them is free, and a port that a call asked for is as taken as before.
+    s.next_port = first;
+    let (other, port) = connects(&mut s, 81, 0).unwrap();
+    assert_eq!(port, first);
+    let asks = s.socket(Kind::Stream);
+    assert_eq!(s.bind(asks, at(0), 0), Err("EADDRINUSE"));
+    // Once they are closed the ports rest: for a second from the same place, and not at all from another.
+    for (n, _) in all {
+        s.close(n, 0, false);
+    }
+    s.close(other, 0, false);
+    // The other side has answered each end.
+    s.sockets.retain(|_, s| !s.orphan);
+    assert_eq!(connects(&mut s, 80, SECOND - 1), Err("EADDRNOTAVAIL"));
+    assert!(connects(&mut s, 82, SECOND - 1).is_ok());
+    assert!(connects(&mut s, 80, SECOND).is_ok());
+    // Between two machines it rests for its whole time.
+    let away = Address { ip: Ip::Four(10 << 24 | 2), port: 80 };
+    let mut s = Sockets { ip: 10 << 24 | 1, ..Sockets::default() };
+    let n = s.socket(Kind::Stream);
+    s.connect(n, Some(away), 0).unwrap().unwrap_err();
+    let port = s.at(n).local.port;
+    (s.at(n).state, s.at(n).first) = (State::Connected, true);
+    s.close(n, 0, false);
+    s.sockets.retain(|_, s| !s.orphan);
+    s.next_port = port;
+    let again = s.socket(Kind::Stream);
+    s.connect(again, Some(away), 59 * SECOND).unwrap().unwrap_err();
+    assert_ne!(s.at(again).local.port, port);
+    s.next_port = port;
+    let later = s.socket(Kind::Stream);
+    s.connect(later, Some(away), 60 * SECOND).unwrap().unwrap_err();
+    assert_eq!(s.at(later).local.port, port);
 }

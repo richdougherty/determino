@@ -449,7 +449,7 @@ impl Parser {
         match from {
             From::Counted => return Ok(()),
             From::Document if !self.is_child => *direct += bytes as u64,
-            _ => *other += bytes as u64,
+            From::Document | From::Entity => *other += bytes as u64,
         }
         let all = *direct + *other;
         let factor = if *direct > 0 { all as f32 / *direct as f32 } else { (22 + *other) as f32 / 22.0 };

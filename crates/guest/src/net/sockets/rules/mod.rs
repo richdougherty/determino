@@ -55,6 +55,12 @@ pub(super) struct Rules {
     pub rest_keeps_port: fn(bool, bool) -> bool,
     /// From there nobody connects to the same place as before while it rests.
     pub rest_keeps_pair: bool,
+    /// A connect that takes a port by itself can take one that other connections have, or rest from, to other places; and
+    /// after so many nanoseconds one that rests from a connection to the same place, if both addresses are loopback ones.
+    /// None: it takes a port that no socket has and that doesn't rest.
+    pub connect_shares_ports: Option<i64>,
+    /// What a connect says that finds no port.
+    pub no_port_to_connect: Error,
     /// Whether this other socket, of the same kind and port, keeps the address from who asks for it.
     pub keeps_port: fn(&Socket, &Asks) -> bool,
     /// Two sockets can have one port, but only one of them can listen there.
@@ -80,6 +86,8 @@ pub(super) struct Rules {
     pub says_no_way_later: bool,
     /// A stream socket whose connection failed is as new once it was told of that, and a shutdown ends a request.
     pub connects_again: bool,
+    /// A shutdown of a datagram socket that speaks with nobody fails, but is done all the same: who waits there hears of it.
+    pub shuts_though_unconnected: bool,
     /// A datagram socket speaks with nobody any more. `was`: it spoke with somebody.
     pub forgets_remote: fn(&mut Socket, bool),
 

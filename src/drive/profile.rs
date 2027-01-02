@@ -78,8 +78,8 @@ impl Profile {
     pub(crate) fn looks(&mut self, world: &World, who: Who) -> Option<Seen> {
         let r = world.next_request(who).ok()??;
         let process = &world.machines[who.0 as usize].processes[who.1 as usize];
-        let methods = match (&process.program, &process.threads[who.2].body) {
-            (Program::Jvm(jvm), Body::Jvm(t)) => {
+        let methods = match (&process.program, process.threads.get(who.2).map(|t| &t.body)) {
+            (Program::Jvm(jvm), Some(Body::Jvm(t))) => {
                 let methods: Vec<u32> = t.frames.iter().map(|f| f.method).collect();
                 for m in &methods {
                     let name = || {

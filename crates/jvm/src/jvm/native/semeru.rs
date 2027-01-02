@@ -8,7 +8,7 @@ use crate::jvm::modules::Told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
 use crate::jvm::resolve::{ABSTRACT, STATIC};
-use crate::jvm::{About, Collects, Do, Element, If, Ins, Jvm, Ref, Thread, Trouble, Ty};
+use crate::jvm::{About, ClassLibrary, Collects, Do, Element, If, Ins, Jvm, Ref, Thread, Trouble, Ty};
 use determino_base::strict_math::Function;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
@@ -383,13 +383,13 @@ impl Jvm {
 
     /// What stands in `threadStatus` for one of the states here.
     pub(super) fn as_status(&self, state: i64) -> i64 {
-        let own = STATES.iter().find(|s| s.0 == state).filter(|_| self.is_semeru);
+        let own = STATES.iter().find(|s| s.0 == state).filter(|_| self.has_semerus_library());
         own.map_or(state, |s| s.1)
     }
 
     /// The state here for what stands there.
     pub fn state_of_status(&self, status: i64) -> i64 {
-        let own = STATES.iter().find(|s| s.1 == status).filter(|_| self.is_semeru);
+        let own = STATES.iter().find(|s| s.1 == status).filter(|_| self.has_semerus_library());
         own.map_or(status, |s| s.0)
     }
 
@@ -721,8 +721,11 @@ impl Jvm {
     }
 
     pub(super) fn semeru_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
-        if !self.is_semeru {
-            return None;
+        match self.class_library {
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {
+                return None;
+            }
+            ClassLibrary::Semeru => {}
         }
         match class {
             CLASS => self.semeru_class(method),

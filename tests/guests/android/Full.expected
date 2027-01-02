@@ -1,0 +1,4 @@
+Failed to allocate a 2147483664 byte allocation with 25165824 free bytes and 255MB until OOM, target footprint N, growth limit 268435456
+2 fill main
+null 0
+java.lang.ClassNotFoundException: no.such.Class / java.lang.ClassNotFoundException: no.such.Class

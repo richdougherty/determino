@@ -6,6 +6,7 @@
 //! `java.lang.Object`, or, below a class that shall have none, one of the first class that shall.
 
 use crate::jvm::version::Version;
+use crate::jvm::ClassLibrary;
 
 /// The class pointer.
 pub(crate) const HEADER: u32 = 4;
@@ -47,8 +48,12 @@ pub(crate) struct Placed {
 }
 
 /// What OpenJ9 adds to a class, the last that it asks for first.
-pub(crate) fn hidden(class: &str, version: Version, is_semeru: bool) -> &'static [Fits] {
+pub(crate) fn hidden(class: &str, version: Version, classes: ClassLibrary) -> &'static [Fits] {
     use Fits::*;
+    let links_references = match classes {
+        ClassLibrary::Semeru => true,
+        ClassLibrary::OpenJdk | ClassLibrary::Android => false,
+    };
     match class {
         "java/lang/Module" => &[Double],
         "java/lang/invoke/MemberName" => &[Double, Double],
@@ -59,7 +64,7 @@ pub(crate) fn hidden(class: &str, version: Version, is_semeru: bool) -> &'static
         "java/lang/VirtualThread" => &[Double],
         "jdk/internal/foreign/MemorySessionImpl" if version.links_memory_sessions => &[Double],
         "java/util/concurrent/locks/AbstractOwnableSynchronizer" | "jdk/internal/vm/Continuation" => &[Single],
-        "java/lang/ref/Reference" if is_semeru => &[Single],
+        "java/lang/ref/Reference" if links_references => &[Single],
         // Only in HotSpot's library, with which there is no real OpenJ9.
         "java/lang/invoke/ResolvedMethodName" => &[Double],
         _ => &[],

@@ -361,7 +361,8 @@ mod tests {
             w.step(Step::Thread(0, 0, 0)).unwrap();
         }
         let process = &mut w.machines[0].processes[0];
-        let (Program::Jvm(jvm), Body::Jvm(body)) = (&mut process.program, &mut process.threads[0].body) else {
+        let (Program::Jvm(jvm), Body::Jvm(body)) = (&mut process.program, &mut process.threads.living_mut(0).body)
+        else {
             panic!()
         };
         let own = Own {
@@ -410,7 +411,8 @@ mod tests {
             w.step(Step::Thread(0, 0, 0)).unwrap();
         }
         let process = &mut w.machines[0].processes[0];
-        let (Program::Jvm(jvm), Body::Jvm(body)) = (&mut process.program, &mut process.threads[0].body) else {
+        let (Program::Jvm(jvm), Body::Jvm(body)) = (&mut process.program, &mut process.threads.living_mut(0).body)
+        else {
             panic!()
         };
         let own = Own { memory: &mut process.memory, thread: 0, loads: true, stores: true, room: usize::MAX, through };

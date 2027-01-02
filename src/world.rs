@@ -138,6 +138,7 @@ impl World {
         if let Ok(false) = done {
             return done;
         }
+        self.cuts_what_was_reset();
         self.stamps_what_was_sent();
         self.runtime.steps += matches!(done, Ok(true)) as u64;
         // Whatever of a mapped file it stored is in the file with the same step.
@@ -513,5 +514,30 @@ mod tests {
         assert!(!w.step(Step::Drain(0, 0, 0)).unwrap());
         w.begins_to_change().unwrap();
         assert!(w.step(Step::Drain(0, 0, 0)).unwrap_err().0.contains("internal error"));
+    }
+
+    /// The writer on one machine has 120,000 bytes on their way and resets; the reader on the other has 100,000 of its
+    /// 128,000 unread. Only the 28,000 that it had room for can still arrive, though it reads before they do.
+    #[test]
+    fn of_what_was_sent_to_another_machine_before_a_reset_only_what_it_had_room_for_is_on_its_way() {
+        use crate::net::sockets::{options, Address, Kind, State};
+        use determino_base::ip::Ip;
+        let mut w = World::default();
+        ["m0", "m1"].iter().for_each(|name| _ = w.add(Machine::new(name)));
+        let (one, other) = (w.machines[0].sockets.socket(Kind::Stream), w.machines[1].sockets.socket(Kind::Stream));
+        let at = |m: u32| Address { ip: Ip::Four(10 << 24 | (m + 1)), port: 7 };
+        for (m, n, peer) in [(0, one, other), (1, other, one)] {
+            let end = w.machines[m as usize].sockets.at(n);
+            (end.state, end.local, end.remote, end.peer) =
+                (State::Connected, at(m), Some(at(1 - m)), Some((1 - m, peer)));
+        }
+        w.machines[0].sockets.at(one).way.bytes = vec![0; 120_000].into();
+        w.machines[0].sockets.at(one).options.insert(options::LINGER, 0);
+        w.machines[1].sockets.at(other).arrived = vec![0; 100_000].into();
+        w.machines[0].sockets.close(one, 0, false);
+        w.cuts_what_was_reset();
+        w.machines[1].sockets.at(other).arrived.clear();
+        assert_eq!(w.machines[0].sockets.at(one).way.bytes.len(), 28_000);
+        assert!(w.machines[0].sockets.reset_to_elsewhere.is_empty());
     }
 }

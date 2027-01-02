@@ -28,6 +28,8 @@ pub(super) const RULES: Rules = Rules {
     low_ports_everywhere_only: false,
     rest_keeps_port: |_, _| false,
     rest_keeps_pair: true,
+    connect_shares_ports: None,
+    no_port_to_connect: "EADDRINUSE",
     keeps_port,
     refuses_second_listener: false,
 
@@ -43,6 +45,7 @@ pub(super) const RULES: Rules = Rules {
     no_way,
     says_no_way_later: true,
     connects_again: false,
+    shuts_though_unconnected: false,
     forgets_remote: |s, was| {
         if was {
             s.local.ip = s.spoke_as;

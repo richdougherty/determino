@@ -16,7 +16,8 @@ use crate::jvm::native::invoke::{CALL_VIRTUAL, MIRROR, RESOLVED};
 use crate::jvm::resolve::OVERPASS;
 use crate::jvm::Ins::{self, *};
 use crate::jvm::{
-    frames_shown, Element, First, Frame, If as Is, Init, Jvm, Kind, Method, Ref, Swapping, Thread, Trouble, Ty,
+    frames_shown, ClassLibrary, Element, First, Frame, If as Is, Init, Jvm, Kind, Method, Ref, Swapping, Thread,
+    Trouble, Ty,
 };
 use crate::memory::Order;
 use serde::{Deserialize, Serialize};
@@ -598,7 +599,10 @@ impl Jvm {
         let told =
             if self.version.fills_traces_from_the_exception { "Ljava/lang/Throwable;" } else { "Ljava/lang/Object;I" };
         let fill = format!("initStackTraceElements([L{ELEMENT};{told})V");
-        let by_jvm = self.is_semeru || self.flavour == crate::jvm::Flavour::Art;
+        let by_jvm = match self.class_library {
+            ClassLibrary::Semeru | ClassLibrary::Android => true,
+            ClassLibrary::OpenJdk => false,
+        };
         let fill = match by_jvm {
             true => vec![TraceElements],
             false => vec![self.refer(call(STATICALLY, ELEMENT, &fill))],
@@ -776,10 +780,13 @@ impl Jvm {
     /// Adds: the frames of the innermost continuation are put away, and the next instruction is done when it goes on. Uses
     /// the first local and label 1.
     fn puts_away(&mut self, code: &mut Code) {
-        if self.is_semeru {
-            // OpenJ9 keeps them by the continuation itself.
-            code.add(&[Continuation, Freeze]);
-            return;
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                // OpenJ9 keeps them by the continuation itself.
+                code.add(&[Continuation, Freeze]);
+                return;
+            }
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {}
         }
         let tail = self.get(CONTINUATION, "tail", &format!("L{CHUNK};"));
         code.add(&[Continuation, tail, SetLocal(0), Local(0), If(Is::Ne, label(1))]);

@@ -449,7 +449,7 @@ pub fn outcome(link: &Link, gave: i32) -> i32 {
         _ if gave == 0 => 5,
         Wants::Read => 2,
         Wants::Write => 3,
-        _ => 5,
+        Wants::Nothing | Wants::Closed => 5,
     }
 }
 
@@ -708,7 +708,7 @@ impl Step<'_, '_> {
             // Whoever couldn't has said why.
             return match answer {
                 Answer::Bytes(signed) => Ok(signed),
-                _ => Err(Halt::Fails),
+                Answer::No | Answer::Yes | Answer::Number(_) | Answer::Psk { .. } => Err(Halt::Fails),
             };
         }
         let key = self.link.config.credential.private.as_ref().expect("a whole one");
@@ -724,7 +724,7 @@ impl Step<'_, '_> {
         if let Some(answer) = self.link.answer.take() {
             return match answer {
                 Answer::Bytes(all) => Ok(all),
-                _ => Err(Halt::Fails),
+                Answer::No | Answer::Yes | Answer::Number(_) | Answer::Psk { .. } => Err(Halt::Fails),
             };
         }
         match self.link.config.credential.private.as_ref().expect("a whole one") {
@@ -739,7 +739,9 @@ impl Step<'_, '_> {
                 let ask = Ask::Deciphers { key: *key, text: text.to_vec() };
                 Err(Halt::Asks(Box::new(ask)))
             }
-            _ => Err(self.stops(told!("internal error", "ssl_privkey", 357))),
+            Private::Ec(..) | Private::Ed25519(_) | Private::MlDsa(..) | Private::ElsewhereEc(..) => {
+                Err(self.stops(told!("internal error", "ssl_privkey", 357)))
+            }
         }
     }
 

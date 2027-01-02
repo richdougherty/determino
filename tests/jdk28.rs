@@ -121,6 +121,25 @@ fn value_classes_behave_as_on_28_with_previews() {
     }
 }
 
+/// The JDK's own annotation for a field that can't hold null: a real JDK 28 throws where null is stored there. Nothing
+/// of the JDK's has such a field, and a program needs the JDK's inner packages opened for it. It isn't modelled, and the
+/// run says so when the class is loaded, before a null could be stored without an error.
+#[test]
+fn a_field_that_cannot_hold_null_is_refused_by_name_on_28() {
+    let Some(jdk) = jdk_28() else { return };
+    let folder = Path::new("tests/guests/on28/classes");
+    let mut m = java_machine_on(jdk, "next", Memory::plain(), folder, None, "NoNulls").unwrap();
+    for option in ["--enable-preview", "--add-exports=java.base/jdk.internal.vm.annotation=ALL-UNNAMED"] {
+        m.add_option(option).unwrap();
+    }
+    let mut w = World::default();
+    w.add(started(m).unwrap());
+    let stop = w.run_cooperative(u64::MAX).unwrap_err();
+    let says = "the field point of NoNulls$Holder can't hold null (@NullRestricted), and that isn't modelled";
+    assert!(stop.0.contains(says), "{}", stop.0);
+    assert_eq!(w.console(0), "before\n");
+}
+
 /// Before the thread that runs `main` has printed this line, with previews.
 fn until_line(jdk: &Image, main: &str, memory: Memory, lines: usize) -> World {
     let folder = Path::new("tests/guests/on28/classes");

@@ -81,7 +81,9 @@ const ANDROIDS: [&str; 30] = [
 
 /// Whether the call is of such a method. It ends in it: there is no other that it could come to.
 pub(super) fn is_leaf(jvm: &Jvm, ins: Ins) -> bool {
-    let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m)) = ins else { return false };
+    let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _) | Ins::CallVirtual(_, m)) = ins else {
+        return false;
+    };
     let name = &jvm.methods[m as usize].name;
     let (both, own) = match jvm.flavour {
         Flavour::Art => (&[][..], &ANDROIDS[..]),

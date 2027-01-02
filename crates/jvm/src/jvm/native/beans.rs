@@ -8,7 +8,7 @@ use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::sys::Sys as Kernel;
 use crate::jvm::native::SPARE;
-use crate::jvm::{Do, Element, If, Ins, Jvm, Ref, Ty};
+use crate::jvm::{ClassLibrary, Do, Element, If, Ins, Jvm, Ref, Ty};
 use std::borrow::Cow;
 use Ins::*;
 
@@ -405,9 +405,9 @@ impl Jvm {
     /// Calls what returns the platform threads that live. OpenJ9's library has no method for it.
     pub(super) fn all_threads(&mut self) -> Ins {
         let get = "getThreads()[Ljava/lang/Thread;";
-        match self.is_semeru {
-            true => self.as_elsewhere(THREAD, get, 0),
-            false => self.refer(call(STATICALLY, THREAD, get)),
+        match self.class_library {
+            ClassLibrary::Semeru => self.as_elsewhere(THREAD, get, 0),
+            ClassLibrary::OpenJdk | ClassLibrary::Android => self.refer(call(STATICALLY, THREAD, get)),
         }
     }
 
@@ -484,11 +484,14 @@ impl Jvm {
         let made = self.refer(call(SPECIAL, SNAPSHOT, "<init>()V"));
         let mut code = Code::new(&[]);
         let new = [self.refer(Ref::New(SNAPSHOT.into())), Dup(1, 0), made, SetLocal(1)];
-        if self.is_semeru {
-            // Its JVM leaves out the thread that asks, and has only the name of the others.
-            code.add(&[Local(0), CurrentThread, IfTwo(self::If::Ne, label(0)), Const(0), ReturnValue]).mark(0);
-            code.add(&new).add(&[Local(1), Local(0), name, self.put(SNAPSHOT, "name", "Ljava/lang/String;")]);
-            return code.add(&[Local(1), ReturnValue]).end();
+        match self.class_library {
+            ClassLibrary::Semeru => {
+                // Its JVM leaves out the thread that asks, and has only the name of the others.
+                code.add(&[Local(0), CurrentThread, IfTwo(self::If::Ne, label(0)), Const(0), ReturnValue]).mark(0);
+                code.add(&new).add(&[Local(1), Local(0), name, self.put(SNAPSHOT, "name", "Ljava/lang/String;")]);
+                return code.add(&[Local(1), ReturnValue]).end();
+            }
+            ClassLibrary::OpenJdk | ClassLibrary::Android => {}
         }
         let key = self.refer(Ref::New(object[1..object.len() - 1].into()));
         code.add(&[key, SetLocal(2), Local(2), Local(0), Snapshot, Local(2), NextTold, If(self::If::Ne, label(0))]);

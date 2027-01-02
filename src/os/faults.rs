@@ -130,7 +130,7 @@ impl Machine {
                 Thing::Socket(s) => self.sockets.sockets.get(s).is_none_or(|s| s.kind == Kind::Datagram),
                 Thing::Pipe { .. } | Thing::Console => false,
                 Thing::File(_) | Thing::HostFile(_) => self.rules().files_are_done_whole,
-                _ => true,
+                Thing::Watch(_) | Thing::Queue(_) | Thing::Counter(_) | Thing::Port(_) | Thing::Changes(_) => true,
             })
         };
         let first = |b: &Bytes| {

@@ -70,6 +70,7 @@ impl Jvm {
         match ins {
             Ins::Call(id)
             | Ins::CallDirect(id)
+            | Ins::CallDirectIn(id, _)
             | Ins::CallVirtual(_, id)
             | Ins::CallInterface(_, id, _)
             | Ins::Linked(id, _)
@@ -104,6 +105,7 @@ impl Jvm {
                         | Ins::ReturnCut(_)
                         | Ins::Call(_)
                         | Ins::CallDirect(_)
+                        | Ins::CallDirectIn(..)
                         | Ins::CallVirtual(..)
                         | Ins::CallInterface(..)
                         | Ins::Linked(..)
@@ -121,7 +123,10 @@ impl Jvm {
     /// go of a local. For HotSpot this method is compiled then: its interpreter lets go of nothing. None: no real JVM of
     /// this flavour could collect here.
     pub fn safepoint(&self, thread: &Thread, frame: usize) -> Option<Safepoint> {
-        let is_hotspot = self.flavour == Flavour::HotSpot;
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
         let method = |i: usize| &self.methods[thread.frames[i].method as usize];
         if is_hotspot && self.code_size(method(frame)) > HUGE {
             return None;
@@ -166,6 +171,7 @@ impl Jvm {
             }
             Ins::Call(_)
             | Ins::CallDirect(_)
+            | Ins::CallDirectIn(..)
             | Ins::CallVirtual(..)
             | Ins::CallInterface(..)
             | Ins::Linked(..)

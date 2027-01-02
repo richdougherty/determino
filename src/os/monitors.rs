@@ -264,7 +264,7 @@ impl Process {
     pub(super) fn rules(&self) -> MonitorRules {
         match &self.program {
             Program::Jvm(j) => j.rules(),
-            _ => MonitorRules::default(),
+            Program::Toy(_) | Program::Scripted(_) => MonitorRules::default(),
         }
     }
 
@@ -410,7 +410,7 @@ impl Process {
             Word::Reserved { by: Some(by) } if by == t => self.enters_again(t, a),
             // A virtual thread took it on another carrier: see [`Process::is_moved`].
             Word::Reserved { by: Some(_) } if is_its_own => self.enters_again(t, a),
-            _ => Enters::InTheJvm,
+            Word::Learning { .. } | Word::Reserved { .. } => Enters::InTheJvm,
         }
     }
 
@@ -636,7 +636,9 @@ impl Process {
             // Nobody else hears of it: see [`crate::memory::Memory::hands_over`].
             Word::Reserved { .. } => {}
             // By a compare-and-swap in the JVM, as one that is inflated.
-            word => self.memory.leave(t, a, way, inflated || word != Word::Flat),
+            word @ Word::Flat | word @ Word::Learning { .. } => {
+                self.memory.leave(t, a, way, inflated || word != Word::Flat)
+            }
         }
         let told = self.monitors.is_free(a, self.rules());
         self.monitors.wakes_one(a);
@@ -652,7 +654,7 @@ impl Process {
     fn interrupted_at(&self) -> u64 {
         match &self.program {
             Program::Jvm(j) => j.interrupted_at(),
-            _ => 0,
+            Program::Toy(_) | Program::Scripted(_) => 0,
         }
     }
 
@@ -662,8 +664,7 @@ impl Process {
             let next = q.all.iter().find(|w| q.next.is_none_or(|n| n == w.who));
             return next.and_then(|w| w.thread).into_iter().collect();
         }
-        let waits =
-            |t: &u32| matches!(self.next(&self.threads[*t]), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
+        let waits = |t: &u32| matches!(self.next(self.threads.living(*t)), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
         self.living.iter().copied().filter(waits).collect()
     }
 

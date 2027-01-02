@@ -244,7 +244,7 @@ impl Places {
             Kind::Raw | Kind::Bytes(_) => return true,
             Kind::Statics => true,
             _ if from < jvm.header() => return true,
-            _ => false,
+            Kind::Instance | Kind::Lambda(_) | Kind::Mirror(_) => false,
         };
         let is_one = || jvm.place(at).is_none_or(|name| self.points.iter().any(|p| p.is_named(Some(jvm), at, &name)));
         *self.known.borrow_mut().entry((process, o.class, is_static, from)).or_insert_with(is_one)
@@ -769,7 +769,7 @@ impl Point {
             }
             let places = known.entry((who.0, who.1, method)).or_insert_with(|| self.within(jvm, method));
             let is_there = places.as_ref().is_some_and(|p| p.get(at as usize) == Some(&true));
-            let Body::Jvm(thread) = &process.threads[who.2].body else { return Ok(false) };
+            let Some(Body::Jvm(thread)) = process.threads.get(who.2).map(|t| &t.body) else { return Ok(false) };
             // A debugger's: a synchronized method begins once it has its monitor.
             let is_debuggers =
                 || matches!(self, Point::Code(..)) || matches!(self, Point::Method(m) if m.ends_with(".*"));
@@ -780,7 +780,7 @@ impl Point {
             return Ok(is_there && self.is_meant(jvm, thread));
         }
         if let Point::Begins(name) = self {
-            let new = matches!(&process.threads[who.2].body, Body::Jvm(t) if !t.has_begun());
+            let new = matches!(process.threads.get(who.2).map(|t| &t.body), Some(Body::Jvm(t)) if !t.has_begun());
             return Ok(new && (name.is_empty() || world.thread_name(who).as_ref() == Some(name)));
         }
         if let Point::Depth(n) = self {
@@ -1013,7 +1013,7 @@ impl Process {
     pub(crate) fn jvm(&self) -> Option<&Jvm> {
         match &self.program {
             Program::Jvm(j) => Some(j),
-            _ => None,
+            Program::Toy(_) | Program::Scripted(_) => None,
         }
     }
 }

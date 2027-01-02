@@ -47,7 +47,13 @@ LITTLE_ENDIAN false 32
 java.nio.HeapByteBuffer[pos=18 lim=64 cap=64] 0152
 java.nio.HeapByteBuffer[pos=0 lim=46 cap=46] 63 false
 ANDROID_ART_ROOT=/apex/com.android.art
+ANDROID_ASSETS=/system/app
+ANDROID_BOOTLOGO=1
 ANDROID_DATA=/data
 ANDROID_I18N_ROOT=/apex/com.android.i18n
 ANDROID_ROOT=/system
+ANDROID_STORAGE=/storage
 ANDROID_TZDATA_ROOT=/apex/com.android.tzdata
+ASEC_MOUNTPOINT=/mnt/asec
+EXTERNAL_STORAGE=/sdcard
+PATH=/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/apex/com.android.virt/bin:/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin

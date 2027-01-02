@@ -23,7 +23,7 @@ use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{loader_in, plain};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::Ins::{self, *};
-use crate::jvm::{Asked, Element, Handler, If, Jvm, Kind, Method, Ref, Thread, Trouble};
+use crate::jvm::{Asked, ClassLibrary, Element, Handler, If, Jvm, Kind, Method, Ref, Thread, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -889,9 +889,9 @@ impl Jvm {
 
     pub(crate) fn agents_native(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
         if class != IMPLEMENTATION {
-            return match self.is_semeru {
-                true => self.openj9s_attach(class, method),
-                false => self.attach_native(class, method),
+            return match self.class_library {
+                ClassLibrary::Semeru => self.openj9s_attach(class, method),
+                ClassLibrary::OpenJdk | ClassLibrary::Android => self.attach_native(class, method),
             };
         }
         // The first two locals after the object are the agent's number.

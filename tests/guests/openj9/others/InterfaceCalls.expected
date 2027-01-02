@@ -1,0 +1,24 @@
+K.ofI on InterfaceCalls$OfK: I
+K.ofI on InterfaceCalls$OfK: I
+K.ofI on InterfaceCalls$OfL: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfL must be the current class or a subtype of interface InterfaceCalls$K
+K.ofI on InterfaceCalls$OfL: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfL must be the current class or a subtype of interface InterfaceCalls$K
+K.ofI on InterfaceCalls$OfI: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfI must be the current class or a subtype of interface InterfaceCalls$K
+K.ofI on InterfaceCalls$OfI: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfI must be the current class or a subtype of interface InterfaceCalls$K
+K.ofI on java.lang.Object: java.lang.IllegalAccessError: Receiver class java/lang/Object must be the current class or a subtype of interface InterfaceCalls$K
+K.ofI on java.lang.Object: java.lang.IllegalAccessError: Receiver class java/lang/Object must be the current class or a subtype of interface InterfaceCalls$K
+K.own on InterfaceCalls$OfK: private
+K.own on InterfaceCalls$OfK: private
+K.own on InterfaceCalls$OfL: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfL must be the current class or a subtype of interface InterfaceCalls$K
+K.own on InterfaceCalls$OfL: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfL must be the current class or a subtype of interface InterfaceCalls$K
+K.own on InterfaceCalls$OfI: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfI must be the current class or a subtype of interface InterfaceCalls$K
+K.own on InterfaceCalls$OfI: java.lang.IllegalAccessError: Receiver class InterfaceCalls$OfI must be the current class or a subtype of interface InterfaceCalls$K
+K.own on java.lang.Object: java.lang.IllegalAccessError: Receiver class java/lang/Object must be the current class or a subtype of interface InterfaceCalls$K
+K.own on java.lang.Object: java.lang.IllegalAccessError: Receiver class java/lang/Object must be the current class or a subtype of interface InterfaceCalls$K
+L.byInterface on InterfaceCalls$OfK: java.lang.IncompatibleClassChangeError
+L.byInterface on InterfaceCalls$OfK: java.lang.IncompatibleClassChangeError
+L.byInterface on InterfaceCalls$OfL: private
+L.byInterface on InterfaceCalls$OfL: private
+L.byInterface on InterfaceCalls$OfI: java.lang.IncompatibleClassChangeError
+L.byInterface on InterfaceCalls$OfI: java.lang.IncompatibleClassChangeError
+L.byInterface on java.lang.Object: java.lang.IncompatibleClassChangeError
+L.byInterface on java.lang.Object: java.lang.IncompatibleClassChangeError

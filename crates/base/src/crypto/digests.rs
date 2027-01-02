@@ -116,7 +116,9 @@ impl Sum {
         let bytes: Vec<u8> = match self.kind {
             Kind::Md5 => self.state.iter().flat_map(|n| (*n as u32).to_le_bytes()).collect(),
             Kind::Sha384 | Kind::Sha512 => self.state.iter().flat_map(|n| n.to_be_bytes()).collect(),
-            _ => self.state.iter().flat_map(|n| (*n as u32).to_be_bytes()).collect(),
+            Kind::Sha1 | Kind::Sha224 | Kind::Sha256 => {
+                self.state.iter().flat_map(|n| (*n as u32).to_be_bytes()).collect()
+            }
         };
         bytes[..KINDS[self.kind as usize].2].to_vec()
     }

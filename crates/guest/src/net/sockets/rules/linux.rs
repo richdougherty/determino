@@ -33,11 +33,16 @@ pub(super) const RULES: Rules = Rules {
     // It lets a stream have such an address too, of IPv4.
     binds_to_group: |kind, ip| match ip {
         _ if ip.needs_scope() => Err("EINVAL"),
-        _ => Ok(ip.is_group() && (kind == Kind::Datagram || ip.is_four())),
+        determino_base::ip::Ip::Four(_) | determino_base::ip::Ip::Six(..) => {
+            Ok(ip.is_group() && (kind == Kind::Datagram || ip.is_four()))
+        }
     },
     low_ports_everywhere_only: false,
     rest_keeps_port: |before, asks| !(before && asks),
     rest_keeps_pair: false,
+    // `tcp_tw_reuse` is 2 unless somebody changed it. As seen on Linux 6.18.
+    connect_shares_ports: Some(1_000_000_000),
+    no_port_to_connect: "EADDRNOTAVAIL",
     keeps_port,
     refuses_second_listener: true,
 
@@ -52,6 +57,7 @@ pub(super) const RULES: Rules = Rules {
     no_way,
     says_no_way_later: false,
     connects_again: true,
+    shuts_though_unconnected: true,
     forgets_remote,
 
     closes_listener_in_two: true,
@@ -66,7 +72,7 @@ pub(super) const RULES: Rules = Rules {
         s.ends_with(match s.state {
             State::Connecting => "ECONNREFUSED",
             _ if s.end && !s.shut_sending => "EPIPE",
-            _ => "ECONNRESET",
+            State::New | State::Listening | State::Connected | State::Over => "ECONNRESET",
         })
     },
     nobody_there: "ECONNREFUSED",

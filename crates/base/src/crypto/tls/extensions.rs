@@ -599,7 +599,11 @@ impl Step<'_, '_> {
                     };
                     one.0.to_vec()
                 }
-                _ => return Ok(()),
+                super::Answer::No
+                | super::Answer::Yes
+                | super::Answer::Number(_)
+                | super::Answer::Bytes(_)
+                | super::Answer::Psk { .. } => return Ok(()),
             }
         } else {
             let theirs = protocols(all.0);

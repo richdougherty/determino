@@ -553,7 +553,7 @@ fn tries(
         let next = match form {
             Form::Value if has("'null'") => Some(Form::Null),
             Form::Value if has("'void'") => Some(Form::Void),
-            _ => None,
+            Form::Value | Form::Null | Form::Void => None,
         };
         // After a syntax error the others are of what the compiler made of it.
         let error = errors.iter().find(|e| e.starts_with("Syntax error")).or(errors.first());

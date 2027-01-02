@@ -147,7 +147,7 @@ impl Scan<'_> {
         match self.coding {
             Coding::Big => u32::from(b[0]) << 8 | u32::from(b[1]),
             Coding::Little => u32::from(b[1]) << 8 | u32::from(b[0]),
-            _ => b[0].into(),
+            Coding::Utf8 | Coding::Kept | Coding::Ascii | Coding::Latin => b[0].into(),
         }
     }
 

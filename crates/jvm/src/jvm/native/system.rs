@@ -123,7 +123,7 @@ impl Jvm {
                     ("java.vm.vendor", vendor),
                 ];
                 let of_flavour =
-                    self.flavour.properties(&self.build[0], &self.released, &self.architecture, self.is_semeru);
+                    self.flavour.properties(&self.build[0], &self.released, &self.architecture, self.class_library);
                 let is_not_said_again =
                     |p: &(&str, &str)| !of_flavour.iter().any(|o| o.0 == p.0) && !self.flavour.lacks(p.0);
                 let all = all.chain(own.iter().map(|o| (o.0, &*o.1))).filter(is_not_said_again);

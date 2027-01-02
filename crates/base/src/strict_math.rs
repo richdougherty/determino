@@ -726,7 +726,7 @@ fn pow(x: f64, y: f64) -> f64 {
             _ if x.is_sign_positive() => z,
             Whole::No if a == 1.0 => f64::NAN,
             Whole::Odd => -z,
-            _ => z,
+            Whole::No | Whole::Even => z,
         };
     }
     if x.is_sign_negative() && kind == Whole::No {

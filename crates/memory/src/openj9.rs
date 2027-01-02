@@ -38,7 +38,7 @@ impl OpenJ9 {
         match order {
             Order::Plain => Made { before: &[], how: false, after: None },
             Order::AcquireRelease if self.is_compiled() => Made { before: STORES, how: false, after: None },
-            _ => Made { before: STORES, how: false, after: Some(Barrier::Full) },
+            Order::AcquireRelease | Order::Volatile => Made { before: STORES, how: false, after: Some(Barrier::Full) },
         }
     }
 
@@ -49,7 +49,7 @@ impl OpenJ9 {
         match stays {
             Stays::Return | Stays::Made if self.is_compiled() => &[],
             Stays::All | Stays::Stores if self.is_compiled() => &[Barrier::Full],
-            _ => STORES,
+            Stays::All | Stays::Stores | Stays::Final | Stays::Return | Stays::Made => STORES,
         }
     }
 
@@ -110,7 +110,9 @@ impl OpenJ9 {
             Order::AcquireRelease if self.is_compiled() => {
                 OnPower { before: Some(Barrier::Light), ..OnPower::default() }
             }
-            _ => OnPower { before: Some(Barrier::Light), stands: false, after: Some(Barrier::Full) },
+            Order::AcquireRelease | Order::Volatile => {
+                OnPower { before: Some(Barrier::Light), stands: false, after: Some(Barrier::Full) }
+            }
         }
     }
 

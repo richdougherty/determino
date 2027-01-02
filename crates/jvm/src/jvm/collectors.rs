@@ -439,7 +439,10 @@ impl Jvm {
 
     /// Its own and those beside the heap, in the order in which the JVM makes them: OpenJ9 its own first, HotSpot last.
     pub(crate) fn pools(&self) -> Vec<Pool> {
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         if is_openj9 {
             return self.collector().pools.iter().chain(&OPENJ9S_OTHERS).copied().collect();
         }
@@ -451,7 +454,11 @@ impl Jvm {
     }
 
     pub(crate) fn managers(&self) -> Vec<Manager> {
-        let others: &[Manager] = if self.flavour == Flavour::OpenJ9 { &OPENJ9S_KEEPERS } else { &HOTSPOTS_KEEPERS };
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
+        let others: &[Manager] = if is_openj9 { &OPENJ9S_KEEPERS } else { &HOTSPOTS_KEEPERS };
         let is_there = |m: &&Manager| m.name != CONCURRENT || self.version.has_a_concurrent_manager;
         let mut all: Vec<_> = others.iter().chain(self.collector().managers.iter().filter(is_there)).copied().collect();
         if self.version.lists_pools_anew {
@@ -473,7 +480,10 @@ impl Jvm {
     /// An option that chooses the collector. OpenJ9 heeds none of HotSpot's.
     pub(crate) fn collector_option(&mut self, text: &str) -> Result<(), String> {
         let unknown = || format!("Unrecognized VM option: {text}");
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         if let Some(policy) = text.strip_prefix(POLICY) {
             let found = OPENJ9S.iter().find(|c| is_openj9 && c.option == policy).ok_or_else(unknown)?;
             self.chosen_collector = Some(found.option.into());
@@ -496,8 +506,11 @@ impl Jvm {
 
     /// Those of HotSpot's options, and whether each is on.
     pub(crate) fn collector_options(&self) -> Vec<(&'static str, bool, &'static str)> {
-        if self.flavour == Flavour::OpenJ9 {
-            return vec![];
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                return vec![];
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let has = self.collector().option;
         // An experimental one is there only once it is unlocked.
@@ -542,7 +555,10 @@ impl Jvm {
         let pools = self.pools();
         let each = |jvm: &Jvm| (0..pools.len() as u32).map(|p| jvm.used_of(&pools, p, false)).collect::<Vec<_>>();
         let before = each(self);
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         let notice = |kind, used| Notice { kind, subject: 0, count: 0, order: 0, when, cause, used };
         if is_openj9 {
             self.compares(&pools, false, &notice(Kind::Passed, before.iter().map(|b| (*b, *b)).collect()));
@@ -620,8 +636,11 @@ impl Jvm {
     /// For HotSpot's library. HotSpot looks at once whether this limit is passed, unless it is for what a collection leaves.
     /// Simple: its G1, Shenandoah and Z look when a big object is made as well; here that waits for the next collection.
     fn has_hotspots_limit(&mut self, pool: u32, after: bool, bytes: u64) {
-        if self.flavour == Flavour::OpenJ9 {
-            return self.has_limit(pool, after, bytes);
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                return self.has_limit(pool, after, bytes);
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let pools = self.pools();
         let used = self.used_of(&pools, pool, false);

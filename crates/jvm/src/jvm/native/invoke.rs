@@ -163,9 +163,12 @@ impl Jvm {
         ask.extend(self.static_arguments(class, &file, index)?);
         let number = if self.version.numbers_what_it_links { "I" } else { "" };
         let link = format!("linkCallSite({OBJECT}{number}{OBJECT}{OBJECT}{OBJECT}{OBJECT}[{OBJECT})L{MEMBER};");
-        if self.flavour == Flavour::OpenJ9 {
-            let takes = slots(&types(&descriptor).0);
-            return Ok(self.linking_once(site, takes, ask, &link));
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                let takes = slots(&types(&descriptor).0);
+                return Ok(self.linking_once(site, takes, ask, &link));
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         Ok(self.linking(site, Some(Asked::Site(site)), ask, &link))
     }
@@ -248,7 +251,11 @@ impl Jvm {
             missing.iter().flat_map(|name| [self.refer(Ref::Mirror((*name).into())), Pop(1)]).collect();
         code.push(Return);
         // OpenJ9 asks anew each time.
-        let keeps = (self.flavour == Flavour::HotSpot).then_some(Asked::Site(site));
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
+        let keeps = is_hotspot.then_some(Asked::Site(site));
         Some(self.made_linking(&format!("the loading of {missing:?} for the call {site}"), keeps, 0, code))
     }
 
@@ -488,11 +495,11 @@ impl Jvm {
         };
         let m = self.method_for(c, op, None, &full, caller)?;
         // HotSpot also looks for what the call would come to. For Semeru's class library, that is found when it is called.
-        if op == SPECIAL
-            && kind != NEW
-            && self.flavour == Flavour::HotSpot
-            && self.methods[m as usize].flags & ABSTRACT != 0
-        {
+        let is_hotspot = match self.flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
+        if op == SPECIAL && kind != NEW && is_hotspot && self.methods[m as usize].flags & ABSTRACT != 0 {
             let what = format!("'{}'", self.external(c, &full));
             return Err(Trouble::Throw("java/lang/AbstractMethodError", Some(what)));
         }
@@ -781,7 +788,11 @@ impl Jvm {
             let is_enum = file.flags & crate::jvm::flags::ENUM != 0
                 && file.super_name == "java/lang/Enum"
                 && !file.fields.is_empty();
-            if self.flavour == Flavour::OpenJ9 && (file.record || is_enum) {
+            let is_openj9 = match self.flavour {
+                Flavour::OpenJ9 => true,
+                Flavour::HotSpot | Flavour::Art => false,
+            };
+            if is_openj9 && (file.record || is_enum) {
                 let what = "Hidden Class cannot be a record or enum".into();
                 return Err(Trouble::Throw("java/lang/NoClassDefFoundError", Some(what)));
             }

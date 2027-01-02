@@ -150,7 +150,10 @@ impl Jvm {
     /// The error for bytes that aren't of the form, or whose version this JVM doesn't take. `all`: it isn't only the version
     /// that it looks at.
     pub(crate) fn has_form(&self, bytes: &[u8], name: Option<&str>, all: bool) -> Result<(), Trouble> {
-        let is_openj9 = self.flavour == Flavour::OpenJ9;
+        let is_openj9 = match self.flavour {
+            Flavour::OpenJ9 => true,
+            Flavour::HotSpot | Flavour::Art => false,
+        };
         let class = name.unwrap_or(if is_openj9 { "" } else { "<Unknown>" });
         let goes_over = || {
             let mut r = Bytes { all: bytes, at: 0 };

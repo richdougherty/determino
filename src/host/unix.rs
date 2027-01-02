@@ -7,8 +7,12 @@ use crate::net::sockets::{happens, Address};
 use crate::os::flags;
 use determino_base::ip::Ip;
 use nix::errno::Errno;
-use nix::fcntl::{fcntl, FcntlArg};
+use nix::fcntl::{fcntl, FcntlArg, AT_FDCWD};
 use nix::libc;
+use nix::sys::signal::{kill, Signal};
+use nix::sys::stat::{utimensat, UtimensatFlags};
+use nix::sys::time::TimeSpec;
+use nix::unistd::Pid;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions};
@@ -80,7 +84,7 @@ impl Drop for There {
             }
             // Wakes who reads. What waits to be written still is.
             There::Stream { own: Some(own), .. } => _ = own.shutdown(Shutdown::Read),
-            _ => {}
+            There::File(_) | There::Bound(_) | There::Watched { .. } | There::Stream { .. } => {}
         }
     }
 }
@@ -118,6 +122,16 @@ fn name_of(e: &io::Error) -> Error {
 
 fn told<T>(done: io::Result<T>) -> Result<T, Error> {
     done.map_err(|e| name_of(&e))
+}
+
+/// The call once more for as long as a signal interrupted it.
+fn again<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match call() {
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            done => return done,
+        }
+    }
 }
 
 fn path(p: &[u8]) -> &Path {
@@ -172,9 +186,6 @@ fn says(command: &str, words: &[&str]) -> Option<String> {
     let out = std::process::Command::new(command).args(words).stdin(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
-
-/// `O_NONBLOCK`.
-const NO_WAIT: i32 = if cfg!(target_os = "macos") { 4 } else { 0o4000 };
 
 /// The flags of `open` beside how it is read and written, from Linux's on x86 to this computer's.
 fn flags_here(all: u32) -> i32 {
@@ -463,20 +474,21 @@ impl Posix for Here {
     fn read(&mut self, file: Number, most: usize, at: Option<u64>) -> Result<Vec<u8>, Error> {
         let mut f = self.file(file)?;
         let mut bytes = vec![0; most];
-        let n = told(match at {
+        // As the JDK does it: a signal that came meanwhile is no error of the file's.
+        let n = told(again(|| match at {
             Some(at) => f.read_at(&mut bytes, at),
             None => f.read(&mut bytes),
-        })?;
+        }))?;
         bytes.truncate(n);
         Ok(bytes)
     }
 
     fn write(&mut self, file: Number, bytes: &[u8], at: Option<u64>) -> Result<usize, Error> {
         let mut f = self.file(file)?;
-        told(match at {
+        told(again(|| match at {
             Some(at) => f.write_at(bytes, at),
             None => f.write(bytes),
-        })
+        }))
     }
 
     fn seek(&mut self, file: Number, to: i64, from: u32) -> Result<u64, Error> {
@@ -556,13 +568,14 @@ impl Posix for Here {
 
     fn set_time(&mut self, of: FileTarget, at: i64) -> Result<(), Error> {
         told(match of {
+            // By its name, without opening it: whoever has a file may set its times, read it or not; a pipe isn't waited
+            // for; and a file that is opened and closed loses the locks that this process has on it.
             FileTarget::Path(p) => {
-                // Whoever has a file may set its times, read it or not. A pipe mustn't be waited for.
-                let opens = |writes: bool| {
-                    let mut how = OpenOptions::new();
-                    how.read(!writes).write(writes).custom_flags(NO_WAIT).open(path(p))
-                };
-                opens(false).or_else(|_| opens(true)).and_then(|f| f.set_times(time(at)))
+                let (keeps, sets) = (
+                    TimeSpec::UTIME_OMIT,
+                    TimeSpec::new(at.div_euclid(1_000_000_000) as _, at.rem_euclid(1_000_000_000) as _),
+                );
+                utimensat(AT_FDCWD, path(p), &keeps, &sets, UtimensatFlags::FollowSymlink).map_err(io::Error::from)
             }
             FileTarget::Itself(_) => return Err("EOPNOTSUPP"),
             FileTarget::Open(n) => self.file(n)?.set_times(time(at)),
@@ -851,7 +864,9 @@ impl Posix for Here {
     }
 
     fn signals(&mut self, process: i64, signal: i32) -> Result<(), Error> {
-        says("kill", &[&format!("-{signal}"), &process.to_string()]).map(|_| ()).ok_or("ESRCH")
+        let signal = if signal == 0 { None } else { Some(Signal::try_from(signal).map_err(|_| "EINVAL")?) };
+        let process = i32::try_from(process).map_err(|_| "ESRCH")?;
+        told(kill(Pid::from_raw(process), signal).map_err(io::Error::from))
     }
 
     fn waits(&mut self, most: Duration) {
@@ -965,5 +980,33 @@ mod tests {
         here.locks(n, 0, 0, None).unwrap();
         locks(Some(true)).unwrap();
         fs::remove_file(at).unwrap();
+    }
+
+    /// Closing any descriptor of a file gives up the process's locks on it, so the file isn't opened for this.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn setting_a_files_time_by_its_name_keeps_the_locks_on_it() {
+        let at = std::env::temp_dir().join(format!("determino-time-{}", std::process::id()));
+        fs::write(&at, b"0123456789").unwrap();
+        let other = File::open(&at).unwrap();
+        let locks = || fcntl(&other, FcntlArg::F_OFD_SETLK(&part(0, 0, Some(true))));
+        let mut here = Here::default();
+        let n = here.open(at.as_os_str().as_bytes(), flags::READ_AND_WRITE, 0).unwrap();
+        assert_eq!(here.locks(n, 0, 0, Some(false)), Ok(true));
+        assert_eq!(here.set_time(FileTarget::Path(at.as_os_str().as_bytes()), 5_000_000_007), Ok(()));
+        assert_eq!(locks(), Err(Errno::EAGAIN));
+        let m = fs::metadata(&at).unwrap();
+        assert_eq!((m.mtime(), m.mtime_nsec()), (5, 7));
+        assert_eq!(here.set_time(FileTarget::Path(b"/nowhere/at/all"), 0), Err("ENOENT"));
+        fs::remove_file(at).unwrap();
+    }
+
+    #[test]
+    fn a_signal_to_a_process_tells_why_it_failed() {
+        let mut here = Here::default();
+        assert_eq!(here.signals(std::process::id() as i64, 0), Ok(()));
+        assert_eq!(here.signals(std::process::id() as i64, 1_000), Err("EINVAL"));
+        // More than any system's highest number of a process.
+        assert_eq!(here.signals(i32::MAX as i64, 0), Err("ESRCH"));
     }
 }

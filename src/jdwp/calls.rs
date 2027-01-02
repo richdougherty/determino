@@ -58,7 +58,7 @@ impl Debugger {
         let mut out = Out::default();
         match on {
             On::New(_) => self.object_told(value, &mut out),
-            _ => self.value_told(&returns, value, &mut out),
+            On::Nothing | On::Object(_) => self.value_told(&returns, value, &mut out),
         }
         self.object_told(thrown, &mut out);
         Ok(out)

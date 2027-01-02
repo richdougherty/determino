@@ -69,7 +69,7 @@ impl World {
             Step::Thread(m, p, t) | Step::Older(m, p, t, _) => match self.next_request((m, p, t)) {
                 Err(e) => e.to_string(),
                 Ok(None) if self.has_thread((m, p, t)) => {
-                    let gone = self.process((m, p, t)).threads[t].gone;
+                    let gone = self.process((m, p, t)).threads.get(t).is_some_and(|t| t.gone);
                     if gone { "gone" } else { "waits for command" }.into()
                 }
                 Ok(None) => "not there".into(),
@@ -648,7 +648,9 @@ impl World {
                 Act::Receive(_) => "to read".into(),
                 Act::Send(all, done) => format!("write: {done} of {} bytes transferred", all.len()),
                 Act::Accept(_) => "to accept".into(),
-                act => format!("{act:?}").to_lowercase(),
+                act @ Act::Connect(_) | act @ Act::Lock(..) | act @ Act::Done(_) | act @ Act::Changes(..) => {
+                    format!("{act:?}").to_lowercase()
+                }
             };
             out += &format!("in-flight {:#x} on open file {}: {what}\n", b.overlapped, b.open);
         }
@@ -778,7 +780,7 @@ impl Process {
                         Word::Learning { by: Some(t), times } => {
                             format!("may be reserved for thread {t}, entered {times} times")
                         }
-                        _ => continue,
+                        Word::Flat | Word::Learning { .. } | Word::Reserved { .. } => continue,
                     };
                     *out += &format!("{}: {of}\n", self.place(a));
                 }

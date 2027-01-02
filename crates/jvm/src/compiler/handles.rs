@@ -143,7 +143,7 @@ impl Graph<'_> {
             let is_there = jvm.methods[m as usize].flags & ABSTRACT == 0;
             return is_there.then(|| (Ins::CallDirect(m), m, of.to_vec()));
         }
-        let (Ins::Call(m) | Ins::CallDirect(m)) = ins else { return None };
+        let (Ins::Call(m) | Ins::CallDirect(m) | Ins::CallDirectIn(m, _)) = ins else { return None };
         let name = jvm.methods[m as usize].name.strip_prefix("the JVM's ")?;
         let short = name.split('(').next()?;
         let get = |object: i64, name: &str| field(jvm, self.memory, object, name).filter(|v| *v != 0);

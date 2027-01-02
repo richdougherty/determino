@@ -109,6 +109,13 @@ fn a_super_call_that_names_a_class_further_up_finds_the_default_method_of_the_on
     prints_what_a_real_one_does("SuperCalls", &[]);
 }
 
+/// A direct call in an interface's code asks whether the object is of that interface, whatever it calls; a call through the
+/// interface of a private method asks the same in other words.
+#[test]
+fn a_direct_call_in_an_interfaces_code_wants_an_object_of_that_interface() {
+    prints_what_a_real_one_does("InterfaceCalls", &[]);
+}
+
 /// Nor does a wait for the finalizer, which Semeru's `System.gc()` is, take away an interrupt.
 #[test]
 fn who_calls_by_reflection_is_seen_as_the_caller() {

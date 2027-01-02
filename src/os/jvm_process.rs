@@ -115,7 +115,7 @@ impl Process {
         p.settle();
         match &p.program {
             Program::Jvm(j) => p.collection(j, soft, &j.wishes).goes,
-            _ => vec![],
+            Program::Toy(_) | Program::Scripted(_) => vec![],
         }
     }
 
@@ -123,7 +123,7 @@ impl Process {
     pub fn keep(&mut self, object: u32) -> bool {
         match &mut self.program {
             Program::Jvm(j) => j.class_of_object(object).is_some() && j.wishes.kept.insert(object),
-            _ => false,
+            Program::Toy(_) | Program::Scripted(_) => false,
         }
     }
 
@@ -134,7 +134,7 @@ impl Process {
                 j.wishes.first.push(reference);
                 true
             }
-            _ => false,
+            Program::Jvm(_) | Program::Toy(_) | Program::Scripted(_) => false,
         }
     }
 
@@ -166,7 +166,7 @@ impl Process {
     pub fn compile(&mut self, method: u32, entry: u32, number: u64) -> Result<u32, Stop> {
         match &mut self.program {
             Program::Jvm(j) => j.compile(&self.memory, method, entry, number),
-            _ => stop("a compile, and no JVM"),
+            Program::Toy(_) | Program::Scripted(_) => stop("a compile, and no JVM"),
         }
     }
 
@@ -180,7 +180,7 @@ impl Process {
     ) -> Result<Vec<u64>, Stop> {
         match &self.program {
             Program::Jvm(j) => j.compile_variants(&self.memory, method, entry, free, most),
-            _ => stop("a compile, and no JVM"),
+            Program::Toy(_) | Program::Scripted(_) => stop("a compile, and no JVM"),
         }
     }
 
@@ -188,7 +188,7 @@ impl Process {
     pub fn number_for(&self, method: u32, entry: u32, way: impl FnMut(&Choice) -> u32) -> Result<u64, Stop> {
         match &self.program {
             Program::Jvm(j) => j.number_for(&self.memory, method, entry, way),
-            _ => stop("a compile, and no JVM"),
+            Program::Toy(_) | Program::Scripted(_) => stop("a compile, and no JVM"),
         }
     }
 
@@ -200,7 +200,7 @@ impl Process {
             }
             Program::Jvm(j) if !j.flavour.has_a_quick_compiler => stop("C1 is HotSpot's: OpenJ9 has one compiler"),
             Program::Jvm(j) => j.compile_quickly(method, entry),
-            _ => stop("a compile, and no JVM"),
+            Program::Toy(_) | Program::Scripted(_) => stop("a compile, and no JVM"),
         }
     }
 
@@ -254,7 +254,7 @@ impl Process {
         match &self.program {
             // The heap would have the room.
             Program::Jvm(j) if j.fits(size) && !j.has_addresses(size) => Err(Stop(j.no_addresses(size))),
-            _ => Ok((false, ring)),
+            Program::Jvm(_) | Program::Toy(_) | Program::Scripted(_) => Ok((false, ring)),
         }
     }
 
@@ -287,7 +287,7 @@ impl Process {
         if self.can_fail_now(t).is_none() {
             return Ok(false);
         }
-        let (Program::Jvm(j), Body::Jvm(thread)) = (&mut self.program, &mut self.threads[t].body) else {
+        let (Program::Jvm(j), Body::Jvm(thread)) = (&mut self.program, &mut self.threads.living_mut(t).body) else {
             return Ok(false);
         };
         thread.fail(j, t)

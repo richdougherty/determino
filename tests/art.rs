@@ -77,6 +77,34 @@ fn what_isnt_modelled_of_android_stops_by_name() {
     }
 }
 
+/// `dalvikvm` knows none of HotSpot's options, and takes `-ea` without turning anything on.
+#[test]
+fn android_takes_its_own_options_and_no_jvms() {
+    let Some(mut m) = machine("Asserts") else { return };
+    for no in
+        ["-XX:+UseSerialGC", "-XX:ActiveProcessorCount=2", "--enable-preview", "-Xshare:off", "-ea:Asserts", "-Xmn8m"]
+    {
+        let e = m.add_option(no).unwrap_err();
+        assert!(e.contains("not an option that is modelled for Android's runtime"), "{no}: {e}");
+    }
+    for yes in ["-ea", "-esa", "-Xmx64m", "-Xms8m", "-Xss256k", "-Xint", "-Dgiven=yes"] {
+        m.add_option(yes).unwrap_or_else(|e| panic!("{yes}: {e}"));
+    }
+    let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
+    w.run(&Run::default()).unwrap();
+    // A real one prints this with these options.
+    assert_eq!(w.console(0), "false false false\n64\nyes\n");
+}
+
+/// What stands in the place of a method's code is done as the runtime itself does it, and never in a way that only OpenJ9 has.
+#[test]
+fn android_has_none_of_openj9s_ways_for_intrinsics() {
+    let Some(m) = machine("Orders") else { return };
+    let w = World { machines: vec![started(m).unwrap()], ..World::default() };
+    let ways: BTreeSet<_> = w.jvm(0, 0).unwrap().intrinsics().into_iter().map(|i| i.1).collect();
+    assert!(!ways.contains("compiled"), "{ways:?}");
+}
+
 /// Whoever says nothing gets Android's runtime, and nobody another JVM's rules under its library.
 #[test]
 fn only_androids_runtime_runs_its_library() {

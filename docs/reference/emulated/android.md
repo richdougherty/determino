@@ -53,6 +53,7 @@ Then give the jar, the main class and the directory:
 | Objects | 8 bytes come before the fields: first references, then the others by size. | A header of 12 bytes. |
 | `String` | Its characters are in the object itself, 1 or 2 bytes each. | An array holds them. |
 | Heap | 256 MB unless `-Xmx` says otherwise. | A quarter of the machine's memory. |
+| Options | `-Dname=value`, `-Xmx`, `-Xms`, `-Xss` and `-Xint`. `-ea` and the like are taken and turn nothing on. Any other option is refused, a JVM's `-XX:` options among them. | `java`'s options. |
 | Exception messages | ART's own, such as "length=3; index=5" | "Index 5 out of bounds for length 3" |
 | `java.vm.name`, `java.version` | `Dalvik` and `0` | The JDK's |
 | Regular expressions, charsets and locales | ICU's. | The JDK's. |
@@ -76,8 +77,9 @@ Then give the jar, the main class and the directory:
 - Processors other than x86-64 and 64-bit ARM.
 - Programs with native libraries of their own. Android's own are emulated.
 - Loops that the compiler unrolls or turns into vector instructions. A real device can therefore show results of a data race that the model cannot reproduce.
-- Named pipes, `exec`, and the system's own programs, such as `/system/bin/sh`. The variable `PATH` is not set.
+- Named pipes, `exec`, and the system's own programs, such as `/system/bin/sh`. A program has the variables that every process on a device has, `PATH` among them, but none of the programs that `PATH` names.
 - Heap dumps, agents, method traces, and forks of a zygote.
+- The platform's own classes (`android.*` of `framework.jar` and of other modules). A TLS socket (`SSLSocket`) reports each finished handshake to the platform's statistics, so its handshake ends with `NoClassDefFoundError`, as it does on a real runtime that is started with the four modules alone. `SSLEngine` works.
 - Some control commands of files, sockets and memory (`fcntl`, `ioctl`, `madvise`). The run stops with `NotModelled` and names the command.
 - The last bit of `Math.exp`, `log`, `pow`, `cbrt`, `sinh`, `cosh` and `atan2` can differ from a real device. Java allows both results.
 
@@ -85,6 +87,6 @@ Then give the jar, the main class and the directory:
 
 - 57 test programs print what they print on a real Android 17.
 - Compiled methods were compared with what the real compiler makes of them for 64-bit ARM: 43 of them in a test.
-- The library tests of the Android project ran on both, one test class at a time. Of about 13,000 test cases, over 12,600 had the same result. Most of the others did not finish on determino, or need a network that the real system did not have there.
+- The library tests of the Android project ran on both, one test class at a time. Of about 13,300 test cases, over 12,800 had the same result and 41 a different one. The others need a network that the real system did not have there, or did not finish on determino.
 
 In the code: `crates/jvm/src/jvm/android/`, `crates/jvm/src/jvm/native/art/`, `crates/jvm/src/compiler/art.rs`, `crates/memory/src/art.rs`, `crates/dex/`.

@@ -127,7 +127,7 @@ fn a_thread_that_the_system_refuses_is_new_and_can_be_started_again() {
 fn failures(m: World) -> [String; 3] {
     let mut out = [const { String::new() }; 3];
     acts(m, |name, w| {
-        let Body::Jvm(t) = &w.machines[0].processes[0].threads[0].body else { unreachable!("a JVM's") };
+        let Body::Jvm(t) = &w.machines[0].processes[0].threads.living(0).body else { unreachable!("a JVM's") };
         // All frames but the one of the JVM's own. With so many calls the look at the clock is the last that fits.
         let deep = t.depth() as u32 - 1;
         let mut ends = BTreeSet::new();

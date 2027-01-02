@@ -450,14 +450,14 @@ impl Debugger {
     fn jvm_mut(&mut self) -> &mut Jvm {
         match &mut self.process_mut().program {
             Program::Jvm(j) => j,
-            _ => unreachable!("a debugger is of a JVM"),
+            Program::Toy(_) | Program::Scripted(_) => unreachable!("a debugger is of a JVM"),
         }
     }
 
     fn jvm(&self) -> &Jvm {
         match &self.process().program {
             Program::Jvm(j) => j,
-            _ => unreachable!("a debugger looks at a JVM"),
+            Program::Toy(_) | Program::Scripted(_) => unreachable!("a debugger looks at a JVM"),
         }
     }
 

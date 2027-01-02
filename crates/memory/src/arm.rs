@@ -347,7 +347,7 @@ impl Swap {
     fn result(self, w: Way) -> i64 {
         match w {
             Way::Whole(r) | Way::Loads(r) | Way::Fails(r) if self.tells => r.value,
-            w => !matches!(w, Way::Fails(_)) as i64,
+            w @ Way::Whole(_) | w @ Way::Loads(_) | w @ Way::Fails(_) => !matches!(w, Way::Fails(_)) as i64,
         }
     }
 }
@@ -490,7 +490,11 @@ impl Arm {
         }
         let held = c.put_off.iter().any(|l| match l {
             Deferred::Barrier(b) => b.holds_loads(),
-            l => l.releases() && how == Loads::Acquires,
+            l @ Deferred::Load(_)
+            | l @ Deferred::Store { .. }
+            | l @ Deferred::Swap { .. }
+            | l @ Deferred::LetsGo(_)
+            | l @ Deferred::Frees(_) => l.releases() && how == Loads::Acquires,
         });
         if held {
             return vec![];
@@ -539,7 +543,7 @@ impl Arm {
             let is_open = |l: &Deferred| match l {
                 Deferred::Swap { load, .. } => load.part.over(o.part),
                 Deferred::Store { part, known, .. } => part.over(o.part) && known.open().is_some(),
-                _ => false,
+                Deferred::Barrier(_) | Deferred::Load(_) | Deferred::LetsGo(_) | Deferred::Frees(_) => false,
             };
             if put_off[..i].iter().any(is_open) {
                 return true;
@@ -556,7 +560,11 @@ impl Arm {
                     let old = o.part.cut(o.part.put(0, s.old));
                     ways.iter().any(|w| w.value != old || s.how.weak || self.is_the_last(o.part, w))
                 }
-                _ => !ways.is_empty(),
+                Deferred::Barrier(_)
+                | Deferred::Load(_)
+                | Deferred::Store { .. }
+                | Deferred::LetsGo(_)
+                | Deferred::Frees(_) => !ways.is_empty(),
             }
         })
     }
@@ -581,7 +589,7 @@ impl Arm {
         passed: &[(Part, [Source; 8], Moment)],
         last: u64,
     ) -> Vec<Read> {
-        let c = &self.cores[t];
+        let c = self.cores.living(t);
         let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
         // Simple: Arm's model lets a load take the value of an atomic instruction that hasn't loaded yet, on the bet that
         // it will store. Here it waits, or is put off too.
@@ -600,7 +608,12 @@ impl Arm {
                     let loaded = loaded.filter(|_| how == Loads::Acquires).unwrap_or(0);
                     Some((*number, *p, *value, known.and(*address).and(Known::at(loaded))))
                 }
-                _ => None,
+                Deferred::Barrier(_)
+                | Deferred::Load(_)
+                | Deferred::Store { .. }
+                | Deferred::Swap { .. }
+                | Deferred::LetsGo(_)
+                | Deferred::Frees(_) => None,
             })
             .collect();
         let place = c.places.get(&part.cell);
@@ -843,7 +856,11 @@ impl Arm {
                         }
                         continue;
                     }
-                    l => match l.stores() {
+                    l @ Deferred::Load(_)
+                    | l @ Deferred::Store { .. }
+                    | l @ Deferred::Swap { .. }
+                    | l @ Deferred::LetsGo(_)
+                    | l @ Deferred::Frees(_) => match l.stores() {
                         Some(s) => s,
                         None => continue,
                     },
@@ -1029,7 +1046,7 @@ impl Arm {
             Some(Deferred::Load(_)) => self.late_reads(t, n, last).len(),
             Some(Deferred::Swap { .. }) => self.late_swaps(t, n, last).len(),
             Some(Deferred::Store { part, known, releases, .. }) => {
-                let before = &self.cores[t].put_off[..n];
+                let before = &self.cores.living(t).put_off[..n];
                 let held = before.iter().any(|l| l.holds(*part, *releases)) || self.is_kept(t, *part);
                 (known.open().is_none() && !held) as usize
             }
@@ -1037,7 +1054,7 @@ impl Arm {
             // Loads before it may still be open. A store or a barrier before it leaves a barrier there that it waits
             // behind, as whoever puts it off has one of stores right before it.
             Some(Deferred::Frees(_)) => {
-                let before = &self.cores[t].put_off[..n];
+                let before = &self.cores.living(t).put_off[..n];
                 before.iter().all(|l| matches!(l, Deferred::Load(_))) as usize
             }
             _ => 0,
@@ -1051,7 +1068,7 @@ impl Arm {
     }
 
     fn late_reads(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Read> {
-        let c = &self.cores[t];
+        let c = self.cores.living(t);
         let Some(Deferred::Load(o) | Deferred::Swap { load: o, .. }) = c.put_off.get(n) else { return vec![] };
         if c.put_off[..n].iter().any(|l| matches!(l, Deferred::Barrier(b) if b.holds_loads())) {
             return vec![];
@@ -1172,7 +1189,12 @@ impl Arm {
                 {
                     (*value, *known) = (result, moment);
                 }
-                _ => {}
+                Deferred::Barrier(_)
+                | Deferred::Load(_)
+                | Deferred::Store { .. }
+                | Deferred::Swap { .. }
+                | Deferred::LetsGo(_)
+                | Deferred::Frees(_) => {}
             }
         }
     }
@@ -1273,7 +1295,7 @@ impl Deferred {
             Deferred::Store { releases, .. } => *releases,
             Deferred::Swap { swap, .. } => swap.how.releases,
             Deferred::LetsGo(_) => true,
-            _ => false,
+            Deferred::Barrier(_) | Deferred::Load(_) | Deferred::Frees(_) => false,
         }
     }
 
@@ -1282,7 +1304,7 @@ impl Deferred {
         match self {
             Deferred::Store { part, .. } => Some((*part, self.releases())),
             Deferred::Swap { load, .. } => Some((load.part, self.releases())),
-            _ => None,
+            Deferred::Barrier(_) | Deferred::Load(_) | Deferred::LetsGo(_) | Deferred::Frees(_) => None,
         }
     }
 
@@ -1316,7 +1338,7 @@ impl Core {
             b if !b.holds_loads() => 0,
             Barrier::Full | Barrier::Light => self.loaded.max(self.stored),
             Barrier::Loads => self.loaded,
-            _ => self.stored,
+            Barrier::Stores | Barrier::ToStores | Barrier::StoresToLoads | Barrier::FromStores => self.stored,
         }
     }
 
@@ -1367,7 +1389,11 @@ impl Core {
                     behind |= b.holds_loads() && if store { b.has_stores_before() } else { b.has_loads_before() };
                 }
                 Deferred::Load(o) | Deferred::Swap { load: o, .. } if behind => o.floor = o.floor.max(moment),
-                _ => {}
+                Deferred::Load(_)
+                | Deferred::Store { .. }
+                | Deferred::Swap { .. }
+                | Deferred::LetsGo(_)
+                | Deferred::Frees(_) => {}
             }
         }
         if behind {

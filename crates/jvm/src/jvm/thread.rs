@@ -780,23 +780,23 @@ impl Thread {
                 Some(d) if d.clock == Clock::Real => Request::Length(d.at),
                 _ => Request::Own,
             },
-            Ins::Unpark | Ins::Interrupt => match jvm.threads.get(&top(0)) {
+            Ins::Unpark | Ins::Interrupt => match jvm.threads.get(top(0)) {
                 None => Request::Own,
-                Some(t) if ins == Ins::Unpark => Request::Unpark(*t),
-                Some(t) => Request::Interrupt(*t),
+                Some(t) if ins == Ins::Unpark => Request::Unpark(t),
+                Some(t) => Request::Interrupt(t),
             },
             Ins::ClearInterrupt => Request::ClearInterrupt,
             Ins::IdentityHash if (jvm.biases_monitors() || jvm.flavour == Flavour::Art) && top(0) != 0 => {
                 Request::Unbias(jvm.object(top(0))?.at)
             }
-            Ins::ThrowInto | Ins::Suspend(_) => match (jvm.threads.get(&top((ins == Ins::ThrowInto) as usize)), ins) {
+            Ins::ThrowInto | Ins::Suspend(_) => match (jvm.threads.get(top((ins == Ins::ThrowInto) as usize)), ins) {
                 (None, _) => Request::Own,
-                (Some(t), Ins::Suspend(on)) => Request::Suspend { thread: *t, on },
-                (Some(t), _) => Request::ThrowInto { thread: *t, error: top(0) },
+                (Some(t), Ins::Suspend(on)) => Request::Suspend { thread: t, on },
+                (Some(t), _) => Request::ThrowInto { thread: t, error: top(0) },
             },
-            Ins::Look => match jvm.threads.get(&top(2)) {
+            Ins::Look => match jvm.threads.get(top(2)) {
                 None => Request::Own,
-                Some(t) => Request::Look { thread: *t, about: top(1) },
+                Some(t) => Request::Look { thread: t, about: top(1) },
             },
             Ins::Report => {
                 let ids = match top(3) {
@@ -813,9 +813,9 @@ impl Thread {
             Ins::OpenNumbers => Request::OpenNumbers,
             Ins::MostOpen => Request::MostOpen,
             Ins::Spent { bytes } => Request::Spent { of: top(1), bytes },
-            Ins::LookInside => match jvm.threads.get(&top(2)) {
+            Ins::LookInside => match jvm.threads.get(top(2)) {
                 None => Request::Own,
-                Some(t) => Request::LookInside { thread: *t, session: top(1), error: top(0) },
+                Some(t) => Request::LookInside { thread: t, session: top(1), error: top(0) },
             },
             Ins::Spawn => Request::Spawn(top(0)),
             Ins::Sys(s) => return s.request(jvm, &self.slots),
@@ -1037,7 +1037,11 @@ impl Thread {
             Ins::Now(Now::Since) => last(1),
             Ins::Now(_) => last(0),
             // Its object: for its class, its monitor, or as it mustn't be null.
-            Ins::Call(m) | Ins::CallDirect(m) | Ins::CallVirtual(_, m) | Ins::CallInterface(_, m, _) => {
+            Ins::Call(m)
+            | Ins::CallDirect(m)
+            | Ins::CallDirectIn(m, _)
+            | Ins::CallVirtual(_, m)
+            | Ins::CallInterface(_, m, _) => {
                 let m = &jvm.methods[m as usize];
                 let n = m.arguments as usize;
                 let looks = m.flags & 0x8 == 0 && n > 0;
@@ -1070,8 +1074,9 @@ impl Thread {
 
     /// The String of this text if there is one; if not, makes it, and the instruction comes again.
     pub(crate) fn text(&mut self, jvm: &mut Jvm, text: &str) -> Result<Option<i64>, Trouble> {
-        if let Some(s) = jvm.interned.get(text) {
-            return Ok(Some(*s));
+        if let Some(s) = jvm.interned.get(text).copied() {
+            jvm.interned_by_call.remove(&s);
+            return Ok(Some(s));
         }
         // The JVM's own texts always have room: what it says when there is none is one of them.
         if jvm.methods[self.frame().method as usize].member.is_some() {
@@ -1603,6 +1608,7 @@ impl Thread {
         let method = match ins {
             Ins::Call(m) => m,
             Ins::CallDirect(m) if jvm.is_there(receiver(m)) && jvm.has_private(receiver(m), m).is_ok() => m,
+            Ins::CallDirectIn(m, k) if jvm.is_there(receiver(m)) && jvm.is_of_callers(receiver(m), k).is_ok() => m,
             Ins::CallVirtual(selector, m) => match jvm.simply_selected(receiver(m), selector, None) {
                 Some(m) => m,
                 None => return false,
@@ -2020,7 +2026,7 @@ impl Thread {
                 self.frame().at += 1;
                 return Err(match jvm.flavour {
                     Flavour::Art => self.no_room_on_android(jvm, size),
-                    _ => Trouble::Exhausted(crate::jvm::limits::HEAP),
+                    Flavour::HotSpot | Flavour::OpenJ9 => Trouble::Exhausted(crate::jvm::limits::HEAP),
                 });
             }
             Some(First::Fill { at, text, .. }) => {
@@ -2170,8 +2176,11 @@ impl Thread {
                     self.first = Some(First::Unwind(e));
                     return Ok(());
                 }
-                if jvm.flavour == Flavour::OpenJ9 {
-                    self.finds_no_element(jvm)?;
+                match jvm.flavour {
+                    Flavour::OpenJ9 => {
+                        self.finds_no_element(jvm)?;
+                    }
+                    Flavour::HotSpot | Flavour::Art => {}
                 }
             }
             Ins::Jsr(to) => {
@@ -2255,6 +2264,12 @@ impl Thread {
                 let on = self.top(jvm.methods[m as usize].arguments as usize - 1);
                 jvm.object(on)?;
                 jvm.has_private(on, m)?;
+                self.call(jvm, m)?;
+            }
+            Ins::CallDirectIn(m, k) => {
+                let on = self.top(jvm.methods[m as usize].arguments as usize - 1);
+                jvm.object(on)?;
+                jvm.is_of_callers(on, k)?;
                 self.call(jvm, m)?;
             }
             Ins::CallVirtual(..) | Ins::CallInterface(..) => {
@@ -2502,7 +2517,7 @@ impl Thread {
             Ins::InitFailure(c) => self.slots.push(jvm.failures[&c]),
             Ins::ThreadNumber => {
                 let thread = self.pop();
-                self.slots.push(jvm.threads.get(&thread).map_or(0, |t| *t as i64 + 1));
+                self.slots.push(jvm.threads.get(thread).map_or(0, |t| t as i64 + 1));
             }
             Ins::CarriesThread => {
                 self.current = self.pop();
@@ -2601,9 +2616,7 @@ impl Thread {
             }
             Ins::ThreadAfter => {
                 let last = self.pop();
-                let last = jvm.threads.get(&last).map(|t| (*t, last));
-                let next = jvm.threads.iter().map(|t| (*t.1, *t.0)).filter(|t| Some(*t) > last).min();
-                self.slots.push(next.map_or(0, |t| t.1));
+                self.slots.push(jvm.threads.after(last).unwrap_or(0));
             }
             Ins::WalkBegins => {
                 let [walker, of, chunk, scope, skip, all] = [5, 4, 3, 2, 1, 0].map(|i| self.top(i));
@@ -2776,9 +2789,10 @@ impl Thread {
                     name.starts_with('[') && name.ends_with(';') && jvm.flavour.is_name(name) && !name.contains('/');
                 // OpenJ9 asks no loader for these.
                 let is_odd = from == 0 || name.contains(['/', ';', '[']) || name.contains("..") || name.ends_with('.');
-                let is_none = jvm.is_semeru && !is_one && (is_odd || from < name.len());
+                let is_none = jvm.has_semerus_library() && !is_one && (is_odd || from < name.len());
                 // HotSpot itself says so of a name that no class can have.
-                let is_refused = !jvm.is_semeru && (name.contains('/') || !is_name(&name.replace('.', "/")));
+                let is_refused =
+                    !jvm.has_semerus_library() && (name.contains('/') || !is_name(&name.replace('.', "/")));
                 self.slots.push(match (is_none, is_one) {
                     _ if is_refused => -2,
                     (true, _) => -1,
@@ -2819,7 +2833,7 @@ impl Thread {
                     }
                 };
                 self.slots.push(match ins {
-                    Ins::Intern => *jvm.interned.entry(text).or_insert(s),
+                    Ins::Intern => jvm.interns(text, s),
                     _ => jvm.hears(text),
                 });
             }
@@ -2828,7 +2842,7 @@ impl Thread {
                 if n < 0 {
                     let says = match jvm.flavour {
                         Flavour::Art => format!("Dimension {dimension}: {n}"),
-                        _ => n.to_string(),
+                        Flavour::HotSpot | Flavour::OpenJ9 => n.to_string(),
                     };
                     return Err(Trouble::Throw("java/lang/NegativeArraySizeException", Some(says)));
                 }
@@ -3344,11 +3358,13 @@ impl Thread {
                 let [from, at, to, to_at, n] = [4, 3, 2, 1, 0].map(|i| self.top(i));
                 let checked = jvm.copy_checks(from, at, to, to_at, n);
                 let by = self.frames.len().checked_sub(2).map(|f| self.frames[f].method);
+                let is_openj9 = match jvm.flavour {
+                    Flavour::OpenJ9 => true,
+                    Flavour::HotSpot | Flavour::Art => false,
+                };
                 checked.map_err(|e| match e {
                     // As in `finds_no_element`.
-                    Trouble::Throw(INDEX, _)
-                        if jvm.flavour == Flavour::OpenJ9 && by.is_some_and(|m| jvm.compiled.contains_key(&m)) =>
-                    {
+                    Trouble::Throw(INDEX, _) if is_openj9 && by.is_some_and(|m| jvm.compiled.contains_key(&m)) => {
                         Trouble::Throw(INDEX, None)
                     }
                     e => e,
@@ -3480,9 +3496,13 @@ impl Thread {
                     self.drop(1);
                 }
                 let Answer::Words(who) = answer else { return stop("a notice without an answer")? };
-                let threads = jvm.threads.iter().filter(|t| who.contains(&(*t.1 as i64))).map(|t| *t.0);
+                // In the order of the objects' addresses, as the collector's other lists are.
+                let of = |w: &i64| u32::try_from(*w).ok().map(|t| jvm.threads.objects_of(t));
+                let mut threads: Vec<i64> = who.iter().filter_map(of).flatten().collect();
+                threads.sort_unstable();
+                threads.dedup();
                 let before = self.slots.len();
-                self.slots.extend(threads.chain(who.iter().filter(|w| **w < 0).map(|w| -w)));
+                self.slots.extend(threads.into_iter().chain(who.iter().filter(|w| **w < 0).map(|w| -w)));
                 self.slots.push((self.slots.len() - before) as i64);
             }
             Ins::NotifiedVirtual if &*jvm.class_of(self.top(0))?.name == "java/lang/VirtualThread" => {
@@ -3866,7 +3886,11 @@ impl Thread {
                     let mut told = l.name.to_string();
                     if let Some(r) = asked {
                         let kept = jvm.kept_as(r, &l.name);
-                        if caller > 0 && jvm.flavour == Flavour::OpenJ9 {
+                        let is_openj9 = match jvm.flavour {
+                            Flavour::OpenJ9 => true,
+                            Flavour::HotSpot | Flavour::Art => false,
+                        };
+                        if caller > 0 && is_openj9 {
                             jvm.unresolved.insert((caller, kept.as_str().into()), (0, 0));
                         }
                         told = jvm.told_as(&l.name, &kept).into();

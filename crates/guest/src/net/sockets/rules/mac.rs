@@ -34,11 +34,13 @@ pub(super) const RULES: Rules = Rules {
     has_one_loopback: true,
     binds_to_group: |kind, ip| match kind {
         Kind::Stream if ip.is_group() => Err("EAFNOSUPPORT"),
-        _ => Ok(ip.is_group()),
+        Kind::Stream | Kind::Datagram | Kind::Path => Ok(ip.is_group()),
     },
     low_ports_everywhere_only: true,
     rest_keeps_port: |_, asks| !asks,
     rest_keeps_pair: true,
+    connect_shares_ports: None,
+    no_port_to_connect: "EADDRINUSE",
     keeps_port,
     refuses_second_listener: false,
 
@@ -53,6 +55,7 @@ pub(super) const RULES: Rules = Rules {
     no_way,
     says_no_way_later: false,
     connects_again: false,
+    shuts_though_unconnected: false,
     forgets_remote: |s, _| {
         if !s.bound {
             s.local = s.everywhere(s.six);

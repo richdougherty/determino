@@ -564,7 +564,7 @@ impl Races {
         let Some(jvm) = process.jvm() else { return false };
         let class = match l.does {
             Does::Access { at, .. } => jvm.object(at as i64).ok().map(|o| Named::Class(o.class)),
-            _ => None,
+            Does::Takes(_) | Does::Tells(_) | Does::Starts | Does::Initializes(_) => None,
         };
         let method = |at: Option<(u32, u32)>| at.map(|at| Named::Method(at.0));
         [class, method(l.place), method(l.own)].into_iter().flatten().any(|named| {
@@ -757,23 +757,25 @@ impl World {
         };
         let object = match does {
             Does::Access { at, .. } => process.jvm()?.number(at as i64),
-            _ => 0,
+            Does::Takes(_) | Does::Tells(_) | Does::Starts | Does::Initializes(_) => 0,
         };
         // Only what could order something is asked.
         let links = match does {
             Does::Access { is_plain, .. } => !is_plain,
             Does::Takes(_) | Does::Tells(_) => true,
-            _ => false,
+            Does::Starts | Does::Initializes(_) => false,
         } && process.loads_or_links(t);
         let asks = self.runtime.notes.races.as_ref().is_some_and(|r| r.through_locks.is_some());
         let is_chance = asks
             && match does {
                 Does::Access { is_plain, .. } => process.is_order_by_chance(t, !is_plain),
-                _ => process.is_order_by_chance(t, false),
+                Does::Takes(_) | Does::Tells(_) | Does::Starts | Does::Initializes(_) => {
+                    process.is_order_by_chance(t, false)
+                }
             };
         let locks = match does {
             Does::Access { is_plain: false, .. } => process.shared_lock(t),
-            _ => None,
+            Does::Access { .. } | Does::Takes(_) | Does::Tells(_) | Does::Starts | Does::Initializes(_) => None,
         };
         let (place, own) = (process.accesses_in(t), process.stands_in_own(t));
         let orders = match does {
@@ -798,7 +800,7 @@ impl World {
         let is_a_lock = match does {
             Does::Access { stores, .. } => stores && owns(),
             Does::Takes(_) | Does::Tells(_) => !links,
-            _ => false,
+            Does::Starts | Does::Initializes(_) => false,
         };
         let stands = if notes_locks && is_a_lock { process.stands_for_locks(t) } else { None };
         let newer = match machine.next_request(p, t).ok()?? {
@@ -843,7 +845,7 @@ impl World {
                 Does::Takes(at) => Some((at, if process.has_mutex(t, at) { Lock::Has } else { Lock::Waits })),
                 Does::Tells(at) if lets_go || !process.has_mutex(t, at) => Some((at, Lock::LetsGo)),
                 Does::Access { at, value, .. } => Some((at, if value != 0 { Lock::Has } else { Lock::LetsGo })),
-                _ => None,
+                Does::Tells(_) | Does::Starts | Does::Initializes(_) => None,
             };
             let number = |at: u64| process.jvm().map(|j| j.number(at as i64));
             if let Some((lock, does)) = lock.and_then(|(at, does)| Some((number(at)?, does))) {
@@ -1096,7 +1098,7 @@ impl Races {
                     f.tells((of, at), l.locks == Some(Locks::ToRead), link, l.who);
                 }
             }
-            _ => {}
+            Does::Access { .. } | Does::Initializes(_) => {}
         }
     }
 

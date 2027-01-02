@@ -422,7 +422,7 @@ impl Memory {
         match self.own_mut() {
             Backend::Arm { code, .. } => code.all.cpu = Cpu::Narrow,
             Backend::Power { code, .. } => return code.all.cpu == Cpu::Narrow,
-            _ => {}
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => {}
         }
         true
     }
@@ -440,7 +440,7 @@ impl Memory {
                 FullBarriers::Last
             }
             Backend::Power { .. } => FullBarriers::BeforeLoads,
-            _ => FullBarriers::All,
+            Backend::Plain | Backend::Views(_) | Backend::Arm { .. } => FullBarriers::All,
         }
     }
 
@@ -452,7 +452,7 @@ impl Memory {
             Backend::Arm { code, .. } | Backend::Power { code, .. } => {
                 code.by_thread.is_some() || code.all.runs == Runs::Interpreter || code.all.maker == Maker::Art
             }
-            _ => false,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => false,
         }
     }
 
@@ -462,7 +462,7 @@ impl Memory {
             Backend::Arm { code, .. } | Backend::Power { code, .. } => {
                 code.by_thread.is_none() && code.all.runs == Runs::Interpreter
             }
-            _ => false,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => false,
         }
     }
 
@@ -518,7 +518,7 @@ impl Memory {
             while by.ever() <= thread {
                 by.push(all.runs);
             }
-            by[thread] = runs;
+            *by.living_mut(thread) = runs;
         }
     }
 
@@ -648,7 +648,7 @@ impl Memory {
             match &mut self.backend {
                 Backend::Arm { arm, .. } => arm.stored_elsewhere(part, value, last(part.cell)),
                 Backend::Power { power, .. } => power.stored_elsewhere(part, value, &last),
-                _ => break,
+                Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => break,
             }
             self.space.put_by_kernel(a, b);
         }
@@ -663,7 +663,7 @@ impl Memory {
             Backend::Arm { arm, .. } => arm.shares_from(from),
             Backend::Power { power, .. } => power.shares_from(from, &|cell| number(space, 8 * cell, 8) as u64),
             Backend::Views(v) => v.several = true,
-            _ => {}
+            Backend::Plain | Backend::StoreBuffers(_) => {}
         }
         self.settles();
     }
@@ -680,7 +680,7 @@ impl Memory {
             Backend::Arm { arm, .. } => arm.sees_elsewhere(thread),
             Backend::Power { power, .. } => power.sees_elsewhere(thread),
             Backend::Views(v) => v.sees_elsewhere(thread),
-            _ => {}
+            Backend::Plain | Backend::StoreBuffers(_) => {}
         }
     }
 
@@ -694,7 +694,7 @@ impl Memory {
                 Backend::Power { power, .. } => {
                     power.init_bytes(part, value, &|cell| number(&self.space, 8 * cell, 8) as u64)
                 }
-                _ => {}
+                Backend::Plain | Backend::StoreBuffers(_) => {}
             }
             self.space.put(a, &[*b]);
         }
@@ -730,7 +730,7 @@ impl Memory {
                 Backend::Power { power, .. } => {
                     power.is_put(part, number_of(b), by, &|cell| number(&self.space, 8 * cell, 8) as u64)
                 }
-                _ => return,
+                Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => return,
             }
         }
         // What was on its way comes before what is put there now.
@@ -741,7 +741,7 @@ impl Memory {
     pub fn waiting(&self, thread: u32) -> &[Waiting] {
         match &self.backend {
             Backend::StoreBuffers(b) => b.get(thread).map_or(&[], |b| b),
-            _ => &[],
+            Backend::Plain | Backend::Views(_) | Backend::Arm { .. } | Backend::Power { .. } => &[],
         }
     }
 
@@ -762,7 +762,7 @@ impl Memory {
     pub fn older(&self, thread: u32, a: u64, size: u8, order: Order, base: i64) -> usize {
         match &self.backend {
             Backend::Views(v) => v.choices(thread, Part::of(a, size), order, base).len() - 1,
-            _ => 0,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Arm { .. } | Backend::Power { .. } => 0,
         }
     }
 
@@ -778,7 +778,7 @@ impl Memory {
             Backend::StoreBuffers(b) => b.numbers().collect(),
             Backend::Arm { arm, .. } => arm.threads().collect(),
             Backend::Power { power, .. } => power.threads().collect(),
-            _ => vec![],
+            Backend::Plain | Backend::Views(_) => vec![],
         };
         let mut all = vec![];
         for o in threads.into_iter().filter(|o| *o != t) {
@@ -786,7 +786,7 @@ impl Memory {
             let put_off = self.put_off(o).iter().filter_map(|d| match d {
                 Deferred::Store { part, .. } => part.over(Bytes::of(a, size)).then_some(*part == Bytes::of(a, size)),
                 Deferred::Swap { load, .. } => load.part.over(Bytes::of(a, size)).then_some(false),
-                _ => None,
+                Deferred::Barrier(_) | Deferred::Load(_) | Deferred::LetsGo(_) | Deferred::Frees(_) => None,
             });
             for is_whole in buffered.chain(put_off) {
                 all.push(is_whole.then_some(o)?);
@@ -817,7 +817,7 @@ impl Memory {
             // Simple: what came to the thread and what it takes of that isn't told apart.
             Backend::Power { power, .. } if way == 0 => power.newer(t, Bytes::of(a, size)),
             Backend::Power { .. } => None,
-            _ => Some(0),
+            Backend::Plain | Backend::StoreBuffers(_) => Some(0),
         }
     }
 
@@ -828,7 +828,7 @@ impl Memory {
         let last = self.latest_value(thread, a, size);
         match &mut self.backend {
             Backend::Views(v) => v.load(thread, Part::of(a, size), order, base, older, leads, last),
-            _ => last,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Arm { .. } | Backend::Power { .. } => last,
         }
     }
 
@@ -894,7 +894,7 @@ impl Memory {
         let has_one = match &self.backend {
             Backend::Plain => true,
             Backend::StoreBuffers(_) => self.waiting(thread).len() < room && !self.can_stream(thread, a),
-            _ => false,
+            Backend::Views(_) | Backend::Arm { .. } | Backend::Power { .. } => false,
         };
         let can = has_one && self.space.is_own(a) && self.space.is_there(a, size as u64);
         if can {
@@ -975,7 +975,11 @@ impl Memory {
                 let splits = power.can_go_on(thread) && !power.is_calm();
                 1 + splits as usize
             }
-            _ => 1,
+            Backend::Plain
+            | Backend::StoreBuffers(_)
+            | Backend::Views(_)
+            | Backend::Arm { .. }
+            | Backend::Power { .. } => 1,
         }
     }
 
@@ -994,7 +998,9 @@ impl Memory {
         match kind {
             Fences::Full => match &mut self.backend {
                 Backend::Arm { arm, code } => arm.barrier(thread, code.of(thread).full_fence()),
-                _ => self.fence(thread),
+                Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) | Backend::Power { .. } => {
+                    self.fence(thread)
+                }
             },
             Fences::Loads => self.load_fence(thread),
             Fences::Stores(stays) => self.store_fence(thread, stays),
@@ -1013,7 +1019,7 @@ impl Memory {
         match &mut self.backend {
             Backend::Views(v) => v.fence(thread),
             Backend::Arm { arm, .. } => arm.barrier(thread, Barrier::Full),
-            _ => {}
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Power { .. } => {}
         }
     }
 
@@ -1022,7 +1028,7 @@ impl Memory {
         match &mut self.backend {
             Backend::Views(v) => v.load_fence(thread),
             Backend::Arm { arm, code } => arm.barrier(thread, code.of(thread).load_fence()),
-            _ => {}
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Power { .. } => {}
         }
     }
 
@@ -1036,7 +1042,7 @@ impl Memory {
         match self.backend {
             Backend::Plain => true,
             Backend::StoreBuffers(_) => self.waiting(thread).is_empty(),
-            _ => false,
+            Backend::Views(_) | Backend::Arm { .. } | Backend::Power { .. } => false,
         }
     }
 
@@ -1047,7 +1053,7 @@ impl Memory {
             Backend::Arm { arm, code } => {
                 code.of(thread).store_fence(stays).iter().for_each(|b| arm.barrier(thread, *b));
             }
-            _ => {}
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Power { .. } => {}
         }
     }
 
@@ -1236,7 +1242,9 @@ impl Memory {
                 self.on_power(power, thread, &on).len()
             }
             _ if !self.can_load_unsplit(thread, a, size) => 0,
-            _ => 1 + self.older(thread, a, size, order, base),
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => {
+                1 + self.older(thread, a, size, order, base)
+            }
         }
     }
 
@@ -1284,7 +1292,7 @@ impl Memory {
             }
             // By its buffer, or past it.
             Backend::StoreBuffers(_) if self.can_stream(thread, a) => 2,
-            _ => 1,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => 1,
         }
     }
 
@@ -1480,7 +1488,7 @@ impl Memory {
         match &self.backend {
             Backend::Power { power, .. } => power.at_rest(thread),
             Backend::Arm { arm, .. } => arm.put_off(thread).is_empty(),
-            _ => self.waiting(thread).is_empty(),
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => self.waiting(thread).is_empty(),
         }
     }
 
@@ -1498,7 +1506,7 @@ impl Memory {
                 !code.of(thread).entering_again_acquires() || arm.can_acquire(thread)
             }
             Backend::Arm { arm, code } => arm.can_take(thread, code.of(thread).enter()),
-            _ => self.at_rest(thread),
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => self.at_rest(thread),
         }
     }
 
@@ -1526,7 +1534,9 @@ impl Memory {
     pub fn can_enter_in_the_jvm(&self, thread: u32, lock: u64) -> bool {
         match &self.backend {
             Backend::Power { power, .. } => power.can_take(thread, lock, true),
-            _ => self.can_enter(thread, lock, false),
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) | Backend::Arm { .. } => {
+                self.can_enter(thread, lock, false)
+            }
         }
     }
 
@@ -1558,7 +1568,7 @@ impl Memory {
                     arm.barrier(thread, Barrier::Full);
                 }
             }
-            _ => self.take(thread, Key::Lock(lock)),
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => self.take(thread, Key::Lock(lock)),
         }
     }
 
@@ -1590,7 +1600,7 @@ impl Memory {
     pub fn runs(&self, thread: u32) -> Option<Runs> {
         match self.own() {
             Backend::Arm { code, .. } | Backend::Power { code, .. } => Some(code.of(thread).runs),
-            _ => None,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => None,
         }
     }
 
@@ -1608,7 +1618,7 @@ impl Memory {
                 let code = code.of(thread);
                 code.entering_again_has_a_barrier() || code.entering_again_has_a_barrier_on_power()
             }
-            _ => return,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => return,
         };
         if has_a_barrier {
             self.fence_of(thread, Fences::Full, 0);
@@ -1653,7 +1663,7 @@ impl Memory {
                     arm.barrier(thread, kind);
                 }
             }
-            _ => self.release_key(thread, Key::Lock(lock)),
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => self.release_key(thread, Key::Lock(lock)),
         }
     }
 
@@ -1674,7 +1684,7 @@ impl Memory {
     /// `by_store`: it may leave it by a mere store.
     pub fn put_off_leaving(&mut self, thread: u32, lock: u64, by_store: bool) {
         if let Backend::StoreBuffers(b) = &mut self.backend {
-            return b[thread].push(Waiting::lets_go(lock));
+            return b.living_mut(thread).push(Waiting::lets_go(lock));
         }
         let Backend::Arm { arm, code } = &mut self.backend else { unreachable!("it can be put off") };
         if code.of(thread).leaves_by_a_plain_store() {
@@ -1693,7 +1703,7 @@ impl Memory {
         match &self.backend {
             Backend::Arm { arm, .. } => arm.has_deferred_unlock(lock),
             Backend::StoreBuffers(b) => b.iter().flatten().any(|w| w.leaves() == Some(lock)),
-            _ => false,
+            Backend::Plain | Backend::Views(_) | Backend::Power { .. } => false,
         }
     }
 
@@ -1728,7 +1738,7 @@ impl Memory {
         match &self.backend {
             Backend::Arm { arm, .. } => arm.put_off(thread),
             Backend::Power { power, .. } => power.put_off(thread),
-            _ => &[],
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => &[],
         }
     }
 
@@ -1737,7 +1747,7 @@ impl Memory {
         match &self.backend {
             Backend::Arm { arm, .. } => arm.late(thread, n, |cell| self.cell(cell)),
             Backend::Power { power, .. } => power.late(thread, n, |cell| self.cell(cell)),
-            _ => 0,
+            Backend::Plain | Backend::StoreBuffers(_) | Backend::Views(_) => 0,
         }
     }
 
@@ -1770,7 +1780,7 @@ impl Memory {
     /// The machine by itself: the thread's oldest waiting store reaches memory.
     pub fn drain(&mut self, thread: u32) -> Option<u64> {
         let Backend::StoreBuffers(b) = &mut self.backend else { return None };
-        let w = b[thread].remove(0);
+        let w = b.living_mut(thread).remove(0);
         if w.leaves().is_none() {
             self.put(w.at, w.size, w.value);
         }
@@ -1790,7 +1800,7 @@ impl Memory {
     pub fn kept_stores(&self) -> u64 {
         match &self.backend {
             Backend::Plain | Backend::StoreBuffers(_) => 0,
-            Backend::Views(v) => v.kept as u64,
+            Backend::Views(v) => v.kept,
             Backend::Arm { arm, .. } => arm.kept(),
             Backend::Power { power, .. } => power.kept(),
         }

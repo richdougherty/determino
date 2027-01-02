@@ -30,6 +30,10 @@ pub(crate) struct Choices {
 
 impl Choices {
     pub(crate) fn of(flavour: Flavour, version: Version) -> Choices {
+        let is_hotspot = match flavour {
+            Flavour::HotSpot => true,
+            Flavour::OpenJ9 | Flavour::Art => false,
+        };
         Choices {
             finalization: true,
             compact_strings: true,
@@ -37,7 +41,7 @@ impl Choices {
             previews: false,
             verifies: true,
             contended_in_programs: false,
-            compact_headers: flavour == Flavour::HotSpot && version.compact_headers == Some(true),
+            compact_headers: is_hotspot && version.compact_headers == Some(true),
             biases_monitors: false,
             has_heavy_monitors: false,
             reads_dex: false,

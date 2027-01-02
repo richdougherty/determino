@@ -219,6 +219,12 @@ pub fn is_option(text: &str) -> bool {
 impl Jvm {
     /// Gives it such an option, before it starts. The JDK's code finds what is wrong in one.
     pub fn option(&mut self, text: &str) -> Result<(), String> {
+        match self.flavour {
+            Flavour::Art if !crate::jvm::android::is_androids_option(text) => {
+                return Err(format!("not an option that is modelled for Android's runtime: {text}"));
+            }
+            Flavour::Art | Flavour::HotSpot | Flavour::OpenJ9 => {}
+        }
         if let Some(property) = text.strip_prefix("-D") {
             let (name, value) = property.split_once('=').unwrap_or((property, ""));
             // HotSpot keeps these for its own use, and says so in a warning.
@@ -234,8 +240,11 @@ impl Jvm {
         }
         if VERIFIES.contains(&text) {
             // OpenJ9 takes them, and does nothing about them.
-            if self.flavour == Flavour::HotSpot {
-                self.choices.verifies = text != VERIFIES[0] && (self.choices.verifies || text == VERIFIES[1]);
+            match self.flavour {
+                Flavour::HotSpot => {
+                    self.choices.verifies = text != VERIFIES[0] && (self.choices.verifies || text == VERIFIES[1]);
+                }
+                Flavour::OpenJ9 | Flavour::Art => {}
             }
             self.given.push(text.into());
             return Ok(());
@@ -270,7 +279,11 @@ impl Jvm {
             return Ok(());
         }
         if COMPACT.contains(&text) {
-            if self.flavour != Flavour::HotSpot || self.version.compact_headers.is_none() {
+            let is_not_hotspot = match self.flavour {
+                Flavour::OpenJ9 | Flavour::Art => true,
+                Flavour::HotSpot => false,
+            };
+            if is_not_hotspot || self.version.compact_headers.is_none() {
                 return Err(format!("not an option that this JVM has: {text}"));
             }
             self.choices.compact_headers = text == COMPACT[1];
@@ -340,7 +353,11 @@ impl Jvm {
     /// On x86 the JVM takes a monitor by the same instruction as its interpreter does, so that one of the two changes nothing
     /// but that no monitor is kept for a thread.
     fn option_of_monitors(&mut self, text: &str) -> Result<(), String> {
-        if self.flavour != Flavour::HotSpot || !self.version.can_bias_monitors {
+        let is_not_hotspot = match self.flavour {
+            Flavour::OpenJ9 | Flavour::Art => true,
+            Flavour::HotSpot => false,
+        };
+        if is_not_hotspot || !self.version.can_bias_monitors {
             return Err(format!("not an option that this JVM has: {text}"));
         }
         let is_on = text == BIASES[1] || text == HEAVY[1];
@@ -452,16 +469,24 @@ impl Jvm {
         let mirrors = [caller, c].map(|c| self.mirror(c));
         let refusal = self.refusal(caller, c)?;
         let (from, to) = (self.module_of(caller), self.module_of(c));
-        if self.flavour == Flavour::OpenJ9 {
-            let [a, b] = [caller, c].map(|c| plain(&self.classes[c as usize].name));
-            // It shows where it keeps the one without a name; here that is nowhere.
-            let is = |m: Option<&Module>| m.map_or("unnamed module 0x0000000000000000".to_string(), |m| m.name.clone());
-            let (from, to) = (is(from), is(to));
-            let why = match refusal {
-                Refusal::NotRead => format!("module {from} does not read module {to}"),
-                Refusal::NotExported(name) => format!("module {to} does not export package {name} to module {from}"),
-            };
-            return Some(vec![Piece::Text(format!("Class {a}({from}) can not access class {b}({to}) because {why}"))]);
+        match self.flavour {
+            Flavour::OpenJ9 => {
+                let [a, b] = [caller, c].map(|c| plain(&self.classes[c as usize].name));
+                // It shows where it keeps the one without a name; here that is nowhere.
+                let is =
+                    |m: Option<&Module>| m.map_or("unnamed module 0x0000000000000000".to_string(), |m| m.name.clone());
+                let (from, to) = (is(from), is(to));
+                let why = match refusal {
+                    Refusal::NotRead => format!("module {from} does not read module {to}"),
+                    Refusal::NotExported(name) => {
+                        format!("module {to} does not export package {name} to module {from}")
+                    }
+                };
+                return Some(vec![Piece::Text(format!(
+                    "Class {a}({from}) can not access class {b}({to}) because {why}"
+                ))]);
+            }
+            Flavour::HotSpot | Flavour::Art => {}
         }
         let shown_class = |c: u32| shown(&self.classes[c as usize].name);
         let (a, b) = (shown_class(caller), shown_class(c));
@@ -580,7 +605,11 @@ impl Jvm {
                 let loader = self.modules.all[m as usize].loader;
                 let is_java = name == "java" || name.starts_with("java/");
                 let is_java = is_java && loader != 0 && !self.is_platforms(loader);
-                if is_java && self.flavour == Flavour::OpenJ9 {
+                let is_openj9 = match self.flavour {
+                    Flavour::OpenJ9 => true,
+                    Flavour::HotSpot | Flavour::Art => false,
+                };
+                if is_java && is_openj9 {
                     let says = "Only bootstrap or platform classloader can define package java or java.*.";
                     return throws(ARGUMENT, says.into());
                 }
@@ -598,7 +627,11 @@ impl Jvm {
                     keys = [0, keys[0]].into_iter().collect::<BTreeSet<_>>().into_iter().collect();
                 }
                 // HotSpot knows the packages of all classes that a loader has defined.
-                if self.flavour == Flavour::HotSpot
+                let is_hotspot = match self.flavour {
+                    Flavour::HotSpot => true,
+                    Flavour::OpenJ9 | Flavour::Art => false,
+                };
+                if is_hotspot
                     && loader != 0
                     && !keys.iter().any(|k| self.modules.packages.contains_key(&(*k, name.clone())))
                 {
@@ -621,8 +654,11 @@ impl Jvm {
                 for key in keys {
                     if let Some(other) = self.modules.packages.insert((key, name.clone()), m).filter(|o| *o != m) {
                         self.modules.packages.insert((key, name.clone()), other);
-                        if self.flavour == Flavour::OpenJ9 {
-                            return throws(ARGUMENT, "The list contains duplicate packages".into());
+                        match self.flavour {
+                            Flavour::OpenJ9 => {
+                                return throws(ARGUMENT, "The list contains duplicate packages".into());
+                            }
+                            Flavour::HotSpot | Flavour::Art => {}
                         }
                         let [m, other] = [m, other].map(|m| &self.modules.all[m as usize].name);
                         let why = format!("is already in another module, {other}, defined to the class loader");
