@@ -2,7 +2,9 @@
 //! class, name and signature, for all JDKs together (see `jvm/version.rs`); one that isn't here stops the run by its name. A
 //! few of the JDK's methods with a body are here too, and say why.
 
+pub(crate) mod art;
 pub(crate) mod beans;
+pub(crate) mod charsets;
 mod classes;
 pub mod files;
 pub mod foreign;
@@ -24,7 +26,9 @@ mod threads;
 pub(crate) mod values;
 pub(crate) mod windows;
 pub(crate) mod zip;
+pub(crate) mod zip_files;
 
+use crate::jvm::flavour::Flavour;
 use crate::jvm::layout::Width;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
@@ -126,6 +130,9 @@ impl Jvm {
     }
 
     pub(crate) fn field_of(&mut self, op: u8, class: &str, name: &str, descriptor: &str) -> Ins {
+        // Android's has another name.
+        let renamed = self.flavour == Flavour::Art && class == files::DESCRIPTOR && name == "fd";
+        let name = if renamed { "descriptor" } else { name };
         let (class, name, descriptor) = (class.into(), name.into(), descriptor.into());
         self.refer(Ref::Field { op, class, name, descriptor })
     }
@@ -186,6 +193,9 @@ impl Jvm {
     /// The methods that threads begin in. The first thread does what HotSpot does before `main`: the two thread
     /// groups, its own Thread object, and the three phases of the JDK's start.
     pub(crate) fn begin(&mut self) {
+        if self.flavour == Flavour::Art {
+            return self.begin_art();
+        }
         // Another has the monitor: it says so of itself while it waits.
         let mut code = Code::new(&[]);
         if self.version.threads_own_monitors {
@@ -379,6 +389,15 @@ impl Jvm {
         if self.is_semeru && semeru::is_java_there(class, method) {
             return None;
         }
+        if self.flavour == Flavour::Art {
+            if let Some(code) = self.art_native(class, method).or_else(|| self.art_rest(class, method)) {
+                return Some(self.with_arguments(class, method, code));
+            }
+            if (class, method) == ("java/lang/Class", "getEnumConstantsShared()[Ljava/lang/Object;") {
+                // Java code there, and about other fields than OpenJDK's.
+                return None;
+            }
+        }
         if let Some((class, method)) = (self.version.names)(class, method) {
             return self.native_of(&class, &method);
         }
@@ -386,6 +405,11 @@ impl Jvm {
     }
 
     fn native_of(&mut self, class: &str, method: &str) -> Option<Vec<Ins>> {
+        if self.flavour == Flavour::Art {
+            if let Some(code) = self.art_native(class, method).or_else(|| self.art_rest(class, method)) {
+                return Some(self.with_arguments(class, method, code));
+            }
+        }
         // The first ones have some methods of classes that belong to the last.
         self.semeru_native(class, method)
             .or_else(|| self.openj9_native(class, method))

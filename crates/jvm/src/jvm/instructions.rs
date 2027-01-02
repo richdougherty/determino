@@ -65,6 +65,9 @@ pub enum Asked {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum About {
     Interfaces,
+    /// All that it has, as Android's runtime keeps them: each after those above it, and in the place behind it null, where
+    /// the runtime has the methods.
+    InterfaceTable,
     Declared,
     /// Their names alone.
     DeclaredNames,
@@ -105,6 +108,10 @@ pub enum About {
     /// The host of a nest and its members.
     Nest,
     HasInitializer,
+    /// The Method or the Constructor whose code has the class in it, or null.
+    EnclosingMember {
+        constructor: bool,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -398,6 +405,42 @@ pub enum Ins {
     Signers,
     SetSigners,
     Zip(crate::jvm::native::zip::Zip),
+    /// Of Android's Strings.
+    Letters(crate::jvm::android::Letters),
+    Charsets(crate::jvm::native::charsets::Charsets),
+    /// The DEX files that a program's loaders have open.
+    Dexes(crate::jvm::android::dex_files::DexFiles),
+    /// What Android's library has for debuggers.
+    Debugs(crate::jvm::native::art::debug::Debugs),
+    /// The zip files that its `ZipFile` has open.
+    ZipFiles(crate::jvm::native::zip_files::Files),
+    /// What Android's C library answers without the kernel.
+    Bionic(crate::jvm::native::art::bionic::Bionic),
+    /// Stops with this text.
+    Unmodelled(u32),
+    /// A class and a member's place in it: what Android's reflection asks of it.
+    AndroidTells(crate::jvm::native::art::Tell),
+    /// A step with a regular expression on Android.
+    Regex(crate::jvm::native::art::regex::Regex),
+    /// One with a parser of XML on Android.
+    Expat(crate::jvm::native::art::expat::Expat),
+    /// Of a VarHandle on Android what it is: the method for this call of it, whose name is a text.
+    ByHandle(u32),
+    /// Of a MethodHandle on Android what it is: the method for a call of it.
+    ByMethodHandle(crate::jvm::native::art::method_handles::Calls),
+    /// Of a MethodType's two fields: the number of these classes.
+    ShapeOf,
+    /// Of a handle's kind and target: the objects that reflection has for all of that class's, and which one it is.
+    MemberOfHandle,
+    /// What BoringSSL does with digests and large numbers, on Android.
+    Crypto(crate::jvm::native::art::crypto::Crypto),
+    /// What ICU says of the character there, on Android.
+    Letter(crate::jvm::native::art::letters::Letter),
+    /// A step in the making of a proxy's class on Android.
+    Proxies(crate::jvm::native::art::proxies::Proxies),
+    /// The same: what is wanted of it is done, with what lies under these two.
+    Wanted(crate::jvm::native::art::members::Wants),
+    Objects(crate::jvm::native::art::members::Refuses),
     Digest(Digest),
     Cipher(Cipher),
     Number(Number),
@@ -611,7 +654,8 @@ pub enum Ins {
         first: bool,
     },
     /// A size of an array of arrays, none of which is made if one is below zero.
-    CheckSize,
+    /// Which of the sizes of an array of arrays it is.
+    CheckSize(u16),
     Holds,
     /// A collection. See `jvm/collect.rs`.
     Collect,
@@ -629,6 +673,8 @@ pub enum Ins {
     Last,
     /// The method that fills in the elements of this exception's trace.
     TraceElements,
+    /// A kept trace and a place in it, Android's: the method that tells `StackWalker` its frames from there on.
+    WalkedFrames,
     /// A String, its bytes and its coder: leaves the one String of that text.
     Intern,
     /// The same, for a native method that only reads the text: leaves a number for it, below zero, and the program's String

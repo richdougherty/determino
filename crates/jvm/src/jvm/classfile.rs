@@ -65,6 +65,7 @@ pub struct Member {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Code {
+    /// Of a DEX file, which knows no stack: the registers that it has for the arguments of its calls.
     pub stack: u16,
     pub locals: u16,
     pub bytes: Vec<u8>,
@@ -80,6 +81,29 @@ pub struct Code {
     pub signatures: Vec<[u16; 4]>,
     /// The types at the places that are jumped to, as the file has them (`StackMapTable`).
     pub frames: Option<Vec<u8>>,
+    /// In place of the bytes, if it is from a DEX file: each instruction with the unit where it begins, and the constants of
+    /// this class in place of the numbers in that file. See `jvm/android/dalvik.rs`.
+    #[serde(default)]
+    pub dalvik: Option<Vec<(u32, determino_dex::Insn)>>,
+    /// And how many units it has in that file, with the tables of its switches.
+    #[serde(default)]
+    pub units: usize,
+    /// Whether the program says `synchronized`: there the monitor is taken by instructions, and the method's flag is another.
+    #[serde(default)]
+    pub synchronized: bool,
+    /// The method's number in that file.
+    #[serde(default)]
+    pub number: u32,
+}
+
+impl Code {
+    /// It only returns.
+    pub(crate) fn is_empty(&self) -> bool {
+        match &self.dalvik {
+            Some(all) => matches!(all[..], [(_, determino_dex::Insn::ReturnVoid)]),
+            None => self.bytes == [0xb1],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +118,12 @@ pub struct ClassFile {
     pub inner_flags: Option<u16>,
     /// Its source file's name.
     pub source: Option<String>,
+    /// The signature of the DEX file it is from.
+    #[serde(default)]
+    pub dex: Option<String>,
+    /// And where that is.
+    #[serde(default)]
+    pub place: String,
     pub super_name: String,
     pub annotations: Option<Vec<u8>>,
     /// And those of the types that it extends.
@@ -317,6 +347,8 @@ impl ClassFile {
             flags: 0,
             inner_flags: None,
             source: None,
+            dex: None,
+            place: String::new(),
             super_name: String::new(),
             contended: false,
             annotations: None,
@@ -615,7 +647,20 @@ impl ClassFile {
                     let is_wide = self.text(n[3]).is_ok_and(|d| matches!(d, "J" | "D"));
                     n[4] as usize + (is_wide as usize) < locals as usize
                 });
-                code = Some(Code { stack, locals, bytes, handlers, lines, names, signatures, frames });
+                code = Some(Code {
+                    stack,
+                    locals,
+                    bytes,
+                    handlers,
+                    lines,
+                    names,
+                    signatures,
+                    frames,
+                    dalvik: None,
+                    units: 0,
+                    synchronized: false,
+                    number: 0,
+                });
             }
         }
         Ok(Member {

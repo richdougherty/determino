@@ -283,7 +283,7 @@ struct Search<'a> {
     found: Vec<(Vec<&'a Edge>, Option<Lock>, u64)>,
     known: HashMap<(Places, bool), usize>,
     /// The threads, locks and places of each circle: the first and the last time that a thread was there are one.
-    counted: BTreeSet<Vec<(usize, i64, Both)>>,
+    counted: BTreeSet<Vec<(Who, i64, Both)>>,
     left: u32,
 }
 
@@ -343,7 +343,7 @@ impl<'a> Search<'a> {
         let pairs = || circle.iter().enumerate().flat_map(|(i, a)| circle[..i].iter().map(move |b| (a, b)));
         let shared = pairs().find_map(|(a, b)| a.guards.iter().find(|g| b.guards.contains(g)));
         let place = |e: &&Edge| [e.first.origin.place, e.second.origin.place];
-        let is_new = self.counted.insert(circle.iter().map(|e| (e.thread, e.first.lock, place(e))).collect());
+        let is_new = self.counted.insert(circle.iter().map(|e| (e.first.origin.who, e.first.lock, place(e))).collect());
         let mut places: Places = circle.iter().map(place).collect();
         places.sort();
         match self.known.get(&(places.clone(), shared.is_some())) {

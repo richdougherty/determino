@@ -1,0 +1,2918 @@
+-- root
+i2d_X509: 804 bytes 1266021472
+i2d_X509_PUBKEY: 294 bytes -543061239
+X509_get_issuer_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.11
+get_X509_sig_alg_parameter: 0500
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.113549.1.1.1
+get_X509_ex_kusage: b0000011
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: 2
+X509_get_version: 2
+X509_get_serialNumber: 0001
+get_X509_tbs_cert: 524 bytes -1998588178
+get_X509_signature: 256 bytes 1894411353
+get_X509_ex_flags: 8499
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[2.5.29.14, ]
+get_X509_ext_oids: [Ljava.lang.String;[2.5.29.19, 2.5.29.15, ]
+X509_get_ext_oid: 040403020106
+get_X509_tbs_cert_without_ext: 508 bytes 1469309558
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: 040830060101ff020102
+get_X509_tbs_cert_without_ext: 504 bytes 2032011316
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: 04160414c14387c9bbd87a18a5e78be853ab7602a6d7eadf
+get_X509_tbs_cert_without_ext: 493 bytes -469791080
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 294 bytes -543061239
+print: 1150 writes 1239615107
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 1 (0x1)
+    Signature Algorithm: sha256WithRSAEncryption
+        Issuer: C=NZ, O=Determino, CN=Root
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    00:92:fa:f0:59:60:ea:4a:5b:2a:96:b5:fe:2a:45:
+                    b2:fe:99:8e:92:b8:35:b1:db:01:0a:71:54:c2:9d:
+                    e8:25:bc:58:b9:62:3b:04:cf:bf:aa:b0:e4:a1:01:
+                    46:b5:b6:a0:85:3a:aa:9c:7d:5d:e5:66:aa:62:ea:
+                    fa:c2:6b:24:03:40:a7:41:60:83:6e:d7:87:f4:31:
+                    4b:e3:fd:77:b2:67:09:59:37:e7:6d:61:08:8b:11:
+                    37:31:5a:cc:d8:14:d5:4c:16:07:bf:21:4e:64:e7:
+                    dd:91:77:27:5a:87:0a:df:2d:77:d3:f8:90:3d:bf:
+                    78:5e:ba:73:08:fa:7b:f6:1d:b6:28:fd:d7:ff:47:
+                    9a:d0:aa:d0:0c:59:13:38:03:ca:03:ea:ff:fe:63:
+                    f6:75:f0:8d:3e:5f:3d:ea:d4:e2:99:ae:eb:9f:d4:
+                    89:f7:2b:90:91:35:f7:6a:9d:6f:8a:f7:dd:34:63:
+                    c7:fa:00:2d:8e:4b:75:f4:d0:d7:d9:15:d7:cb:90:
+                    86:a0:10:9b:85:1c:60:f0:47:d1:52:18:5b:53:6b:
+                    7e:b6:12:78:dd:eb:7a:ac:01:90:ee:53:cc:61:1f:
+                    9d:1d:1c:4b:5b:66:6d:63:5e:ec:da:11:e1:92:2f:
+                    45:d8:7a:88:61:7f:d5:9d:e3:11:b2:9f:d9:77:2e:
+                    03:03
+                Exponent: 65537 (0x10001)
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE, pathlen:2
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Subject Key Identifier:
+                C1:43:87:C9:BB:D8:7A:18:A5:E7:8B:E8:53:AB:76:02:A6:D7:EA:DF
+    Signature Algorithm: sha256WithRSAEncryption
+         4b:7a:f7:9b:2b:6c:f6:05:e3:12:53:9a:c6:dc:97:a7:7c:79:
+         70:ba:43:f1:ff:8d:e1:46:a9:a8:b2:d0:c4:e5:89:09:78:56:
+         69:90:07:f8:66:1f:13:51:a1:84:0e:d3:7c:97:8a:c3:37:e7:
+         2f:02:0c:2e:d3:fe:b3:68:f5:1e:f0:35:1a:b9:c1:21:46:48:
+         85:74:67:bb:51:e9:5e:ef:7f:32:5b:fc:bb:12:4d:4f:70:ea:
+         8d:7d:36:50:6d:f2:b7:61:de:a0:62:11:33:07:e3:81:c1:5c:
+         62:57:b4:cb:18:a1:8c:5b:ec:15:9b:7a:33:0d:0e:f6:90:87:
+         cf:fe:c1:b0:84:9a:0f:a7:64:eb:c3:68:d6:29:23:6c:b9:ce:
+         73:5a:77:b1:0f:a6:10:7c:a4:3f:ad:b0:5e:62:15:0b:dc:08:
+         7e:13:f2:87:d6:34:5d:55:55:49:b8:ac:48:a7:6d:c3:dd:c1:
+         d3:25:d5:f0:64:cf:47:c7:cd:fb:75:f1:98:a3:dc:93:42:4a:
+         8a:ac:04:bd:d8:8a:b6:5d:df:7c:a5:17:aa:6d:15:d5:b2:b9:
+         b8:99:62:df:b4:ad:f8:c1:8f:b5:64:f2:0b:03:c4:81:6e:47:
+         7b:6e:e3:2f:88:83:b9:cf:72:4c:a6:ce:2e:a1:9d:1f:ff:f7:
+         fa:6b:49:53
+
+print 0: -1695461881 2940
+print 1: -2092022236 2938
+print 2: 803004217 2933
+print 3: -964333479 2916
+print 4: -242591910 2922
+print 5: -1040019616 2848
+print 6: 2055561355 2921
+print 7: 1567760561 1627
+print 8: -1788329890 2653
+print 9: -629031117 1997
+print 10: 1672269357 2964
+print 11: 1672269357 2964
+print 12: 1672269357 2964
+-- leaf
+i2d_X509: 1476 bytes -265059367
+i2d_X509_PUBKEY: 91 bytes 900727610
+X509_get_issuer_name: 195 bytes -1603463427
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.11
+get_X509_sig_alg_parameter: 0500
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.10045.2.1
+get_X509_ex_kusage: b11111001
+get_X509_ex_xkusage: [Ljava.lang.String;[1.3.6.1.5.5.7.3.1, 1.3.6.1.5.5.7.3.2, 1.2.3.4, ]
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 001234567890abcdef1234
+get_X509_tbs_cert: 1196 bytes 1637738116
+get_X509_signature: 256 bytes -283005090
+get_X509_ex_flags: 263
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: [[Ljava.lang.Object;[[Ljava.lang.Object;[2, a.example, ], [Ljava.lang.Object;[1, u@b.example, ], [Ljava.lang.Object;[6, https://c.example/x?y, ], [Ljava.lang.Object;[7, 10.0.0.1, ], [Ljava.lang.Object;[7, 2001:db8::1:0:0:1, ], [Ljava.lang.Object;[7, ::ffff:1.2.3.4, ], [Ljava.lang.Object;[7, ::1, ], [Ljava.lang.Object;[4, CN=leaf,1.2.3.4.5=#0C0178,serialNumber=42,DC=example,emailAddress=a@b.example,OU=\#hash,O=\ Lead \"q\"\, a\+b=c\<d\>\;#\\\ ,L=Ng\U0101 Z𲩣h \U65E5\U672C \W0001F600,C=DE, ], [Ljava.lang.Object;[8, 1.3.6.1.4.1.99999.1, ], [Ljava.lang.Object;[0, a00a06022a03a0040c026869, ], ]
+get_X509_GENERAL_NAME_stack: [[Ljava.lang.Object;[[Ljava.lang.Object;[2, i.example, ], ]
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[2.5.29.17, 2.5.29.18, 2.5.29.37, 2.5.29.19, 2.5.29.31, 1.3.6.1.5.5.7.1.1, 2.5.29.32, 1.2.3.4.5.6, 2.5.29.35, 2.5.29.14, ]
+get_X509_ext_oids: [Ljava.lang.String;[2.5.29.15, ]
+X509_get_ext_oid: 0404030200f9
+get_X509_tbs_cert_without_ext: 1180 bytes -447924225
+X509_get_ext_oid: 336 bytes -1021533441
+get_X509_tbs_cert_without_ext: 851 bytes 151402296
+X509_get_ext_oid: 04023000
+get_X509_tbs_cert_without_ext: 1185 bytes -1448680122
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: 04160414022ee72353b04126ebda76a962589f482990eb13
+get_X509_tbs_cert_without_ext: 1165 bytes 1538928751
+X509_get_ext_oid: 04050403616263
+get_X509_tbs_cert_without_ext: 1180 bytes -1737040767
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 91 bytes 900727610
+print: 812 writes 400971760
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            12:34:56:78:90:ab:cd:ef:12:34
+    Signature Algorithm: sha256WithRSAEncryption
+        Issuer: C=DE, L=Ng\xC4\x81 Z\xC3\xBCrich \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x98\x80, O= Lead "q", a+b=c<d>;#\ , OU=#hash/emailAddress=a@b.example, DC=example/serialNumber=42/1.2.3.4.5=x, CN=leaf
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (P-256)
+                pub:
+                    04:af:21:4a:3b:76:06:f2:8c:45:ca:22:8a:6a:76:
+                    ec:80:41:fc:cf:be:a4:23:8f:3d:1b:02:b0:fd:3d:
+                    b3:59:95:ef:d9:ef:fd:f0:de:72:fc:bb:74:2f:a5:
+                    09:8a:21:bb:4d:2f:02:d2:25:38:d1:6b:1b:14:3b:
+                    61:26:18:c7:21
+        X509v3 extensions:
+            X509v3 Subject Alternative Name:
+                DNS:a.example, email:u@b.example, URI:https://c.example/x?y, IP Address:10.0.0.1, IP Address:2001:DB8:0:0:1:0:0:1, IP Address:0:0:0:0:0:FFFF:102:304, IP Address:0:0:0:0:0:0:0:1, DirName:/C=DE/L=Ng\xC4\x81 Z\xC3\xBCrich \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x98\x80/O= Lead "q", a+b=c<d>;#\ /OU=#hash/emailAddress=a@b.example/DC=example/serialNumber=42/1.2.3.4.5=x/CN=leaf, Registered ID:1.3.6.1.4.1.99999.1, othername:<unsupported>
+            X509v3 Issuer Alternative Name:
+                DNS:i.example
+            X509v3 Extended Key Usage:
+                TLS Web Server Authentication, TLS Web Client Authentication, 1.2.3.4
+            X509v3 Key Usage: critical
+                Digital Signature, Non Repudiation, Key Encipherment, Data Encipherment, Key Agreement, Encipher Only
+            X509v3 Basic Constraints:
+                CA:FALSE
+            X509v3 CRL Distribution Points:
+
+                Full Name:
+                  URI:http://d.example/c.crl
+                Reasons:
+                  Key Compromise
+                CRL Issuer:
+                  DirName: C = NZ, O = Determino, CN = Root
+
+            Authority Information Access:
+                OCSP - URI:http://o.example
+                CA Issuers - URI:http://p.example
+
+            X509v3 Certificate Policies:
+                Policy: 2.23.140.1.2.1
+                  CPS: https://cps.example
+                  User Notice:
+                    Organization: Org
+                    Numbers: 1, 2
+                    Explicit Text: text
+                Policy: 1.2.3.4.9
+
+            1.2.3.4.5.6:
+                ..abc
+            X509v3 Authority Key Identifier:
+                keyid:C1:43:87:C9:BB:D8:7A:18:A5:E7:8B:E8:53:AB:76:02:A6:D7:EA:DF
+
+            X509v3 Subject Key Identifier:
+                02:2E:E7:23:53:B0:41:26:EB:DA:76:A9:62:58:9F:48:29:90:EB:13
+    Signature Algorithm: sha256WithRSAEncryption
+         7a:16:15:a5:24:d1:41:3e:7e:ee:7a:ac:39:4c:f3:f5:16:31:
+         73:2f:37:4b:c9:63:d8:a4:36:8f:83:08:b3:e0:fb:9b:33:b7:
+         16:50:03:9c:a2:aa:0f:0c:75:57:da:66:c4:a9:95:4d:b9:10:
+         31:68:35:03:24:fb:9a:73:17:ca:73:0d:0b:c9:10:c5:ae:8b:
+         91:c2:2e:2a:30:7b:f6:a6:4c:9d:ce:c3:87:0d:92:23:3c:33:
+         5b:88:f4:25:ac:a5:46:ef:8f:8f:d1:a9:17:1d:bc:b1:d2:aa:
+         b4:81:e4:10:86:02:33:d6:13:99:b5:07:d7:24:4f:b0:7e:b8:
+         b6:5b:c9:f6:cb:96:87:42:f3:28:c0:66:b6:55:f5:f6:1b:2b:
+         d2:b6:9a:29:4a:0d:f4:71:9a:8d:1e:78:85:3e:6d:ea:e8:05:
+         15:9b:59:4e:6d:68:68:ba:61:15:2f:10:55:f6:25:81:18:8f:
+         b7:fb:7b:c8:f3:c3:a4:e0:d9:d8:4e:8b:95:92:42:59:84:b6:
+         95:93:17:aa:7a:c5:4a:ff:7b:7c:d5:29:dd:75:09:bc:2e:c1:
+         5a:6f:9a:7f:f0:65:3d:bd:02:00:cd:6c:c1:4e:3b:a3:19:54:
+         2d:a6:a2:d6:eb:1b:ca:31:77:34:ee:76:1d:eb:7c:f8:d7:4a:
+         1d:d8:f2:70
+
+print 0: 1461660627 3857
+print 1: -1570402564 3855
+print 2: 2071498945 3816
+print 3: -1138443116 3832
+print 4: -540235463 3677
+print 5: -58070191 3765
+print 6: -1852976186 3834
+print 7: -1246421118 3442
+print 8: 1476830470 1949
+print 9: 838646825 2913
+print 10: -1265296940 3879
+print 11: -1265296940 3879
+print 12: -1265296940 3879
+-- plain
+i2d_X509: 572 bytes -1514300210
+i2d_X509_PUBKEY: 162 bytes -598995940
+X509_get_issuer_name: 3010310e300c06035504030c05706c61696e
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.11
+get_X509_sig_alg_parameter: 0500
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.113549.1.1.1
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 007fffffff
+get_X509_tbs_cert: 292 bytes -1888204809
+get_X509_signature: 256 bytes -57205179
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 162 bytes -598995940
+print: 807 writes -327024214
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 2147483647 (0x7fffffff)
+    Signature Algorithm: sha256WithRSAEncryption
+        Issuer: CN=plain
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (1024 bit)
+                Modulus:
+                    00:b4:ed:db:97:0d:43:5e:c6:cb:28:a3:72:93:bb:
+                    0f:a7:2e:86:3b:b3:01:2b:78:26:92:a9:2e:4f:85:
+                    86:ed:12:64:0d:39:ff:fe:ac:a7:02:5b:3c:2f:9b:
+                    7d:6b:62:2b:5d:07:9e:dd:c5:f9:4c:f4:e4:ec:4e:
+                    59:53:43:bc:89:5b:d4:50:00:0d:4f:86:e1:3d:25:
+                    9d:a7:e2:c0:92:0e:90:0a:27:db:ac:3c:79:ae:89:
+                    a1:88:eb:9d:1c:2f:07:0b:8b:ba:25:f8:de:90:bc:
+                    0a:e4:d8:8d:a2:1d:bc:f1:18:19:08:94:68:38:a7:
+                    85:f5:57:5d:be:ac:5b:96:9f
+                Exponent: 65537 (0x10001)
+    Signature Algorithm: sha256WithRSAEncryption
+         1e:6c:68:44:e5:93:ec:f8:a4:8c:30:08:db:17:9e:ac:1c:ef:
+         0d:4c:22:a9:aa:21:e8:a2:31:0e:95:94:78:9d:ca:e6:a3:94:
+         a4:85:85:3b:46:ee:e2:83:c9:27:ca:c6:e1:94:1d:9e:24:d4:
+         b2:94:3f:d0:ed:75:c1:8c:0b:98:f6:74:aa:f4:2f:4c:6d:2f:
+         92:dc:d4:91:4b:f0:f7:3c:61:e2:cd:79:38:7a:41:93:02:09:
+         64:06:b3:8e:c2:c4:d6:46:1a:45:10:2a:3f:3a:bb:27:e8:a0:
+         3f:68:97:60:07:f4:e2:34:b4:c6:14:63:3f:50:84:f4:79:95:
+         04:05:df:e7:dd:a1:e1:77:8e:4c:f0:b1:f6:b8:e6:64:54:ee:
+         1c:3e:67:40:73:8a:5c:ed:ee:ea:f1:57:cb:f6:b9:77:da:3f:
+         39:08:c7:f8:c2:48:2f:80:eb:21:0d:d0:c2:66:49:2a:80:fc:
+         e4:6a:3e:ef:96:b5:43:b2:12:07:c1:20:e1:b3:a7:1f:da:72:
+         72:ca:1c:04:7b:75:d4:6a:fb:60:a3:e0:71:19:21:25:d9:09:
+         b6:c0:74:f0:f0:37:79:dc:8d:d6:53:0b:93:eb:06:f4:ba:fa:
+         83:78:d8:53:d5:a0:41:7a:d2:41:9e:b2:ec:b7:3d:ad:95:ab:
+         cc:79:18:2e
+
+print 0: 1641831049 2055
+print 1: 818896711 2053
+print 2: 479614670 2031
+print 3: 2119987226 2030
+print 4: -1876271778 2054
+print 5: 1823586885 1963
+print 6: 1945642748 2033
+print 7: 1359964139 1316
+print 8: -1148974065 2078
+print 9: 1532320161 1112
+print 10: -1148974065 2078
+print 11: -1148974065 2078
+print 12: -1148974065 2078
+-- nc
+i2d_X509: 700 bytes -2059270442
+i2d_X509_PUBKEY: 162 bytes -598995940
+X509_get_issuer_name: 300d310b300906035504030c026e63
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.11
+get_X509_sig_alg_parameter: 0500
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.113549.1.1.1
+get_X509_ex_kusage: b0000011
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: 2
+X509_get_version: 2
+X509_get_serialNumber: 00012c
+get_X509_tbs_cert: 420 bytes -221033567
+get_X509_signature: 256 bytes -1826406877
+get_X509_ex_flags: 275
+from: 1577934245000
+to: 2682374400000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[2.5.29.19, 2.5.29.15, 2.5.29.30, 2.5.29.36, 2.5.29.54, ]
+X509_get_ext_oid: 040403020106
+get_X509_tbs_cert_without_ext: 403 bytes 429387672
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: 040830060101ff020102
+get_X509_tbs_cert_without_ext: 399 bytes -872518630
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 162 bytes -598995940
+print: 855 writes -613049237
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 300 (0x12c)
+    Signature Algorithm: sha256WithRSAEncryption
+        Issuer: CN=nc
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Jan  1 00:00:00 2055 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (1024 bit)
+                Modulus:
+                    00:b4:ed:db:97:0d:43:5e:c6:cb:28:a3:72:93:bb:
+                    0f:a7:2e:86:3b:b3:01:2b:78:26:92:a9:2e:4f:85:
+                    86:ed:12:64:0d:39:ff:fe:ac:a7:02:5b:3c:2f:9b:
+                    7d:6b:62:2b:5d:07:9e:dd:c5:f9:4c:f4:e4:ec:4e:
+                    59:53:43:bc:89:5b:d4:50:00:0d:4f:86:e1:3d:25:
+                    9d:a7:e2:c0:92:0e:90:0a:27:db:ac:3c:79:ae:89:
+                    a1:88:eb:9d:1c:2f:07:0b:8b:ba:25:f8:de:90:bc:
+                    0a:e4:d8:8d:a2:1d:bc:f1:18:19:08:94:68:38:a7:
+                    85:f5:57:5d:be:ac:5b:96:9f
+                Exponent: 65537 (0x10001)
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE, pathlen:2
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Name Constraints: critical
+                Permitted:
+                  DNS:.example
+                  IP:10.0.0.0/255.0.0.0
+                Excluded:
+                  email:x.example
+
+            X509v3 Policy Constraints: critical
+                Require Explicit Policy:1, Inhibit Policy Mapping:0
+            X509v3 Inhibit Any Policy: critical
+                3
+    Signature Algorithm: sha256WithRSAEncryption
+         91:e0:3a:22:8a:ee:68:64:b5:c9:1f:8d:d2:73:5e:c9:e0:c5:
+         dc:4f:db:8e:67:55:35:b9:a5:8a:2d:87:ae:9d:53:8f:d0:1d:
+         38:3a:ec:4d:d4:7c:59:bc:fe:31:df:6e:7c:e3:db:14:42:9b:
+         cc:2e:e6:cc:4c:58:f8:44:f2:51:e7:30:dc:7c:c1:09:5e:f2:
+         96:24:b0:48:38:1c:c9:b8:a6:4d:8b:1b:55:56:b3:63:ee:5b:
+         29:e0:a7:16:bc:07:16:3a:eb:4e:83:31:b2:d4:e0:e2:d5:e0:
+         15:81:f7:c2:6b:ae:f4:a6:08:13:7a:73:5e:3e:68:9f:94:b3:
+         7f:0b:e8:1b:5d:32:d3:a4:6f:1e:26:75:8d:b2:56:22:9e:9a:
+         6c:1d:a0:f9:45:6d:27:3f:6c:10:8a:48:b0:53:b2:48:2f:1e:
+         c0:6a:07:e1:7f:72:50:28:cd:a4:76:26:73:90:0d:f5:c9:14:
+         81:d6:80:96:da:7a:0a:dd:c8:ee:86:cc:00:01:58:5a:a2:9a:
+         b4:b9:f3:b1:18:5e:2e:53:ba:19:3a:f6:94:1f:4d:17:18:4c:
+         31:5f:25:4a:1f:f9:33:a2:62:2f:88:3b:c2:e5:ef:37:99:fb:
+         3f:91:2b:38:5d:24:3c:6a:32:c3:5a:9b:c5:88:96:8b:33:90:
+         0e:07:12:27
+
+print 0: 1707620971 2616
+print 1: -445623168 2615
+print 2: 419919607 2607
+print 3: 1282793044 2591
+print 4: 431682177 2619
+print 5: -640673279 2526
+print 6: 1868441112 2597
+print 7: 1356132797 1879
+print 8: 1333985494 2063
+print 9: 405551031 1674
+print 10: -638622903 2641
+print 11: -638622903 2641
+print 12: -638622903 2641
+-- ec
+i2d_X509: 361 bytes -2145080661
+i2d_X509_PUBKEY: 120 bytes -621785823
+X509_get_issuer_name: 300d310b300906035504030c026563
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.10045.4.3.3
+get_X509_sig_alg_parameter: null
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.10045.2.1
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 0005
+get_X509_tbs_cert: 240 bytes -2055116520
+get_X509_signature: 102 bytes 827092483
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 120 bytes -621785823
+print: 472 writes -733030089
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 5 (0x5)
+    Signature Algorithm: ecdsa-with-SHA384
+        Issuer: CN=ec
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (P-384)
+                pub:
+                    04:a8:13:26:b8:a8:d7:82:d4:4d:ae:88:97:e9:b0:
+                    84:84:c8:c6:59:54:be:64:63:3d:d5:2c:a0:3b:58:
+                    2c:4f:a8:eb:ce:e7:ac:17:3e:a0:74:c5:32:cf:f3:
+                    b0:55:2d:5f:a4:f0:2f:4d:73:af:c8:b5:89:69:59:
+                    6f:2a:54:fd:1c:de:00:d6:61:b6:ce:14:de:d3:fb:
+                    35:f5:31:d6:09:e4:23:96:f6:04:07:74:5f:52:4b:
+                    92:c0:ff:8e:9a:2f:9a
+    Signature Algorithm: ecdsa-with-SHA384
+         30:64:02:30:5e:da:d1:0f:8b:6a:69:05:84:c8:69:7d:0f:49:
+         39:a1:8a:63:1f:17:6e:9b:8f:36:1c:05:d3:b6:57:55:bd:93:
+         2a:40:bb:11:b0:0b:82:2c:43:5f:d2:ff:b8:e5:e9:a3:02:30:
+         19:a7:c3:f6:d8:db:59:19:75:7a:f8:63:d5:1e:e5:ac:bc:4a:
+         ee:4a:2b:c7:56:06:c5:c7:b9:61:e6:4c:3b:c9:8c:75:b1:da:
+         f5:f9:c0:2e:c6:5e:21:63:a6:32:94:4f
+
+print 0: -1634097721 1287
+print 1: 576981528 1285
+print 2: -145289995 1278
+print 3: 896251748 1267
+print 4: 1009740320 1285
+print 5: -1900024029 1194
+print 6: -1644961258 1265
+print 7: -188341241 730
+print 8: 1391642842 1309
+print 9: 547158717 900
+print 10: 1391642842 1309
+print 11: 1391642842 1309
+print 12: 1391642842 1309
+-- ec521
+i2d_X509: 439 bytes 1205370244
+i2d_X509_PUBKEY: 158 bytes 1358600788
+X509_get_issuer_name: 3010310e300c06035504030c056563353231
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.10045.4.3.4
+get_X509_sig_alg_parameter: null
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.10045.2.1
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 0005
+get_X509_tbs_cert: 282 bytes -1704162487
+get_X509_signature: 137 bytes 1492358538
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 158 bytes 1358600788
+print: 605 writes -144761693
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 5 (0x5)
+    Signature Algorithm: ecdsa-with-SHA512
+        Issuer: CN=ec521
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (P-521)
+                pub:
+                    04:01:38:4a:55:df:ac:59:5f:b0:88:cd:29:6f:50:
+                    9e:dd:2a:85:a9:4c:63:0e:57:31:aa:19:5e:16:78:
+                    3c:d8:60:4b:f9:f2:81:be:ba:9b:9f:80:d7:76:17:
+                    b3:fa:f0:6e:68:a2:9f:40:25:f5:46:73:1e:c7:c5:
+                    08:6f:93:1c:5e:89:f8:00:9d:d4:c8:14:01:50:0c:
+                    45:d3:5e:f1:46:5b:84:19:b8:04:8e:de:7f:62:4d:
+                    e8:35:cf:86:0d:a8:62:d8:8f:4c:5f:ff:31:4e:5d:
+                    f8:e9:a2:af:21:0a:ef:28:78:c9:66:e9:29:ae:1f:
+                    96:a7:7d:72:9e:4d:3c:74:08:95:7e:de:53
+    Signature Algorithm: ecdsa-with-SHA512
+         30:81:86:02:41:06:87:59:85:1e:dc:58:57:0a:c5:65:de:6e:
+         a2:5b:b1:da:d8:b6:77:f6:59:d9:e2:7d:ac:10:8c:1d:73:b9:
+         8d:d9:81:e2:5a:89:98:57:f3:c8:8d:ee:aa:6a:ce:6a:95:c7:
+         fe:0d:95:f3:33:de:ac:38:7e:12:6d:c1:cf:3c:37:b0:02:41:
+         3e:8b:5d:0d:2e:a6:a7:9f:f1:7a:78:0e:c9:6a:d1:3a:64:43:
+         9a:22:fa:f0:d6:01:d7:d7:d6:43:9d:cb:65:bc:4b:d8:85:fb:
+         27:63:42:49:3e:fa:90:2d:6f:b9:1f:f5:da:bf:02:55:e9:10:
+         bf:46:56:05:32:06:37:bb:f8:6e:de
+
+print 0: 1913121952 1565
+print 1: -1272356372 1562
+print 2: -1310999797 1557
+print 3: -708004380 1544
+print 4: -174056708 1563
+print 5: -1041333403 1472
+print 6: -315065152 1544
+print 7: -796737333 861
+print 8: -116907355 1587
+print 9: -1770933418 1055
+print 10: -116907355 1587
+print 11: -116907355 1587
+print 12: -116907355 1587
+-- ec224
+i2d_X509: 285 bytes -548973575
+i2d_X509_PUBKEY: 80 bytes -804420405
+X509_get_issuer_name: 3010310e300c06035504030c056563323234
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.10045.4.3.1
+get_X509_sig_alg_parameter: null
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.10045.2.1
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 0005
+get_X509_tbs_cert: 203 bytes 1104709931
+get_X509_signature: 63 bytes -154077161
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 80 bytes -804420405
+print: 310 writes 2132917858
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 5 (0x5)
+    Signature Algorithm: ecdsa-with-SHA224
+        Issuer: CN=ec224
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (P-224)
+                pub:
+                    04:33:15:d6:63:da:30:2c:d9:37:d9:20:48:d4:d3:
+                    e7:fa:ef:05:f9:b3:39:96:0e:7d:4f:23:02:d9:42:
+                    b0:4d:68:80:b0:f5:f7:47:c2:b0:96:0a:44:3c:8c:
+                    f7:6d:b7:c2:b0:04:c6:19:26:70:bf:ac
+    Signature Algorithm: ecdsa-with-SHA224
+         30:3d:02:1d:00:a8:21:77:88:8e:f8:d0:c8:6f:7a:82:45:1b:
+         b7:65:2f:4c:14:5a:11:79:f9:f0:38:8d:9e:b1:28:02:1c:0b:
+         c3:05:6d:85:3d:92:e2:c7:3c:9c:c1:ca:ec:65:62:c5:fc:c6:
+         4c:ff:84:24:45:e5:b3:b1:76
+
+print 0: 1310769574 970
+print 1: -168840414 967
+print 2: 646776700 961
+print 3: 2133647524 950
+print 4: -1568079234 966
+print 5: -585955190 878
+print 6: 366001762 948
+print 7: -54436606 599
+print 8: 701399192 992
+print 9: -1480304147 722
+print 10: 701399192 992
+print 11: 701399192 992
+print 12: 701399192 992
+-- ed
+i2d_X509: 237 bytes 1787600508
+i2d_X509_PUBKEY: 302a300506032b6570032100d55f2d083b02a87f6edeb377fd8d7e1cf95292152092037490dd4cb0215bc6e2
+X509_get_issuer_name: 300d310b300906035504030c026564
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.3.101.112
+get_X509_sig_alg_parameter: null
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.3.101.112
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 00ff
+get_X509_tbs_cert: 160 bytes -1039012302
+get_X509_signature: 64 bytes -336636586
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 302a300506032b6570032100d55f2d083b02a87f6edeb377fd8d7e1cf95292152092037490dd4cb0215bc6e2
+print: 152 writes -664701230
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 255 (0xff)
+    Signature Algorithm: ED25519
+        Issuer: CN=ed
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                Public Key algorithm unsupported
+    Signature Algorithm: ED25519
+         29:fa:88:81:e2:cf:27:d3:d4:f3:93:b7:e2:58:45:e0:68:7c:
+         01:42:ab:2b:99:a5:e6:23:f9:04:68:40:2c:29:26:ea:2c:d9:
+         dd:d0:e7:fa:50:1d:a7:8d:a1:62:24:07:ea:ce:14:8b:b3:fa:
+         67:05:20:4e:2c:a7:ce:74:cc:0f
+
+print 0: 657812925 683
+print 1: 485224473 682
+print 2: -779832821 673
+print 3: 1795628120 673
+print 4: -1057364906 685
+print 5: 41154299 592
+print 6: 1279917431 662
+print 7: 162173859 583
+print 8: 175957626 706
+print 9: 683448421 441
+print 10: 175957626 706
+print 11: 175957626 706
+print 12: 175957626 706
+-- x25519
+i2d_X509: 447 bytes -797897031
+i2d_X509_PUBKEY: 302a300506032b656e032100ef2f441033b511855a1b8c8cb4d07cc5b40e8efe9c58e4abaab90ac930151060
+X509_get_issuer_name: 300c310a300806035504030c0178
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.11
+get_X509_sig_alg_parameter: 0500
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.3.101.110
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 000100
+get_X509_tbs_cert: 167 bytes -451207785
+get_X509_signature: 256 bytes -2137866492
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 302a300506032b656e032100ef2f441033b511855a1b8c8cb4d07cc5b40e8efe9c58e4abaab90ac930151060
+print: 454 writes -592529903
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 256 (0x100)
+    Signature Algorithm: sha256WithRSAEncryption
+        Issuer: CN=x
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: X25519
+                Public Key algorithm unsupported
+    Signature Algorithm: sha256WithRSAEncryption
+         8f:4f:69:48:7d:39:34:4c:b6:44:36:88:e1:78:97:65:a4:72:
+         ab:ba:89:b7:da:44:0f:ad:87:ed:c8:4f:14:e7:aa:d3:a5:de:
+         df:60:18:26:ae:94:18:d1:ba:84:60:98:52:6d:60:bd:e7:ba:
+         c7:aa:c6:08:fe:98:11:98:ba:36:fe:99:88:24:d3:5d:e7:5d:
+         9b:86:47:d5:ea:cc:4d:75:20:32:1a:a9:61:d7:69:c1:76:90:
+         94:01:b5:71:7a:53:e4:fa:f3:cb:a3:53:7d:c6:6c:20:f2:da:
+         f6:7f:37:27:32:b1:75:84:1e:26:48:73:a1:7d:0a:bd:81:45:
+         49:db:bd:d1:bb:a7:ef:02:44:55:d6:f5:e8:d0:86:8d:97:82:
+         11:03:c9:98:e8:47:97:cb:25:7b:6b:38:39:4c:72:bd:df:ec:
+         c0:a5:9c:be:35:2b:b4:a3:44:84:65:03:4a:5e:fc:1e:e2:d2:
+         19:6a:8f:97:2e:b6:2c:fe:6d:58:af:c7:de:24:5b:5a:5f:0d:
+         ab:88:a6:a4:56:2e:4d:69:15:0c:8a:7c:43:75:32:9a:00:6a:
+         c4:65:48:ec:8c:d3:c3:0a:04:5b:19:81:ce:09:b1:19:70:71:
+         61:cd:fb:70:e7:85:af:d7:14:5d:3a:c2:8f:7f:57:21:cf:36:
+         9a:10:b9:12
+
+print 0: 1876623179 1401
+print 1: -392272783 1398
+print 2: 106751415 1388
+print 3: -1840401090 1373
+print 4: -244836348 1402
+print 5: 1934587862 1307
+print 6: -398587560 1380
+print 7: -1797050296 1300
+print 8: 1244692281 1423
+print 9: -933945056 455
+print 10: 1244692281 1423
+print 11: 1244692281 1423
+print 12: 1244692281 1423
+-- pss
+i2d_X509: 803 bytes 939146610
+i2d_X509_PUBKEY: 294 bytes -543061239
+X509_get_issuer_name: 300e310c300a06035504030c03707373
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.10
+get_X509_sig_alg_parameter: 3034a00f300d06096086480165030402010500a11c301a06092a864886f70d010108300d06096086480165030402010500a203020120
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.113549.1.1.1
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 0007
+get_X509_tbs_cert: 471 bytes 1250231098
+get_X509_signature: 256 bytes 1945374797
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 294 bytes -543061239
+print: 1206 writes -375889505
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 7 (0x7)
+    Signature Algorithm: rsassaPss
+         Hash Algorithm: sha256
+         Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+         Trailer Field: 0xBC (default)
+
+        Issuer: CN=pss
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    00:92:fa:f0:59:60:ea:4a:5b:2a:96:b5:fe:2a:45:
+                    b2:fe:99:8e:92:b8:35:b1:db:01:0a:71:54:c2:9d:
+                    e8:25:bc:58:b9:62:3b:04:cf:bf:aa:b0:e4:a1:01:
+                    46:b5:b6:a0:85:3a:aa:9c:7d:5d:e5:66:aa:62:ea:
+                    fa:c2:6b:24:03:40:a7:41:60:83:6e:d7:87:f4:31:
+                    4b:e3:fd:77:b2:67:09:59:37:e7:6d:61:08:8b:11:
+                    37:31:5a:cc:d8:14:d5:4c:16:07:bf:21:4e:64:e7:
+                    dd:91:77:27:5a:87:0a:df:2d:77:d3:f8:90:3d:bf:
+                    78:5e:ba:73:08:fa:7b:f6:1d:b6:28:fd:d7:ff:47:
+                    9a:d0:aa:d0:0c:59:13:38:03:ca:03:ea:ff:fe:63:
+                    f6:75:f0:8d:3e:5f:3d:ea:d4:e2:99:ae:eb:9f:d4:
+                    89:f7:2b:90:91:35:f7:6a:9d:6f:8a:f7:dd:34:63:
+                    c7:fa:00:2d:8e:4b:75:f4:d0:d7:d9:15:d7:cb:90:
+                    86:a0:10:9b:85:1c:60:f0:47:d1:52:18:5b:53:6b:
+                    7e:b6:12:78:dd:eb:7a:ac:01:90:ee:53:cc:61:1f:
+                    9d:1d:1c:4b:5b:66:6d:63:5e:ec:da:11:e1:92:2f:
+                    45:d8:7a:88:61:7f:d5:9d:e3:11:b2:9f:d9:77:2e:
+                    03:03
+                Exponent: 65537 (0x10001)
+    Signature Algorithm: rsassaPss
+         Hash Algorithm: sha256
+         Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+         Trailer Field: 0xBC (default)
+
+         89:e1:1f:6b:6e:85:3f:5c:57:51:3e:47:31:a4:e0:b4:a9:e0:
+         31:0a:01:a4:34:0b:c2:8a:f1:95:87:b4:25:2f:98:e1:6e:cb:
+         44:36:d8:52:e6:09:a1:84:95:19:7b:68:c9:4b:2c:84:86:05:
+         5a:26:cd:e4:a9:39:37:95:e0:c6:50:10:53:ae:ab:14:cb:1c:
+         f1:a1:26:41:d6:8c:5e:38:cc:75:8c:94:36:9b:fe:dd:f4:d0:
+         80:7a:05:54:5b:88:a6:06:b5:50:36:99:e6:4e:48:44:67:c8:
+         d7:9a:f7:0d:72:d1:fc:a0:b6:5b:22:c3:a0:5a:08:4b:28:6a:
+         da:6a:d7:d0:55:22:f5:95:09:89:60:36:fc:25:5d:f9:5c:99:
+         f2:c1:ce:39:40:6a:a4:db:86:8a:e0:98:ce:b6:30:dd:93:15:
+         79:b2:ad:c8:3e:fc:0f:34:58:3f:30:c4:fe:a6:eb:cb:f5:2c:
+         93:76:45:66:48:72:0c:b4:71:40:20:6d:a2:c7:17:67:a9:0c:
+         01:30:3c:56:34:2f:77:ef:41:02:e5:12:54:9f:62:b3:05:8a:
+         78:96:47:95:e7:1b:6d:21:63:69:8d:61:06:60:8c:bb:70:13:
+         19:0f:bc:4a:e4:23:64:95:13:ff:b0:cb:a6:1d:31:d5:2b:20:
+         e1:44:a5:c4
+
+print 0: 494134238 2863
+print 1: -1595173498 2864
+print 2: 150142863 2857
+print 3: -1807173698 2713
+print 4: 1756901811 2864
+print 5: 366982456 2771
+print 6: -1064552361 2844
+print 7: -149994273 1553
+print 8: 1181898274 2888
+print 9: 1329528468 1793
+print 10: 1181898274 2888
+print 11: 1181898274 2888
+print 12: 1181898274 2888
+-- pss512
+i2d_X509: 806 bytes 671606528
+i2d_X509_PUBKEY: 294 bytes -543061239
+X509_get_issuer_name: 3011310f300d06035504030c06707373353132
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.10
+get_X509_sig_alg_parameter: 3034a00f300d06096086480165030402030500a11c301a06092a864886f70d010108300d06096086480165030402030500a203020140
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.113549.1.1.1
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 0007
+get_X509_tbs_cert: 474 bytes -442818477
+get_X509_signature: 256 bytes 33491007
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 294 bytes -543061239
+print: 1206 writes 1710517948
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 7 (0x7)
+    Signature Algorithm: rsassaPss
+         Hash Algorithm: sha512
+         Mask Algorithm: mgf1 with sha512
+         Salt Length: 0x40
+         Trailer Field: 0xBC (default)
+
+        Issuer: CN=pss512
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    00:92:fa:f0:59:60:ea:4a:5b:2a:96:b5:fe:2a:45:
+                    b2:fe:99:8e:92:b8:35:b1:db:01:0a:71:54:c2:9d:
+                    e8:25:bc:58:b9:62:3b:04:cf:bf:aa:b0:e4:a1:01:
+                    46:b5:b6:a0:85:3a:aa:9c:7d:5d:e5:66:aa:62:ea:
+                    fa:c2:6b:24:03:40:a7:41:60:83:6e:d7:87:f4:31:
+                    4b:e3:fd:77:b2:67:09:59:37:e7:6d:61:08:8b:11:
+                    37:31:5a:cc:d8:14:d5:4c:16:07:bf:21:4e:64:e7:
+                    dd:91:77:27:5a:87:0a:df:2d:77:d3:f8:90:3d:bf:
+                    78:5e:ba:73:08:fa:7b:f6:1d:b6:28:fd:d7:ff:47:
+                    9a:d0:aa:d0:0c:59:13:38:03:ca:03:ea:ff:fe:63:
+                    f6:75:f0:8d:3e:5f:3d:ea:d4:e2:99:ae:eb:9f:d4:
+                    89:f7:2b:90:91:35:f7:6a:9d:6f:8a:f7:dd:34:63:
+                    c7:fa:00:2d:8e:4b:75:f4:d0:d7:d9:15:d7:cb:90:
+                    86:a0:10:9b:85:1c:60:f0:47:d1:52:18:5b:53:6b:
+                    7e:b6:12:78:dd:eb:7a:ac:01:90:ee:53:cc:61:1f:
+                    9d:1d:1c:4b:5b:66:6d:63:5e:ec:da:11:e1:92:2f:
+                    45:d8:7a:88:61:7f:d5:9d:e3:11:b2:9f:d9:77:2e:
+                    03:03
+                Exponent: 65537 (0x10001)
+    Signature Algorithm: rsassaPss
+         Hash Algorithm: sha512
+         Mask Algorithm: mgf1 with sha512
+         Salt Length: 0x40
+         Trailer Field: 0xBC (default)
+
+         87:bf:c9:ba:74:90:62:2c:aa:15:10:c8:de:72:de:a8:5e:5a:
+         64:b7:fc:0d:93:9d:c7:8d:d3:ed:94:79:11:10:48:3f:39:8f:
+         63:1d:cc:85:95:e9:12:ae:89:36:7a:96:5a:17:1f:f9:cb:a8:
+         32:54:c4:dd:da:ea:b1:c6:83:32:66:3b:16:a5:4d:b1:d4:21:
+         4a:70:10:26:ef:8d:29:9c:16:c4:03:98:4b:90:e4:35:36:a7:
+         d7:7a:42:27:c9:58:b8:33:65:09:19:6e:0f:4a:8d:cf:13:e3:
+         55:f3:68:a4:13:eb:27:4f:09:6b:1f:1e:6f:6b:a9:e0:76:21:
+         bd:75:c4:50:ee:28:1d:45:38:6a:2e:67:23:07:02:2b:a3:24:
+         06:da:5a:29:26:4d:d7:8c:e8:18:54:ef:42:cf:cb:a6:92:3d:
+         9c:5c:47:9b:bb:8f:fd:bb:bd:26:6d:ee:b7:f6:9d:d5:09:d5:
+         1a:c9:23:75:e9:5d:63:62:12:5b:3e:80:9b:b8:6d:0f:03:fe:
+         c6:aa:2f:cf:21:95:ec:18:21:00:8c:01:7d:5e:25:c5:a3:d4:
+         28:55:c7:1d:ff:79:86:d3:9f:98:13:5a:76:62:4c:d0:2b:5d:
+         91:b9:1c:03:47:49:2c:40:19:5a:54:5f:fb:5f:59:fc:e1:fe:
+         6d:b7:39:23
+
+print 0: 134178059 2869
+print 1: -188605591 2865
+print 2: 869769743 2860
+print 3: -1856939025 2714
+print 4: -2021172907 2864
+print 5: 120085086 2776
+print 6: 514536347 2847
+print 7: -777139779 1555
+print 8: 771701158 2891
+print 9: 1901720409 1797
+print 10: 771701158 2891
+print 11: 771701158 2891
+print 12: 771701158 2891
+-- pssodd
+i2d_X509: 796 bytes -607469614
+i2d_X509_PUBKEY: 294 bytes -543061239
+X509_get_issuer_name: 3011310f300d06035504030c067073736f6464
+X509_get_subject_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+get_X509_sig_alg_oid: 1.2.840.113549.1.1.10
+get_X509_sig_alg_parameter: 302fa00f300d06096086480165030402010500a11c301a06092a864886f70d010108300d06096086480165030402010500
+get_X509_issuerUID: null
+get_X509_subjectUID: null
+get_X509_pubkey_oid: 1.2.840.113549.1.1.1
+get_X509_ex_kusage: null
+get_X509_ex_xkusage: null
+get_X509_ex_pathlen: -1
+X509_get_version: 2
+X509_get_serialNumber: 0007
+get_X509_tbs_cert: 469 bytes 1157231323
+get_X509_signature: 256 bytes 1151852351
+get_X509_ex_flags: 256
+from: 1577934245000
+to: 2524607999000
+same time: true
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_GENERAL_NAME_stack: null
+get_X509_ext_oids: [Ljava.lang.String;[]
+get_X509_ext_oids: [Ljava.lang.String;[]
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Invalid OID.
+X509_get_ext_oid: null
+get_X509_tbs_cert_without_ext: java.lang.IllegalArgumentException: Extension not found.
+key: 294 bytes -543061239
+print: 1126 writes -606685092
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 7 (0x7)
+    Signature Algorithm: rsassaPss (INVALID PSS PARAMETERS)
+
+        Issuer: CN=pssodd
+        Validity
+            Not Before: Jan  2 03:04:05 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: C=NZ, O=Determino, CN=Root
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    00:92:fa:f0:59:60:ea:4a:5b:2a:96:b5:fe:2a:45:
+                    b2:fe:99:8e:92:b8:35:b1:db:01:0a:71:54:c2:9d:
+                    e8:25:bc:58:b9:62:3b:04:cf:bf:aa:b0:e4:a1:01:
+                    46:b5:b6:a0:85:3a:aa:9c:7d:5d:e5:66:aa:62:ea:
+                    fa:c2:6b:24:03:40:a7:41:60:83:6e:d7:87:f4:31:
+                    4b:e3:fd:77:b2:67:09:59:37:e7:6d:61:08:8b:11:
+                    37:31:5a:cc:d8:14:d5:4c:16:07:bf:21:4e:64:e7:
+                    dd:91:77:27:5a:87:0a:df:2d:77:d3:f8:90:3d:bf:
+                    78:5e:ba:73:08:fa:7b:f6:1d:b6:28:fd:d7:ff:47:
+                    9a:d0:aa:d0:0c:59:13:38:03:ca:03:ea:ff:fe:63:
+                    f6:75:f0:8d:3e:5f:3d:ea:d4:e2:99:ae:eb:9f:d4:
+                    89:f7:2b:90:91:35:f7:6a:9d:6f:8a:f7:dd:34:63:
+                    c7:fa:00:2d:8e:4b:75:f4:d0:d7:d9:15:d7:cb:90:
+                    86:a0:10:9b:85:1c:60:f0:47:d1:52:18:5b:53:6b:
+                    7e:b6:12:78:dd:eb:7a:ac:01:90:ee:53:cc:61:1f:
+                    9d:1d:1c:4b:5b:66:6d:63:5e:ec:da:11:e1:92:2f:
+                    45:d8:7a:88:61:7f:d5:9d:e3:11:b2:9f:d9:77:2e:
+                    03:03
+                Exponent: 65537 (0x10001)
+    Signature Algorithm: rsassaPss (INVALID PSS PARAMETERS)
+
+         43:c3:87:0d:8b:f8:9a:11:1b:26:3a:b1:73:ab:23:7e:5f:6a:
+         ea:ba:69:b9:79:8e:a6:c3:87:cd:5b:8e:70:b9:55:ba:34:53:
+         de:19:39:56:58:99:be:51:57:52:cb:49:ab:bc:33:f7:15:b0:
+         25:3c:6e:6f:16:05:74:b8:6f:6b:fa:70:0f:03:a6:6a:ed:77:
+         af:c5:a7:77:77:51:7c:69:9c:b3:12:f5:55:81:44:5d:45:4b:
+         81:ae:f9:87:13:dd:44:42:70:6e:48:c2:8e:4c:91:6c:9c:b3:
+         e3:c0:d7:f6:b2:e7:ac:23:d5:8e:15:c0:85:b1:c6:e8:ef:02:
+         05:94:9c:98:b4:e8:fc:94:fd:8b:32:88:87:be:61:f7:d1:f0:
+         5a:df:6c:24:4c:9d:6c:e8:73:55:d5:29:ba:df:5e:b8:1b:89:
+         2b:a5:1e:86:41:98:c8:3f:30:c2:d6:f8:08:22:dd:ee:af:52:
+         d0:87:a7:21:d5:95:ec:6f:1d:d9:54:d9:f9:54:26:c9:7a:c5:
+         41:d6:1d:04:76:53:ef:41:e5:fc:41:14:d6:b5:ce:00:49:c4:
+         c2:d1:87:29:41:2a:e1:90:07:e3:ed:5e:d3:b8:04:7e:3c:e1:
+         4e:94:69:28:e9:eb:05:e7:d9:e8:ed:28:e9:4c:47:c3:3d:e7:
+         a9:54:5a:f2
+
+print 0: -524482480 2636
+print 1: -646116353 2637
+print 2: 882134350 2629
+print 3: 1337758928 2599
+print 4: 226584969 2636
+print 5: -583176875 2546
+print 6: -1183104057 2618
+print 7: -1513133440 1325
+print 8: -828005590 2661
+print 9: -887054944 1681
+print 10: -828005590 2661
+print 11: -828005590 2661
+print 12: -828005590 2661
+-- L.crl
+i2d_X509_CRL: 785 bytes -771662462
+get_X509_CRL_sig_alg_oid: 1.2.840.113549.1.1.11
+get_X509_CRL_sig_alg_parameter: 0500
+X509_CRL_get_issuer_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+X509_CRL_get_version: 1
+get_X509_CRL_signature: 256 bytes -464051573
+get_X509_CRL_crl_enc: 505 bytes 973605225
+X509_CRL_get_REVOKED: 4 objects
+from: 1577934245000
+to: 2524607999000
+get_X509_CRL_ext_oids: [Ljava.lang.String;[2.5.29.20, 2.5.29.35, ]
+get_X509_CRL_ext_oids: [Ljava.lang.String;[]
+X509_CRL_get_ext_oid: null
+ext 2.5.29.15: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.17: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.19: none
+X509_CRL_get_ext_oid: 0403020105
+ext 2.5.29.20: 0
+X509_CRL_get_ext_oid: null
+ext 2.5.29.21: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.14: none
+X509_CRL_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_CRL_get_ext_oid: null
+ext 1.2: none
+X509_CRL_get_ext_oid: null
+ext : none
+X509_CRL_get_ext_oid: null
+ext x: none
+X509_CRL_get_ext_oid: null
+ext 1.99: none
+X509_CRL_get_ext_oid: null
+ext 2.999.1: none
+print: 482 writes -673217102
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+    Signature Algorithm: sha256WithRSAEncryption
+        Issuer: /C=NZ/O=Determino/CN=Root
+        Last Update: Jan  2 03:04:05 2020 GMT
+        Next Update: Dec 31 23:59:59 2049 GMT
+        CRL extensions:
+            X509v3 CRL Number:
+                5
+            X509v3 Authority Key Identifier:
+                keyid:C1:43:87:C9:BB:D8:7A:18:A5:E7:8B:E8:53:AB:76:02:A6:D7:EA:DF
+
+Revoked Certificates:
+    Serial Number: 1234567890ABCDEF1234
+        Revocation Date: Jan  2 03:04:05 2020 GMT
+        CRL entry extensions:
+            X509v3 CRL Reason Code:
+                Key Compromise
+            Invalidity Date:
+                Jan  2 03:04:05 2020 GMT
+    Serial Number: 07
+        Revocation Date: Jan  1 00:00:00 2055 GMT
+    Serial Number: 05
+        Revocation Date: Jan  2 03:04:05 2020 GMT
+        CRL entry extensions:
+            X509v3 Certificate Issuer: critical
+                DirName:/C=DE/L=Ng\xC4\x81 Z\xC3\xBCrich \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x98\x80/O= Lead "q", a+b=c<d>;#\ /OU=#hash/emailAddress=a@b.example/DC=example/serialNumber=42/1.2.3.4.5=x/CN=leaf
+    Serial Number: 07
+        Revocation Date: Jan  2 03:04:05 2020 GMT
+    Signature Algorithm: sha256WithRSAEncryption
+         2c:1d:0f:6a:f0:80:8f:c5:a4:b5:a7:47:db:71:8f:29:e3:82:
+         d3:0a:72:77:51:56:59:04:cb:f8:be:22:c5:92:d7:16:d9:94:
+         75:ca:f6:6b:12:e7:be:86:d4:32:4d:ae:51:48:ce:8e:36:45:
+         18:27:21:07:2f:9e:2a:5d:dc:bf:ad:a3:30:da:28:7d:9b:17:
+         c0:af:a1:f9:2b:6e:b1:53:03:29:6c:00:0e:f4:4f:d1:29:36:
+         d4:9e:89:50:5f:a3:d8:04:e2:da:2b:1f:47:db:90:33:ae:25:
+         7c:2c:38:11:c0:8b:5a:cf:5e:1d:75:f4:fb:5b:63:5e:61:7f:
+         54:fa:7c:2d:1e:59:18:9a:b0:2b:f5:91:d5:a2:75:bb:c9:fe:
+         b2:29:9e:6f:7f:98:0e:cb:95:73:42:a4:8d:2d:52:ed:25:75:
+         b3:ad:63:de:1a:b3:43:c6:71:08:cd:6c:18:70:6d:c8:f8:0b:
+         b9:4c:e8:d2:cc:a0:d0:61:fe:4a:71:28:60:97:7f:47:e4:e2:
+         bd:70:71:44:1c:bc:01:74:37:03:a6:9d:27:26:e4:f8:ab:3d:
+         b5:e2:5b:64:fc:7a:f3:42:0b:68:6e:5e:fc:81:3e:c3:52:1e:
+         fc:e7:b6:d2:9d:57:40:b0:01:39:d2:7c:09:d3:19:7e:bf:ac:
+         3b:bc:d3:18
+
+i2d_X509_REVOKED: 69 bytes 2104713155
+X509_REVOKED_get_serialNumber: 001234567890abcdef1234
+when: 1577934245000
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[2.5.29.21, 2.5.29.24, ]
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.15: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.17: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.19: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.20: none
+X509_REVOKED_get_ext_oid: 04030a0101
+ext 2.5.29.21: 0
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.14: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2: none
+X509_REVOKED_get_ext_oid: null
+ext : none
+X509_REVOKED_get_ext_oid: null
+ext x: none
+X509_REVOKED_get_ext_oid: null
+ext 1.99: none
+X509_REVOKED_get_ext_oid: null
+ext 2.999.1: none
+print: 26 writes -381241717
+Serial Number: 1234567890ABCDEF1234
+Revocation Date: Jan  2 03:04:05 2020 GMT
+CRL entry extensions:
+    X509v3 CRL Reason Code:
+        Key Compromise
+    Invalidity Date:
+        Jan  2 03:04:05 2020 GMT
+
+dup: 69 bytes 2104713155
+i2d_X509_REVOKED: 3014020107180f32303535303130313030303030305a
+X509_REVOKED_get_serialNumber: 0007
+when: 2682374400000
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.15: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.17: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.19: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.20: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.21: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.14: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2: none
+X509_REVOKED_get_ext_oid: null
+ext : none
+X509_REVOKED_get_ext_oid: null
+ext x: none
+X509_REVOKED_get_ext_oid: null
+ext 1.99: none
+X509_REVOKED_get_ext_oid: null
+ext 2.999.1: none
+print: 5 writes 13930440
+Serial Number: 07
+Revocation Date: Jan  1 00:00:00 2055 GMT
+
+dup: 3014020107180f32303535303130313030303030305a
+i2d_X509_REVOKED: 239 bytes -1561934960
+X509_REVOKED_get_serialNumber: 0005
+when: 1577934245000
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[2.5.29.29, ]
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.15: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.17: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.19: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.20: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.21: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.14: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2: none
+X509_REVOKED_get_ext_oid: null
+ext : none
+X509_REVOKED_get_ext_oid: null
+ext x: none
+X509_REVOKED_get_ext_oid: null
+ext 1.99: none
+X509_REVOKED_get_ext_oid: null
+ext 2.999.1: none
+print: 12 writes -1398171164
+Serial Number: 05
+Revocation Date: Jan  2 03:04:05 2020 GMT
+CRL entry extensions:
+    X509v3 Certificate Issuer: critical
+        DirName:/C=DE/L=Ng\xC4\x81 Z\xC3\xBCrich \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x98\x80/O= Lead "q", a+b=c<d>;#\ /OU=#hash/emailAddress=a@b.example/DC=example/serialNumber=42/1.2.3.4.5=x/CN=leaf
+
+dup: 239 bytes -1561934960
+i2d_X509_REVOKED: 3012020107170d3230303130323033303430355a
+X509_REVOKED_get_serialNumber: 0007
+when: 1577934245000
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.15: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.17: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.19: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.20: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.21: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.14: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2: none
+X509_REVOKED_get_ext_oid: null
+ext : none
+X509_REVOKED_get_ext_oid: null
+ext x: none
+X509_REVOKED_get_ext_oid: null
+ext 1.99: none
+X509_REVOKED_get_ext_oid: null
+ext 2.999.1: none
+print: 5 writes 13930440
+Serial Number: 07
+Revocation Date: Jan  2 03:04:05 2020 GMT
+
+dup: 3012020107170d3230303130323033303430355a
+serial 5: true 1577934245000 0005
+serial 7: true 2682374400000 0007
+serial 8: none
+serial 1234567890abcdef1234: true 1577934245000 001234567890abcdef1234
+serial -5: none
+print again: -175035105 2209
+written again: 785 bytes -771662462
+-- L.empty
+i2d_X509_CRL: 380 bytes 1411158341
+get_X509_CRL_sig_alg_oid: 1.2.840.113549.1.1.11
+get_X509_CRL_sig_alg_parameter: 0500
+X509_CRL_get_issuer_name: 3030310b3009060355040613024e5a31123010060355040a0c0944657465726d696e6f310d300b06035504030c04526f6f74
+X509_CRL_get_version: 1
+get_X509_CRL_signature: 256 bytes -555502762
+get_X509_CRL_crl_enc: 100 bytes 44899004
+X509_CRL_get_REVOKED: null
+from: 1577934245000
+to: 2524607999000
+get_X509_CRL_ext_oids: [Ljava.lang.String;[]
+get_X509_CRL_ext_oids: [Ljava.lang.String;[]
+X509_CRL_get_ext_oid: null
+ext 2.5.29.15: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.17: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.19: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.20: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.21: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.14: none
+X509_CRL_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_CRL_get_ext_oid: null
+ext 1.2: none
+X509_CRL_get_ext_oid: null
+ext : none
+X509_CRL_get_ext_oid: null
+ext x: none
+X509_CRL_get_ext_oid: null
+ext 1.99: none
+X509_CRL_get_ext_oid: null
+ext 2.999.1: none
+print: 421 writes 1224732523
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+    Signature Algorithm: sha256WithRSAEncryption
+        Issuer: /C=NZ/O=Determino/CN=Root
+        Last Update: Jan  2 03:04:05 2020 GMT
+        Next Update: Dec 31 23:59:59 2049 GMT
+No Revoked Certificates.
+    Signature Algorithm: sha256WithRSAEncryption
+         04:1e:19:7c:42:0d:e5:53:a0:48:d1:8a:f4:da:1c:4d:65:36:
+         88:76:2a:c0:7a:8a:42:88:30:4a:66:3b:de:ee:01:49:bd:b9:
+         47:d0:86:ac:cd:ba:d0:d4:c7:88:40:e1:ff:bb:fa:0f:ba:6f:
+         21:f7:e2:fd:fd:99:cd:59:8a:65:b6:9d:c0:01:e5:73:f4:77:
+         1f:66:97:4f:83:23:e9:95:a9:c3:89:62:ad:25:d1:25:9b:b3:
+         5d:7d:bc:78:1c:c8:08:1a:d2:3c:a1:27:a0:60:9c:c1:6c:d1:
+         2b:01:b5:8f:46:0a:c6:23:ba:2e:c4:b4:b5:13:e8:e9:72:f4:
+         0b:a8:99:0d:6e:89:ca:bd:92:34:de:38:17:e4:83:ef:d0:06:
+         fe:b4:cf:b5:50:8e:0e:06:8a:a9:6d:12:1f:c8:b9:68:6c:a4:
+         f3:53:5a:b0:69:f3:e6:40:27:da:03:bb:c8:07:d5:3d:f6:c1:
+         38:d3:60:1c:64:30:d5:6e:f2:30:70:4f:de:57:ae:a0:d1:fb:
+         da:a7:c1:56:93:47:b3:b8:1c:10:ad:95:b6:24:e3:b5:70:5b:
+         a0:3c:ff:70:0b:be:1f:9d:f6:c0:64:a1:24:18:cc:6a:e1:af:
+         78:74:00:2f:40:11:3a:84:49:3f:eb:a7:32:10:73:7b:c6:9e:
+         e1:29:e8:06
+
+serial 5: none
+serial 7: none
+serial 8: none
+serial 1234567890abcdef1234: none
+serial -5: none
+print again: -1283385123 1255
+written again: 380 bytes 1411158341
+-- L.ec
+i2d_X509_CRL: 433 bytes 351490450
+get_X509_CRL_sig_alg_oid: 1.2.840.10045.4.3.2
+get_X509_CRL_sig_alg_parameter: null
+X509_CRL_get_issuer_name: 195 bytes -1603463427
+X509_CRL_get_version: 1
+get_X509_CRL_signature: 70 bytes -1355883172
+get_X509_CRL_crl_enc: 344 bytes -1182970589
+X509_CRL_get_REVOKED: 2 objects
+from: 1577934245000
+to: 2524607999000
+get_X509_CRL_ext_oids: [Ljava.lang.String;[]
+get_X509_CRL_ext_oids: [Ljava.lang.String;[2.5.29.28, 2.5.29.27, ]
+X509_CRL_get_ext_oid: null
+ext 2.5.29.15: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.17: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.19: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.20: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.21: none
+X509_CRL_get_ext_oid: null
+ext 2.5.29.14: none
+X509_CRL_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_CRL_get_ext_oid: null
+ext 1.2: none
+X509_CRL_get_ext_oid: null
+ext : none
+X509_CRL_get_ext_oid: null
+ext x: none
+X509_CRL_get_ext_oid: null
+ext 1.99: none
+X509_CRL_get_ext_oid: null
+ext 2.999.1: none
+print: 151 writes -1071336111
+Certificate Revocation List (CRL):
+        Version 2 (0x1)
+    Signature Algorithm: ecdsa-with-SHA256
+        Issuer: /C=DE/L=Ng\xC4\x81 Z\xC3\xBCrich \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x98\x80/O= Lead "q", a+b=c<d>;#\ /OU=#hash/emailAddress=a@b.example/DC=example/serialNumber=42/1.2.3.4.5=x/CN=leaf
+        Last Update: Jan  2 03:04:05 2020 GMT
+        Next Update: Dec 31 23:59:59 2049 GMT
+        CRL extensions:
+            X509v3 Issuing Distribution Point: critical
+                Full Name:
+                  URI:http://q.example
+                Only User Certificates
+
+            X509v3 Delta CRL Indicator: critical
+                4
+Revoked Certificates:
+    Serial Number: 05
+        Revocation Date: Jan  2 03:04:05 2020 GMT
+    Serial Number: 05
+        Revocation Date: Dec 31 23:59:59 2049 GMT
+    Signature Algorithm: ecdsa-with-SHA256
+         30:44:02:20:45:56:3f:8b:e8:63:f7:dd:59:f6:89:00:06:c0:
+         95:98:d3:f7:93:59:ac:57:4f:5d:f7:91:c5:72:3c:4a:83:49:
+         02:20:0d:ed:a9:b9:20:58:74:e7:dc:f3:a1:83:d2:bf:68:ce:
+         f2:ae:16:b4:ac:c4:23:65:e8:c1:b2:fd:a8:09:6b:69
+
+i2d_X509_REVOKED: 3012020105170d3230303130323033303430355a
+X509_REVOKED_get_serialNumber: 0005
+when: 1577934245000
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.15: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.17: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.19: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.20: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.21: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.14: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2: none
+X509_REVOKED_get_ext_oid: null
+ext : none
+X509_REVOKED_get_ext_oid: null
+ext x: none
+X509_REVOKED_get_ext_oid: null
+ext 1.99: none
+X509_REVOKED_get_ext_oid: null
+ext 2.999.1: none
+print: 5 writes 13930440
+Serial Number: 05
+Revocation Date: Jan  2 03:04:05 2020 GMT
+
+dup: 3012020105170d3230303130323033303430355a
+i2d_X509_REVOKED: 3012020105170d3439313233313233353935395a
+X509_REVOKED_get_serialNumber: 0005
+when: 2524607999000
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+get_X509_REVOKED_ext_oids: [Ljava.lang.String;[]
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.15: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.17: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.19: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.20: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.21: none
+X509_REVOKED_get_ext_oid: null
+ext 2.5.29.14: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2.3.4.5.6: none
+X509_REVOKED_get_ext_oid: null
+ext 1.2: none
+X509_REVOKED_get_ext_oid: null
+ext : none
+X509_REVOKED_get_ext_oid: null
+ext x: none
+X509_REVOKED_get_ext_oid: null
+ext 1.99: none
+X509_REVOKED_get_ext_oid: null
+ext 2.999.1: none
+print: 5 writes 13930440
+Serial Number: 05
+Revocation Date: Dec 31 23:59:59 2049 GMT
+
+dup: 3012020105170d3439313233313233353935395a
+serial 5: true 1577934245000 0005
+serial 7: none
+serial 8: none
+serial 1234567890abcdef1234: none
+serial -5: none
+print again: -162617495 1126
+written again: 433 bytes 351490450
+-- verify
+root by root: null
+root by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+root by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+root by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+root by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+root by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+root by root: null
+leaf by root: null
+leaf by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+leaf by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+leaf by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+leaf by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+leaf by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+leaf by leaf: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+plain by root: null
+plain by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+plain by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+plain by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+plain by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+plain by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+plain by plain: java.security.cert.CertificateException: error:04000070:RSA routines:OPENSSL_internal:DATA_LEN_NOT_EQUAL_TO_MOD_LEN
+nc by root: null
+nc by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+nc by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+nc by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+nc by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+nc by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+nc by nc: java.security.cert.CertificateException: error:04000070:RSA routines:OPENSSL_internal:DATA_LEN_NOT_EQUAL_TO_MOD_LEN
+ec by root: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec by ec: null
+ec by ec521: java.security.cert.CertificateException: error:1a000064:ECDSA routines:OPENSSL_internal:BAD_SIGNATURE
+ec by ec224: java.security.cert.CertificateException: error:1a000064:ECDSA routines:OPENSSL_internal:BAD_SIGNATURE
+ec by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec by ec: null
+ec521 by root: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec521 by ec: java.security.cert.CertificateException: error:1a000064:ECDSA routines:OPENSSL_internal:BAD_SIGNATURE
+ec521 by ec521: null
+ec521 by ec224: java.security.cert.CertificateException: error:1a000064:ECDSA routines:OPENSSL_internal:BAD_SIGNATURE
+ec521 by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec521 by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec521 by ec521: null
+ec224 by root: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec224 by ec: java.security.cert.CertificateException: error:1a000064:ECDSA routines:OPENSSL_internal:BAD_SIGNATURE
+ec224 by ec521: java.security.cert.CertificateException: error:1a000064:ECDSA routines:OPENSSL_internal:BAD_SIGNATURE
+ec224 by ec224: null
+ec224 by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec224 by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ec224 by ec224: null
+ed by root: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ed by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ed by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ed by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ed by ed: null
+ed by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+ed by ed: null
+x25519 by root: null
+x25519 by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+x25519 by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+x25519 by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+x25519 by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+x25519 by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+x25519 by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss by root: null
+pss by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss by pss: null
+pss512 by root: null
+pss512 by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss512 by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss512 by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss512 by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss512 by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pss512 by pss512: null
+pssodd by root: java.security.cert.CertificateException: error:04000064:RSA routines:OPENSSL_internal:BAD_ENCODING
+pssodd by ec: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pssodd by ec521: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pssodd by ec224: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pssodd by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pssodd by x25519: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+pssodd by pssodd: java.security.cert.CertificateException: error:04000064:RSA routines:OPENSSL_internal:BAD_ENCODING
+L.crl by root: null
+L.crl by leaf: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+L.crl by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+L.empty by root: null
+L.empty by leaf: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+L.empty by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+L.ec by root: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+L.ec by leaf: null
+L.ec by ed: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+-- two
+root root: 0 0
+root leaf: -1 29
+root plain: 1 29
+root nc: -1 29
+root ec: -1 29
+root ec521: -1 29
+root ec224: -1 29
+root ed: -1 29
+root x25519: -1 29
+root pss: -1 29
+root pss512: -1 29
+root pssodd: -1 29
+leaf root: 1 32
+leaf leaf: 0 29
+leaf plain: 1 29
+leaf nc: 1 29
+leaf ec: 1 29
+leaf ec521: 1 29
+leaf ec224: 1 29
+leaf ed: 1 29
+leaf x25519: 1 29
+leaf pss: 1 29
+leaf pss512: 1 29
+leaf pssodd: 1 29
+plain root: -1 0
+plain leaf: -1 29
+plain plain: 0 29
+plain nc: -1 29
+plain ec: -1 29
+plain ec521: -1 29
+plain ec224: -1 29
+plain ed: -1 29
+plain x25519: -1 29
+plain pss: -1 29
+plain pss512: -1 29
+plain pssodd: -1 29
+nc root: 1 0
+nc leaf: -1 29
+nc plain: 1 29
+nc nc: 0 29
+nc ec: -1 29
+nc ec521: 1 29
+nc ec224: 1 29
+nc ed: 1 29
+nc x25519: 1 29
+nc pss: 1 29
+nc pss512: -1 29
+nc pssodd: 1 29
+ec root: 1 0
+ec leaf: -1 29
+ec plain: 1 29
+ec nc: 1 29
+ec ec: 0 29
+ec ec521: 1 29
+ec ec224: 1 29
+ec ed: 1 29
+ec x25519: 1 29
+ec pss: 1 29
+ec pss512: 1 29
+ec pssodd: 1 29
+ec521 root: 1 0
+ec521 leaf: -1 29
+ec521 plain: 1 29
+ec521 nc: -1 29
+ec521 ec: -1 29
+ec521 ec521: 0 29
+ec521 ec224: 1 29
+ec521 ed: 1 29
+ec521 x25519: -1 29
+ec521 pss: 1 29
+ec521 pss512: -1 29
+ec521 pssodd: 1 29
+ec224 root: 1 0
+ec224 leaf: -1 29
+ec224 plain: 1 29
+ec224 nc: -1 29
+ec224 ec: -1 29
+ec224 ec521: -1 29
+ec224 ec224: 0 29
+ec224 ed: 1 29
+ec224 x25519: -1 29
+ec224 pss: -1 29
+ec224 pss512: -1 29
+ec224 pssodd: 1 29
+ed root: 1 0
+ed leaf: -1 29
+ed plain: 1 29
+ed nc: -1 29
+ed ec: -1 29
+ed ec521: -1 29
+ed ec224: -1 29
+ed ed: 0 29
+ed x25519: -1 29
+ed pss: -1 29
+ed pss512: -1 29
+ed pssodd: 1 29
+x25519 root: 1 0
+x25519 leaf: -1 29
+x25519 plain: 1 29
+x25519 nc: -1 29
+x25519 ec: -1 29
+x25519 ec521: 1 29
+x25519 ec224: 1 29
+x25519 ed: 1 29
+x25519 x25519: 0 29
+x25519 pss: 1 29
+x25519 pss512: -1 29
+x25519 pssodd: 1 29
+pss root: 1 0
+pss leaf: -1 29
+pss plain: 1 29
+pss nc: -1 29
+pss ec: -1 29
+pss ec521: -1 29
+pss ec224: 1 29
+pss ed: 1 29
+pss x25519: -1 29
+pss pss: 0 29
+pss pss512: -1 29
+pss pssodd: 1 29
+pss512 root: 1 0
+pss512 leaf: -1 29
+pss512 plain: 1 29
+pss512 nc: 1 29
+pss512 ec: -1 29
+pss512 ec521: 1 29
+pss512 ec224: 1 29
+pss512 ed: 1 29
+pss512 x25519: 1 29
+pss512 pss: 1 29
+pss512 pss512: 0 29
+pss512 pssodd: 1 29
+pssodd root: 1 0
+pssodd leaf: -1 29
+pssodd plain: 1 29
+pssodd nc: -1 29
+pssodd ec: -1 29
+pssodd ec521: -1 29
+pssodd ec224: -1 29
+pssodd ed: -1 29
+pssodd x25519: -1 29
+pssodd pss: -1 29
+pssodd pss512: -1 29
+pssodd pssodd: 0 29
+L.crl of root: true
+L.crl of leaf: true
+L.crl of plain: true
+L.crl of nc: true
+L.crl of ec: true
+L.crl of ec521: true
+L.crl of ec224: true
+L.crl of ed: true
+L.crl of x25519: true
+L.crl of pss: true
+L.crl of pss512: true
+L.crl of pssodd: true
+L.empty of root: true
+L.empty of leaf: true
+L.empty of plain: true
+L.empty of nc: true
+L.empty of ec: true
+L.empty of ec521: true
+L.empty of ec224: true
+L.empty of ed: true
+L.empty of x25519: true
+L.empty of pss: true
+L.empty of pss512: true
+L.empty of pssodd: true
+L.ec of root: true
+L.ec of leaf: true
+L.ec of plain: true
+L.ec of nc: true
+L.ec of ec: true
+L.ec of ec521: true
+L.ec of ec224: true
+L.ec of ed: true
+L.ec of x25519: true
+L.ec of pss: true
+L.ec of pss512: true
+L.ec of pssodd: true
+ASN1_seq_pack_X509: 2284 bytes 1963012074
+ASN1_seq_pack_X509: 3000
+i2d_PKCS7: 2327 bytes -772369258
+i2d_PKCS7: 302506092a864886f70d010702a01830160201013100300b06092a864886f70d010701a0003100
+-- streams
+root d2i_X509: true
+root d2i_X509_bio: true
+root d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+root unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+root d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+root d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+root d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+root d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+leaf d2i_X509: true
+leaf d2i_X509_bio: true
+leaf d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+leaf unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+leaf d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+leaf d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+leaf d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+leaf d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+plain d2i_X509: true
+plain d2i_X509_bio: true
+plain d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+plain unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+plain d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+plain d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+plain d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+plain d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+nc d2i_X509: true
+nc d2i_X509_bio: true
+nc d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+nc unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+nc d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+nc d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+nc d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+nc d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+ec d2i_X509: true
+ec d2i_X509_bio: true
+ec d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+ec unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+ec d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+ec d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ec d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ec d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+ec521 d2i_X509: true
+ec521 d2i_X509_bio: true
+ec521 d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+ec521 unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+ec521 d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+ec521 d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ec521 d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ec521 d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+ec224 d2i_X509: true
+ec224 d2i_X509_bio: true
+ec224 d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+ec224 unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+ec224 d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+ec224 d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ec224 d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ec224 d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+ed d2i_X509: true
+ed d2i_X509_bio: true
+ed d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+ed unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+ed d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+ed d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ed d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+ed d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+x25519 d2i_X509: true
+x25519 d2i_X509_bio: true
+x25519 d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+x25519 unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+x25519 d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+x25519 d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+x25519 d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+x25519 d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+pss d2i_X509: true
+pss d2i_X509_bio: true
+pss d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+pss unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+pss d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+pss d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+pss d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+pss d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+pss512 d2i_X509: true
+pss512 d2i_X509_bio: true
+pss512 d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+pss512 unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+pss512 d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+pss512 d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+pss512 d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+pss512 d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+pssodd d2i_X509: true
+pssodd d2i_X509_bio: true
+pssodd d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+pssodd unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+pssodd d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+pssodd d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+pssodd d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+pssodd d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+L.crl d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+L.crl d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+L.crl d2i_X509_CRL_bio: true
+L.crl unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+L.crl d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+L.crl d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+L.crl d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+L.crl d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+L.empty d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+L.empty d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+L.empty d2i_X509_CRL_bio: true
+L.empty unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+L.empty d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+L.empty d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+L.empty d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+L.empty d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+L.ec d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+L.ec d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+L.ec d2i_X509_CRL_bio: true
+L.ec unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+L.ec d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+L.ec d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+L.ec d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+L.ec d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+P.certs d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.certs d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.certs d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.certs unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+P.certs d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+P.certs d2i_PKCS7_bio 1: 2: 804 bytes 1266021472 1476 bytes -265059367
+P.certs d2i_PKCS7_bio 2: 0:
+P.certs d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+P.signed d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.signed d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.signed d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.signed unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+P.signed d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+P.signed d2i_PKCS7_bio 1: 1: 804 bytes 1266021472
+P.signed d2i_PKCS7_bio 2: 0:
+P.signed d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+P.crls d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.crls d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.crls d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.crls unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+P.crls d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+P.crls d2i_PKCS7_bio 1: 0:
+P.crls d2i_PKCS7_bio 2: 2: 785 bytes -771662462 433 bytes 351490450
+P.crls d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+P.indef d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.indef d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.indef d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+P.indef unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+P.indef d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+P.indef d2i_PKCS7_bio 1: 1: 804 bytes 1266021472
+P.indef d2i_PKCS7_bio 2: 0:
+P.indef d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+S.seq d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.seq d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.seq d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.seq unpack: 2: 804 bytes 1266021472 1476 bytes -265059367
+S.seq d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+S.seq d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.seq d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.seq d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+S.none d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.none d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.none d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.none unpack: 0:
+S.none d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+S.none d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.none d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.none d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+S.bad d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.bad d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.bad d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.bad unpack: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error reading X.509 data
+S.bad d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+S.bad d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.bad d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.bad d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+S.more d2i_X509: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.more d2i_X509_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.more d2i_X509_CRL_bio: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+S.more unpack: 1: 804 bytes 1266021472
+S.more d2i_PKCS7_bio 0: java.lang.RuntimeException: unknown PKCS7 field
+S.more d2i_PKCS7_bio 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.more d2i_PKCS7_bio 2: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Unknown BoringSSL error
+S.more d2i_PKCS7_bio 3: java.lang.RuntimeException: unknown PKCS7 field
+T.cert PEM X509: 804 bytes 1266021472
+T.cert PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cert PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.cert PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.cert PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.cert PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.cert PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cert PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.x509 PEM X509: 804 bytes 1266021472
+T.x509 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.x509 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.x509 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.x509 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.x509 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.x509 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.x509 PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.trusted PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.trusted PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.trusted PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.trusted PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.trusted PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.trusted PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.trusted PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.trusted PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crlf PEM X509: 804 bytes 1266021472
+T.crlf PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crlf PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.crlf PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.crlf PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.crlf PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.crlf PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crlf PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.text PEM X509: 804 bytes 1266021472
+T.text PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.text PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.text PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.text PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.text PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.text PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.text PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.two PEM X509: 804 bytes 1266021472
+T.two PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.two PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.two PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.two PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.two PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.two PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.two PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.other PEM X509: 572 bytes -1514300210
+T.other PEM CRL: 785 bytes -771662462
+T.other PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.other PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.other PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.other PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.other PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.other PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.noend PEM X509: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.noend PEM CRL: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.noend PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.noend PEM PKCS7 1: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.noend PEM PKCS7 2: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.noend PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.noend PEM PUBKEY: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.noend PEM PrivateKey: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.badend PEM X509: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.badend PEM CRL: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.badend PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.badend PEM PKCS7 1: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.badend PEM PKCS7 2: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.badend PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.badend PEM PUBKEY: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.badend PEM PrivateKey: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.long PEM X509: 804 bytes 1266021472
+T.long PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.long PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.long PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.long PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.long PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.long PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.long PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.longer PEM X509: 804 bytes 1266021472
+T.longer PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.longer PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.longer PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.longer PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.longer PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.longer PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.longer PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.short PEM X509: 804 bytes 1266021472
+T.short PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.short PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.short PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.short PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.short PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.short PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.short PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.bad64 PEM X509: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.bad64 PEM CRL: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.bad64 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.bad64 PEM PKCS7 1: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.bad64 PEM PKCS7 2: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.bad64 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.bad64 PEM PUBKEY: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.bad64 PEM PrivateKey: java.lang.RuntimeException: error:09000066:PEM routines:OPENSSL_internal:BAD_END_LINE
+T.der PEM X509: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+T.der PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.der PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.der PEM PKCS7 1: java.lang.RuntimeException: Unknown BoringSSL error
+T.der PEM PKCS7 2: java.lang.RuntimeException: Unknown BoringSSL error
+T.der PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.der PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.der PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crl PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crl PEM CRL: 785 bytes -771662462
+T.crl PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.crl PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crl PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crl PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.crl PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.crl PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.p7 PEM PKCS7 1: 2: 804 bytes 1266021472 1476 bytes -265059367
+T.p7 PEM PKCS7 2: 0:
+T.p7 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.p7 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7 PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7c PEM X509: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+T.p7c PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7c PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.p7c PEM PKCS7 1: 2: 804 bytes 1266021472 1476 bytes -265059367
+T.p7c PEM PKCS7 2: 0:
+T.p7c PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.p7c PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7c PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cms PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cms PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cms PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.cms PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cms PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cms PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.cms PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.cms PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7s PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7s PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7s PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.p7s PEM PKCS7 1: 0:
+T.p7s PEM PKCS7 2: 2: 785 bytes -771662462 433 bytes 351490450
+T.p7s PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.p7s PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.p7s PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.empty PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.empty PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.empty PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.empty PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.empty PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.empty PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.empty PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.empty PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.words PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.words PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.words PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.words PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.words PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.words PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.words PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.words PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+T.emptyblock PEM X509: java.lang.RuntimeException: error:09000074:PEM routines:OPENSSL_internal:NO_DATA
+T.emptyblock PEM CRL: java.lang.RuntimeException: error:09000074:PEM routines:OPENSSL_internal:NO_DATA
+T.emptyblock PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.emptyblock PEM PKCS7 1: java.lang.RuntimeException: error:09000074:PEM routines:OPENSSL_internal:NO_DATA
+T.emptyblock PEM PKCS7 2: java.lang.RuntimeException: error:09000074:PEM routines:OPENSSL_internal:NO_DATA
+T.emptyblock PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.emptyblock PEM PUBKEY: java.lang.RuntimeException: error:09000074:PEM routines:OPENSSL_internal:NO_DATA
+T.emptyblock PEM PrivateKey: java.lang.RuntimeException: error:09000074:PEM routines:OPENSSL_internal:NO_DATA
+T.head PEM X509: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head PEM CRL: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.head PEM PKCS7 1: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head PEM PKCS7 2: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.head PEM PUBKEY: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head PEM PrivateKey: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head2 PEM X509: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head2 PEM CRL: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head2 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.head2 PEM PKCS7 1: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head2 PEM PKCS7 2: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head2 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.head2 PEM PUBKEY: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head2 PEM PrivateKey: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head3 PEM X509: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head3 PEM CRL: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head3 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.head3 PEM PKCS7 1: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head3 PEM PKCS7 2: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head3 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.head3 PEM PUBKEY: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head3 PEM PrivateKey: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head4 PEM X509: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head4 PEM CRL: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head4 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.head4 PEM PKCS7 1: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head4 PEM PKCS7 2: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head4 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.head4 PEM PUBKEY: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head4 PEM PrivateKey: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head5 PEM X509: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head5 PEM CRL: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head5 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+T.head5 PEM PKCS7 1: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head5 PEM PKCS7 2: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head5 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+T.head5 PEM PUBKEY: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+T.head5 PEM PrivateKey: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+K.RSA1.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA1.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA1.pub PEM PUBKEY: 162 bytes -598995940
+K.RSA1.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA1.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA1.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.p8 PEM PrivateKey: 636 bytes -1920278384
+K.RSA1.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA1.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA1.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA1.old PEM PrivateKey: 636 bytes -1920278384
+K.RSA2.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA2.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA2.pub PEM PUBKEY: 294 bytes -543061239
+K.RSA2.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA2.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA2.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.p8 PEM PrivateKey: 1217 bytes 1768935619
+K.RSA2.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA2.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.RSA2.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.RSA2.old PEM PrivateKey: 1217 bytes 1768935619
+K.EC224.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC224.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC224.pub PEM PUBKEY: 80 bytes -804420405
+K.EC224.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC224.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC224.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.p8 PEM PrivateKey: 122 bytes -851321113
+K.EC224.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC224.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC224.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC224.old PEM PrivateKey: 122 bytes -851321113
+K.EC256.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC256.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC256.pub PEM PUBKEY: 91 bytes 900727610
+K.EC256.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC256.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC256.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.p8 PEM PrivateKey: 138 bytes -785376078
+K.EC256.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC256.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC256.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC256.old PEM PrivateKey: 138 bytes -785376078
+K.EC384.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC384.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC384.pub PEM PUBKEY: 120 bytes -621785823
+K.EC384.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC384.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC384.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.p8 PEM PrivateKey: 185 bytes 1763108873
+K.EC384.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC384.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC384.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC384.old PEM PrivateKey: 185 bytes 1763108873
+K.EC521.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC521.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC521.pub PEM PUBKEY: 158 bytes 1358600788
+K.EC521.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC521.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC521.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.p8 PEM PrivateKey: 241 bytes 2116795805
+K.EC521.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.EC521.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.EC521.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.EC521.old PEM PrivateKey: 241 bytes 2116795805
+K.ED.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.ED.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.ED.pub PEM PUBKEY: 302a300506032b6570032100d55f2d083b02a87f6edeb377fd8d7e1cf95292152092037490dd4cb0215bc6e2
+K.ED.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.ED.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.ED.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.ED.p8 PEM PrivateKey: 302e020100300506032b6570042204204d75dd18deefa90f9ce7e41c51e7df8ccc12813dc4a1575aad8558e8eb219ef4
+K.X.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.X.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.X.pub PEM PUBKEY: 302a300506032b656e032100ef2f441033b511855a1b8c8cb4d07cc5b40e8efe9c58e4abaab90ac930151060
+K.X.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.X.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.X.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.X.p8 PEM PrivateKey: 302e020100300506032b656e042204200027f717923e8ffdc4d6e9fba123f629c594543d63b39e0678d8d2857c159548
+K.k1.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.k1.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.k1.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.old PEM PrivateKey: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+K.k1.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.k1.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.k1.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.p8 PEM PrivateKey: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+K.k1.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.k1.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.k1.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.k1.pub PEM PUBKEY: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+K.k1.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xprime25.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xprime25.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.old PEM PrivateKey: 138 bytes 1084780318
+K.xprime25.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xprime25.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xprime25.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.p8 PEM PrivateKey: 138 bytes 1084780318
+K.xprime25.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xprime25.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xprime25.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xprime25.pub PEM PUBKEY: java.lang.RuntimeException: error:0f000080:elliptic curve routines:OPENSSL_internal:DECODE_ERROR
+K.xprime25.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp384.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp384.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.old PEM PrivateKey: 185 bytes -2035396679
+K.xsecp384.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp384.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp384.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.p8 PEM PrivateKey: 185 bytes -2035396679
+K.xsecp384.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp384.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp384.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp384.pub PEM PUBKEY: java.lang.RuntimeException: error:0f000080:elliptic curve routines:OPENSSL_internal:DECODE_ERROR
+K.xsecp384.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.old PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.old PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.old PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp256.old PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.old PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.old PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp256.old PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.old PEM PrivateKey: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+K.xsecp256.p8 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.p8 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.p8 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp256.p8 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.p8 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.p8 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp256.p8 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.p8 PEM PrivateKey: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+K.xsecp256.pub PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.pub PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.pub PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp256.pub PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.pub PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.xsecp256.pub PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.xsecp256.pub PEM PUBKEY: java.lang.RuntimeException: error:0f000080:elliptic curve routines:OPENSSL_internal:DECODE_ERROR
+K.xsecp256.pub PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.enc PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.enc PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.enc PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.enc PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.enc PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.enc PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.enc PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.enc PEM PrivateKey: java.lang.RuntimeException: error:09000068:PEM routines:OPENSSL_internal:BAD_PASSWORD_READ
+K.encold PEM X509: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+K.encold PEM CRL: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+K.encold PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.encold PEM PKCS7 1: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+K.encold PEM PKCS7 2: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+K.encold PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.encold PEM PUBKEY: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+K.encold PEM PrivateKey: java.lang.RuntimeException: error:09000064:PEM routines:OPENSSL_internal:BAD_BASE64_DECODE
+K.wrong PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong PEM PrivateKey: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+K.wrong2 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong2 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong2 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong2 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong2 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong2 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong2 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong2 PEM PrivateKey: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+K.wrong3 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong3 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong3 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong3 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong3 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong3 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong3 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong3 PEM PrivateKey: 138 bytes -785376078
+K.wrong4 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong4 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong4 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong4 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong4 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong4 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong4 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong4 PEM PrivateKey: java.lang.RuntimeException: error:06000067:public key routines:OPENSSL_internal:DIFFERENT_KEY_TYPES
+K.wrong5 PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong5 PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong5 PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong5 PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong5 PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong5 PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.wrong5 PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.wrong5 PEM PrivateKey: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+K.any PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.any PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.any PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.any PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.any PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.any PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.any PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.any PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.pubwrong PEM X509: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.pubwrong PEM CRL: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.pubwrong PEM PKCS7 0: java.lang.RuntimeException: unknown PKCS7 field
+K.pubwrong PEM PKCS7 1: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.pubwrong PEM PKCS7 2: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.pubwrong PEM PKCS7 3: java.lang.RuntimeException: unknown PKCS7 field
+K.pubwrong PEM PUBKEY: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+K.pubwrong PEM PrivateKey: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+one of two: 804 bytes 1266021472
+one of two: 572 bytes -1514300210
+one of two: java.lang.RuntimeException: error:0900006e:PEM routines:OPENSSL_internal:NO_START_LINE
+-- reads
+by pieces: java.lang.RuntimeException: error:0c00006d:ASN.1 encoding routines:OPENSSL_internal:DECODE_ERROR
+2/2 2/2 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/100 1472/72 
+bad read 0: java.lang.IllegalStateException: mine
+bad read 0: java.lang.IllegalStateException: mine
+bad read 1: java.lang.IllegalStateException: mine
+bad read 1: java.lang.IndexOutOfBoundsException: Range [0, 0 + 5) out of bounds for length 2
+bad read 2: java.lang.IllegalStateException: mine
+bad read 2: java.lang.IndexOutOfBoundsException: Range [0, 0 + 5) out of bounds for length 2
+bad read 3: java.lang.IllegalStateException: mine
+bad read 3: java.lang.IndexOutOfBoundsException: Range [0, 0 + 5) out of bounds for length 2
+-- bio
+write 0102030405
+write [0, 5]: null
+write 0203
+write [1, 2]: null
+write [5, 0]: null
+write [0, 0]: null
+write [-1, 1]: java.lang.ArrayIndexOutOfBoundsException: inputJavaBytes
+write [6, 0]: java.lang.ArrayIndexOutOfBoundsException: inputJavaBytes
+write [0, 6]: java.lang.ArrayIndexOutOfBoundsException: inputJavaBytes
+write [1, 5]: java.lang.ArrayIndexOutOfBoundsException: inputJavaBytes
+write [2, -1]: java.lang.ArrayIndexOutOfBoundsException: inputJavaBytes
+BIO_write: java.lang.NullPointerException: input == null
+BIO_write: java.lang.NullPointerException: bio == null
+read: 3010203
+read: 2040503
+read: java.io.IOException: BIO_read
+BIO_read: java.lang.NullPointerException: output == null
+BIO_read: java.io.IOException: BIO_read
+BIO_read: java.lang.NullPointerException: bio == null
+BIO_free_all: java.lang.NullPointerException: bio == null
+create_BIO_InputStream: java.lang.NullPointerException: stream == null
+create_BIO_OutputStream: java.lang.NullPointerException: stream == null
+-- null
+ASN1_TIME_to_Calendar2: java.lang.NullPointerException: asn1Time == null
+ASN1_seq_pack_X5091: java.lang.NullPointerException
+ASN1_seq_unpack_X509_bio1: java.lang.NullPointerException: bio == null
+PEM_read_bio_PKCS72: java.lang.NullPointerException: bio == null
+PEM_read_bio_PUBKEY1: java.lang.NullPointerException: bio == null
+PEM_read_bio_PrivateKey1: java.lang.NullPointerException: bio == null
+PEM_read_bio_X5091: java.lang.NullPointerException: bio == null
+PEM_read_bio_X509_CRL1: java.lang.NullPointerException: bio == null
+X509_CRL_free2: java.lang.NullPointerException: crl == null
+X509_CRL_get0_by_cert4: java.lang.NullPointerException: x509crl == null
+X509_CRL_get0_by_serial3: java.lang.NullPointerException: x509crl == null
+X509_CRL_get_REVOKED2: java.lang.NullPointerException: crl == null
+X509_CRL_get_ext3: java.lang.NullPointerException: crl == null
+X509_CRL_get_ext_oid3: java.lang.NullPointerException: crl == null
+X509_CRL_get_issuer_name2: java.lang.NullPointerException: crl == null
+X509_CRL_get_lastUpdate2: java.lang.NullPointerException: crl == null
+X509_CRL_get_nextUpdate2: java.lang.NullPointerException: crl == null
+X509_CRL_get_version2: java.lang.NullPointerException: crl == null
+X509_CRL_print3: java.lang.NullPointerException: bio == null
+X509_CRL_verify3: java.lang.NullPointerException: contextObject == null
+X509_NAME_hash1: java.lang.NullPointerException: Attempt to invoke virtual method 'byte[] javax.security.auth.x500.X500Principal.getEncoded()' on a null object reference
+X509_NAME_hash2: java.lang.NullPointerException: null algorithm name
+X509_NAME_hash_old1: java.lang.NullPointerException: Attempt to invoke virtual method 'byte[] javax.security.auth.x500.X500Principal.getEncoded()' on a null object reference
+X509_REVOKED_dup1: java.lang.NullPointerException: revoked == null
+X509_REVOKED_free2: java.lang.NullPointerException: revoked == null
+X509_REVOKED_get_ext3: java.lang.NullPointerException: x509 == null
+X509_REVOKED_get_ext_oid3: java.lang.NullPointerException: revoked == null
+X509_REVOKED_get_serialNumber2: java.lang.NullPointerException: revoked == null
+X509_REVOKED_print3: java.lang.NullPointerException: bio == null
+X509_check_issued4: java.lang.NullPointerException: x509Ref1 == null
+X509_cmp4: java.lang.NullPointerException: x509_1 == null
+X509_free2: java.lang.NullPointerException: x509 == null
+X509_get_ext_oid3: java.lang.NullPointerException: x509 == null
+X509_get_issuer_name2: java.lang.NullPointerException: x509 == null
+X509_get_notAfter2: java.lang.NullPointerException: x509 == null
+X509_get_notBefore2: java.lang.NullPointerException: x509 == null
+X509_get_pubkey2: java.lang.NullPointerException: x509 == null
+X509_get_serialNumber2: java.lang.NullPointerException: x509 == null
+X509_get_subject_name2: java.lang.NullPointerException: x509 == null
+X509_get_version2: java.lang.NullPointerException: x509 == null
+X509_print_ex5: java.lang.NullPointerException: bio == null
+X509_supported_extension1: java.lang.NullPointerException: ext == null
+X509_verify3: java.lang.NullPointerException: contextObject == null
+d2i_PKCS7_bio2: java.lang.NullPointerException: bio == null
+d2i_X5091: java.lang.NullPointerException
+d2i_X509_CRL_bio1: java.lang.NullPointerException: bio == null
+d2i_X509_bio1: java.lang.NullPointerException: bio == null
+get_X509_CRL_crl_enc2: java.lang.NullPointerException: crl == null
+get_X509_CRL_ext_oids3: java.lang.NullPointerException: x509 == null
+get_X509_CRL_sig_alg_oid2: java.lang.NullPointerException: crl == null
+get_X509_CRL_sig_alg_parameter2: java.lang.NullPointerException: crl == null
+get_X509_CRL_signature2: java.lang.NullPointerException: crl == null
+get_X509_GENERAL_NAME_stack3: java.lang.NullPointerException: x509 == null
+get_X509_REVOKED_ext_oids3: java.lang.NullPointerException: x509 == null
+get_X509_REVOKED_revocationDate2: java.lang.NullPointerException: revoked == null
+get_X509_ex_flags2: java.lang.NullPointerException: x509 == null
+get_X509_ex_kusage2: java.lang.NullPointerException: x509 == null
+get_X509_ex_pathlen2: java.lang.NullPointerException: x509 == null
+get_X509_ex_xkusage2: java.lang.NullPointerException: x509 == null
+get_X509_ext_oids3: java.lang.NullPointerException: x509 == null
+get_X509_issuerUID2: java.lang.NullPointerException: x509 == null
+get_X509_pubkey_oid2: java.lang.NullPointerException: x509 == null
+get_X509_sig_alg_oid2: java.lang.NullPointerException: x509 == null || x509->sig_alg == null
+get_X509_sig_alg_parameter2: java.lang.NullPointerException: x509 == null
+get_X509_signature2: java.lang.NullPointerException: x509 == null
+get_X509_subjectUID2: java.lang.NullPointerException: x509 == null
+get_X509_tbs_cert2: java.lang.NullPointerException: ASN1 input == null
+get_X509_tbs_cert_without_ext3: java.lang.NullPointerException: x509 == null
+i2d_X5092: java.lang.NullPointerException: x509 == null
+i2d_X509_CRL2: java.lang.NullPointerException: crl == null
+i2d_X509_PUBKEY2: java.lang.NullPointerException: x509 == null
+i2d_X509_REVOKED2: java.lang.NullPointerException: ASN1 input == null
+X509_cmp: java.lang.NullPointerException: x509_2 == null
+X509_check_issued: java.lang.NullPointerException: x509Ref2 == null
+X509_get_ext_oid: java.lang.NullPointerException
+X509_verify: java.lang.NullPointerException: contextObject == null
+X509_verify: java.lang.NullPointerException: x509 == null
+X509_CRL_get0_by_cert: java.lang.NullPointerException: x509 == null
+X509_CRL_get0_by_serial: java.lang.NullPointerException
+X509_CRL_get0_by_serial: 0
+X509_CRL_get_ext: java.lang.NullPointerException
+X509_CRL_get_ext_oid: java.lang.NullPointerException
+get_X509_tbs_cert_without_ext: java.lang.NullPointerException

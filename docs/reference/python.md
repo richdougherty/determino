@@ -111,9 +111,10 @@ Creates a machine that runs a Java program.
 - `memory`: plain, x86, s390x, views, jam, arm, arm-8.0, arm-neoverse, armv7, riscv, or power; the last six also accept -interpreted or
     -mixed.
 - `jdk`: directory of a JDK (version 17 for Linux, or 21 and later), defaulting to JAVA_HOME. The machine uses the OS targeted by this JDK:
-    Linux, macOS, or Windows 11.
+    Linux, macOS, or Windows 11. Or the directory of an Android 17 system's files: then `files` is a jar with DEX files.
 - `jvm`: hotspot, or openj9 for OpenJ9's rules under the JDK's classes: monitor and notification order, reference handling,
-    and JVM identity and messages. Requires JDK 21 or 25, or a Semeru JDK 17, for Linux.
+    and JVM identity and messages. Requires JDK 21 or 25, or a Semeru JDK 17, for Linux. Or art, for a `jdk` that is the
+    directory of an Android 17 system.
 - `options`: options for the `java` command, such as -Dname=value and module options.
 - `arguments`: arguments passed to `main`.
 - `processors`: number of processors reported to the program (default 4).

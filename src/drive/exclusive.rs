@@ -46,6 +46,11 @@ impl Exclusive {
         Exclusive { groups, ..Exclusive::default() }
     }
 
+    /// The thread at this place has ended, and another one gets it.
+    pub(super) fn ends(&mut self, thread: usize) {
+        self.open.remove(&thread);
+    }
+
     /// Those of objects that no thread can come to go.
     pub(super) fn retain(&mut self, is_live: impl Fn(&(u32, u32), i64) -> bool) {
         let open: Vec<Key> = self.open.values().flatten().map(|o| o.key).collect();
@@ -134,7 +139,7 @@ impl Races {
             // What the thread does once a call is over isn't part of it, and letting go the method's own lock isn't either.
             open.retain(|o| b.frames.get(o.deep - 1).is_some_and(|f| !o.locked || f.has_its_monitor()));
             for Open { key, .. } in &*open {
-                let mine = all.calls.get_mut(key).and_then(|c| c.iter_mut().find(|a| a.thread == thread));
+                let mine = all.calls.get_mut(key).and_then(|c| c.iter_mut().find(|a| a.origin.who == who));
                 mine.expect("a call that has begun").clock = clock;
             }
         }
@@ -162,7 +167,9 @@ impl Races {
         let unordered = |c: &&Access| c.thread != thread && !self.is_before(c, thread);
         let unordered: Vec<Access> = calls.iter().filter(unordered).cloned().collect();
         unordered.into_iter().for_each(|first| self.finds_calls(of, &name, first, access.clone()));
-        calls.retain(|c| c.thread != thread);
+        // One that has ended and had the same place in the clocks is before all that comes after this one.
+        let is_same = |c: &Access| c.origin.who == who || c.thread == thread && c.origin.place == access.origin.place;
+        calls.retain(|c| !is_same(c));
         calls.push(access);
         all.open.entry(thread).or_default().push(Open { deep: b.frames.len(), locked: f.has_its_monitor(), key });
     }

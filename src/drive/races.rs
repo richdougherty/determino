@@ -49,6 +49,7 @@ pub struct Access {
     pub(super) is_plain: bool,
     /// While it initialized a class.
     pub(super) initializes: Option<u32>,
+    /// The place of its thread in [`Races::threads`]. A later thread can have the same: who it was is in `origin`.
     pub(super) thread: usize,
     pub(super) clock: u32,
     /// What it had locked.
@@ -102,6 +103,15 @@ struct Thread {
     family: Arc<Clock>,
     /// As `clock`, but for what only a lock let it know.
     without_locks: Arc<Clock>,
+    /// The `clock` of its last access.
+    last: u32,
+}
+
+/// What is known by a thread that has ended, for those that wait for its end.
+#[derive(Clone, Debug)]
+struct Ended {
+    family: Arc<Clock>,
+    without_locks: Arc<Clock>,
 }
 
 /// What is known of the values in eight bytes.
@@ -138,7 +148,12 @@ type Places = [(Option<(u32, u32)>, bool); 2];
 #[derive(Clone, Debug, Default)]
 pub struct Races {
     numbers: BTreeMap<Who, usize>,
+    /// A new thread gets the place of one that has ended if who starts it knows of all that one did: see [`Races::begins`].
     threads: Vec<Thread>,
+    /// Those whose places others got, as long as somebody can wait for their end.
+    ended: BTreeMap<Who, Ended>,
+    /// With so many, those that nobody can wait for any more go.
+    ended_at: usize,
     /// How many classes' initializations have begun.
     initializations: u32,
     /// What whoever takes the monitor, or loads the value, knows from then on.
@@ -324,8 +339,52 @@ impl Races {
         })
     }
 
-    pub(super) fn clock_of(&self, thread: usize) -> u32 {
-        self.threads[thread].clock[thread]
+    /// A thread that this one starts. Otherwise each clock would have a number for every thread that there ever was.
+    ///
+    /// If the one that starts it knows of all that an ended thread did, so does the new one, and whoever comes to know of something
+    /// that the new one does. So the two are in order like one thread's own accesses, and one place in the clocks is enough for
+    /// both, if the new one goes on with higher numbers.
+    fn begins(&mut self, new: Who, by: usize, is_gone: impl Fn(u32) -> bool) -> usize {
+        if self.numbers.contains_key(&new) {
+            return self.number(new);
+        }
+        let of_process = self.numbers.range((new.0, new.1, 0)..=(new.0, new.1, u32::MAX));
+        let found = of_process.map(|(who, n)| (*who, *n)).find(|(who, n)| is_gone(who.2) && self.knows_all_of(by, *n));
+        let Some((old, n)) = found else { return self.number(new) };
+        let without_locks = if self.through_locks.is_some() { self.knows_without_locks(n) } else { Arc::default() };
+        let was = std::mem::take(&mut self.threads[n]);
+        let next = |clock: &Clock| {
+            let mut next = vec![0; n + 1];
+            next[n] = clock[n] + 1;
+            next
+        };
+        let (clock, family) = (next(&was.clock), Arc::new(next(&was.family)));
+        self.threads[n] = Thread { clock, family, ..Thread::default() };
+        self.ended.insert(old, Ended { family: was.family, without_locks });
+        self.numbers.remove(&old);
+        self.numbers.insert(new, n);
+        if let Some(e) = &mut self.exclusive {
+            e.ends(n);
+        }
+        n
+    }
+
+    fn knows_all_of(&self, thread: usize, ended: usize) -> bool {
+        let (mine, its) = (&self.threads[thread], &self.threads[ended]);
+        let knows = |clock: &Clock, n: u32| clock.get(ended).is_some_and(|known| *known >= n);
+        thread != ended
+            && its.initializes.is_empty()
+            && its.held.is_empty()
+            && knows(&mine.clock, its.last)
+            && knows(&mine.family, its.family[ended])
+            && (self.through_locks.is_none() || knows(&mine.without_locks, its.last))
+    }
+
+    /// For an access that the thread does now.
+    pub(super) fn clock_of(&mut self, thread: usize) -> u32 {
+        let of = &mut self.threads[thread];
+        of.last = of.clock[thread];
+        of.last
     }
 
     /// Whether a thread knows of what another one did.
@@ -337,6 +396,7 @@ impl Races {
     pub(super) fn call(&mut self, origin: Origin, thread: usize, own: Option<(u32, u32)>) -> Access {
         let without_locks =
             if self.through_locks.is_some() { self.knows_without_locks(thread) } else { Arc::default() };
+        let clock = self.clock_of(thread);
         let known = &self.threads[thread];
         Access {
             origin,
@@ -347,7 +407,7 @@ impl Races {
             is_plain: true,
             initializes: known.initializes.last().copied(),
             thread,
-            clock: known.clock[thread],
+            clock,
             held: known.held.clone(),
             family: known.family.clone(),
             without_locks,
@@ -365,6 +425,30 @@ impl Races {
                 self.found.push(Race { of, name: name.into(), first, second, times: 1 });
             }
         }
+    }
+
+    fn known_at_its_end(&mut self, who: Who) -> Ended {
+        if let Some(ended) = self.ended.get(&who) {
+            return ended.clone();
+        }
+        let n = self.number(who);
+        let without_locks = if self.through_locks.is_some() { self.knows_without_locks(n) } else { Arc::default() };
+        Ended { family: self.threads[n].family.clone(), without_locks }
+    }
+
+    /// Who waits for a thread's end has its object.
+    fn forgets_ended<'a>(&mut self, process: impl Fn(&Who) -> Option<&'a Process>) {
+        if self.ended.len() < self.ended_at.max(64) {
+            return;
+        }
+        // One that has left the state is found by where its object is.
+        let found: std::collections::BTreeSet<Who> = self.started.iter().map(|((of, _), n)| (of.0, of.1, *n)).collect();
+        self.ended.retain(|who, _| {
+            let thread = process(who).and_then(|p| Some((p.jvm()?, p.threads.get(who.2)?)));
+            let is_there = thread.is_some_and(|(j, t)| matches!(&t.body, Body::Jvm(b) if !j.was_collected(b.object)));
+            is_there || found.contains(who)
+        });
+        self.ended_at = 2 * self.ended.len();
     }
 
     /// What a load knows that doesn't see the newest store: with the locks and without. None: as if it did.
@@ -552,7 +636,7 @@ impl Races {
             cell.store = Some(a.clone());
         } else {
             // The last one comes last, as it was found so.
-            drop(cell.loads.take(|l| l.thread == a.thread));
+            while cell.loads.take(|l| l.is_covered_by(a)).is_some() {}
             cell.loads.push(a.clone());
         }
         (found, chance)
@@ -780,12 +864,10 @@ impl World {
                 let has_ended = |n: &u32| process.threads.get(*n).is_none_or(|t| t.gone);
                 let found = || process.threads.numbered().find(|(_, e)| ended(e)).map(|e| e.0);
                 if let Some(n) = races.started.get(&(of, at)).copied().filter(has_ended).or_else(found) {
-                    let n = races.number((m, p, n));
-                    let family = races.threads[n].family.clone();
+                    let Ended { family, without_locks } = races.known_at_its_end((m, p, n));
                     joins(Arc::make_mut(&mut races.threads[thread].family), &family);
                     if races.through_locks.is_some() {
-                        let all = races.knows_without_locks(n);
-                        joins(Arc::make_mut(&mut races.threads[thread].without_locks), &all);
+                        joins(Arc::make_mut(&mut races.threads[thread].without_locks), &without_locks);
                     }
                 }
             }
@@ -801,7 +883,11 @@ impl World {
                 if let Some(object) = object {
                     races.started.insert((of, object.at), new);
                 }
-                let new = races.number((m, p, new));
+                let is_gone = |t: u32| process.threads.get(t).is_none_or(|t| t.gone);
+                let new = races.begins((m, p, new), thread, is_gone);
+                races.forgets_ended(|who| {
+                    self.machines.get(who.0 as usize).and_then(|m| m.processes.get(who.1 as usize))
+                });
                 let clock = races.threads[thread].clock.clone();
                 joins(&mut races.threads[new].clock, &clock);
                 if races.through_locks.is_some() {
@@ -864,8 +950,9 @@ impl World {
                     let without_locks =
                         if through_locks { races.knows_without_locks(thread) } else { races.nothing.clone() };
                     let origin = Origin { who: l.who, step: self.runtime.steps, place: l.place, thread: object };
+                    let clock = races.clock_of(thread);
                     let known = &races.threads[thread];
-                    let (clock, initializes) = (known.clock[thread], known.initializes.last().copied());
+                    let initializes = known.initializes.last().copied();
                     let (held, family) = (known.held.clone(), known.family.clone());
                     let own = l.own;
                     let is_guarded = !held.is_empty();
@@ -928,6 +1015,7 @@ impl Races {
     pub(super) fn forgets_machine(&mut self, m: u32) {
         self.forgets(|(of, _)| of.0 == m);
         self.numbers.retain(|who, _| who.0 != m);
+        self.ended.retain(|who, _| who.0 != m);
     }
 
     /// What was at these addresses has gone, and something else will be there.
@@ -1265,6 +1353,47 @@ mod tests {
         let word = races.words.get(&((0, 0), 64)).unwrap();
         assert!(matches!(&word.cells, Few::One(Cell { loads: Few::One(_), .. })));
         assert!(size_of::<Word>() <= 72 && super::super::lost_updates::VALUE <= 88);
+    }
+
+    /// So the clocks don't grow with the number of threads that there ever were. What they find is the same.
+    #[test]
+    fn a_thread_gets_the_place_of_one_that_was_waited_for_and_no_other() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        for (memory, through_locks) in [("x86", false), ("arm", true)] {
+            let memory = crate::memory::Memory::named(memory).unwrap();
+            let mut world = World::default();
+            let machine = crate::drive::java_machine("m0", memory, &classes, "Successors").unwrap();
+            world.add(crate::drive::started(machine).unwrap());
+            world.detect_races_in(&["Successors".to_string()]);
+            if through_locks {
+                world.detect_races_through_locks();
+            }
+            world.run(&crate::drive::Run::default()).unwrap();
+            assert_eq!(world.console(0), "100\n");
+            let raced: std::collections::BTreeSet<_> = world.races().iter().map(|r| r.name.as_str()).collect();
+            assert_eq!(raced.into_iter().collect::<Vec<_>>(), ["Successors.apart", "Successors.shared"]);
+            let races = world.runtime.notes.races.as_ref().unwrap();
+            assert!(races.threads.len() < 12, "{}", races.threads.len());
+            assert!(races.threads.iter().all(|t| t.clock.len() < 12 && t.family.len() < 12));
+        }
+    }
+
+    /// It can be joined long after it has left the state, and its place in the clocks is then another's.
+    #[test]
+    fn what_an_ended_thread_knew_stays_as_long_as_its_object_does() {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let memory = crate::memory::Memory::named("x86").unwrap();
+        let mut world = World::default();
+        let mut machine = crate::drive::java_machine("m0", memory, &classes, "StartsMany").unwrap();
+        machine.set_arguments(&["3000".into()]);
+        world.add(crate::drive::started(machine).unwrap());
+        world.detect_races_in(&["StartsMany".to_string()]);
+        world.run(&crate::drive::Run::default()).unwrap();
+        assert_eq!(world.console(0), "3000 TERMINATED true\n");
+        let races = world.runtime.notes.races.as_ref().unwrap();
+        let threads = &world.machines[0].processes[0].threads;
+        assert!(threads.get(1).is_none() && races.ended.contains_key(&(0, 0, 1)));
+        assert!(races.threads.len() < 5, "{}", races.threads.len());
     }
 
     /// A store in an object's constructor comes before all that others do with it, unless one of them had it by then. Who used an

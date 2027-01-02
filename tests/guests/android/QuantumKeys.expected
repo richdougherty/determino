@@ -1,0 +1,431 @@
+MLDSA44 0: java.lang.RuntimeException: Unknown BoringSSL error
+MLDSA44 32: 1312 bytes 1221378071
+MLDSA44 64: java.lang.RuntimeException: Unknown BoringSSL error
+MLDSA44 null: java.lang.NullPointerException
+MLDSA65 0: java.lang.RuntimeException: Unknown BoringSSL error
+MLDSA65 32: 1952 bytes 545089580
+MLDSA65 64: java.lang.RuntimeException: Unknown BoringSSL error
+MLDSA65 null: java.lang.NullPointerException
+MLDSA87 0: java.lang.RuntimeException: Unknown BoringSSL error
+MLDSA87 32: 2592 bytes 67623935
+MLDSA87 64: java.lang.RuntimeException: Unknown BoringSSL error
+MLDSA87 null: java.lang.NullPointerException
+MLKEM768 0: java.lang.IllegalArgumentException: privateKeySeed length != 64
+MLKEM768 32: java.lang.IllegalArgumentException: privateKeySeed length != 64
+MLKEM768 64: 1184 bytes -35347298
+MLKEM768 null: java.lang.NullPointerException
+MLKEM1024 0: java.lang.IllegalArgumentException: privateKeySeed length != 64
+MLKEM1024 32: java.lang.IllegalArgumentException: privateKeySeed length != 64
+MLKEM1024 64: 1568 bytes 1612519763
+MLKEM1024 null: java.lang.NullPointerException
+XWING 0: java.lang.IllegalArgumentException: privateKeySeed length != 32
+XWING 32: 1216 bytes 445674945
+XWING 64: java.lang.IllegalArgumentException: privateKeySeed length != 32
+XWING null: java.lang.NullPointerException
+seed 966: java.security.InvalidKeyException: unsupported pkeyType
+seed 966: java.lang.NullPointerException: javaSeedBytes == null
+seed 967: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+seed 967: java.lang.NullPointerException: javaSeedBytes == null
+967 EVP_PKEY_type: 967
+967 EVP_marshal_public_key: 1334 bytes 1274353860
+967 EVP_marshal_private_key: 54 bytes 1710976873
+967 EVP_PKEY_get_raw_public_key: 1312 bytes 1221378071
+967 EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+967 EVP_PKEY_get_private_seed: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+967 EVP_PKEY_print_public: Public Key algorithm unsupported
+
+967 EVP_PKEY_print_params: Parameters algorithm unsupported
+
+967 EVP_PKEY_encrypt_init: java.security.InvalidKeyException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+967 signs: 2420
+967 digests: java.lang.RuntimeException: error:06000065:public key routines:OPENSSL_internal:COMMAND_NOT_SUPPORTED
+told 967 EVP_PKEY_type: 967
+told 967 EVP_marshal_public_key: 1334 bytes 1274353860
+told 967 EVP_marshal_private_key: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 967 EVP_PKEY_get_raw_public_key: 1312 bytes 1221378071
+told 967 EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+told 967 EVP_PKEY_get_private_seed: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 967 EVP_PKEY_print_public: Public Key algorithm unsupported
+
+told 967 EVP_PKEY_print_params: Parameters algorithm unsupported
+
+told 967 EVP_PKEY_encrypt_init: java.security.InvalidKeyException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+told 967 signs: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 967 digests: java.lang.RuntimeException: error:06000065:public key routines:OPENSSL_internal:COMMAND_NOT_SUPPORTED
+same: 1
+again: 1
+right: true
+for another: false
+bent: false
+short: false
+long: java.lang.RuntimeException: error:06000085:public key routines:OPENSSL_internal:INVALID_PARAMETERS
+null: java.lang.NullPointerException
+bent at 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 3: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 17: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 18: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 21: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 22: 54 bytes -299126968
+bent at 23: 54 bytes 1360176936
+968 EVP_PKEY_type: 968
+968 EVP_marshal_public_key: 1974 bytes -26148424
+968 EVP_marshal_private_key: 54 bytes 2040742634
+968 EVP_PKEY_get_raw_public_key: 1952 bytes 545089580
+968 EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+968 EVP_PKEY_get_private_seed: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+968 EVP_PKEY_print_public: Public Key algorithm unsupported
+
+968 EVP_PKEY_print_params: Parameters algorithm unsupported
+
+968 EVP_PKEY_encrypt_init: java.security.InvalidKeyException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+968 signs: 3309
+968 digests: java.lang.RuntimeException: error:06000065:public key routines:OPENSSL_internal:COMMAND_NOT_SUPPORTED
+told 968 EVP_PKEY_type: 968
+told 968 EVP_marshal_public_key: 1974 bytes -26148424
+told 968 EVP_marshal_private_key: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 968 EVP_PKEY_get_raw_public_key: 1952 bytes 545089580
+told 968 EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+told 968 EVP_PKEY_get_private_seed: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 968 EVP_PKEY_print_public: Public Key algorithm unsupported
+
+told 968 EVP_PKEY_print_params: Parameters algorithm unsupported
+
+told 968 EVP_PKEY_encrypt_init: java.security.InvalidKeyException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+told 968 signs: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 968 digests: java.lang.RuntimeException: error:06000065:public key routines:OPENSSL_internal:COMMAND_NOT_SUPPORTED
+same: 1
+again: 1
+right: true
+for another: false
+bent: false
+short: false
+long: java.lang.RuntimeException: error:06000085:public key routines:OPENSSL_internal:INVALID_PARAMETERS
+null: java.lang.NullPointerException
+bent at 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 3: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 17: 54 bytes -1924458901
+bent at 18: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 21: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 22: 54 bytes 30638793
+bent at 23: 54 bytes 1689942697
+969 EVP_PKEY_type: 969
+969 EVP_marshal_public_key: 2614 bytes 1232113802
+969 EVP_marshal_private_key: 54 bytes -1924458901
+969 EVP_PKEY_get_raw_public_key: 2592 bytes 67623935
+969 EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+969 EVP_PKEY_get_private_seed: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+969 EVP_PKEY_print_public: Public Key algorithm unsupported
+
+969 EVP_PKEY_print_params: Parameters algorithm unsupported
+
+969 EVP_PKEY_encrypt_init: java.security.InvalidKeyException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+969 signs: 4627
+969 digests: java.lang.RuntimeException: error:06000065:public key routines:OPENSSL_internal:COMMAND_NOT_SUPPORTED
+told 969 EVP_PKEY_type: 969
+told 969 EVP_marshal_public_key: 2614 bytes 1232113802
+told 969 EVP_marshal_private_key: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 969 EVP_PKEY_get_raw_public_key: 2592 bytes 67623935
+told 969 EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+told 969 EVP_PKEY_get_private_seed: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 969 EVP_PKEY_print_public: Public Key algorithm unsupported
+
+told 969 EVP_PKEY_print_params: Parameters algorithm unsupported
+
+told 969 EVP_PKEY_encrypt_init: java.security.InvalidKeyException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+told 969 signs: java.security.InvalidKeyException: error:06000082:public key routines:OPENSSL_internal:NOT_A_PRIVATE_KEY
+told 969 digests: java.lang.RuntimeException: error:06000065:public key routines:OPENSSL_internal:COMMAND_NOT_SUPPORTED
+same: 1
+again: 1
+right: true
+for another: false
+bent: false
+short: false
+long: java.lang.RuntimeException: error:06000085:public key routines:OPENSSL_internal:INVALID_PARAMETERS
+null: java.lang.NullPointerException
+bent at 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 3: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 17: 54 bytes 2040742634
+bent at 18: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 21: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing private key
+bent at 22: 54 bytes 360404554
+bent at 23: 54 bytes 2019708458
+another's: java.lang.RuntimeException: error:06000065:public key routines:OPENSSL_internal:COMMAND_NOT_SUPPORTED
+none: java.lang.NullPointerException: pkeyCtx == null
+certificate: 2.16.840.1.101.3.4.3.17 967
+itself: null
+another: null
+open EVP_PKEY_type: 116
+open EVP_marshal_public_key: 443 bytes 975205485
+open EVP_marshal_private_key: java.security.InvalidKeyException: error:06000076:public key routines:OPENSSL_internal:MISSING_PARAMETERS
+open EVP_PKEY_get_raw_public_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+open EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+open EVP_PKEY_get_private_seed: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+open EVP_PKEY_print_public: Public Key algorithm unsupported
+
+open EVP_PKEY_print_params: Parameters algorithm unsupported
+
+open EVP_PKEY_encrypt_init: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+open signs: java.lang.NullPointerException: md == null
+open digests: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+hidden EVP_PKEY_type: 116
+hidden EVP_marshal_public_key: 443 bytes 975205485
+hidden EVP_marshal_private_key: 334 bytes 1333978646
+hidden EVP_PKEY_get_raw_public_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+hidden EVP_PKEY_get_raw_private_key: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+hidden EVP_PKEY_get_private_seed: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+hidden EVP_PKEY_print_public: Public Key algorithm unsupported
+
+hidden EVP_PKEY_print_params: Parameters algorithm unsupported
+
+hidden EVP_PKEY_encrypt_init: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+hidden signs: java.lang.NullPointerException: md == null
+hidden digests: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+same: 1
+bent at 1: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing public key
+bent at 9: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing public key
+bent at 20: com.android.org.conscrypt.OpenSSLX509CertificateFactory$ParsingException: Error parsing public key
+bent at 30: 443 bytes -380294930
+bent at 160: 443 bytes 2018993454
+bent at 180: 443 bytes -1180921938
+bent at 200: 443 bytes 138410542
+bent at 440: 443 bytes 975206446
+bent at 443: java.lang.ArrayIndexOutOfBoundsException: length=443; index=443
+certificate: 1.2.840.10040.4.1 116
+itself: java.security.NoSuchAlgorithmException: error:06000080:public key routines:OPENSSL_internal:UNSUPPORTED_ALGORITHM
+another: java.security.InvalidKeyException: error:0c0000bd:ASN.1 encoding routines:OPENSSL_internal:WRONG_PUBLIC_KEY_TYPE
+short: java.lang.IllegalArgumentException: Output public key array length != 32
+short: java.lang.IllegalArgumentException: Output private key array length != 64
+true
+7856 7856
+right: 1
+bent: 0
+part: 0
+other kind: 0
+right: 1
+other digest: java.lang.RuntimeException: Unknown BoringSSL error
+other digest: 0
+past the end: java.lang.ArrayIndexOutOfBoundsException: dataLen
+short key: java.lang.IllegalArgumentException: Private key array length != 64
+short key: java.lang.IllegalArgumentException: Public key array length != 32
+no text: java.lang.NullPointerException
+32 1 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 8f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f
+seals: 68f2577aa729b686d506f4f05b3e4499afef37e28e35
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: ebda73d90531af78b46c60a3d8ede094a6fe8aabb83e
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: f5dd3983939a36267ac80a25c6d43943f0c062eaca93e14bc84cf625d8397af48a0f9ee603e8ab6a
+the same: f5dd3983939a36267ac80a25c6d43943f0c062eaca93e14bc84cf625d8397af48a0f9ee603e8ab6a
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+32 2 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 8f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f
+seals: 0105d8e157cd1eee1ba6ae9a984d322b2b6bc161b51a
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: c8e362a1c6467de698bbb0b558b3c5b19bac3ca676f6
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 452a98a285b3ff62ea1c811e520396760d049d78442f7aedaae6be31a059060c0cc6221090755c2a
+the same: 452a98a285b3ff62ea1c811e520396760d049d78442f7aedaae6be31a059060c0cc6221090755c2a
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+32 3 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 8f40c5adb68f25624ae5b214ea767a6ec94d829d3d7b5e1ad1ba6f3e2138285f
+seals: a5691d39df263724bc480f80425e28a9eda6e19d241a
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: 37c09dd30a427d6a04782278bbcc8e74f413af3b32fe
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 2653236905c5389c4950f76b3496507a7a3bedc33bd980790028c3b33ec2d952e349a09ca829ef02
+the same: 2653236905c5389c4950f76b3496507a7a3bedc33bd980790028c3b33ec2d952e349a09ca829ef02
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+no seed: java.lang.NullPointerException: publicKeyArray or seedArray == null
+short seed: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short key: java.security.InvalidKeyException: error:06000086:public key routines:OPENSSL_internal:INVALID_PEER_KEY
+zeros: java.security.InvalidKeyException: error:06000086:public key routines:OPENSSL_internal:INVALID_PEER_KEY
+short secret: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short sent: java.security.InvalidKeyException: error:06000086:public key routines:OPENSSL_internal:INVALID_PEER_KEY
+65 1 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1088 bytes -1117134448
+seals: 5fec38ea17cd5e83458ad9d7c7d1d95f661662282d7e
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: 1490c13221898ecdb118dc680c683d1a630b0ac37165
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 64350e1ea1eb79c75a8f496ccd53d33015a1b44ab1aa3f260c72a6f4551fff4fbad8d95071e3a9ca
+the same: 64350e1ea1eb79c75a8f496ccd53d33015a1b44ab1aa3f260c72a6f4551fff4fbad8d95071e3a9ca
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+65 2 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1088 bytes -1117134448
+seals: a6eb1dc0a4a15f8e018f8d5e6289ba3a015a46002b2e
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: 14dee2256479f1b4afc2a3a6be450b03bf5021cff4bc
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 6d1e59c73524a626f142a9c4eb790354bda7e29902ac997e82f2175d29d1ef8c71fd7167726a8914
+the same: 6d1e59c73524a626f142a9c4eb790354bda7e29902ac997e82f2175d29d1ef8c71fd7167726a8914
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+65 3 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1088 bytes -1117134448
+seals: ac27313c08d647127b5a158090854a33e684af3b4e55
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: 0a8726cc78d39a8c5f803bd7ed6a193d36bb2b22a4a4
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 7767562f069aa738dbc5ed19ad25f8b6796120b8a1f346c2297026048e9677504b2341543aa60029
+the same: 7767562f069aa738dbc5ed19ad25f8b6796120b8a1f346c2297026048e9677504b2341543aa60029
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+no seed: java.lang.NullPointerException: publicKeyArray or seedArray == null
+short seed: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short key: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+zeros: 1088 bytes -1260540227
+short secret: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short sent: java.lang.RuntimeException: error:06000044:public key routines:OPENSSL_internal:internal error
+66 1 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1568 bytes 1563790744
+seals: 0d1bb9533e86ac8e1795ad19ee3d0ab149ac09a49a82
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: d83d227a1bf8aea1e597c2de791c6d3b67651cbc9c06
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 8c6c6debfe22bdbe38559c210cb8938a6e84f5b0ba35d9196b35c19db4a7740d3d6c3817a0a9aa29
+the same: 8c6c6debfe22bdbe38559c210cb8938a6e84f5b0ba35d9196b35c19db4a7740d3d6c3817a0a9aa29
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+66 2 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1568 bytes 1563790744
+seals: d8ce0575c931c805b5fe9ef2de655441526d30f492b2
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: 20d29eab250c3e2a6d24408ba355d635b5282b17f7a2
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 715543b579ed35a00a8c1e0bc9b5a22256ee83ee87aa23c6243e47bae2998c1dac4351f5f89b5434
+the same: 715543b579ed35a00a8c1e0bc9b5a22256ee83ee87aa23c6243e47bae2998c1dac4351f5f89b5434
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+66 3 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1568 bytes 1563790744
+seals: be9722179dc3b4090522b9385b7eddd7b70173cc12b3
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: cc1f1ff408cbdd140f6898af92a09712d4aaefc28d94
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: 18f12f5490e8be0ff90a1f8b5713b158a8cf34af27bea6fc2d9e2c76f8f67ea542265fcca1e8a6d7
+the same: 18f12f5490e8be0ff90a1f8b5713b158a8cf34af27bea6fc2d9e2c76f8f67ea542265fcca1e8a6d7
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+no seed: java.lang.NullPointerException: publicKeyArray or seedArray == null
+short seed: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short key: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+zeros: 1568 bytes 198667331
+short secret: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short sent: java.lang.RuntimeException: error:06000044:public key routines:OPENSSL_internal:internal error
+25722 1 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1120 bytes 302544484
+seals: 4d6ed3ba5ed5751933c5c6df8c517147c098f7431fe1
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: 5281156a9201f8c800ea61974f6666c4486f13580134
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: f012d65fbbb68f70c6ba3ab4b646f68a966fe31ff59bbf76f1c2458cabe505732783cd7ba2e9e5bc
+the same: f012d65fbbb68f70c6ba3ab4b646f68a966fe31ff59bbf76f1c2458cabe505732783cd7ba2e9e5bc
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+25722 2 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1120 bytes 302544484
+seals: eb6b448c13e1ada8f9254cdb8004d580b74116641b09
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: d55f4994be3d24ffe0e961f52e1e4cec74650fe8a886
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: b72c1b5a34f25df78b766fe77d11079de674b7fcac83b8fd63310e10617929812e114d71e5515869
+the same: b72c1b5a34f25df78b766fe77d11079de674b7fcac83b8fd63310e10617929812e114d71e5515869
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+25722 3 2 class com.android.org.conscrypt.NativeRef$EVP_HPKE_CTX 1120 bytes 302544484
+seals: ff3316870211686f218717b21526c6d5d530557de156
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+seals: 678b1fb9c1a000aeb713ffb54d9fc59400a33b83da8b
+other: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+opens: a text
+short: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+exports: c7f1ada789f3e46c3ccd53983aa5286935a8eabb419afca8ac2a2d25fe3a75b6e71cb68e191495b3
+the same: c7f1ada789f3e46c3ccd53983aa5286935a8eabb419afca8ac2a2d25fe3a75b6e71cb68e191495b3
+too much: java.lang.RuntimeException: error:1f000064:HKDF functions:OPENSSL_internal:OUTPUT_TOO_LARGE
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+other way: java.lang.RuntimeException: error:06000042:public key routines:OPENSSL_internal:function should not have been called
+null: java.lang.NullPointerException: plaintextArray == null
+null: java.lang.NullPointerException: ciphertextArray == null
+drawn: a text
+no seed: java.lang.NullPointerException: publicKeyArray or seedArray == null
+short seed: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short key: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+zeros: java.lang.RuntimeException: error:06000044:public key routines:OPENSSL_internal:internal error
+short secret: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+short sent: java.security.InvalidKeyException: error:06000066:public key routines:OPENSSL_internal:DECODE_ERROR
+[16, 2, 9]: java.lang.IllegalArgumentException: KEM is not supported
+[32, 2, 9]: java.lang.IllegalArgumentException: KDF is not supported
+[32, 1, 9]: java.lang.IllegalArgumentException: AEAD is not supported
+[32, 1, 1]: java.lang.NullPointerException: publicKeyArray == null
+none: java.lang.NullPointerException: ctx == null

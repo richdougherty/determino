@@ -1,0 +1,12 @@
+none: java.io.IOException: Cannot run program "no-such-program": error=2, No such file or directory
+   by java.io.IOException: error=2, No such file or directory
+none by path: java.io.IOException: Cannot run program "/no/such": error=2, No such file or directory
+   by java.io.IOException: error=2, No such file or directory
+no directory: java.io.IOException: Cannot run program "/system/bin/sh" (in directory "/nowhere"): error=2, No such file or directory
+   by java.io.IOException: error=2, No such file or directory
+a file that can't run: java.io.IOException: Cannot run program "JAR": error=13, Permission denied
+   by java.io.IOException: error=13, Permission denied
+empty: java.io.IOException: Cannot run program "": error=2, No such file or directory
+   by java.io.IOException: error=2, No such file or directory
+no command: java.lang.ArrayIndexOutOfBoundsException: length=0; index=0
+environment: 1

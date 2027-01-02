@@ -371,6 +371,9 @@ impl Jvm {
 
     /// The method that makes the Field objects of a class. A field's slot is its offset.
     pub(crate) fn fields_of(&mut self, c: u32, public: bool) -> u32 {
+        if self.flavour == Flavour::Art {
+            return self.art_fields(c, public);
+        }
         const FIELD: &str = "java/lang/reflect/Field";
         let name = format!("the {}fields of {}", if public { "public " } else { "" }, self.classes[c as usize].name);
         if let Some(m) = self.method_names.get(name.as_str()) {

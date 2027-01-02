@@ -1,0 +1,81 @@
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=3 cap=3], java.nio.DirectByteBuffer[pos=0 lim=3 cap=3], java.nio.HeapByteBuffer[pos=0 lim=0 cap=0]] msg_name=null }, 0] = 6
+Linux.recvmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=2 cap=2], java.nio.DirectByteBuffer[pos=0 lim=3 cap=3], java.nio.HeapByteBuffer[pos=0 lim=4 cap=4]] msg_name=null }, 0] = 6
+onetwo... 0
+Linux.recvmsgNoThrow[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=2 cap=2], java.nio.DirectByteBuffer[pos=0 lim=3 cap=3], java.nio.HeapByteBuffer[pos=0 lim=4 cap=4]] msg_name=null }, 64] = -11
+Linux.recvmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=2 cap=2], java.nio.DirectByteBuffer[pos=0 lim=3 cap=3], java.nio.HeapByteBuffer[pos=0 lim=4 cap=4]] msg_name=null }, 64] = threw android.system.ErrnoException: recvmsg failed: EAGAIN (Try again)
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=2 lim=6 cap=6]] msg_name=null }, 0] = 4
+Linux.recvfromBytes[java.io.FileDescriptor@, byte[97, 98, 99, 100, 0, 0, 0, 0, 0], 0, 9, 2, null] = 4
+Linux.recvfromBytes[java.io.FileDescriptor@, byte[97, 97, 98, 100, 0, 0, 0, 0, 0], 1, 2, 0, null] = 2
+Linux.recvfromBytes[java.io.FileDescriptor@, byte[97, 99, 100, 100, 0, 0, 0, 0, 0], 1, 8, 0, null] = 2
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=1 cap=1]] msg_name=null }, 0] = 1
+Linux.recvmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=2 cap=2]] msg_name=::/[::]:5 }, 0] = threw java.net.SocketException: unknown socket address type
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=1 cap=1]] msg_name=null }, 0] = 1
+Linux.recvmsgNoThrow[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=2 cap=2]] msg_name=::/[::]:5 }, 0] = threw java.lang.IllegalArgumentException: sockaddrToInetAddress unsupported family: 0
+Linux.close[java.io.FileDescriptor@] = null
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=1 cap=1]] msg_name=null }, 0] = threw android.system.ErrnoException: sendmsg failed: EPIPE (Broken pipe)
+Linux.recvmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=2 cap=2]] msg_name=null }, 0] = 0
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=4 cap=4], java.nio.HeapByteBuffer[pos=0 lim=4 cap=4]] msg_name=/127.0.0.1:5002 }, 0] = 8
+6 datagr /127.0.0.1 true
+Linux.recvmsgNoThrow[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=6 cap=6]] msg_name=/127.0.0.1:5001 }, 64] = -11
+Linux.recvfromNoThrow[java.io.FileDescriptor@, byte[97, 99, 100, 100, 0, 0, 0, 0, 0], 0, 9, 64, ::/[::]:5] = -11
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=1 cap=1]] msg_name=null }, 0] = threw android.system.ErrnoException: sendmsg failed: EDESTADDRREQ (Destination address required)
+5 hello true
+Linux.connect[java.io.FileDescriptor@, android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }] = threw android.system.ErrnoException: connect failed: ENOENT (No such file or directory)
+Linux.bind[java.io.FileDescriptor@, android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }] = null
+Linux.bind[java.io.FileDescriptor@, android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }] = threw android.system.ErrnoException: bind failed: EADDRINUSE (Address already in use)
+Linux.connect[java.io.FileDescriptor@, android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }] = threw android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+Linux.listen[java.io.FileDescriptor@, 3] = null
+Linux.getpeername[java.io.FileDescriptor@] = threw android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+Linux.getsockname[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[] }
+Linux.connect[java.io.FileDescriptor@, android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }] = null
+Linux.getpeername[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }
+Linux.getsockname[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[] }
+Linux.getsockname[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }
+Linux.getpeername[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[] }
+Linux.getsockname[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }
+Linux.sendmsg[java.io.FileDescriptor@, android.system.StructMsghdr{msg_control=null msg_flags=0 msg_iov=ByteBuffer[java.nio.HeapByteBuffer[pos=0 lim=7 cap=7]] msg_name=null }, 0] = 7
+Linux.recvfromBytes[java.io.FileDescriptor@, byte[98, 121, 32, 112, 97, 116, 104, 0, 0], 0, 9, 0, null] = 7
+by path
+Linux.getsockoptUcred[java.io.FileDescriptor@, 1, 17] = android.system.StructUcred{gid=0 pid=N uid=0 }
+Linux.connect[java.io.FileDescriptor@, android.system.UnixSocketAddress{sun_path=byte[47, 100, 97, 116, 97, 47, 109, 111, 114, 101, 99, 97, … 18] }] = threw android.system.ErrnoException: connect failed: EISCONN (Transport endpoint is already connected)
+true
+Linux.mmap[0, 8192, 3, 2, null, 0] = threw android.system.ErrnoException: mmap failed: EBADF (Bad file descriptor)
+Linux.writeBytes[java.io.FileDescriptor@, byte[48, 49, 50, 51, 52, 53, 54, 55, 56, 57], 0, 10] = 10
+Linux.splice[java.io.FileDescriptor@, android.system.Int64Ref{value=7 }, java.io.FileDescriptor@, null, 4, 0] = 4
+android.system.Int64Ref{value=7 }
+Linux.readBytes[java.io.FileDescriptor@, byte[51, 52, 53, 54, 0, 0, 0, 0, 0], 0, 9] = 4
+Linux.lseek[java.io.FileDescriptor@, 1, 0] = 1
+Linux.splice[java.io.FileDescriptor@, null, java.io.FileDescriptor@, null, 3, 0] = 3
+Linux.splice[java.io.FileDescriptor@, null, java.io.FileDescriptor@, android.system.Int64Ref{value=12 }, 50, 0] = 3
+Linux.lseek[java.io.FileDescriptor@, 0, 1] = 4
+12
+Linux.splice[java.io.FileDescriptor@, android.system.Int64Ref{value=9 }, java.io.FileDescriptor@, null, 50, 0] = threw android.system.ErrnoException: splice failed: ESPIPE (Illegal seek)
+Linux.splice[java.io.FileDescriptor@, null, java.io.FileDescriptor@, null, 0, 0] = 0
+Linux.nativeUmaskImpl[0] = 18
+Linux.mkdir["/data/morecalls/dir", 511] = null
+Linux.umask[63] = 0
+open 100666
+dir 40777
+shut 100600
+Linux.getpwnam["u10_system"] = android.system.StructPasswd{pw_dir="/" pw_gid=1001000 pw_name="u10_system" pw_shell="/bin/sh" pw_uid=1001000 }
+Linux.getpwnam["u0_system"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwnam["u10_a5"] = android.system.StructPasswd{pw_dir="/data" pw_gid=1010005 pw_name="u10_a5" pw_shell="/bin/sh" pw_uid=1010005 }
+Linux.getpwnam["u1_i7"] = android.system.StructPasswd{pw_dir="/data" pw_gid=190007 pw_name="u1_i7" pw_shell="/bin/sh" pw_uid=190007 }
+Linux.getpwnam["oem_2950"] = android.system.StructPasswd{pw_dir="/" pw_gid=2950 pw_name="oem_2950" pw_shell="/bin/sh" pw_uid=2950 }
+Linux.getpwnam["oem_1"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwnam["u0_a10000"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwnam["everybody"] = android.system.StructPasswd{pw_dir="/" pw_gid=9997 pw_name="everybody" pw_shell="/bin/sh" pw_uid=9997 }
+Linux.getpwnam["u10_root"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwnam["uu"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwnam["u_a"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwnam["u99999_a1"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwuid[1001000] = android.system.StructPasswd{pw_dir="/" pw_gid=1001000 pw_name="u10_system" pw_shell="/bin/sh" pw_uid=1001000 }
+Linux.getpwuid[2950] = android.system.StructPasswd{pw_dir="/" pw_gid=2950 pw_name="oem_2950" pw_shell="/bin/sh" pw_uid=2950 }
+Linux.getpwuid[5001] = android.system.StructPasswd{pw_dir="/" pw_gid=5001 pw_name="oem_5001" pw_shell="/bin/sh" pw_uid=5001 }
+Linux.getpwuid[90007] = android.system.StructPasswd{pw_dir="/data" pw_gid=90007 pw_name="u0_i7" pw_shell="/bin/sh" pw_uid=90007 }
+Linux.getpwuid[1010005] = android.system.StructPasswd{pw_dir="/data" pw_gid=1010005 pw_name="u10_a5" pw_shell="/bin/sh" pw_uid=1010005 }
+Linux.getpwuid[9998] = android.system.StructPasswd{pw_dir="/" pw_gid=9998 pw_name="misc" pw_shell="/bin/sh" pw_uid=9998 }
+Linux.getpwuid[123456789] = threw android.system.ErrnoException: getpwuid_r failed: ENOENT (No such file or directory)
+Linux.getpwuid[-1] = threw android.system.ErrnoException: getpwuid_r failed: ENOENT (No such file or directory)
+Linux.getpwuid[20000] = threw android.system.ErrnoException: getpwuid_r failed: ENOENT (No such file or directory)
+Linux.getpwuid[100000] = threw android.system.ErrnoException: getpwuid_r failed: ENOENT (No such file or directory)

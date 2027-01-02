@@ -143,6 +143,10 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
+        if self.flavour == Flavour::Art {
+            let text = vec![Local(0), Neg(Ty::Int), Bionic(super::art::bionic::Bionic::Error), ReturnValue];
+            return self.made(name, 1, 1, text);
+        }
         let mut code = Code::new(&[]);
         let all: Vec<_> = if net { self.system.net_errors().collect() } else { self.system.errors().collect() };
         for (i, (number, _, text)) in (0..).zip(all) {
@@ -182,7 +186,7 @@ impl Jvm {
     }
 
     /// The same with a path before the words: `/a (No such file or directory)`.
-    fn throw_not_found(&mut self) -> u32 {
+    pub(super) fn throw_not_found(&mut self) -> u32 {
         const CLASS: &str = "java/io/FileNotFoundException";
         let name = "throw FileNotFoundException for an error";
         if let Some(m) = self.method_names.get(name) {
@@ -241,6 +245,9 @@ impl Jvm {
 
     /// The String whose bytes are in this local.
     pub(crate) fn text_of(&mut self, bytes: u16) -> Vec<Ins> {
+        if self.flavour == Flavour::Art {
+            return vec![Local(bytes), self.factory("([B)V")];
+        }
         let new = [self.refer(Ref::New("java/lang/String".into())), Dup(1, 0), Local(bytes)];
         match self.other_letters() {
             None => [&new[..], &[self.refer(call(SPECIAL, "java/lang/String", "<init>([B)V"))]].concat(),
@@ -252,7 +259,7 @@ impl Jvm {
     }
 
     /// Makes the bytes of a String that the system is given, such as a file's name.
-    fn bytes_of_text(&mut self) -> Ins {
+    pub(super) fn bytes_of_text(&mut self) -> Ins {
         let Some(letters) = self.other_letters() else {
             return self.refer(call(VIRTUAL, "java/lang/String", "getBytes()[B"));
         };
@@ -567,6 +574,17 @@ impl Jvm {
         })
     }
 
+    /// Of the file whose path is on top: that it is there (1), a file (2), a directory (4).
+    pub(super) fn kind_of_file(mut code: Code) -> Vec<Ins> {
+        let and = Do(Ty::Int, self::Do::And);
+        code.add(&[Sys(Sys::Stat { path: true }), If(self::If::Lt, label(0)), Const(KIND), and, SetLocal(2)]);
+        for (kind, is) in [(REGULAR, 3), (DIRECTORY, 5)] {
+            let to = label(is as u32);
+            code.add(&[Local(2), Const(kind), IfTwo(self::If::Ne, to), Const(is), ReturnValue]).mark(is as u32);
+        }
+        code.add(&[Const(1), ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
+    }
+
     /// The number of the file that the stream in local 0 has open.
     fn number_of(&mut self, class: &str) -> Vec<Ins> {
         let mut code = vec![Local(0), self.get(class, "fd", "Ljava/io/FileDescriptor;")];
@@ -722,12 +740,8 @@ impl Jvm {
         Some(match method {
             // It is there (1), a file (2), a directory (4).
             "getBooleanAttributes0(Ljava/io/File;)I" => {
-                code.add(&file).add(&[stat, If(self::If::Lt, label(0)), Const(KIND), and, SetLocal(2)]);
-                for (kind, is) in [(REGULAR, 3), (DIRECTORY, 5)] {
-                    let to = label(is as u32);
-                    code.add(&[Local(2), Const(kind), IfTwo(self::If::Ne, to), Const(is), ReturnValue]).mark(is as u32);
-                }
-                code.add(&[Const(1), ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
+                code.add(&file);
+                Self::kind_of_file(code)
             }
             "getLength0(Ljava/io/File;)J" => {
                 code.add(&file).add(&[stat, If(self::If::Lt, label(0)), Pop(3), Const(0), ReturnWide]);
@@ -777,6 +791,15 @@ impl Jvm {
                 code.add(&[ReturnValue]).mark(0).add(&[Const(0), ReturnValue]).end()
             }
             "canonicalize0(Ljava/lang/String;)Ljava/lang/String;" => {
+                if self.flavour == Flavour::Art {
+                    // Of a path that goes in circles, or is too long, it looks at no part.
+                    code.add(&[Local(1), bytes, Sys(Sys::Real { must: true }), SetLocal(2)]);
+                    for (i, error) in (10..).zip(["EINVAL", "ELOOP", "ENAMETOOLONG", "ENOMEM"]) {
+                        let number = crate::disk::system::number_of(error);
+                        code.add(&[Local(2), Const(-number), IfTwo(self::If::Ne, label(i)), Local(2), Call(io)])
+                            .mark(i);
+                    }
+                }
                 code.add(&[Local(1), bytes, Sys(Sys::Real { must: false })]).or(io, &[]).add(&[Pop(1), SetLocal(2)]);
                 let text = self.file_name(2);
                 code.add(&text).add(&[ReturnValue]).end()
@@ -834,7 +857,7 @@ impl Jvm {
     }
 
     /// `java.nio.file`'s: paths are addresses of bytes, and an error is a UnixException with its number.
-    fn dispatcher(&mut self, method: &str) -> Option<Vec<Ins>> {
+    pub(super) fn dispatcher(&mut self, method: &str) -> Option<Vec<Ins>> {
         let throw = self.throw_unix();
         let mut code = Code::new(&[]);
         let mut simple = |ins: &[Ins]| Some(code.add(ins).or(throw, &[]).add(&[Return]).end());
@@ -844,6 +867,7 @@ impl Jvm {
             // files aren't opened by the number of their directory there.
             "init()I" => {
                 let can = match (self.system.is_mac(), self.uses_host()) {
+                    _ if self.flavour == Flavour::Art => 2 | 4,
                     (true, _) => 0,
                     (_, true) => 16,
                     _ => self.version.file_calls,
@@ -873,6 +897,9 @@ impl Jvm {
                     .or(throw, &[])
                     .add(&[Const(0), ReturnValue])
                     .end()
+            }
+            "strerror(I)[B" if self.flavour == Flavour::Art => {
+                vec![Local(0), Bionic(super::art::bionic::Bionic::Error), self.bytes_of_text(), ReturnValue]
             }
             "strerror(I)[B" => {
                 let bytes = self.bytes_of_text();

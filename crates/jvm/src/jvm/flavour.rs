@@ -8,6 +8,7 @@
 
 use crate::jvm::loaders::{is_name, plain, shown};
 use crate::jvm::Trouble;
+use crate::memory::hotspot::Maker;
 use crate::memory::width::ByteOrder;
 use crate::quirks::Quirk;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,9 @@ pub enum Flavour {
     #[default]
     HotSpot,
     OpenJ9,
+    /// Android's runtime, with Android's own class library. What it does isn't yet held against a real one where the code says
+    /// `HotSpot | Art`.
+    Art,
 }
 
 use Flavour::*;
@@ -114,12 +118,22 @@ const OPENJ9: Rules = Rules {
     traces_hold_classes: false,
 };
 
+/// So far those of HotSpot where nothing else is said: a prototype's.
+const ART: Rules = Rules {
+    keeps_what_an_initializer_threw: true,
+    looks_at_a_handle_first: false,
+    can_wake_too_late: false,
+    has_a_quick_compiler: false,
+    ..HOTSPOT
+};
+
 impl std::ops::Deref for Flavour {
     type Target = Rules;
 
     fn deref(&self) -> &Rules {
         match self {
             HotSpot => &HOTSPOT,
+            Art => &ART,
             OpenJ9 => &OPENJ9,
         }
     }
@@ -130,13 +144,24 @@ impl Flavour {
         match name {
             "hotspot" => Ok(HotSpot),
             "openj9" => Ok(OpenJ9),
-            _ => Err(format!("there is no JVM {name}, but hotspot and openj9")),
+            "art" => Ok(Art),
+            _ => Err(format!("there is no JVM {name}, but hotspot, openj9 and art")),
+        }
+    }
+
+    /// Whose instructions the memory has for it.
+    pub fn maker(self) -> Maker {
+        match self {
+            HotSpot => Maker::HotSpot,
+            Art => Maker::Art,
+            OpenJ9 => Maker::OpenJ9,
         }
     }
 
     pub fn name(self) -> &'static str {
         match self {
             HotSpot => "hotspot",
+            Art => "art",
             OpenJ9 => "openj9",
         }
     }
@@ -148,18 +173,20 @@ impl Flavour {
 
     fn or(self, hotspot: &str, openj9: Option<&str>) -> Option<String> {
         match self {
-            HotSpot => Some(hotspot.into()),
+            HotSpot | Art => Some(hotspot.into()),
             OpenJ9 => openj9.map(Into::into),
         }
     }
 
     pub(crate) fn by_zero(self) -> Trouble {
-        Trouble::Throw("java/lang/ArithmeticException", self.or("/ by zero", Some("divide by zero")))
+        let text = if self == HotSpot { "/ by zero" } else { "divide by zero" };
+        Trouble::Throw("java/lang/ArithmeticException", Some(text.into()))
     }
 
     pub(crate) fn no_index(self, i: i64, length: u32) -> Trouble {
         let text = match self {
             HotSpot => format!("Index {i} out of bounds for length {length}"),
+            Art => format!("length={length}; index={i}"),
             OpenJ9 => format!("Array index out of range: {i}"),
         };
         Trouble::Throw(INDEX, Some(text))
@@ -177,7 +204,11 @@ impl Flavour {
         Trouble::Throw(INDEX, self.or(&text, Some(&format!("Array index out of range: {first}"))))
     }
 
-    pub(crate) fn not_owner(self) -> Option<String> {
+    /// `before`: the name of the method that needs the monitor.
+    pub(crate) fn not_owner(self, before: &str) -> Option<String> {
+        if self == Art {
+            return Some(format!("object not locked by thread before {before}()"));
+        }
         self.or("current thread is not owner", None)
     }
 
@@ -186,25 +217,55 @@ impl Flavour {
     }
 
     pub(crate) fn not_cloneable(self, class: String) -> Option<String> {
+        if self == Art {
+            return Some(format!("Class {class} doesn't implement Cloneable"));
+        }
         self.or(&class, None)
     }
 
     /// The whole of what it says of a cast, by the names of the two classes; none: HotSpot's, that goes on with modules and loaders.
     pub(crate) fn no_cast(self, from: &str, to: &str) -> Option<String> {
-        (self == OpenJ9).then(|| format!("{from} incompatible with {to}"))
+        // ART shows an array as the language writes it.
+        let shown = |name: &str| match name.starts_with('[') {
+            true => crate::jvm::native::invoke::type_shown(&name.replace('.', "/")),
+            false => name.to_string(),
+        };
+        match self {
+            HotSpot => None,
+            OpenJ9 => Some(format!("{from} incompatible with {to}")),
+            Art => Some(format!("{} cannot be cast to {}", shown(from), shown(to))),
+        }
     }
 
     /// `external`: as HotSpot shows it, `int A.b(long)`; `short`: `b(J)I`.
     pub(crate) fn no_native(self, external: &str, class: &str, short: &str) -> String {
         match self {
             HotSpot => format!("'{external}'"),
+            Art => {
+                // The names under which a library would have it, without and with the types that it takes.
+                let mangled = |text: &str| {
+                    let one = |c: char| match c {
+                        '/' | '.' => "_".into(),
+                        '_' => "_1".into(),
+                        ';' => "_2".into(),
+                        '[' => "_3".into(),
+                        c if c.is_ascii_alphanumeric() => c.to_string(),
+                        c => c.encode_utf16(&mut [0; 2]).iter().map(|u| format!("_0{u:04x}")).collect(),
+                    };
+                    text.chars().map(one).collect::<String>()
+                };
+                let (name, takes) = short.split_once('(').unwrap_or((short, ")"));
+                let plain = format!("Java_{}_{}", mangled(class), mangled(name));
+                let takes = mangled(takes.split(')').next().unwrap_or(""));
+                format!("No implementation found for {external} (tried {plain} and {plain}__{takes}) - is the library loaded, e.g. System.loadLibrary?")
+            }
             OpenJ9 => format!("{class}.{short}"),
         }
     }
 
     pub(crate) fn no_field(self, class: &str, of_type: &str, name: &str) -> String {
         match self {
-            HotSpot => format!("Class {class} does not have member field '{of_type} {name}'"),
+            HotSpot | Art => format!("Class {class} does not have member field '{of_type} {name}'"),
             OpenJ9 => format!("{class}.{name}"),
         }
     }
@@ -212,6 +273,7 @@ impl Flavour {
     pub(crate) fn not_initialized(self, class: &str) -> String {
         match self {
             HotSpot => format!("Could not initialize class {}", shown(class)),
+            Art => shown(class),
             OpenJ9 => format!("{} (initialization failure)", shown(class)),
         }
     }
@@ -220,7 +282,7 @@ impl Flavour {
     /// can't have, but does ask one for what `[L;` holds, whose name is empty.
     pub(crate) fn is_name(self, name: &str) -> bool {
         match self {
-            HotSpot => is_name(name),
+            HotSpot | Art => is_name(name),
             OpenJ9 => match name.trim_start_matches('[') {
                 of if of.len() == name.len() => !of.is_empty() && !of.contains([';', '[']),
                 of => of == "L;" || is_name(name),
@@ -237,7 +299,7 @@ impl Flavour {
     pub(crate) fn frames_of_a_trace(self) -> usize {
         match self {
             HotSpot => 1024,
-            OpenJ9 => usize::MAX,
+            OpenJ9 | Art => usize::MAX,
         }
     }
 
@@ -265,7 +327,7 @@ impl Flavour {
             "jdk.debug",
         ];
         let own: &[&str] = match self {
-            HotSpot => &["java.vm.compressedOopsMode", "sun.management.compiler"],
+            HotSpot | Art => &["java.vm.compressedOopsMode", "sun.management.compiler"],
             OpenJ9 => &[
                 "com.ibm.oti.shared.enabled",
                 "com.ibm.oti.vm.library.version",

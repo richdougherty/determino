@@ -632,8 +632,7 @@ impl World {
                 Answer::Bytes(name.into_bytes())
             }
             Request::Write { .. } | Request::Net { call: NetCall::Send { .. }, .. } => match machine.sends(p, t, r) {
-                Ok(None) if matches!(r, Request::Write { .. }) => return Ok(None),
-                Ok(None) => Answer::Error("ENOTSOCK".into()),
+                Ok(None) => return Ok(None),
                 Err(e) => Answer::Error(e.into()),
                 Ok(Some((s, from, to, bytes))) => {
                     let n = bytes.len() as i64;

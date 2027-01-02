@@ -1,0 +1,250 @@
+Adobe-Standard-Encoding 500c7f9
+Big5 2ba27770
+Big5-HKSCS 53ec5480
+BOCU-1 5559bcf6
+CESU-8 5c63058
+cp1363 51268fd2
+cp851 2342e7f
+EUC-JP 8e2f7563
+EUC-KR 733c7246
+GB18030 1d22059b
+GBK e9154e58
+hp-roman8 d512f16a
+HZ-GB-2312 fbd61c3c
+IBM-Thai a50d7f8f
+IBM00858 858e36f9
+IBM01140 48ff81f
+IBM01141 38c24221
+IBM01142 c4bbf4b7
+IBM01143 bed294c
+IBM01144 5418cdc9
+IBM01145 a5848fbd
+IBM01146 e0b5e4fa
+IBM01147 1c7df0a3
+IBM01148 e99f1e07
+IBM01149 ec546d27
+IBM037 6c0ed8f1
+IBM1026 a8f7a118
+IBM1047 5d6cec35
+IBM273 743b2a67
+IBM277 96aa7487
+IBM278 3431f635
+IBM280 737137fa
+IBM284 1f8c8922
+IBM285 253a9f3e
+IBM290 9f3c4045
+IBM297 28584645
+IBM420 de178a4f
+IBM424 1fb0f5b6
+IBM437 668c1d0c
+IBM500 c4545ea3
+IBM775 4b67c62c
+IBM850 7adaf6b8
+IBM852 796b8a8d
+IBM855 6548e47c
+IBM857 8965d881
+IBM860 55ac8da3
+IBM861 1017dbc0
+IBM862 a643ffcc
+IBM863 52d9edd1
+IBM864 d6f38df0
+IBM865 6caa9988
+IBM866 12d0901a
+IBM868 63e78a79
+IBM869 eba97704
+IBM870 b7deffac
+IBM871 af081a57
+IBM918 9bd2177b
+ISO-2022-JP 32ddf0d5
+ISO-2022-JP-1 7835804e
+ISO-2022-KR c4a062b1
+ISO-8859-1 e608d635
+ISO-8859-10 46ce4e8
+ISO-8859-13 bcca6c2b
+ISO-8859-14 fe1eb8fb
+ISO-8859-15 846d53ee
+ISO-8859-2 d04c2eb9
+ISO-8859-3 881d505c
+ISO-8859-4 a100e09d
+ISO-8859-5 9c562cad
+ISO-8859-6 17aa70e7
+ISO-8859-7 f567a90d
+ISO-8859-8 23314b5e
+ISO-8859-9 277e343a
+KOI8-R d61fe410
+KOI8-U 3b6cc8e1
+macintosh 886ea9af
+SCSU 56e3bc01
+Shift_JIS bf661360
+TIS-620 f298dbe4
+US-ASCII d03d4b95
+UTF-16 f7fc6966
+UTF-16BE 32ec6d4e
+UTF-16LE 27073475
+UTF-32 f67c013c
+UTF-32BE 88b3a0ab
+UTF-32LE 438506e4
+UTF-7 5085e2b2
+UTF-8 cc4045ec
+windows-1250 94a38cac
+windows-1251 3342edb1
+windows-1252 4ec73405
+windows-1253 6d92f37b
+windows-1254 31a9bfff
+windows-1255 697d0cc4
+windows-1256 cc302c11
+windows-1257 ac1ef29c
+windows-1258 40f6fe95
+x-compound-text e7758eb5
+x-ebcdic-xml-us f64c81c5
+x-euc-tw-2014 97a61489
+x-gsm-03.38-2009 a0e79823
+x-ibm-1047-s390 2b9185a8
+x-ibm-1125_P100-1997 e8285144
+x-ibm-1129_P100-1997 865a0676
+x-ibm-1130_P100-1997 1c9b66e5
+x-ibm-1131_P100-1997 5b605cb7
+x-ibm-1132_P100-1998 97256003
+x-ibm-1133_P100-1997 89bced0
+x-ibm-1137_P100-1999 27f98e55
+x-ibm-1140-s390 1a09eddd
+x-ibm-1141-s390 fdc9b9eb
+x-ibm-1142-s390 1905528e
+x-ibm-1143-s390 de393451
+x-ibm-1144-s390 9dbba2b5
+x-ibm-1145-s390 6f14ec45
+x-ibm-1146-s390 c5858257
+x-ibm-1147-s390 d4273c9c
+x-ibm-1148-s390 a85bcbdd
+x-ibm-1149-s390 38ac37a
+x-ibm-1153-s390 3ebe382f
+x-ibm-1154_P100-1999 f5e54226
+x-ibm-1155_P100-1999 c849d9cb
+x-ibm-1156_P100-1999 777f92a
+x-ibm-1157_P100-1999 ebeea270
+x-ibm-1158_P100-1999 29579db9
+x-ibm-1160_P100-1999 6ff36770
+x-ibm-1162_P100-1999 ab058b0b
+x-ibm-1164_P100-1999 7318a15a
+x-ibm-1250_P100-1995 e2ac0c76
+x-ibm-1251_P100-1995 ddbacdd3
+x-ibm-1252_P100-2000 604a2242
+x-ibm-1253_P100-1995 9440ee3c
+x-ibm-1254_P100-1995 56502f7f
+x-ibm-1255_P100-1995 6677cd08
+x-ibm-1256_P110-1997 6e2315e8
+x-ibm-1257_P100-1995 2ab6b974
+x-ibm-1258_P100-1997 a993194f
+x-ibm-12712-s390 3d005c68
+x-ibm-12712_P100-1998 9184a5b
+x-ibm-1373_P100-2002 605e406f
+x-ibm-1383_P110-1999 32b75805
+x-ibm-1386_P100-2001 1fe56f38
+x-ibm-16684_P110-2003 6acb0491
+x-ibm-16804-s390 c325c8d5
+x-ibm-16804_X110-1999 ffa436e
+x-ibm-25546 aa48c033
+x-ibm-33722_P12A_P12A-2009_U2 7a23162d
+x-ibm-37-s390 a4010254
+x-ibm-4517_P100-2005 ad0f130
+x-ibm-4899_P100-1998 3b3f72ab
+x-ibm-4909_P100-1999 fc554b87
+x-ibm-4971_P100-1999 f2cf2326
+x-ibm-5123_P100-1999 c92181dd
+x-ibm-5351_P100-1998 897250ea
+x-ibm-5352_P100-1998 f912f156
+x-ibm-5353_P100-1998 32596db0
+x-ibm-5478_P100-1995 b84225fc
+x-ibm-803_P100-1999 9c181e65
+x-ibm-813_P100-1995 20b0b777
+x-ibm-8482_P100-1999 5fc4dec6
+x-ibm-901_P100-1999 9be9ff1d
+x-ibm-902_P100-1999 394caf5b
+x-ibm-9067_X100-2005 fc7e7144
+x-ibm-916_P100-1995 534d2ab5
+x-IBM1006 1d81fe91
+x-IBM1025 d57ac00e
+x-IBM1097 9f143d9c
+x-IBM1098 d204bd82
+x-IBM1112 afee3c5d
+x-IBM1122 2bb4f884
+x-IBM1123 af393c50
+x-IBM1124 5f01a0d5
+x-IBM1153 8ee141df
+x-IBM1363 2ede5eeb
+x-IBM1364 8b4baa62
+x-IBM1371 92632ab0
+x-IBM1388 95df54c6
+x-IBM1390 4567d6ef
+x-IBM1399 f17ace4
+x-IBM33722 eb2f4326
+x-IBM720 7d7455f1
+x-IBM737 71f777ab
+x-IBM856 60589de7
+x-IBM867 c52d6eda
+x-IBM874 c5cd229a
+x-IBM875 7019543
+x-IBM922 1a233036
+x-IBM930 be2700ce
+x-IBM933 a4a79d31
+x-IBM935 6441d88
+x-IBM937 2ef20e63
+x-IBM939 94401e49
+x-IBM942 b430d3b1
+x-IBM943 5d9c90e0
+x-IBM949 2a47e042
+x-IBM949C bad2198f
+x-IBM950 d8394d74
+x-IBM954 be8c9093
+x-IBM964 e8366f95
+x-IBM970 5d34b117
+x-IBM971 562a3699
+x-IMAP-mailbox-name 1a049af5
+x-iscii-be 59f838a
+x-iscii-gu 97211175
+x-iscii-ka fbac1232
+x-iscii-ma 47afcfc3
+x-iscii-or bc3755c4
+x-iscii-pa 2e9862ee
+x-iscii-ta e9b258a6
+x-iscii-te ab8a9136
+x-ISCII91 96cfc45a
+x-iso-8859-11 f26ed836
+x-JavaUnicode c77ef4de
+x-JavaUnicode2 74f9a84
+x-LMBCS-1 a0f697cd
+x-mac-centraleurroman 6aaa86f8
+x-mac-cyrillic 79a52a4e
+x-mac-greek 907a56e2
+x-mac-turkish 4cae5e5f
+x-MS950-HKSCS c43bd18e
+x-UnicodeBig c239a5f6
+x-UTF-16LE-BOM 7e7d821c
+x-UTF16_OppositeEndian 450a9785
+x-UTF16_PlatformEndian a2e9f77c
+x-UTF32_OppositeEndian df74e1e0
+x-UTF32_PlatformEndian 9c86e668
+US-ASCII has US-ASCII
+ISO-8859-1 has US-ASCII ISO-8859-1
+windows-1252 has US-ASCII windows-1252
+Shift_JIS has US-ASCII Shift_JIS
+GB18030 has US-ASCII ISO-8859-1 windows-1252 Shift_JIS GB18030 UTF-8 ISO-2022-JP HZ-GB-2312 x-iscii-de Big5 EUC-KR x-compound-text
+UTF-8 has US-ASCII ISO-8859-1 windows-1252 Shift_JIS GB18030 UTF-8 ISO-2022-JP HZ-GB-2312 x-iscii-de Big5 EUC-KR x-compound-text
+ISO-2022-JP has ISO-2022-JP
+HZ-GB-2312 has US-ASCII HZ-GB-2312
+x-iscii-de has US-ASCII x-iscii-de
+Big5 has US-ASCII Big5
+EUC-KR has US-ASCII EUC-KR
+x-compound-text has US-ASCII ISO-8859-1 windows-1252 ISO-2022-JP HZ-GB-2312 x-iscii-de EUC-KR x-compound-text
+x-LMBCS-1 has US-ASCII ISO-8859-1 windows-1252 Shift_JIS GB18030 UTF-8 ISO-2022-JP HZ-GB-2312 x-iscii-de Big5 EUC-KR x-compound-text x-LMBCS-1
+latin1 ISO-8859-1 com.android.icu.charset.CharsetICU
+utf8 UTF-8 com.android.icu.charset.CharsetICU
+x-nope java.nio.charset.UnsupportedCharsetException: x-nope
+sjis Shift_JIS com.android.icu.charset.CharsetICU
+x-sjis Shift_JIS com.android.icu.charset.CharsetICU
+CP1252 windows-1252 com.android.icu.charset.CharsetICU
+ibm-1252_P100-2000 x-ibm-1252_P100-2000 com.android.icu.charset.CharsetICU
+ISCII,version=3 x-iscii-gu com.android.icu.charset.CharsetICU
+UTF-16,version=1 x-JavaUnicode com.android.icu.charset.CharsetICU
+a b java.nio.charset.IllegalCharsetNameException: a b
+java.lang.IllegalArgumentException: Replacement too long

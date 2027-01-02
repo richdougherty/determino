@@ -1,0 +1,28 @@
+wait without it: java.lang.IllegalMonitorStateException: object not locked by thread before wait()
+wait without it, and no such time: java.lang.IllegalMonitorStateException: object not locked by thread before wait()
+notify without it: java.lang.IllegalMonitorStateException: object not locked by thread before notify()
+notifyAll without it: java.lang.IllegalMonitorStateException: object not locked by thread before notify()
+wait -1 0: java.lang.IllegalArgumentException: timeout arguments out of range: ms=-1 ns=0
+wait 1 -1: java.lang.IllegalArgumentException: timeout arguments out of range: ms=1 ns=-1
+wait 1 1000000: java.lang.IllegalArgumentException: timeout arguments out of range: ms=1 ns=1000000
+wait -5 7: java.lang.IllegalArgumentException: timeout arguments out of range: ms=-5 ns=7
+wait 0 1: fine
+wait 1 0: fine
+wait 1 999999: fine
+wait 0 999999: fine
+interrupted before: java.lang.InterruptedException
+false
+WAITING
+TIMED_WAITING
+WAITING
+a woke, interrupted: false
+b woke, interrupted: false
+c woke, interrupted: false
+f woke, interrupted: false
+e woke, interrupted: false
+d woke, interrupted: false
+WAITING BLOCKED
+[g woke, interrupted: false, h threw java.lang.InterruptedException, false]
+i woke, interrupted: false
+held: true
+still held: true

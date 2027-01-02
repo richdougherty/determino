@@ -10,7 +10,7 @@
 | [Processors and memory models](#processors-and-memory-models) | 7 | 2 | 1 |  |  |
 | [Operating systems](#operating-systems) | 1 | 2 | 1 |  |  |
 | [Libraries and applications](software.md) | 141 |  |  |  |  |
-| [JVMs](#jvms) | 1 | 1 | 3 |  |  |
+| [JVMs](#jvms) | 1 | 2 | 2 |  |  |
 | [Language and bytecode](#language-and-bytecode) | 10 | 2 |  |  |  |
 | [Threads](#threads) | 7 |  |  |  |  |
 | [Memory and garbage collection](#memory-and-garbage-collection) | 5 |  | 1 |  |  |
@@ -97,7 +97,7 @@ JVM implementations whose behaviour is emulated where Java leaves it open or imp
 | 🟡 | OpenJ9 (Semeru) | monitors, references, messages on Linux, its own class library with a Semeru JDK 17, 21 or 25, and its compiler in part. See [OpenJ9](reference/emulated/openj9.md) |
 | ⬜ | GraalVM's compiler |  |
 | ⬜ | Native Image |  |
-| ⬜ | Android |  |
+| 🟡 | Android | Android 17's runtime and class library from a system image, its compiler in part, on x86-64 and 64-bit ARM; no native libraries of a program. See [Android](reference/emulated/android.md) |
 
 ## Language and bytecode
 

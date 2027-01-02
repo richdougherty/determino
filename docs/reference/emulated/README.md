@@ -6,6 +6,7 @@ These pages describe what determino 0.7's emulated machine does, what it simplif
 |---|---|
 | [jvm.md](jvm.md) | The JVM: start and end, class loading, threads, monitors, reflection, natives, JDK 21 and 25, limits |
 | [openj9.md](openj9.md) | A machine whose JVM is OpenJ9 |
+| [android.md](android.md) | A machine with Android's runtime and class library |
 | [memory.md](memory.md) | Memory models: `plain`, `x86`, `s390x`, `views`, `arm`, `riscv`, and `power` with their variants |
 | [compiler.md](compiler.md) | What HotSpot's C1 and C2 compilers do to loads and stores |
 | [quirks.md](quirks.md) | Known faults of real JVMs and systems to switch off or on |

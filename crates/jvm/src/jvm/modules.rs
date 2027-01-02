@@ -554,7 +554,7 @@ impl Jvm {
                 let (name, loader) = (text(self, 2)?, on[5]);
                 if self.modules.all.iter().any(|m| m.name == name && m.loader == loader) {
                     return match self.flavour {
-                        Flavour::HotSpot => throws(STATE, format!("Module {name} is already defined")),
+                        Flavour::HotSpot | Flavour::Art => throws(STATE, format!("Module {name} is already defined")),
                         Flavour::OpenJ9 => throws(ARGUMENT, "The module has already been defined".into()),
                     };
                 }

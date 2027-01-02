@@ -8,7 +8,9 @@
 //! the attributes of each resource, texts, then the resources. `jlink --compress` packs each with zlib, behind a header
 //! of its own; such a file is unpacked when it is first asked for.
 
+use crate::android;
 use crate::zip::inflate::Inflate;
+use determino_dex::Dex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,6 +31,8 @@ struct Inner {
     /// By where it begins in the bytes: the module of each file that no other module has under the same name.
     modules: BTreeMap<usize, u16>,
     names: Vec<String>,
+    /// Of Android's: those that its classes are in.
+    dexes: Vec<Dex>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -113,13 +117,27 @@ impl Image {
 
     /// Of the JDK in this directory.
     pub fn of(home: &std::path::Path) -> Result<Image, String> {
-        Image::open(&home.join("lib/modules").to_string_lossy())
+        let android = home.join(android::LIBRARY);
+        let path = if android.exists() { android } else { home.join("lib/modules") };
+        Image::open(&path.to_string_lossy())
     }
 
     pub fn open(path: &str) -> Result<Image, String> {
         let mut open = OPEN.lock().map_err(|e| e.to_string())?;
         if let Some(i) = open.iter().find(|i| i.0.name.path == path) {
             return Ok(i.clone());
+        }
+        if let Some(root) = path.strip_suffix(android::LIBRARY) {
+            let mut i = of_android(path, android::library(std::path::Path::new(root))?);
+            // What its parts keep beside Java code: time zones, what ICU knows, settings, and their own libraries.
+            let parts = std::fs::read_dir(std::path::Path::new(root).join("apex")).into_iter().flatten().flatten();
+            let parts = parts.map(|e| format!("apex/{}", e.file_name().to_string_lossy())).chain(["system".into()]);
+            let mut parts: Vec<_> = parts.flat_map(|p| [format!("{p}/etc"), format!("{p}/lib64")]).collect();
+            parts.sort();
+            parts.iter().for_each(|p| i.add_from_home(std::path::Path::new(root), p));
+            let i = Image(Arc::new(i));
+            open.push(i.clone());
+            return Ok(i);
         }
         let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
         let mut i = read(path, bytes)?;
@@ -164,7 +182,43 @@ impl Image {
 
     /// The directory of its JDK.
     pub fn home(&self) -> &std::path::Path {
-        std::path::Path::new(&self.0.name.path).ancestors().nth(2).expect("lib/modules is under it")
+        let below = if self.is_androids() { android::LIBRARY } else { "lib/modules" };
+        let steps = below.split('/').count();
+        std::path::Path::new(&self.0.name.path).ancestors().nth(steps).expect("that is under it")
+    }
+
+    /// Whether it is the class library of Android's runtime, whose classes are in DEX files.
+    pub fn is_androids(&self) -> bool {
+        !self.0.dexes.is_empty()
+    }
+
+    /// Of Android's: the DEX file and the class there that a class's file is the place of.
+    pub fn in_dex(&self, file: &[u8]) -> Option<(&Dex, &determino_dex::Class)> {
+        let place = file.strip_prefix(android::PLACE)?;
+        let number = |at: usize| Some(u32::from_be_bytes(place.get(at..at + 4)?.try_into().ok()?) as usize);
+        let dex = self.0.dexes.get(number(0)?)?;
+        Some((dex, dex.classes.get(number(4)?)?))
+    }
+
+    /// Where a machine has its files: below `/jdk`, or those of Android at their own places.
+    pub fn is_at(&self, path: &str) -> bool {
+        let below = |d: &str| path.strip_prefix(d).is_some_and(|r| r.is_empty() || r.starts_with('/'));
+        if self.is_androids() {
+            below("/apex") || below("/system")
+        } else {
+            below("/jdk")
+        }
+    }
+
+    /// The name here of a file at such a path.
+    pub fn name_at<'a>(&self, path: &'a str) -> Option<&'a str> {
+        let root = if self.is_androids() { "" } else { "/jdk" };
+        path.strip_prefix(root).filter(|_| self.is_at(path)).map(|p| p.trim_matches('/'))
+    }
+
+    /// The path of one of them by its name here.
+    pub fn path_of(&self, name: &str) -> String {
+        format!("{}/{name}", if self.is_androids() { "" } else { "/jdk" })
     }
 
     /// Is there a file below this name?
@@ -257,6 +311,26 @@ impl Inner {
         Arc::get_mut(&mut i.0).expect("nobody else has it yet").files.entry(java.into()).or_insert((0, 0));
         i
     }
+}
+
+fn of_android(path: &str, library: android::Library) -> Inner {
+    let mut i = Inner {
+        name: Name { path: path.into(), check: 0 },
+        bytes: vec![],
+        size: 0,
+        files: BTreeMap::new(),
+        packed: BTreeMap::new(),
+        modules: BTreeMap::new(),
+        names: vec![],
+        dexes: library.dexes,
+    };
+    library.files.iter().for_each(|(name, bytes)| i.add(name, bytes));
+    library.jars.iter().for_each(|(name, bytes)| i.add(name, bytes));
+    for d in &i.dexes {
+        // The file's own checksum, which covers all of it.
+        i.name.check = (i.name.check ^ d.checksum() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(23);
+    }
+    i
 }
 
 fn read(path: &str, bytes: Vec<u8>) -> Result<Inner, String> {
@@ -356,5 +430,5 @@ fn laid_out(path: &str, bytes: Vec<u8>, packed: &mut BTreeMap<usize, Result<usiz
     }
     bytes.get(resources..)?;
     let name = Name { path: path.into(), check };
-    Some(Inner { name, files, packed: BTreeMap::new(), modules, names, size: bytes.len(), bytes })
+    Some(Inner { name, files, packed: BTreeMap::new(), modules, names, dexes: vec![], size: bytes.len(), bytes })
 }

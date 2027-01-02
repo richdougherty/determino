@@ -377,6 +377,9 @@ const JDK_26: Release = Release {
 static RELEASES: [Release; 6] = [JDK_17, JDK_21, JDK_22, JDK_24, JDK_25, JDK_26];
 
 impl Version {
+    /// What Android's class library is taken for, which isn't of any one version: see `Flavour::Art`.
+    pub(crate) const ANDROIDS: Version = Version(17);
+
     /// The version of the class files that its javac makes, and the newest that it reads.
     pub(crate) fn class_files(self) -> u16 {
         self.0 + 44
@@ -407,6 +410,7 @@ impl crate::jvm::Jvm {
     pub fn nans(&self) -> Nans {
         match self.flavour {
             Flavour::OpenJ9 => Nans::OpenJ9,
+            Flavour::Art => Nans::Art,
             Flavour::HotSpot if self.version.asks_the_library_for_remainders => Nans::LibrarysRemainder,
             Flavour::HotSpot => Nans::Remainder,
         }
@@ -422,6 +426,7 @@ impl crate::jvm::Jvm {
             notifies_in_two_steps: self.quirks.contains(&Quirk::InterruptTakesNotify),
             looks_at_the_time_first: self.flavour == Flavour::OpenJ9 || self.quirks.contains(&Quirk::WindowsParkUntil),
             interrupts_leave_no_permit: self.flavour == Flavour::OpenJ9,
+            wakes_when_let_go: self.flavour == Flavour::Art,
             stops_interrupt: self.flavour == Flavour::HotSpot,
         }
     }

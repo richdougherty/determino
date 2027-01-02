@@ -279,7 +279,7 @@ impl Host {
     /// What is written to the console goes to where ours goes.
     fn about_console(&mut self, world: &mut World, (p, t): (u32, u32), r: &Request) -> Option<Answer> {
         let machine = &world.machines[self.machine as usize];
-        let (Request::Write { fd, .. } | Request::Left { fd }) = r else { return None };
+        let (Request::Write { fd, .. } | Request::Left { fd, .. }) = r else { return None };
         let open = machine.processes[p as usize].number(*fd).map(|n| &machine.open[&n]);
         let open = open.filter(|o| o.thing == Thing::Console)?;
         let Request::Write { bytes, .. } = r else {

@@ -1,0 +1,1501 @@
+1.3
+  C onSSLStateChange 16 1
+  S onSSLStateChange 16 1
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  C onSSLStateChange 32 1
+  S onSSLStateChange 32 1
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+version 769
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 37 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA X25519 reused false name null shut 1 seal 41 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA X25519 reused false name null shut 2 seal 41 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+version 770
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 53 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.1 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA X25519 reused false name null shut 1 seal 57 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.1 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA X25519 reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+version 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+version of server
+  S serverCertificateRequested []
+  S serverSessionRequested id
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 53 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.1 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA X25519 reused false name null shut 1 seal 57 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.1 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA X25519 reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+no versions
+  S serverCertificateRequested []
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f0:SSL routines:OPENSSL_internal:UNSUPPORTED_PROTOCOL (external/boringssl/src/ssl/ssl_versions.cc:342 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000042e:SSL routines:OPENSSL_internal:TLSV1_ALERT_PROTOCOL_VERSION (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+AES128-SHA 769
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] RSA
+  C clientCertificateRequested 0140 [] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 37 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1 TLS_RSA_WITH_AES_128_CBC_SHA null reused false name null shut 1 seal 41 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1 TLS_RSA_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 41 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+AES128-SHA 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 53 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_RSA_WITH_AES_128_CBC_SHA null reused false name null shut 1 seal 57 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_RSA_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+DES-CBC3-SHA 769
+  S serverCertificateRequested []
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000b8:SSL routines:OPENSSL_internal:NO_SHARED_CIPHER (external/boringssl/src/ssl/handshake_server.cc:215 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+error:1000009a:SSL routines:OPENSSL_internal:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (external/boringssl/src/ssl/handshake.cc:591 P:0x00000000)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+DES-CBC3-SHA 771
+  S serverCertificateRequested []
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000b8:SSL routines:OPENSSL_internal:NO_SHARED_CIPHER (external/boringssl/src/ssl/handshake_server.cc:215 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+error:1000009a:SSL routines:OPENSSL_internal:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (external/boringssl/src/ssl/handshake.cc:591 P:0x00000000)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+AES256-GCM-SHA384 769
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000af:SSL routines:OPENSSL_internal:NO_CIPHERS_AVAILABLE (external/boringssl/src/ssl/handshake_client.cc:167 P:0x00000000)
+  not done true false
+C about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+AES256-GCM-SHA384 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_RSA_WITH_AES_256_GCM_SHA384 null reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_RSA_WITH_AES_256_GCM_SHA384 null reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+ECDHE-RSA-AES256-SHA 769
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 37 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1 TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA X25519 reused false name null shut 1 seal 41 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1 TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA X25519 reused false name null shut 2 seal 41 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+ECDHE-RSA-AES256-SHA 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 53 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA X25519 reused false name null shut 1 seal 57 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA X25519 reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+ECDHE-RSA-CHACHA20-POLY1305 769
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000af:SSL routines:OPENSSL_internal:NO_CIPHERS_AVAILABLE (external/boringssl/src/ssl/handshake_client.cc:167 P:0x00000000)
+  not done true false
+C about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+ECDHE-RSA-CHACHA20-POLY1305 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 26 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_chacha20poly1305.cc:328 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 X25519 reused false name null shut 1 seal 21 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 X25519 reused false name null shut 2 seal 21 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+ECDHE-RSA-AES128-SHA256 769
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000af:SSL routines:OPENSSL_internal:NO_CIPHERS_AVAILABLE (external/boringssl/src/ssl/handshake_client.cc:167 P:0x00000000)
+  not done true false
+C about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+ECDHE-RSA-AES128-SHA256 771
+  S serverCertificateRequested []
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000b8:SSL routines:OPENSSL_internal:NO_SHARED_CIPHER (external/boringssl/src/ssl/handshake_server.cc:215 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+error:1000009a:SSL routines:OPENSSL_internal:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (external/boringssl/src/ssl/handshake.cc:591 P:0x00000000)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+ec
+  S serverCertificateRequested []
+  C verifyCertificateChain [386 bytes 233537457, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+ec 1.2
+  S serverCertificateRequested []
+  C verifyCertificateChain [386 bytes 233537457, 781 bytes 1628491192, ] ECDHE_ECDSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 2 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+staples 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts 0003000161 ocsp 0102 unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+staples unasked 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+name 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name a.host shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name a.host shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+selects 0 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 02683208687474702f312e31
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+selects 3 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 02683208687474702f312e31
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 687474702f312e31 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 687474702f312e31 id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+selects -1 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 02683208687474702f312e31
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+selects 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 687474702f312e31 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 687474702f312e31 id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+asks the client 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] [3000, 300b3109300706035504030c0161, ]
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+asks the client, none 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+needs the client 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c0:SSL routines:OPENSSL_internal:PEER_DID_NOT_RETURN_A_CERTIFICATE (external/boringssl/src/ssl/handshake_server.cc:1285 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+throws onSSLStateChange false 771
+  C ended by java.lang.IllegalStateException: of onSSLStateChange
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  not done true false
+C about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 0 seal 5 alpn 6832 id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+throws onSSLStateChange true 771
+  S ended by java.lang.IllegalStateException: of onSSLStateChange
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+error:1000009a:SSL routines:OPENSSL_internal:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (external/boringssl/src/ssl/handshake.cc:591 P:0x00000000)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+throws verifyCertificateChain false 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C ended by java.lang.IllegalStateException: of verifyCertificateChain
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000416:SSL routines:OPENSSL_internal:SSLV3_ALERT_CERTIFICATE_UNKNOWN (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 null reused false name null shut 0 seal 5 alpn 6832 id 32 time true 7200000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 5 alpn 6832 id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+throws verifyCertificateChain true 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S ended by java.lang.IllegalStateException: of verifyCertificateChain
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 0 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 0 seal 5 alpn 6832 id 32 time true 7200000 peers 1 unique null scts null ocsp null unread 0
+throws clientCertificateRequested false 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  C ended by java.lang.IllegalStateException: of clientCertificateRequested
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000438:SSL routines:OPENSSL_internal:TLSV1_ALERT_INTERNAL_ERROR (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 0 seal 5 alpn 6832 id 32 time true 7200000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 5 alpn 6832 id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+throws clientCertificateRequested true 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+throws serverCertificateRequested false 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+throws serverCertificateRequested true 771
+  S serverCertificateRequested []
+  S ended by java.lang.IllegalStateException: of serverCertificateRequested
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+error:1000009a:SSL routines:OPENSSL_internal:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (external/boringssl/src/ssl/handshake.cc:591 P:0x00000000)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+throws onNewSessionEstablished false 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+throws onNewSessionEstablished true 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+throws serverSessionRequested false 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+throws serverSessionRequested true 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+throws selectApplicationProtocol false 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  S onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 0
+throws selectApplicationProtocol true 771
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  S ended by java.lang.IllegalStateException: of selectApplicationProtocol
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 0 seal 29 alpn 6832 id 32 time true 7200000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 0 seal 5 alpn 6832 id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+session 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id null time true 7200000 peers null unique 12 scts null ocsp null unread 0
+session: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 32 false 7200
+same: true 1131
+session again 771 0
+  S serverCertificateRequested []
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+session again 771 1
+  S serverCertificateRequested []
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+session of another 771
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+staples 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts 0003000161 ocsp 0102 unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+staples unasked 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+name 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name a.host shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name a.host shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+selects 0 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 02683208687474702f312e31
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers null unique null scts null ocsp null unread 0
+selects 3 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 02683208687474702f312e31
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 687474702f312e31 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 687474702f312e31 id null time true 172800000 peers null unique null scts null ocsp null unread 0
+selects -1 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 02683208687474702f312e31
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+selects 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 687474702f312e31 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 687474702f312e31 id null time true 172800000 peers null unique null scts null ocsp null unread 0
+asks the client 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] [3000, 300b3109300706035504030c0161, ]
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+asks the client, none 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+needs the client 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c0:SSL routines:OPENSSL_internal:PEER_DID_NOT_RETURN_A_CERTIFICATE (external/boringssl/src/ssl/tls13_both.cc:348 P:0x00000000)
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+throws onSSLStateChange false 772
+  C ended by java.lang.IllegalStateException: of onSSLStateChange
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  not done true false
+C about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn 6832 id null time true 172800000 peers null unique null scts null ocsp null unread 0
+throws onSSLStateChange true 772
+  S ended by java.lang.IllegalStateException: of onSSLStateChange
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+error:1000009a:SSL routines:OPENSSL_internal:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (external/boringssl/src/ssl/handshake.cc:591 P:0x00000000)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+throws verifyCertificateChain false 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C ended by java.lang.IllegalStateException: of verifyCertificateChain
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000416:SSL routines:OPENSSL_internal:SSLV3_ALERT_CERTIFICATE_UNKNOWN (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers null unique null scts null ocsp null unread 0
+throws verifyCertificateChain true 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  S ended by java.lang.IllegalStateException: of verifyCertificateChain
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws clientCertificateRequested false 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  C ended by java.lang.IllegalStateException: of clientCertificateRequested
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000438:SSL routines:OPENSSL_internal:TLSV1_ALERT_INTERNAL_ERROR (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers null unique null scts null ocsp null unread 0
+throws clientCertificateRequested true 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws serverCertificateRequested false 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws serverCertificateRequested true 772
+  S serverCertificateRequested []
+  S ended by java.lang.IllegalStateException: of serverCertificateRequested
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+error:1000009a:SSL routines:OPENSSL_internal:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (external/boringssl/src/ssl/handshake.cc:591 P:0x00000000)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+throws onNewSessionEstablished false 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws onNewSessionEstablished true 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws serverSessionRequested false 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws serverSessionRequested true 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws selectApplicationProtocol false 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+throws selectApplicationProtocol true 772
+  S serverCertificateRequested []
+  S selectApplicationProtocol 026832
+  S ended by java.lang.IllegalStateException: of selectApplicationProtocol
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn 6832 id null time true 172800000 peers 1 unique null scts null ocsp null unread 0
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 0 seal 22 alpn 6832 id null time true 172800000 peers null unique null scts null ocsp null unread 0
+session 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+session: TLSv1.3 TLS_AES_128_GCM_SHA256 32 true 172800
+same: true 1085
+session again 772 0
+  S serverCertificateRequested []
+  puts: 5 27 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused true name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused true name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+session again 772 1
+  S serverCertificateRequested []
+  puts: 5 27 3 hel 2 lo -2 
+  C onNewSessionEstablished one
+  C onNewSessionEstablished one
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused true name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused true name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+session of another 772
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id null time true 7200000 peers null unique 12 scts null ocsp null unread 0
+held session
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] ECDHE_RSA
+  C clientCertificateRequested 0140 [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+held again
+  S serverCertificateRequested []
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+held not
+  S serverCertificateRequested []
+  puts: 5 34 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 1 seal 29 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused true name null shut 2 seal 29 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+psk 0 16
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 0 0
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 0 300
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 16 16
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  S serverPSKKeyRequested a hint me 256 bytes -394403839
+  room 256
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 53 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 1 seal 57 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 3
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+psk 16 0
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  S serverPSKKeyRequested a hint me 256 bytes -394403839
+  room 256
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_server.cc:1483 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000045b:SSL routines:OPENSSL_internal:TLSV1_ALERT_UNKNOWN_PSK_IDENTITY (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 16 300
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  S serverPSKKeyRequested a hint me 256 bytes -394403839
+  room 256
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_server.cc:1483 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000045b:SSL routines:OPENSSL_internal:TLSV1_ALERT_UNKNOWN_PSK_IDENTITY (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 257 16
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 257 0
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 257 300
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk -1 16
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk -1 0
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk -1 300
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_client.cc:1428 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 256 16
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  S serverPSKKeyRequested a hint me 256 bytes -394403839
+  room 256
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100003fc:SSL routines:OPENSSL_internal:SSLV3_ALERT_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 256 0
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  S serverPSKKeyRequested a hint me 256 bytes -394403839
+  room 256
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_server.cc:1483 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000045b:SSL routines:OPENSSL_internal:TLSV1_ALERT_UNKNOWN_PSK_IDENTITY (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk 256 300
+  S serverCertificateRequested []
+  C clientPSKKeyRequested a hint 129 bytes -1809903585 256 bytes -394403839
+  room 129 256
+  S serverPSKKeyRequested a hint me 256 bytes -394403839
+  room 256
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c3:SSL routines:OPENSSL_internal:PSK_IDENTITY_NOT_FOUND (external/boringssl/src/ssl/handshake_server.cc:1483 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000045b:SSL routines:OPENSSL_internal:TLSV1_ALERT_UNKNOWN_PSK_IDENTITY (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk throws false
+  S serverCertificateRequested []
+  C clientPSKKeyRequested null 129 bytes -1809903585 256 bytes -394403839
+  C ended by java.lang.Error: no
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000410:SSL routines:OPENSSL_internal:SSLV3_ALERT_HANDSHAKE_FAILURE (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+psk throws true
+  S serverCertificateRequested []
+  C clientPSKKeyRequested null 129 bytes -1809903585 256 bytes -394403839
+  S serverPSKKeyRequested null  256 bytes -394403839
+  S ended by java.lang.Error: none
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000045b:SSL routines:OPENSSL_internal:TLSV1_ALERT_UNKNOWN_PSK_IDENTITY (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 57 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_PSK_WITH_AES_128_CBC_SHA null reused false name null shut 0 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+group 415
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-256 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-256 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+group 715
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-384 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-384 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+group 716
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-521 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-521 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+group 948
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+group 965
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+group 966
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 MLKEM1024 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 MLKEM1024 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+group again
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] GENERIC
+  C clientCertificateRequested  [1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 513] []
+  puts: 5 27 3 hel 2 lo -2 
+  answers: java.io.EOFException: Read error
+  exports: true true
+  big: 16384 3616 16384 -1424752639 -2  -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/fipsmodule/cipher/e_aes.cc.inc:862 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-384 reused false name null shut 1 seal 22 alpn null id null time true 172800000 peers 1 unique null scts null ocsp null unread 3
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 P-384 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+splits
+  S serverCertificateRequested []
+  C verifyCertificateChain [781 bytes 1628491192, ] RSA
+  C clientCertificateRequested 0140 [] []
+  S onNewSessionEstablished one
+  C onNewSessionEstablished one
+  puts: 5 74 1 h 4 ello -2 
+  answers: java.io.EOFException: Read error
+  exports: true false
+  big: 16384 3616 1  16383 785324230 -2  
+  none: 0 0 null
+  shuts: javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT (external/boringssl/src/crypto/cipher/e_tls.cc:395 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+  puts after: -1 1
+C about: TLSv1 TLS_RSA_WITH_AES_128_CBC_SHA null reused false name null shut 1 seal 82 alpn null id 32 time true 7200000 peers 1 unique 12 scts null ocsp null unread 3
+S about: TLSv1 TLS_RSA_WITH_AES_128_CBC_SHA null reused false name null shut 2 seal 41 alpn null id 32 time true 7200000 peers null unique 12 scts null ocsp null unread 0
+no creation
+  S serverCertificateRequested []
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000d1:SSL routines:OPENSSL_internal:SESSION_MAY_NOT_BE_CREATED (external/boringssl/src/ssl/ssl_session.cc:224 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000070:SSL routines:OPENSSL_internal:BAD_PACKET_LENGTH (external/boringssl/src/ssl/ssl_aead_ctx.cc:242 P:0x00000000)
+error:1000008b:SSL routines:OPENSSL_internal:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (external/boringssl/src/ssl/tls_record.cc:190 P:0x00000000)
+C about: TLSv1.3 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.3 TLS_AES_128_GCM_SHA256 X25519MLKEM768 reused false name null shut 2 seal 22 alpn null id null time true 172800000 peers null unique null scts null ocsp null unread 0
+no creation 1.2
+  S serverCertificateRequested []
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000d1:SSL routines:OPENSSL_internal:SESSION_MAY_NOT_BE_CREATED (external/boringssl/src/ssl/ssl_session.cc:224 P:0x00000000)
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000438:SSL routines:OPENSSL_internal:TLSV1_ALERT_INTERNAL_ERROR (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 X25519 reused false name null shut 2 seal 5 alpn null id 32 time true 7200000 peers null unique null scts null ocsp null unread 0
+no creation at server
+  S serverCertificateRequested []
+  S ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000d1:SSL routines:OPENSSL_internal:SESSION_MAY_NOT_BE_CREATED (external/boringssl/src/ssl/ssl_session.cc:224 P:0x00000000)
+  C ended by javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000438:SSL routines:OPENSSL_internal:TLSV1_ALERT_INTERNAL_ERROR (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+C about: TLSv1.2 null null reused false name null shut 2 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+S about: TLSv1.3 null null reused false name null shut 0 seal 5 alpn null id null time false 0 peers null unique null scts null ocsp null unread 0
+read before: -2 
+gave: true
+write before: -1 2
+shut before: null
+force before: null
+export before: javax.net.ssl.SSLException: error:1000011c:SSL routines:OPENSSL_internal:HANDSHAKE_NOT_COMPLETE
+no callbacks: java.lang.NullPointerException: sslHandshakeCallbacks == null
+no callbacks: java.lang.NullPointerException: sslHandshakeCallbacks == null
+no bio: java.lang.NullPointerException: bio == null
+no place: java.lang.NullPointerException: destPtr == null
+no bio: java.lang.NullPointerException: bio == null
+nothing: 0 0
+much: 0 17408 0
+zeros: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER (external/boringssl/src/ssl/tls_record.cc:127 P:0x00000000)
+of 0: null
+of 0: java.lang.NullPointerException: ssl == null
+no state: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:10000086:SSL routines:OPENSSL_internal:CONNECTION_TYPE_NOT_SET (external/boringssl/src/ssl/ssl_lib.cc:741 P:0x00000000)
+text GET / HTTP/1.0: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000009c:SSL routines:OPENSSL_internal:HTTP_REQUEST (external/boringssl/src/ssl/s3_both.cc:485 P:0x00000000)
+text GET / HTTP/1.0: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER (external/boringssl/src/ssl/tls_record.cc:127 P:0x00000000)
+text CONNECT a:1 HTTP/1.0: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000009b:SSL routines:OPENSSL_internal:HTTPS_PROXY_REQUEST (external/boringssl/src/ssl/s3_both.cc:490 P:0x00000000)
+text CONNECT a:1 HTTP/1.0: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER (external/boringssl/src/ssl/tls_record.cc:127 P:0x00000000)
+text POST / HTTP: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000009c:SSL routines:OPENSSL_internal:HTTP_REQUEST (external/boringssl/src/ssl/s3_both.cc:485 P:0x00000000)
+text POST / HTTP: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER (external/boringssl/src/ssl/tls_record.cc:127 P:0x00000000)
+text hello there: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER (external/boringssl/src/ssl/tls_record.cc:127 P:0x00000000)
+text hello there: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER (external/boringssl/src/ssl/tls_record.cc:127 P:0x00000000)
+text : 1 false
+text : 1 false
+text HEAD /: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:1000009c:SSL routines:OPENSSL_internal:HTTP_REQUEST (external/boringssl/src/ssl/s3_both.cc:485 P:0x00000000)
+text HEAD /: javax.net.ssl.SSLProtocolException: SSL handshake aborted: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER (external/boringssl/src/ssl/tls_record.cc:127 P:0x00000000)

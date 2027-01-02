@@ -79,7 +79,10 @@ impl Sockets {
 
     /// The same of IPv6.
     pub(crate) fn speaks_to_groups_of_six_as(&self, s: &Socket) -> Result<Ip, Error> {
-        let by_own = s.options.get(&options::GROUPS_BY).is_some_and(|by| Ip::Four(*by as u32).is_loopback());
+        let by_own = match s.options.get(&options::GROUPS_BY_SIX) {
+            Some(by) if *by != 0 => *by == 1,
+            _ => s.options.get(&options::GROUPS_BY).is_some_and(|by| Ip::Four(*by as u32).is_loopback()),
+        };
         self.six().filter(|_| !by_own).ok_or("ENETUNREACH")
     }
 
@@ -90,8 +93,9 @@ impl Sockets {
         let is_own = from.ip.is_loopback();
         if let Ip::Six(first, _) = to {
             // Nobody believes one that says it comes from there.
-            let goes = option(options::GROUPS_HOPS) && first >> 48 & 0xf > 1;
-            return (!is_own && option(options::GROUPS_BACK), !is_own && goes);
+            let own = |six, four| s.options.get(&six).map_or(option(four), |v| *v != 0);
+            let goes = own(options::GROUPS_HOPS_SIX, options::GROUPS_HOPS) && first >> 48 & 0xf > 1;
+            return (!is_own && own(options::GROUPS_BACK_SIX, options::GROUPS_BACK), !is_own && goes);
         }
         // Windows asks the one who receives.
         (is_own || self.system.is_windows() || option(options::GROUPS_BACK), !is_own && option(options::GROUPS_HOPS))
@@ -108,12 +112,18 @@ impl Sockets {
         let is_own = from.ip.is_loopback();
         let is_windows = self.system.is_windows();
         let (group, sender) = (to.ip, from.ip);
+        let all = if group.is_four() { options::GROUPS_ALL } else { options::GROUPS_ALL_SIX };
+        let is_joined = self.sockets.values().any(|s| s.groups.iter().any(|m| (m.group, m.is_own) == (group, is_own)));
         let hears = |s: &Socket| {
             let is_in =
                 |m: &Membership| (m.group, m.is_own) == (group, is_own) && m.senders.contains(&sender) == m.only;
             let wants = !is_back || is_own || !is_windows || s.option(options::GROUPS_BACK, self.system) != Some(0);
             let mine = s.kind == Kind::Datagram && s.local.port == to.port && s.local.ip.covers(to.ip);
-            mine && wants && s.remote.is_none_or(|r| r == from) && s.groups.iter().any(is_in)
+            let heard = match s.groups.iter().any(|m| (m.group, m.is_own) == (group, is_own)) {
+                true => s.groups.iter().any(is_in),
+                false => s.has(all) && is_joined,
+            };
+            mine && wants && s.remote.is_none_or(|r| r == from) && heard
         };
         self.sockets.iter().filter(|(_, s)| hears(s)).map(|(n, _)| *n).collect()
     }

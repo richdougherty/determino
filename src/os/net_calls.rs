@@ -67,7 +67,7 @@ impl Machine {
                 said(events::IN | events::ERROR | events::GONE)
             }
             // Any room will do, and that isn't yet enough for `poll`.
-            Request::Write { .. } => match socket {
+            Request::Write { .. } | Request::Net { call: NetCall::Send { .. }, .. } => match socket {
                 Some(s) if s.state == State::Connecting => false,
                 Some(s) if s.state != State::Connected || s.shut_sending || s.error.is_some() => true,
                 Some(s) if s.kind == Kind::Path => self.sockets.has_room_by_path(s),
@@ -130,13 +130,17 @@ impl Machine {
                 }
                 return Some(Ok(Answer::Done));
             }
+            Request::SignalAll { fd } => {
+                process.calls.values_mut().filter(|c| c.fd == *fd).for_each(|c| c.signalled = true);
+                return Some(Ok(Answer::Done));
+            }
             Request::Same { from, to } => return Some(self.same(p, *from, *to)),
             Request::Twin { fd } => return Some(self.twin(p, *fd)),
             Request::Stat(IoTarget::Number(fd)) => *fd,
             Request::Read { fd, .. }
             | Request::Scatter { fd, .. }
             | Request::Write { fd, .. }
-            | Request::Left { fd }
+            | Request::Left { fd, .. }
             | Request::Seek { fd, .. }
             | Request::Resize { fd, .. }
             | Request::Changed { fd, .. }
@@ -195,7 +199,13 @@ impl Machine {
                 };
                 let over = r.deadline().is_some_and(|d| self.clocks.reached(&self.counter, d));
                 let is_late = until.is_some_and(|d| self.clocks.reached(&self.counter, d));
-                let at_once = matches!(r, Request::Net { call: NetCall::Receive { at_once: true, .. }, .. });
+                let at_once = matches!(
+                    r,
+                    Request::Net {
+                        call: NetCall::Receive { at_once: true, .. } | NetCall::Send { at_once: true, .. },
+                        ..
+                    }
+                );
                 let may_wait =
                     asleep.is_some() || waits_anyway || !at_once && self.open[&open].flags & flags::NO_WAIT == 0;
                 if over {
@@ -210,7 +220,7 @@ impl Machine {
                     if asleep.is_none() {
                         self.open.get_mut(&open).expect("the same").users += 1;
                     }
-                    let c = Call { open, done, signalled: false, until };
+                    let c = Call { open, fd, done, signalled: false, until };
                     self.processes[p as usize].calls.insert(t, c);
                     self.notice();
                     return Some(Ok(Answer::Asleep));
@@ -253,7 +263,7 @@ impl Machine {
     }
 
     fn makes(&mut self, p: u32, m: CreateKind) -> Result<Answer, Error> {
-        let count = if matches!(m, CreateKind::Pipe { .. }) { 2 } else { 1 };
+        let count = if matches!(m, CreateKind::Pipe { .. } | CreateKind::SocketPair) { 2 } else { 1 };
         self.may_open(p, count).map_err(|_| self.rules().when_full(m))?;
         let flags = flags::READ_AND_WRITE;
         let thing = match m {
@@ -265,6 +275,12 @@ impl Machine {
             CreateKind::Counter => Thing::Counter(self.sockets.counter()),
             CreateKind::Changes => Thing::Changes(self.sockets.watch_of_files()),
             CreateKind::Port => Thing::Port(self.sockets.port_of_completions()),
+            CreateKind::SocketPair => {
+                let (a, b) = self.sockets.pair(p);
+                let first = self.leads_to(p, Thing::Socket(a), flags)?;
+                let second = self.leads_to(p, Thing::Socket(b), flags)?;
+                return Ok(Answer::Words(vec![first as i64, second as i64]));
+            }
             CreateKind::Memory if self.system != crate::os::System::Linux => return Err("ENOSYS"),
             CreateKind::Memory => {
                 let now = self.clocks.read(&self.counter, Clock::Real);
@@ -416,21 +432,10 @@ impl Machine {
                 word(self.sockets.pipe_writes(*of, b, again))
             }
             (Request::Write { bytes: b, at: None, .. }, Thing::Socket(s)) => {
-                let is_urgent = matches!(b, Bytes::Urgent(_));
-                let b = &bytes(b)[done..];
-                let socket = &self.sockets.sockets[s];
-                // What stopped it is told to the next call.
-                let is_over = socket.shut_sending || socket.error.is_some();
-                if done > 0 && is_over && self.rules().tells_partial_sends {
-                    return Ok(Ok(Answer::Word(done as i64)));
-                }
-                let had = self.sockets.sockets[s].way.bytes.len();
-                let done = self.sends_by(*s, |sockets| sockets.write(*s, b));
-                let way = &mut self.sockets.at(*s).way;
-                if is_urgent && way.bytes.len() > had {
-                    way.urgent.push_back(had);
-                }
-                word(done)
+                self.writes_stream(*s, &bytes(b)[done..], done, matches!(b, Bytes::Urgent(_)))
+            }
+            (Request::Net { call: NetCall::Send { bytes: b, urgent, .. }, .. }, Thing::Socket(s)) => {
+                self.writes_stream(*s, &bytes(b)[done..], done, *urgent)
             }
             (Request::Write { bytes: b, .. }, Thing::Counter(c)) => {
                 let b: [u8; 8] = bytes(b).try_into().map_err(|_| "EINVAL")?;
@@ -473,6 +478,25 @@ impl Machine {
             (Request::Net { .. }, _) => Err("ENOTSOCK"),
             _ => Err("EINVAL"),
         }
+    }
+
+    /// Writes what is left to a socket that is no datagram socket, `done` bytes after the call began.
+    fn writes_stream(&mut self, s: u32, b: &[u8], done: usize, is_urgent: bool) -> Outcome<Answer> {
+        let socket = &self.sockets.sockets[&s];
+        // What stopped it is told to the next call.
+        let is_over = socket.shut_sending || socket.error.is_some();
+        if done > 0 && is_over && self.rules().tells_partial_sends {
+            return Ok(Ok(Answer::Word(done as i64)));
+        }
+        let had = socket.way.bytes.len();
+        let more = self.sends_by(s, |sockets| sockets.write(s, b));
+        let way = &mut self.sockets.at(s).way;
+        // The last one, once it is on its way.
+        if is_urgent && !b.is_empty() && way.bytes.len() == had + b.len() {
+            way.urgent.push_back(way.bytes.len() - 1);
+        }
+        // All that the call wrote, also before it slept.
+        Ok(more?.map(|n| Answer::Word((done + n) as i64)))
     }
 
     fn about_port(&mut self, p: u32, t: u32, call: &PortCall, open: u32) -> Outcome<Answer> {
@@ -530,7 +554,11 @@ impl Machine {
     fn about_socket(&mut self, p: u32, t: u32, call: &NetCall, s: u32, again: bool) -> Outcome<Answer> {
         let (now, system) = (self.now(), self.sockets.system);
         let done = |()| Ok(Answer::Done);
-        let text = |b| self.processes[p as usize].bytes(t, b);
+        // A path ends before the first nought.
+        let text = |b| {
+            let bytes: Vec<u8> = self.processes[p as usize].bytes(t, b);
+            bytes.split(|b| *b == 0).next().unwrap_or(&[]).to_vec()
+        };
         let whole = |b: &[u8]| self.processes[p as usize].whole(String::from_utf8_lossy(b).into_owned());
         match call {
             NetCall::Bind(a) => self.sockets.bind(s, *a, now).map(done),
@@ -548,7 +576,10 @@ impl Machine {
                 (socket.path, socket.file, socket.bound) = (path, Some(file), true);
                 Ok(Ok(Answer::Done))
             }
-            NetCall::Listen(backlog) => self.sockets.listen(s, *backlog, now).map(done),
+            NetCall::Listen(backlog) => {
+                self.sockets.at(s).partner = Some(p);
+                self.sockets.listen(s, *backlog, now).map(done)
+            }
             NetCall::Connect(_) if again => Ok(self.sockets.connected(s)?.map(|()| Answer::Done)),
             NetCall::Connect(to) => Ok(self.sockets.connect(s, *to, now)?.map(|()| Answer::Done)),
             NetCall::ConnectPath(path) => {
@@ -564,7 +595,7 @@ impl Machine {
                 if self.rules().only_sockets_are_connected && self.disk.nodes[&file].mode & 0o170000 != 0o140000 {
                     return Err("ENOTSOCK");
                 }
-                Ok(self.sockets.connect_by_path(s, file)?.map(|()| Answer::Done))
+                Ok(self.sockets.connect_by_path(s, file, p)?.map(|()| Answer::Done))
             }
             NetCall::Accept => {
                 self.may_open(p, 1).map_err(|_| self.rules().no_more_sockets)?;
@@ -589,6 +620,9 @@ impl Machine {
             }
             NetCall::Path { other } => {
                 let socket = self.sockets.at(s);
+                if *other && socket.kind == Kind::Path && socket.state != State::Connected {
+                    return Err("ENOTCONN");
+                }
                 Ok(Ok(Answer::Bytes(if *other { socket.remote_path.clone() } else { socket.path.clone() })))
             }
             NetCall::Option(options::ERROR) => {
@@ -600,13 +634,22 @@ impl Machine {
             }
             NetCall::SetOption(o, value) => {
                 let socket = self.sockets.at(s);
-                socket.option(*o, system).ok_or("ENOPROTOOPT")?;
-                socket.set_option(*o, *value, system);
+                socket.option(*o, system).filter(|_| socket.nature(*o).is_none()).ok_or("ENOPROTOOPT")?;
+                socket.set_option(*o, *value, system)?;
                 Ok(Ok(Answer::Done))
             }
             NetCall::Group { what, group, by, sender } => {
                 self.sockets.change_membership(s, *what, *group, *by, *sender)?;
                 Ok(Ok(Answer::Done))
+            }
+            NetCall::Partner => {
+                let socket = self.sockets.at(s);
+                let is_one = socket.kind == Kind::Path;
+                let n = if is_one { socket.partner } else { return Err("ENOPROTOOPT") };
+                Ok(Ok(Answer::Word(n.map_or(0, |p| self.number_of(p)))))
+            }
+            NetCall::Receive { peeks, urgent: true, .. } if self.sockets.at(s).kind == Kind::Stream => {
+                Ok(self.sockets.at(s).takes_urgent(*peeks)?.map(|b| Answer::Bytes(vec![b])))
             }
             NetCall::Receive { max, peeks, .. } => {
                 // Simple: the whole socket as it was is put back after a look.
@@ -644,7 +687,7 @@ impl Machine {
     /// A datagram that a thread sends, for the world to take on its way: by which socket, from whom, to whom, and what.
     pub(crate) fn sends(&mut self, p: u32, t: u32, r: &Request) -> Result<Option<Sent>, Error> {
         let (fd, to, bytes) = match r {
-            Request::Net { fd, call: NetCall::Send { to, bytes } } => (*fd, to.as_ref(), bytes),
+            Request::Net { fd, call: NetCall::Send { to, bytes, .. } } => (*fd, to.as_ref(), bytes),
             Request::Write { fd, bytes, at: None } => (*fd, None, bytes),
             _ => return Ok(None),
         };
@@ -705,12 +748,113 @@ mod tests {
         (m, fd as u32)
     }
 
+    fn word(answer: Option<Result<Answer, Error>>) -> u32 {
+        let Some(Ok(Answer::Word(n))) = answer else { panic!("{answer:?}") };
+        n as u32
+    }
+
+    #[test]
+    fn a_pair_of_sockets_is_connected_and_each_knows_whose_the_other_is() {
+        let (mut m, _) = listens();
+        let Some(Ok(Answer::Words(w))) = m.kernel(0, 0, &Request::Make(CreateKind::SocketPair)) else { panic!() };
+        let [a, b] = [w[0] as u32, w[1] as u32];
+        let write = Request::Write { fd: a, bytes: Bytes::Own(b"over".to_vec()), at: None };
+        assert_eq!(m.kernel(0, 0, &write), Some(Ok(Answer::Word(4))));
+        // Who looks first leaves it there.
+        let receive =
+            |peeks| Request::Net { fd: b, call: NetCall::Receive { max: 9, peeks, at_once: true, urgent: false } };
+        for peeks in [true, false] {
+            let Some(Ok(answer)) = m.kernel(0, 0, &receive(peeks)) else { panic!() };
+            assert!(format!("{answer:?}").contains("[111, 118, 101, 114]"), "{answer:?}");
+        }
+        assert_eq!(m.kernel(0, 0, &receive(false)), Some(Err("EAGAIN")));
+        let partner = Request::Net { fd: a, call: NetCall::Partner };
+        assert_eq!(word(m.kernel(0, 0, &partner)), m.number_of(0) as u32);
+        let path = Request::Net { fd: a, call: NetCall::Path { other: true } };
+        assert_eq!(m.kernel(0, 0, &path), Some(Ok(Answer::Bytes(vec![]))));
+    }
+
+    #[test]
+    fn a_write_that_slept_says_how_much_it_wrote_in_all() {
+        let (mut m, _) = listens();
+        let Some(Ok(Answer::Words(w))) = m.kernel(0, 0, &Request::Make(CreateKind::SocketPair)) else { panic!() };
+        let [a, b] = [w[0] as u32, w[1] as u32];
+        let count = 3_000_000;
+        let write = Request::Write { fd: a, bytes: Bytes::Own(vec![7; count]), at: None };
+        let receive = Request::Net {
+            fd: b,
+            call: NetCall::Receive { max: u32::MAX, peeks: false, at_once: true, urgent: false },
+        };
+        assert_eq!(m.kernel(0, 0, &write), Some(Ok(Answer::Asleep)));
+        let mut came = 0;
+        for _ in 0..1000 {
+            if let Some(Ok(Answer::Bytes(b))) = m.kernel(0, 1, &receive) {
+                came += b.len();
+            }
+            match m.kernel(0, 0, &write) {
+                Some(Ok(Answer::Asleep)) => {}
+                answer => {
+                    assert_eq!(answer, Some(Ok(Answer::Word(count as i64))));
+                    while let Some(Ok(Answer::Bytes(b))) = m.kernel(0, 1, &receive) {
+                        came += b.len();
+                    }
+                    assert_eq!(came, count);
+                    return;
+                }
+            }
+        }
+        panic!("it never ended, after {came} bytes");
+    }
+
+    /// As seen on Linux 6.8. To a socket with a path there are none, so the pair here is made one of TCP.
+    #[test]
+    fn the_last_byte_of_an_urgent_send_is_read_by_itself_and_once() {
+        let (mut m, _) = listens();
+        let Some(Ok(Answer::Words(w))) = m.kernel(0, 0, &Request::Make(CreateKind::SocketPair)) else { panic!() };
+        let numbers = [w[0] as u32, w[1] as u32];
+        let [a, b] = numbers.map(|fd| match m.open[&m.processes[0].number(fd).unwrap()].thing {
+            Thing::Socket(s) => s,
+            _ => panic!("no socket"),
+        });
+        m.sockets.at(a).kind = Kind::Stream;
+        let [a_fd, fd] = numbers;
+        let send = NetCall::Send { to: None, bytes: Bytes::Own(b"abc".to_vec()), at_once: true, urgent: true };
+        assert_eq!(m.kernel(0, 0, &Request::Net { fd: a_fd, call: send }), Some(Ok(Answer::Word(3))));
+        assert_eq!(m.sockets.at(a).way.urgent, [2]);
+        let there = m.sockets.at(b);
+        (there.kind, there.mark) = (Kind::Stream, Some(2));
+        there.arrived = b"abcd".iter().copied().collect();
+        let mut receive = |peeks, urgent| {
+            m.kernel(0, 0, &Request::Net { fd, call: NetCall::Receive { max: 9, peeks, at_once: true, urgent } })
+        };
+        let bytes = |b: &[u8]| Some(Ok(Answer::Bytes(b.to_vec())));
+        assert_eq!(receive(true, true), bytes(b"c"));
+        assert_eq!(receive(false, true), bytes(b"c"));
+        assert_eq!(receive(false, true), Some(Err("EINVAL")));
+        assert_eq!(receive(false, false), bytes(b"ab"));
+        assert_eq!(receive(false, false), bytes(b"d"));
+        assert_eq!(receive(false, false), Some(Err("EAGAIN")));
+    }
+
+    #[test]
+    fn a_path_ends_at_its_nought_and_only_who_is_connected_has_another_end() {
+        let (mut m, _) = listens();
+        let path = |bytes: &[u8]| Bytes::Own(bytes.to_vec());
+        let make = Request::Make(CreateKind::Socket(Kind::Path));
+        let [a, b] = [0; 2].map(|_| word(m.kernel(0, 0, &make)));
+        let mut net = |fd, call| m.kernel(0, 0, &Request::Net { fd, call });
+        assert_eq!(net(a, NetCall::BindPath(path(b"/s\0more"))), Some(Ok(Answer::Done)));
+        assert_eq!(net(a, NetCall::Listen(1)), Some(Ok(Answer::Done)));
+        assert_eq!(net(b, NetCall::Path { other: true }), Some(Err("ENOTCONN")));
+        assert_eq!(net(b, NetCall::ConnectPath(path(b"/s\0"))), Some(Ok(Answer::Done)));
+        assert_eq!(net(b, NetCall::Path { other: true }), Some(Ok(Answer::Bytes(b"/s".to_vec()))));
+    }
+
     #[test]
     fn a_file_without_a_name_has_bytes_and_is_in_no_directory() {
         let (mut m, _) = listens();
         let files = m.disk.nodes.len();
-        let Some(Ok(Answer::Word(fd))) = m.kernel(0, 0, &Request::Make(CreateKind::Memory)) else { panic!("no file") };
-        let fd = fd as u32;
+        let fd = word(m.kernel(0, 0, &Request::Make(CreateKind::Memory)));
         let write = Request::Write { fd, bytes: Bytes::Own(b"kept".to_vec()), at: None };
         assert_eq!(m.serve(0, 0, write, 0), Ok(Answer::Word(4)));
         let Ok(Answer::Bytes(b)) = m.serve(0, 0, Request::Read { fd, max: 9, at: Some(0) }, 0) else { panic!() };
@@ -759,7 +903,8 @@ mod tests {
     fn a_receive_ends_when_the_time_is_over_that_its_socket_was_given() {
         let (mut m, fd) = listens();
         let set = |value| Request::Net { fd, call: NetCall::SetOption(options::RECEIVE_TIME, value) };
-        let receives = Request::Net { fd, call: NetCall::Receive { max: 10, peeks: false, at_once: false } };
+        let receives =
+            Request::Net { fd, call: NetCall::Receive { max: 10, peeks: false, at_once: false, urgent: false } };
         assert_eq!(m.kernel(0, 0, &set(50)), Some(Ok(Answer::Done)));
         assert_eq!(m.kernel(0, 0, &receives), Some(Ok(Answer::Asleep)));
         assert!(!m.ready(0, 0, &receives));
@@ -773,6 +918,24 @@ mod tests {
         m.kernel(0, 0, &set(0));
         assert_eq!(m.kernel(0, 0, &receives), Some(Ok(Answer::Asleep)));
         assert_eq!(m.timer(0, 0, &receives), None);
+    }
+
+    #[test]
+    fn a_signal_to_all_who_sleep_in_a_call_about_a_number_ends_their_calls_alone() {
+        let (mut m, fd) = listens();
+        let Some(Ok(Answer::Word(other))) = m.kernel(0, 0, &Request::Make(CreateKind::Socket(Kind::Datagram))) else {
+            panic!("no socket")
+        };
+        let receives =
+            |fd| Request::Net { fd, call: NetCall::Receive { max: 10, peeks: false, at_once: false, urgent: false } };
+        for (t, fd) in [(0, fd), (1, fd), (2, other as u32)] {
+            assert_eq!(m.kernel(0, t, &receives(fd)), Some(Ok(Answer::Asleep)));
+        }
+        // The number may lead elsewhere before the signal comes, as Java's sockets on Android are closed.
+        assert!(m.kernel(0, 3, &Request::Same { from: other as u32, to: fd }).is_some_and(|a| a.is_ok()));
+        assert_eq!(m.kernel(0, 3, &Request::SignalAll { fd }), Some(Ok(Answer::Done)));
+        assert_eq!([0, 1, 2].map(|t| m.processes[0].calls[&t].signalled), [true, true, false]);
+        assert_eq!(m.kernel(0, 1, &receives(fd)), Some(Err("EINTR")));
     }
 
     /// The handshake goes on without the call, and the next one is told so.

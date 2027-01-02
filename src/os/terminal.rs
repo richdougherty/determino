@@ -653,6 +653,12 @@ impl Machine {
         self.terminal.is_some() && NAMES.contains(&path)
     }
 
+    /// Whether all that is written by this number goes to the end of the file.
+    pub(crate) fn appends(&self, p: u32, fd: u32) -> Result<bool, &'static str> {
+        let number = self.processes[p as usize].number(fd).ok_or("EBADF")?;
+        Ok(self.open[&number].flags & determino_guest::guest::calls::flags::APPEND != 0)
+    }
+
     /// Whether the number leads to it.
     pub(crate) fn leads_to_terminal(&self, p: u32, fd: u32) -> bool {
         let number = self.processes[p as usize].number(fd);

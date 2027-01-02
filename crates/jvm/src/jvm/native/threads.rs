@@ -136,7 +136,7 @@ impl Jvm {
     /// wait lasts until the thread has the monitor again.
     pub(super) fn counts_after_wait(&self) -> &'static [Ins] {
         match self.flavour {
-            Flavour::HotSpot => &[Counts { waits: false }],
+            Flavour::HotSpot | Flavour::Art => &[Counts { waits: false }],
             Flavour::OpenJ9 => &[Pop(1)],
         }
     }
@@ -166,8 +166,8 @@ impl Jvm {
     }
 
     /// Throws unless the current thread has the monitor of the first local; if it has, goes on there.
-    pub(super) fn owner(&mut self, on: u32) -> Vec<Ins> {
-        let message = self.flavour.not_owner();
+    pub(super) fn owner(&mut self, before: &str, on: u32) -> Vec<Ins> {
+        let message = self.flavour.not_owner(before);
         let throw = Call(self.thrower("java/lang/IllegalMonitorStateException", message));
         vec![Local(0), Holds, If(self::If::Ne, on), throw]
     }
@@ -179,7 +179,12 @@ impl Jvm {
             return *m;
         }
         let holder = self.holder();
-        let mut code = Code::new(&self.owner(label(0)));
+        let mut code = Code::new(&self.owner("notify", label(0)));
+        if self.flavour == Flavour::Art {
+            // They wait on until the monitor is free.
+            let code = code.mark(0).add(&[Local(0), Notify(all), Pop(1), Return]).end();
+            return self.made(name, 1, 1, code);
+        }
         // One after the other: until its turn comes, a thread can still be interrupted or be out of time.
         code.mark(0).add(&[Local(0), Notify(false), If(self::If::Eq, label(1))]);
         if self.version.threads_own_monitors {

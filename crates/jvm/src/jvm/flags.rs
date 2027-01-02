@@ -60,7 +60,7 @@ impl Jvm {
     /// The error for the first flags in the file that can't be together.
     pub(crate) fn has_legal_flags(&self, file: &ClassFile, bytes: &[u8]) -> Result<(), Trouble> {
         match self.flavour {
-            Flavour::HotSpot => self.has_flags_legal_in_hotspot(file),
+            Flavour::HotSpot | Flavour::Art => self.has_flags_legal_in_hotspot(file),
             Flavour::OpenJ9 => Ok(has_flags_legal_in_openj9(file, bytes)?),
         }
     }

@@ -11,16 +11,19 @@ use crate::compiler::handles::{ahead, is_for_compilers, is_target};
 use crate::compiler::j9;
 use crate::compiler::leaf::is_leaf;
 use crate::compiler::packed::{packed, Packed};
-use crate::compiler::rewrite::User;
+use crate::compiler::rewrite::{element, User};
 use crate::guest::{stop, Stop};
+use crate::jvm::classfile::ClassFile;
 use crate::jvm::compiled::{live, next, WhyNot};
 pub use crate::jvm::compiled::{About, Choice};
+use crate::jvm::flavour::Flavour;
 use crate::jvm::link::{ABSTRACT, FINAL, NATIVE as IS_NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::native::values::AboutValues;
-use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Method, Narrow, Swapping, Thread, Ty};
+use crate::jvm::{Check, Do, Element, Handler, If, Init, Ins, Jvm, Method, Narrow, Swapping, Thread, Ty};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Memory, Order, Swaps};
 use crate::quirks::Quirk;
+use determino_dex::{Insn, Kind};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) type N = usize;
@@ -250,6 +253,13 @@ pub(crate) struct Part {
     pub(super) is_between: bool,
 }
 
+impl Part {
+    /// The object that a constructor was called on, if it was taken in.
+    pub(super) fn given_first(&self) -> Option<N> {
+        self.given.first().copied()
+    }
+}
+
 /// What [`Graph::at_guards`] goes by.
 #[derive(Clone, Debug)]
 enum Mark {
@@ -350,6 +360,10 @@ pub(crate) struct Graph<'m> {
     pub begins_late: bool,
     /// See [`crate::jvm::flavour::Rules::compiles_statements`].
     pub by_statements: bool,
+    /// Android's compiler, which shares what it can with the one that goes by statements. See [`super::art`].
+    pub is_art: bool,
+    /// The blocks that end with a new object behind which Android's compiler leaves out the barrier.
+    pub bare: BTreeSet<B>,
 }
 
 /// How many of its choices are about objects that stay.
@@ -416,7 +430,8 @@ impl<'m> Graph<'m> {
                 simple.stay_here(jvm).into_iter().filter(|(n, _)| asked.insert(simple.nodes[*n].at)).collect();
             let before = which;
             for (n, accesses) in new_ones {
-                if draw.pick(About::Object, 2, || format!("{} doesn't leave", simple.named(jvm, n))) == 0 {
+                // Android's leaves nothing open there.
+                if g.is_art || draw.pick(About::Object, 2, || format!("{} doesn't leave", simple.named(jvm, n))) == 0 {
                     which += 1;
                     stay.extend(accesses.into_iter().map(|a| (a, which)));
                 }
@@ -446,6 +461,7 @@ impl<'m> Graph<'m> {
         stay: BTreeMap<usize, u32>,
         classes: &BTreeMap<usize, Base>,
     ) -> Result<(Graph<'m>, Draw), Stop> {
+        let is_art = jvm.flavour == Flavour::Art;
         let mut slices = BTreeSet::new();
         // What is wide takes the states of all slices, so they have to be known before.
         loop {
@@ -482,11 +498,13 @@ impl<'m> Graph<'m> {
                 again: BTreeSet::new(),
                 again_within: BTreeMap::new(),
                 begins_late: entry > 0,
-                by_statements: jvm.flavour.compiles_statements,
+                by_statements: jvm.flavour.compiles_statements || is_art,
+                is_art,
+                bare: BTreeSet::new(),
             };
             let start = g.block();
             g.part(jvm, method, None, 0, None, vec![])?;
-            if entry == 0 && g.by_statements {
+            if entry == 0 && g.by_statements && !g.is_art {
                 for i in g.calls_itself_last(jvm) {
                     let ins = g.parts[0].code[i as usize];
                     let what = || format!("{}:{i} {} by going back", jvm.methods[method as usize].name, jvm.named(ins));
@@ -525,6 +543,10 @@ impl<'m> Graph<'m> {
             let is_made = match &self.blocks[node.block].end {
                 _ if !there.contains(&node.block) => false,
                 End::Call(Ins::New(c), ..) => jvm.classes[*c as usize].init == Init::Done,
+                // Android's goes by the length alone.
+                End::Call(Ins::NewArray(_), of, ..) if self.is_art => {
+                    self.is_locked(*n) && self.number(of[0]).is_some_and(|l| l >= 0)
+                }
                 End::Call(Ins::NewArray(c), of, ..) if self.by_statements => {
                     self.is_locked(*n)
                         && self.number(of[0]).is_some_and(|l| self.fits_on_the_stack(jvm, *n, *c, l, &users))
@@ -590,7 +612,7 @@ impl<'m> Graph<'m> {
     /// Which objects count as in use there: those of the method's own locals and operands, those that its own
     /// `synchronized` blocks have locked, and those that a method that was taken in was called with.
     fn yields(&mut self, b: B, part: usize, at: u32, depth: usize) {
-        if !self.by_statements {
+        if !self.by_statements || self.is_art {
             return;
         }
         let live = self.parts[part].live[at as usize].clone();
@@ -938,7 +960,10 @@ impl<'m> Graph<'m> {
         let is_call = |i| part == 0 && self.again.contains(&i);
         // OpenJ9 has no multiplication of longs in vectors there.
         let multiplies_longs = &*jvm.architecture != "s390x";
-        let (turns, packed) = turns(&mut pieces, &code, draw, &name, (self.by_statements, multiplies_longs), is_call)?;
+        let (turns, packed) = match self.is_art {
+            true => (never_polls(&pieces)?, BTreeMap::new()),
+            false => turns(&mut pieces, &code, draw, &name, (self.by_statements, multiplies_longs), is_call)?,
+        };
         for (at, of) in packed {
             self.vectors.extend(of.accesses.iter().map(|i| (part, *i)));
             self.packed.insert((part, at), of);
@@ -1342,6 +1367,10 @@ impl<'m> Graph<'m> {
                             }
                         }
                         (_, Some(m)) => self.fits_in(jvm, m, part)?.filter(|to| match to.1 {
+                            _ if self.is_art && self.is_caught(jvm, m, at) => false,
+                            true if self.is_art && self.count_of(part, m) == 0 => {
+                                draw.pick(About::Call, 2, || named(jvm)) == 0
+                            }
                             false => draw.pick(About::Call, 2, || named(jvm)) == 0,
                             true if self.count_of(part, m) > 0 => self.goes_in_again(draw, at, m, || named(jvm)),
                             true => draw.pick(About::Nested, 2, || named(jvm)) == 1,
@@ -1782,6 +1811,17 @@ impl<'m> Graph<'m> {
         *self.again_within.entry(key).or_insert_with(|| draw.pick(About::Recursion, 2, what) == 1)
     }
 
+    /// Android's compiler doesn't take in what catches where the call is in a `try`, and nothing where it is in a handler.
+    /// Simple: of the second only a call right in the handler's first block counts.
+    fn is_caught(&self, jvm: &Jvm, m: u32, at: (usize, u32)) -> bool {
+        let of = &jvm.methods[self.parts[at.0].method as usize];
+        let catches = !jvm.methods[m as usize].handlers.is_empty();
+        let is_first = |h: &Handler| {
+            h.at <= at.1 && !of.code[h.at as usize..at.1 as usize].iter().any(|i| i.returns() || ends_a_block(*i))
+        };
+        catches && of.handlers.iter().any(|h| (h.from..h.to).contains(&at.1)) || of.handlers.iter().any(is_first)
+    }
+
     /// The method, if its code can be taken in, and whether that still has calls of its own or makes objects.
     fn fits_in(&mut self, jvm: &mut Jvm, m: u32, part: usize) -> Result<Option<(u32, bool)>, Stop> {
         let mut callers = vec![self.parts[part].method];
@@ -1896,8 +1936,12 @@ fn kind_of(name: &str) -> char {
     name.split_once(')').and_then(|n| n.1.chars().next()).expect("a method's descriptor")
 }
 
-/// Which of [`EXCHANGES`] a method is, if it is one: Java's, or one that [`exchange`] made.
+/// Which of [`EXCHANGES`] a method is, if it is one: Java's, or one that [`exchange`] made. Simple: on Android it stays a
+/// call.
 fn exchange_named(jvm: &Jvm, m: u32) -> Option<&'static str> {
+    if jvm.flavour == Flavour::Art {
+        return None;
+    }
     let name = &*jvm.methods[m as usize].name;
     let name = name.strip_prefix("jdk/internal/misc/Unsafe.").or(name.strip_prefix(before_names(jvm)))?;
     EXCHANGES.into_iter().find(|n| *n == name && has_exchange(jvm, kind_of(n)))
@@ -1950,7 +1994,8 @@ fn is_an_instruction(jvm: &Jvm, ins: Ins) -> bool {
     match ins {
         Ins::LinkedOn(..) => name.starts_with("java/lang/invoke/VarHandleGuards."),
         _ => {
-            let is_ordered = crate::compiler::access::is_ordered(name, jvm.flavour.compiles_statements);
+            let is_ordered = jvm.flavour != Flavour::Art
+                && crate::compiler::access::is_ordered(name, jvm.flavour.compiles_statements);
             is_ordered
                 || is_leaf(jvm, ins)
                 || name == CURRENT_THREAD
@@ -1968,13 +2013,61 @@ pub(super) fn place_of(jvm: &Jvm, method: u32, at: u32, ins: Ins) -> Result<(Pla
     let (Some(file), Some(member)) = (&c.file, m.member) else { return stop("a field without a class file") };
     let code = file.methods[member as usize].code.as_ref().expect("it has instructions");
     let b = m.bytecode[at as usize] as usize;
+    if let Some(all) = &code.dalvik {
+        let insn = all.binary_search_by_key(&(b as u32), |i| i.0).map(|i| &all[i].1);
+        let member = match (insn, element(ins)) {
+            (Ok(Insn::ArrayGet { kind, .. } | Insn::ArrayPut { kind, .. }), _) => {
+                return Ok((Place::Array(array_of(*kind)), false));
+            }
+            (Ok(Insn::FilledNewArray { .. } | Insn::FillArrayData { .. }), Some((e, _))) => {
+                // Simple: of bytes and booleans, and of shorts and chars, it doesn't say which.
+                let kind = match e {
+                    Element::Wide => Kind::Wide,
+                    Element::Reference => Kind::Object,
+                    Element::Byte => Kind::Byte,
+                    Element::Short => Kind::Short,
+                    _ => Kind::Int,
+                };
+                return Ok((Place::Array(array_of(kind)), false));
+            }
+            (
+                Ok(
+                    Insn::Get { field, .. }
+                    | Insn::Put { field, .. }
+                    | Insn::StaticGet { field, .. }
+                    | Insn::StaticPut { field, .. },
+                ),
+                _,
+            ) => *field as u16,
+            _ => return stop("an access that no instruction of a DEX file has"),
+        };
+        return field_of(jvm, m.class, file, member, ins);
+    }
     if let Ins::GetElement(_) | Ins::PutElement(_) = ins {
         // The bytecodes that store are in the order of those that load.
         let op = code.bytes[b];
         return Ok((Place::Array(if op >= 0x4f { op - 0x4f + 0x2e } else { op }), false));
     }
-    let (class, name, descriptor) = file.member((code.bytes[b + 1] as u16) << 8 | code.bytes[b + 2] as u16)?;
-    let named = crate::jvm::loaders::seen_by(jvm.loader_of(m.class), class);
+    field_of(jvm, m.class, file, (code.bytes[b + 1] as u16) << 8 | code.bytes[b + 2] as u16, ins)
+}
+
+/// The kinds of arrays of a DEX file by the bytecodes that load from them. Of a byte and a boolean array it knows which.
+fn array_of(kind: Kind) -> u8 {
+    match kind {
+        Kind::Int => 0x2e,
+        Kind::Wide => 0x2f,
+        Kind::Object => 0x32,
+        Kind::Byte => 0x33,
+        Kind::Char => 0x34,
+        Kind::Short => 0x35,
+        Kind::Boolean => 0x36,
+    }
+}
+
+/// The field that this constant of a class names.
+fn field_of(jvm: &Jvm, of: u32, file: &ClassFile, member: u16, ins: Ins) -> Result<(Place, bool), Stop> {
+    let (class, name, descriptor) = file.member(member)?;
+    let named = crate::jvm::loaders::seen_by(jvm.loader_of(of), class);
     let c = jvm.class_names.get(named.as_str()).copied();
     let Some((k, i, is_static)) = c.and_then(|c| jvm.resolve_field(c, name, descriptor)) else {
         return stop(format!("the field {class}.{name} isn't found by the compiler"));
@@ -2002,7 +2095,9 @@ pub(super) fn gives(jvm: &Jvm, m: u32) -> Result<u8, Stop> {
         }
         return stop(format!("a call of {} isn't compiled: what it gives isn't in its name", m.name));
     };
-    Ok(match crate::jvm::link::types(&m.name[from..]).1 {
+    // Behind the types some of our own say whose they are.
+    let types = m.name[from..].split_once(' ').map_or(&m.name[from..], |t| t.0);
+    Ok(match crate::jvm::link::types(types).1 {
         "V" => 0,
         "J" | "D" => 2,
         "" => return stop(format!("a call of {} isn't compiled: what it gives isn't in its name", m.name)),
@@ -2036,10 +2131,17 @@ const PRIVILEGED: [&str; 2] = ["/AccessController.executePrivileged(", "/AccessC
 
 /// So many bytes a method can have that C2 takes in where the call is hot (`FreqInlineSize`): on POWER, s390x and ARMv7, and elsewhere.
 const LARGEST: [usize; 2] = [175, 325];
+/// So many code units on Android.
+const LARGEST_OF_ART: usize = 32;
+/// And so many registers in all that are taken in round a call.
+const REGISTERS_OF_ART: u32 = 32;
 
 /// Whether C2 never takes the method in for its size. Simple: OpenJ9 weighs what the code does, and here it has no limit.
 fn is_large(jvm: &Jvm, of: &Method) -> bool {
     let is_lower = ["ppc64", "ppc64le", "s390x", "arm"].contains(&&*jvm.architecture);
+    if jvm.flavour == Flavour::Art {
+        return jvm.member_of(of).and_then(|m| m.code.as_ref()).is_some_and(|c| c.units > LARGEST_OF_ART);
+    }
     let most = LARGEST[!is_lower as usize];
     let is_forced = jvm.member_of(of).is_some_and(|m| m.forced);
     !jvm.flavour.compiles_statements && !is_forced && jvm.code_size(of) > most
@@ -2049,7 +2151,15 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
     // How often a method is taken in within itself: C2 has `MaxRecursiveInlineLevel`, which is 1.
-    let most_again = if jvm.flavour.compiles_statements { 2 } else { 1 };
+    let most_again = match jvm.flavour {
+        Flavour::Art => 4,
+        _ if jvm.flavour.compiles_statements => 2,
+        _ => 1,
+    };
+    let registers = || callers.iter().map(|c| jvm.methods[*c as usize].locals).sum::<u32>();
+    if jvm.flavour == Flavour::Art && registers() > REGISTERS_OF_ART {
+        return Ok(Fits::Not);
+    }
     if of.member.is_none() && jvm.about_values(m).is_none()
         || of.flags & (IS_NATIVE | ABSTRACT) != 0
         || callers.iter().filter(|c| **c == m).count() > most_again
@@ -2109,6 +2219,10 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     }
     callers.pop();
     Ok(found)
+}
+
+fn ends_a_block(ins: Ins) -> bool {
+    matches!(ins, Ins::If(..) | Ins::IfTwo(..) | Ins::Goto(_) | Ins::Switch(_) | Ins::Throw)
 }
 
 /// The same access with this order.
@@ -2181,6 +2295,19 @@ fn pieces(jvm: &Jvm, code: &[Ins], entry: u32) -> Vec<Piece> {
 
 /// Whether there is a poll on the way back of a loop, by its last instruction and the loop's first.
 type Polls = BTreeMap<(u32, u32), bool>;
+
+/// Android's compiled code asks in each turn whether it has to wait for the collector, and never leaves there. So
+/// nothing is to be seen of that.
+fn never_polls(pieces: &[Piece]) -> Result<Polls, Stop> {
+    let next: Vec<Vec<usize>> = pieces.iter().map(|p| p.next.iter().map(|n| n.1).collect()).collect();
+    let mut polls = BTreeMap::new();
+    for (first, all) in Tree::of(&next)?.loops {
+        for p in all.iter().filter(|p| pieces[**p].next.iter().any(|n| n.1 == first)) {
+            polls.insert((pieces[*p].to - 1, pieces[first].from), false);
+        }
+    }
+    Ok(polls)
+}
 
 /// What is done with the loops as such. Gives the polls too, and by a loop's test what vectors make of it.
 fn turns(

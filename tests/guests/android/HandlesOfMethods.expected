@@ -1,0 +1,70 @@
+MethodHandle(HandlesOfMethods,int)int (int,int)int MethodHandle(int,int)int
+7 1099511627790 3
+8.58993481175E9
+nothing
+prints it
+-1 7 8 3
+prints 5
+prints 2.5
+prints result
+prints 1
+null 0
+exact ! java.lang.invoke.WrongMethodTypeException: Expected (int, int)int but was (int, int)long
+exact object ! java.lang.invoke.WrongMethodTypeException: Expected (int, int)int but was (int, int)java.lang.Object
+few ! java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(int,int)int to (int)int
+long for int ! java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(int,int)int to (long,int)int
+String for int ! java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(int,int)int to (String,int)int
+Object for int ! java.lang.ClassCastException: Cannot cast from class java.lang.String to int
+Object Long for int ! java.lang.ClassCastException: Cannot cast from class java.lang.Object to int
+null for int ! java.lang.NullPointerException
+null receiver ! java.lang.NullPointerException: null receiver
+null handle ! java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.Object java.lang.invoke.MethodHandle.invoke(java.lang.Object[])' on a null object reference
+wrong receiver ! java.lang.ClassCastException: Cannot cast from class java.lang.String to class HandlesOfMethods
+result ! java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(int,int)int to (int,int)String
+throws ! java.lang.IllegalStateException: fails 1
+HandlesOfMethods(8, made) HandlesOfMethods(9, too) (int,String)HandlesOfMethods
+String = hi
+h! 4 HandlesOfMethods(4, s)
+special = 7
+4 sides 4 0
+4 4 1.5 (HandlesOfMethods)int (HandlesOfMethods,long)void
+51 set 2.0 static
+wrong value ! java.lang.ClassCastException: Cannot cast from class java.lang.Integer to class java.lang.String
+Late begins
+3 6
+10 (int)int 11 6 102.0
+9 (int,Integer)long
+as type ! java.lang.invoke.WrongMethodTypeException: Expected (int, java.lang.Integer)long but was (int, int)int
+as type not ! java.lang.invoke.WrongMethodTypeException: cannot convert MethodHandle(int,int)int to (int,int)String
+3 31
+str11 small
+catches = caught fails 3 3
+7 8 42 2
+10 6 1125899906842624 0.1
+true [1, 2, x] [] [e]
+many to one = [1, 2, 3]
+7 8 [a, b]
+spread too few ! java.lang.IllegalArgumentException: Invalid array length 1 expected 2
+explicit = 46
+array get = 2
+array set = [0, 9]
+array of objects = o
+throw ! java.lang.Exception: thrown
+static getter through another = 2.0
+invoker = 3
+exact invoker = 3
+spread invoker = 12
+by a VarHandle = true 44 44
+to handle = 44 45
+5 int HandlesOfMethods.add(int)
+6 static int HandlesOfMethods.plus(int,int)
+1 int HandlesOfMethods.i
+2 static double HandlesOfMethods.sd
+8 HandlesOfMethods(int,java.lang.String)
+3 long HandlesOfMethods.j
+unreflect = 46
+no method ! java.lang.NoSuchMethodException: HandlesOfMethods.nope []
+no access ! java.lang.IllegalAccessException: member is private: java.lang.Object/public, from java.lang.Object/public
+4
+6
+end

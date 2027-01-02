@@ -4,6 +4,7 @@
 use crate::disk::system::number_of;
 use crate::disk::system::System;
 use crate::guest::calls::PORT_ERRORS;
+use crate::jvm::flavour::Flavour;
 use crate::jvm::link::{call, SPECIAL, VIRTUAL};
 use crate::jvm::native::files::{label, Code, DESCRIPTOR, IO_EXCEPTION};
 use crate::jvm::native::sys::{event_layout, Begins, Sys, What, QUEUED};
@@ -43,7 +44,7 @@ fn ip_of_bytes(local: u16) -> Vec<Ins> {
 }
 
 /// The four numbers of the address that this local's array of 16 bytes is, or of 4.
-fn numbers_of_bytes(local: u16, six: bool) -> Vec<Ins> {
+pub(super) fn numbers_of_bytes(local: u16, six: bool) -> Vec<Ins> {
     if six {
         return [0, 4, 8, 12].into_iter().flat_map(|i| number_of_bytes(local, i)).collect();
     }
@@ -250,7 +251,7 @@ impl Jvm {
             return;
         }
         let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6.into()));
-        code.add(&self.family(local)).add(&[Const(2), IfTwo(self::If::Eq, label(90)), Const(0), Const(0)]);
+        code.add(&self.family(local)).add(&[self.of_ipv6(), IfTwo(self::If::Eq, label(90)), Const(0), Const(0)]);
         code.add(&[Local(six), If(self::If::Eq, label(91))]).add(&self.ip(local)).add(&[If(self::If::Ne, label(91))]);
         code.add(&[Const(0), Const(0), Goto(label(92))]).mark(91).add(&[Const(0xffff)]).add(&self.ip(local));
         code.add(&[Goto(label(92))]).mark(90).add(&[Local(six), If(self::If::Ne, label(93)), Call(throw)]).mark(93);
@@ -259,7 +260,12 @@ impl Jvm {
         code.add(&numbers_of_bytes(scratch, true)).mark(92);
     }
 
-    /// Of the address in this local: 1 for IPv4, and 2 for IPv6.
+    /// The family of an InetAddress of IPv6: the JDK's own number, or the system's AF_INET6.
+    fn of_ipv6(&self) -> Ins {
+        Const(if self.flavour == Flavour::Art { 10 } else { 2 })
+    }
+
+    /// Of the address in this local: see above, and another for IPv4.
     fn family(&mut self, local: u16) -> [Ins; 3] {
         [Local(local), self.get(INET, "holder", &format!("L{HOLDER};")), self.get(HOLDER, "family", "I")]
     }
@@ -305,7 +311,7 @@ impl Jvm {
     }
 
     /// Throws the exception that `java.net` has for the error, with its words.
-    fn throw_net(&mut self) -> u32 {
+    pub(super) fn throw_net(&mut self) -> u32 {
         self.throw_net_with("")
     }
 
@@ -383,7 +389,8 @@ impl Jvm {
         let checks = self.method_names.get(name).copied().unwrap_or_else(|| {
             let throw = self.thrower("java/net/SocketException", Some(self.version.no_ipv6.into()));
             let (holder, family) = (self.get(INET, "holder", &format!("L{HOLDER};")), self.get(HOLDER, "family", "I"));
-            let mut code = Code::new(&[Local(0), holder, family, Const(2), IfTwo(self::If::Ne, label(0)), Call(throw)]);
+            let mut code =
+                Code::new(&[Local(0), holder, family, self.of_ipv6(), IfTwo(self::If::Ne, label(0)), Call(throw)]);
             self.made(name, 1, 1, code.mark(0).add(&[Return]).end())
         });
         [Local(local), Call(checks)]
@@ -1201,7 +1208,7 @@ impl Jvm {
                 let asked = self.ip(0);
                 if self.ipv6 {
                     let is_own = self.refer(call(VIRTUAL, INET, "isLoopbackAddress()Z"));
-                    code.add(&self.family(0)).add(&[Const(2), IfTwo(self::If::Ne, label(2)), Local(0), is_own]);
+                    code.add(&self.family(0)).add(&[self.of_ipv6(), IfTwo(self::If::Ne, label(2)), Local(0), is_own]);
                     code.add(&[If(self::If::Eq, label(3)), yes(lo), ReturnValue]).mark(3);
                     let holder = self.get(INET6, "holder6", &format!("L{HOLDER6};"));
                     code.add(&[Local(0), holder, self.get(HOLDER6, "ipaddress", "[B"), SetLocal(1)]);

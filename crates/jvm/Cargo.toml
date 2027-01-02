@@ -15,6 +15,7 @@ include = ["/src", "/README.md", "/LICENSE", "/NOTICE"]
 
 [dependencies]
 determino-base.workspace = true
+determino-dex.workspace = true
 determino-disk.workspace = true
 determino-guest.workspace = true
 determino-memory.workspace = true

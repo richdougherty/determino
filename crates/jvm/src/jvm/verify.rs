@@ -16,9 +16,10 @@ mod flow;
 
 use crate::jvm::classfile::{ClassFile, Code, Const, In, Member};
 use crate::jvm::form::{old_code, openj9_code};
-use crate::jvm::link::{class_in, slots, types};
+use crate::jvm::link::{call, class_in, slots, types, SPECIAL};
 use crate::jvm::loaders::{package, plain};
-use crate::jvm::{Flavour, Handler, Ins, Jvm, Stop, Trouble};
+use crate::jvm::native::files::{label, Code as Makes};
+use crate::jvm::{Flavour, Handler, If, Ins, Jvm, Ref, Stop, Trouble};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 
@@ -193,7 +194,7 @@ pub(crate) fn check(file: &ClassFile, above: &dyn Above, is_openj9: bool) -> Che
     let mut c = Checker::new(file, above, is_openj9);
     let mut fault = None;
     for (i, m) in file.methods.iter().enumerate() {
-        let Some(code) = &m.code else { continue };
+        let Some(code) = m.code.as_ref().filter(|c| c.dalvik.is_none()) else { continue };
         (c.method, c.at) = (i as u16, 0);
         if let Err(says) = c.goes_through(m, code) {
             fault = Some(c.fault(says));
@@ -1325,8 +1326,44 @@ impl Jvm {
         m
     }
 
+    /// ART verifies no class below one that has failed.
+    fn above_is_sound(&mut self, c: u32) -> Result<(), Trouble> {
+        let mut next = self.classes[c as usize].above;
+        let failed = |a: &u32| self.classes[*a as usize].init == crate::jvm::Init::Failed;
+        let Some(above) = next.filter(failed) else {
+            while let Some(a) = next {
+                if failed(&a)
+                    && self.needs_check(c)
+                    && self.classes[c as usize].above.is_some_and(|a| self.needs_check(a))
+                {
+                    return crate::guest::stop("a class two below one that failed to be initialized on Android")?;
+                }
+                next = self.classes[a as usize].above;
+            }
+            return Ok(());
+        };
+        let [own, above] = [c, above].map(|c| self.shown_class(c));
+        let says = format!("Rejecting class {own} that attempts to sub-type erroneous class {above}");
+        let name = format!("throw that what is above {c} has failed");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return Err(Trouble::Do(*m));
+        }
+        // The same object for all who come later.
+        self.failures.insert(c, 0);
+        let (wrong, text) = ("java/lang/VerifyError", self.with_place(c, &says));
+        let (new, text) = (self.refer(Ref::New(wrong.into())), self.refer(Ref::Text(text)));
+        let init = self.refer(call(SPECIAL, wrong, "<init>(Ljava/lang/String;)V"));
+        let mut code = Makes::new(&[Ins::InitFailure(c), Ins::SetLocal(0), Ins::Local(0), Ins::If(If::Ne, label(0))]);
+        code.add(&[new, Ins::SetLocal(0), Ins::Local(0), text, init, Ins::Local(0), Ins::InitFails(c)]);
+        let code = code.mark(0).add(&[Ins::Local(0), Ins::Throw]).end();
+        Err(Trouble::Do(self.made(&name, 0, 1, code)))
+    }
+
     /// Goes on with it. The class that has to be loaded first, or None: it is right.
     pub(crate) fn verifies(&mut self, c: u32) -> Result<Option<String>, Trouble> {
+        if self.flavour == Flavour::Art && self.needs_check(c) {
+            self.above_is_sound(c)?;
+        }
         while self.needs_check(c) {
             if !self.checks.contains_key(&c) {
                 let file = self.classes[c as usize].file.clone().expect("it has one");
@@ -1399,7 +1436,7 @@ impl Jvm {
         // HotSpot and OpenJ9 look again at one of this version, without the types that it has.
         if file.version == FIRST && !is_plain_before(&file, fault) {
             let is_format = match self.flavour {
-                Flavour::HotSpot => old_fault(&file, &(&*self, c))?.map(|(_, wrong)| wrong.is_format),
+                Flavour::HotSpot | Flavour::Art => old_fault(&file, &(&*self, c))?.map(|(_, wrong)| wrong.is_format),
                 Flavour::OpenJ9 => {
                     let found = flow_fault(&file, &(&*self, c), true)?;
                     second = found.clone();
@@ -1428,7 +1465,7 @@ impl Jvm {
         }
         let at = format!("{class}.{}{} @{}", m.name, plain(&m.descriptor), fault.at);
         let first = match self.flavour {
-            Flavour::HotSpot => fault.says.clone(),
+            Flavour::HotSpot | Flavour::Art => fault.says.clone(),
             Flavour::OpenJ9 => {
                 // Of code that ends without a return it tells the last instruction.
                 let at = match &m.code {
@@ -1551,7 +1588,7 @@ pub(crate) fn two(b: &[u8], at: usize) -> u16 {
 #[cfg(test)]
 pub(crate) fn is_followed(file: &ClassFile, flavour: Flavour) {
     let _ = match flavour {
-        Flavour::HotSpot => old_fault(file, &tests::Nothing).map(|f| f.is_some()),
+        Flavour::HotSpot | Flavour::Art => old_fault(file, &tests::Nothing).map(|f| f.is_some()),
         Flavour::OpenJ9 => flow_fault(file, &tests::Nothing, true).map(|f| f.is_some()),
     };
     check(file, &tests::Nothing, flavour == Flavour::OpenJ9);

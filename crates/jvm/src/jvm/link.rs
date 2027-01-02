@@ -3,6 +3,7 @@
 //! isn't modelled becomes an instruction that stops by name, if a run comes to it.
 
 use crate::guest::{stop, Stop};
+use crate::jvm::android;
 use crate::jvm::classfile::{units_of, ClassFile, Const, Member};
 use crate::jvm::flags::STRICT;
 use crate::jvm::layout::{self, Wanted, Width, OUTSIDE};
@@ -46,6 +47,16 @@ pub(crate) enum Found {
     Text(String),
     /// First this method has to find out what it stands for.
     Ask(u32),
+}
+
+/// The field that a bytecode names. HotSpot fills two of `Class`'s. Here they stay empty, and the JVM is asked.
+pub(crate) fn asked_field(op: u8, class: &str, name: &str, descriptor: &str) -> Ref {
+    let asks = match (op, class, name) {
+        (0xb4, "java/lang/Class", "classLoader") => "getClassLoader0()Ljava/lang/ClassLoader;",
+        (0xb4, "java/lang/Class", "module") => "getModule()Ljava/lang/Module;",
+        _ => return Ref::Field { op, class: class.into(), name: name.into(), descriptor: descriptor.into() },
+    };
+    call(VIRTUAL, class, asks)
 }
 
 /// The types of the arguments, and what is given back.
@@ -175,7 +186,7 @@ impl Jvm {
     pub(crate) fn takes_any(&self, c: u32, method: &str) -> bool {
         let named = |m: &&Member| method.split('(').next() == Some(&m.name);
         let found = self.classes[c as usize].file.as_ref().and_then(|f| f.methods.iter().find(named));
-        found.is_some_and(|m| m.flags & NATIVE != 0)
+        found.is_some_and(|m| m.flags & NATIVE != 0 && m.descriptor.starts_with("([Ljava/lang/Object;)"))
     }
 
     /// The method that makes and throws an exception of a class that the class of this method knows by that name.
@@ -518,14 +529,29 @@ impl Jvm {
         };
         let above_apart = above.is_some_and(|a| self.classes[a as usize].apart);
         let openj9 = (self.flavour == Flavour::OpenJ9).then(|| self.placed_by_openj9(&file, above));
-        let (own, mut hidden, size) = match &openj9 {
+        let art = (self.flavour == Flavour::Art).then(|| {
+            let of: Vec<_> = file.fields.iter().filter(|f| is(f, false)).map(|f| f.descriptor.as_bytes()[0]).collect();
+            android::place(above.map_or(0, |a| self.classes[a as usize].size), &of)
+        });
+        let (own, mut hidden, mut size) = match &openj9 {
+            None if art.is_some() => {
+                let (at, size) = art.expect("just asked");
+                let own = file.fields.iter().filter(|f| is(f, false)).zip(at).map(|(f, at)| Field::at(f, at));
+                (own.collect(), vec![], size)
+            }
             Some(p) => {
                 let own = file.fields.iter().filter(|f| is(f, false)).zip(&p.at).map(|(f, at)| Field::at(f, *at));
                 (own.collect(), p.hidden.iter().map(|at| (*at, 4)).collect(), p.size)
             }
             None => placed(false, &all, self.header(), file.contended, above_apart),
         };
-        let (statics, ..) = placed(true, &[], OUTSIDE, false, false);
+        let (mut statics, ..) = placed(true, &[], OUTSIDE, false, false);
+        if self.flavour == Flavour::Art {
+            let of: Vec<_> = statics.iter().map(|f| f.descriptor.as_bytes()[0]).collect();
+            for (f, at) in statics.iter_mut().zip(android::place(OUTSIDE, &of).0) {
+                f.at = at;
+            }
+        }
         let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
         all.extend(own);
         if openj9.is_some() && self.is_semeru && file.name == "java/lang/ref/Reference" {
@@ -540,6 +566,19 @@ impl Jvm {
             // The JVM keeps it outside the object, where nothing in Java can see it.
             let at = hidden[0].0;
             all.push(Field { name: "interrupted".into(), descriptor: "Z".into(), flags: 0, at });
+        }
+        if self.flavour == Flavour::Art && file.name == "java/lang/Thread" {
+            // Simple: what the runtime has in its own memory is here behind the object's fields, where no Java code looks.
+            let from = size.next_multiple_of(8);
+            for (name, d, at) in
+                [("eetop", "J", from), ("threadStatus", "I", from + 8), ("interrupted", "Z", from + 12)]
+            {
+                // 17's class has the first itself, and never looks at it.
+                if all.iter().all(|f| f.name != name) {
+                    all.push(Field { name: name.into(), descriptor: d.into(), flags: 0, at });
+                }
+            }
+            size = from + 16;
         }
         // What `java.lang.invoke`'s own objects are told by the JVM moves with a copy of them.
         let told = match &*file.name {
@@ -593,7 +632,7 @@ impl Jvm {
         let does = |m: u32| {
             let m = &self.methods[m as usize];
             let file = self.classes[m.class as usize].file.as_ref()?;
-            Some(file.methods[m.member? as usize].code.as_ref()?.bytes != [0xb1])
+            Some(!file.methods[m.member? as usize].code.as_ref()?.is_empty())
         };
         self.classes[c as usize].finalizes = found.and_then(does).unwrap_or(false);
         Ok(())
@@ -792,6 +831,10 @@ impl Jvm {
             return Ins::Call(*m);
         }
         const STRING: &str = "java/lang/String";
+        if self.flavour == Flavour::Art {
+            let hears = Ins::Letters(crate::jvm::android::Letters::Heard);
+            return Ins::Call(self.made(NAME, 1, 1, vec![Ins::Local(0), hears, Ins::ReturnValue]));
+        }
         let (value, coder) = (self.get(STRING, "value", "[B"), self.get(STRING, "coder", "B"));
         let code = vec![Ins::Local(0), Ins::Local(0), value, Ins::Local(0), coder, Ins::Heard, Ins::ReturnValue];
         Ins::Call(self.made(NAME, 1, 1, code))
@@ -831,6 +874,16 @@ impl Jvm {
     /// A new String of a text, with its bytes: where it is, and all its bytes from there on. Or the class to load first.
     #[allow(clippy::type_complexity)]
     pub fn new_text(&mut self, text: &str) -> Result<Result<(i64, Vec<u8>), String>, Stop> {
+        if self.flavour == Flavour::Art {
+            if let Err(n) = self.known("java/lang/String") {
+                return Ok(Err(n));
+            }
+            return match self.android_text_of(text) {
+                Ok(made) => Ok(Ok(made)),
+                Err(Trouble::Stop(s)) => Err(s),
+                Err(_) => stop("no room for a text of the JVM's"),
+            };
+        }
         let (string, array) = match (self.known("java/lang/String"), self.known("[B")) {
             (Ok(s), Ok(a)) => (s, a),
             (Err(n), _) | (_, Err(n)) => return Ok(Err(n)),
@@ -1015,6 +1068,15 @@ impl Jvm {
             Ref::Method { op, class, name, .. }
                 if matches!(&*class, HANDLE | VAR_HANDLE) && self.takes_any(c, &name) =>
             {
+                if self.flavour == Flavour::Art && class == VAR_HANDLE {
+                    return Ok(Found::Keep(Ins::Call(self.access_by_handle(&name))));
+                }
+                if self.flavour == Flavour::Art {
+                    return Ok(match self.linked.get(&site) {
+                        Some((m, with)) => Found::Keep(Ins::LinkedOn(*m, *with)),
+                        None => Found::Ask(self.link_call(site, caller, &class, &name)),
+                    });
+                }
                 match self.jump(&name) {
                     Some(m) if class == HANDLE => {
                         Found::Keep(if op == VIRTUAL { Ins::CallDirect(m) } else { Ins::Call(m) })
@@ -1027,7 +1089,11 @@ impl Jvm {
             }
             Ref::Method { op, name, as_interfaces, .. } => {
                 let m = match as_interfaces {
-                    Some(_) => self.method_for(c, op, as_interfaces, &name, programs.then_some(caller))?,
+                    Some(_) => {
+                        // A DEX file doesn't tell them apart.
+                        let named = as_interfaces.filter(|_| !self.choices.reads_dex);
+                        self.method_for(c, op, named, &name, programs.then_some(caller))?
+                    }
                     // The JVM's own calls say what they mean: one for a constructor may do with that of the class above.
                     None => match self.resolve_method(c, &name) {
                         Some(m) => m,
@@ -1250,7 +1316,9 @@ impl Jvm {
         let file = self.classes[m.class as usize].file.as_ref()?;
         let lines = &file.methods[member].code.as_ref()?.lines;
         let b = *m.bytecode.get(at)?;
-        lines.iter().filter(|l| l.0 <= b).max_by_key(|l| l.0).map(|l| l.1)
+        let line = lines.iter().filter(|l| l.0 <= b).max_by_key(|l| l.0).map(|l| l.1);
+        // ART says where in the code it is instead.
+        line.or((self.flavour == Flavour::Art).then_some(b))
     }
 
     /// An instruction with names in place of numbers.
@@ -1306,10 +1374,21 @@ impl Jvm {
         }
         let without = self.without_prefix(id);
         let is_replaced = self.not_native.contains(&*m.name);
-        if let Some(code) = self.native(&m.name).filter(|_| !is_replaced).or_else(|| self.native(&without?)) {
+        if let Some(code) =
+            self.native(&m.name).filter(|_| !is_replaced && !self.runs_itself(&m)).or_else(|| self.native(&without?))
+        {
             let to = &mut self.methods[id as usize];
-            to.locals += 8;
+            // The most that it names, where eight besides its arguments aren't enough.
+            let named = code.iter().filter_map(|i| match i {
+                Ins::Local(n) | Ins::SetLocal(n) | Ins::Inc(n, _) => Some(*n as u32 + 1),
+                Ins::LocalWide(n) | Ins::SetLocalWide(n) => Some(*n as u32 + 2),
+                _ => None,
+            });
+            to.locals = named.max().unwrap_or(0).max(to.locals + 8);
             to.code = code;
+            return Ok(());
+        }
+        if !self.proxies.is_empty() && self.of_proxy(id)? {
             return Ok(());
         }
         let file = self.classes[m.class as usize].file.clone().expect("only a class file's method has no code yet");
@@ -1336,6 +1415,13 @@ impl Jvm {
             let is = file.fields.iter().any(|f| f.flags & (VOLATILE | STATIC) == VOLATILE);
             is && self.flavour == Flavour::HotSpot && self.architecture == "ppc64le"
         };
+        if let Some(all) = &code.dalvik {
+            let (ins, at, handlers) = self.of_dalvik(&m, &file, code, all, finals(0) && is_constructor)?;
+            let to = &mut self.methods[id as usize];
+            (to.code, to.bytecode, to.handlers) = (ins, at, handlers);
+            self.own_code_for(id, file.methods[m.member.expect("the same") as usize].in_place);
+            return Ok(());
+        }
         let asks = |f: &Member| f.flags & (FINAL | STATIC | strict) == FINAL || f.flags & VOLATILE != 0 && volatile();
         let stores = || self.flavour != Flavour::HotSpot || stores_to(&file, &code.bytes, asks);
         let at_end = (finals(0) || volatile()) && is_constructor && stores();
@@ -1486,17 +1572,7 @@ impl Jvm {
                 0xb1 => (Ins::Return, 1),
                 0xb2..=0xb5 => {
                     let (class, name, descriptor) = c.member(two(at + 1))?;
-                    let (class, name, descriptor): (String, String, _) = (class.into(), name.into(), descriptor.into());
-                    // HotSpot fills these two. Here they stay empty, and the JVM is asked.
-                    let asks = match (&*class, &*name) {
-                        ("java/lang/Class", "classLoader") => "getClassLoader0()Ljava/lang/ClassLoader;",
-                        ("java/lang/Class", "module") => "getModule()Ljava/lang/Module;",
-                        _ => "",
-                    };
-                    let ins = match op == 0xb4 && !asks.is_empty() {
-                        true => call(VIRTUAL, "java/lang/Class", asks),
-                        false => Ref::Field { op, class, name, descriptor },
-                    };
+                    let ins = asked_field(op, class, name, descriptor);
                     (self.refer(ins), 3)
                 }
                 0xb6..=0xb9 => {
@@ -1569,7 +1645,7 @@ impl Jvm {
 
     /// An invokedynamic. What javac makes for joined texts, lambdas, records and switches is made here, without
     /// `java.lang.invoke`; for any other the JDK is asked.
-    fn dynamic(&mut self, id: u32, c: &ClassFile, i: u16) -> Result<Ins, Stop> {
+    pub(crate) fn dynamic(&mut self, id: u32, c: &ClassFile, i: u16) -> Result<Ins, Stop> {
         let (bootstrap, name) = c.pair(i)?;
         let (name, descriptor) = c.pair(name)?;
         let (name, descriptor) = (c.text(name)?, c.text(descriptor)?);
@@ -1692,7 +1768,7 @@ impl Jvm {
             return *m;
         }
         let n = levels as u16;
-        let mut code: Vec<Ins> = (0..n).flat_map(|i| [Ins::Local(i), Ins::CheckSize]).collect();
+        let mut code: Vec<Ins> = (0..n).flat_map(|i| [Ins::Local(i), Ins::CheckSize(i)]).collect();
         self.array_level(class, 0, n, &mut code);
         code.push(Ins::ReturnValue);
         self.made(&name, n as u32, 3 * n as u32, code)
@@ -1843,6 +1919,9 @@ impl Jvm {
             let m = self.methods[m as usize].class;
             for (field, text) in texts {
                 let Some(text) = text else { continue };
+                if self.flavour == Flavour::Art && matches!(field, "moduleName" | "moduleVersion" | "classLoaderName") {
+                    continue;
+                }
                 let text = self.refer(Ref::Text(text));
                 code.extend([
                     Ins::Local(0),
@@ -1852,7 +1931,7 @@ impl Jvm {
                     put(self, field, STRING),
                 ]);
             }
-            if loader != 0 {
+            if loader != 0 && self.flavour != Flavour::Art {
                 let field = if self.is_semeru { "classLoaderName" } else { "name" };
                 let name = self.get("java/lang/ClassLoader", field, STRING);
                 code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference)]);
@@ -1865,6 +1944,12 @@ impl Jvm {
             let named = Ins::Const((loader != 0 && !self.is_builtin(loader)) as i64);
             let versioned = Ins::Const((of_app || loader != 0 && !self.is_platforms(loader)) as i64);
             let shows = [("includeClassLoaderName", "Z", named), ("includeModuleVersion", "Z", versioned)];
+            let of_android = self.flavour == Flavour::Art;
+            if of_android {
+                code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference), line.2]);
+                code.push(put(self, line.0, line.1));
+                continue;
+            }
             for (field, d, v) in if self.is_semeru { [&[line][..], &shows].concat() } else { vec![line, of_class] } {
                 code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference), v]);
                 code.push(put(self, field, d));
@@ -1872,6 +1957,52 @@ impl Jvm {
         }
         code.push(Ins::Return);
         self.made_for(key, "the trace of an exception", 1, 1, code)
+    }
+
+    /// A method of a place in an array, how many are wanted, whether only classes are, and the array: of this kept
+    /// trace from this place on. Answers the place after the last.
+    pub(crate) fn walked_on_art(&mut self, trace: i64, from: i64) -> u32 {
+        let name = format!("the frames of {trace} from {from} for a walk");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        const FRAME: &str = "java/lang/StackFrameInfo";
+        const TEXT: &str = "Ljava/lang/String;";
+        const TYPE: &str = "Ljava/lang/invoke/MethodType;";
+        let all = self.traces.get(&trace).cloned().unwrap_or_default();
+        let mut code = Code::new(&[Ins::Local(0), Ins::SetLocal(4)]);
+        let from = usize::try_from(from).unwrap_or(all.len());
+        for (i, (m, at)) in (0..).zip(all.into_iter().skip(from)) {
+            let told = self.frame_told(m, at);
+            let of = self.methods[m as usize].clone();
+            let mirror = Ins::Const(self.mirror(of.class));
+            code.add(&[Ins::Local(4), Ins::Local(0), Ins::Do(Ty::Int, Do::Sub), Ins::Local(1)]);
+            code.add(&[Ins::IfTwo(If::Ge, label(9000)), Ins::Local(4), Ins::Local(3), Ins::Length]);
+            code.add(&[Ins::IfTwo(If::Ge, label(9000)), Ins::Local(2), Ins::If(If::Eq, label(i))]);
+            code.add(&[Ins::Local(3), Ins::Local(4), mirror, Ins::PutElement(Element::Reference)]);
+            code.add(&[Ins::Goto(label(10000 + i))]).mark(i);
+            code.add(&[Ins::Local(3), Ins::Local(4), Ins::GetElement(Element::Reference), Ins::SetLocal(5)]);
+            let pc = of.bytecode.get(at as usize).map_or(-1, |b| *b as i64);
+            // Without a line it is the place in the code. The name here is the file's alone, unlike that in a trace.
+            let line = if told.line == -1 { pc } else { told.line };
+            let source = self.classes[of.class as usize].file.as_ref().and_then(|f| f.source.clone());
+            let source = source.map_or(Ins::Const(0), |s| self.refer(Ref::Text(s)));
+            let method = self.refer(Ref::Text(told.method));
+            let descriptor = of.name[of.name.find('(').unwrap_or(0)..].to_string();
+            let makes =
+                "fromMethodDescriptorString(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/invoke/MethodType;";
+            let makes = self.refer(call(STATICALLY, "java/lang/invoke/MethodType", makes));
+            let of_type = [self.refer(Ref::Text(descriptor)), Ins::Const(told.loader), makes];
+            code.add(&[Ins::Local(5), mirror, self.put(FRAME, "declaringClass", "Ljava/lang/Class;"), Ins::Local(5)]);
+            code.add(&of_type).add(&[self.put(FRAME, "methodType", TYPE)]);
+            code.add(&[Ins::Local(5), method, self.put(FRAME, "methodName", TEXT)]);
+            code.add(&[Ins::Local(5), source, self.put(FRAME, "fileName", TEXT)]);
+            code.add(&[Ins::Local(5), Ins::Const(line), self.put(FRAME, "lineNumber", "I")]);
+            code.add(&[Ins::Local(5), Ins::Const(pc), self.put(FRAME, "bci", "I")]).mark(10000 + i);
+            code.add(&[Ins::Inc(4, 1)]);
+        }
+        let code = code.mark(9000).add(&[Ins::Local(4), Ins::ReturnValue]).end();
+        self.made(&name, 4, 6, code)
     }
 
     /// What a trace says of a method, at one of its instructions.
@@ -1887,13 +2018,20 @@ impl Jvm {
             // A hidden class has a number in its name, which is told after a slash.
             class: if k.is_hidden() { hidden_told(&shown(&k.name)) } else { shown(&k.name) },
             method: m.name[k.name.len() + 1..].split('(').next().unwrap_or("").to_string(),
-            source: k.file.as_ref().and_then(|f| f.source.clone()),
+            source: k.file.as_ref().and_then(|f| f.source.clone().or_else(|| self.named_by_dex(f, m))),
             line: if m.flags & NATIVE != 0 { -2 } else { self.line(m, at as usize).map_or(-1, |l| l as i64) },
             module,
             version,
             app: host.file.as_ref().is_some_and(|f| f.program) && loader == 0,
             loader: if loader == 0 { self.loader_of_module(m.class) } else { loader },
         }
+    }
+
+    /// What ART says in place of a source file's name that isn't known.
+    fn named_by_dex(&self, file: &ClassFile, m: &Method) -> Option<String> {
+        let (dex, member) = (file.dex.as_ref().filter(|_| self.flavour == Flavour::Art)?, m.member?);
+        let number = file.methods[member as usize].code.as_ref()?.number;
+        Some(format!("dex-id-{dex}-{number}"))
     }
 
     /// Texts are joined with the JDK's StringBuilder, as javac did it before Java 9.

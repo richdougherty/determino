@@ -1,0 +1,17 @@
+one: queued [early phantom=, early weak=null, late phantom=, late soft=null, late weak=null, weak of e=null], e ends, weak null, soft null, other null; 
+one again: queued [phantom of e=], 
+two: queued [weak of b=null, weak of s=null], throws; b ends, weak none, soft none, other nothing; a ends, weak none, soft none, other b; 
+saved s
+saved still: queued [], 
+let go: queued [phantom of s=], 
+soft stays: queued [], 
+full true
+Failed to allocate a N byte allocation with N free bytes and NKB until OOM, target footprint N, growth limit N
+soft goes: queued [soft array=null, soft=null], 
+map {other=goes, key=stays}
+by hand true false true true false true
+refers false false
+ReferenceQueueDaemon true 5 system
+FinalizerDaemon true 5 system
+FinalizerWatchdogDaemon true 5 system
+HeapTaskDaemon true 5 system 0

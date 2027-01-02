@@ -1,0 +1,616 @@
+plain
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+plain again
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+1.2
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by ECDHE_ECDSA
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+1.2 again
+  server asked for a key of RSA
+  server asked for a key of EC
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+rsa
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by ECDHE_RSA
+  client TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+rsa 1.3
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+alpn
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn http/1.1 peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn http/1.1 javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+alpn 1.2
+  server asked for a key of RSA
+  server asked for a key of EC
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn http/1.1 peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn http/1.1 javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+alpn none
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+need
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client asked for a key of [EC, RSA] by [CN=localhost]
+  server sees 1 CN=localhost by EC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+need 1.2
+  server asked for a key of RSA
+  server asked for a key of EC
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+need, none
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client asked for a key of [EC, RSA] by [CN=localhost]
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c0:SSL routines:OPENSSL_internal:PEER_DID_NOT_RETURN_A_CERTIFICATE (external/boringssl/src/ssl/tls13_both.cc:348 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c0:SSL routines:OPENSSL_internal:PEER_DID_NOT_RETURN_A_CERTIFICATE (external/boringssl/src/ssl/tls13_both.cc:348 P:0x00000000)
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+need, none 1.2
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by ECDHE_ECDSA
+  client asked for a key of [EC, RSA] by [CN=localhost]
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c0:SSL routines:OPENSSL_internal:PEER_DID_NOT_RETURN_A_CERTIFICATE (external/boringssl/src/ssl/handshake_server.cc:1285 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000c0:SSL routines:OPENSSL_internal:PEER_DID_NOT_RETURN_A_CERTIFICATE (external/boringssl/src/ssl/handshake_server.cc:1285 P:0x00000000)
+  client NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+want, none
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client asked for a key of [EC, RSA] by [CN=localhost]
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+no key
+  server asked for a key of RSA
+  server asked for a key of EC
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000ae:SSL routines:OPENSSL_internal:NO_CERTIFICATE_SET (external/boringssl/src/ssl/tls13_server.cc:407 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000ae:SSL routines:OPENSSL_internal:NO_CERTIFICATE_SET (external/boringssl/src/ssl/tls13_server.cc:407 P:0x00000000)
+  client NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+  server TLSv1.3 SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+no key 1.2
+  server asked for a key of RSA
+  server asked for a key of EC
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000b8:SSL routines:OPENSSL_internal:NO_SHARED_CIPHER (external/boringssl/src/ssl/handshake_server.cc:215 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000b8:SSL routines:OPENSSL_internal:NO_SHARED_CIPHER (external/boringssl/src/ssl/handshake_server.cc:215 P:0x00000000)
+  client NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+  server TLSv1.2 SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+no trust
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  javax.net.ssl.SSLHandshakeException: not this one by java.security.cert.CertificateException: not this one
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid false alpn null peer 1 names [type=host_name (0), value=some.host]
+  server NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+no trust 1.2
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by ECDHE_ECDSA
+  javax.net.ssl.SSLHandshakeException: not this one by java.security.cert.CertificateException: not this one
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid false alpn null peer 1 names [type=host_name (0), value=some.host]
+  server NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+no trust in client
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client asked for a key of [EC, RSA] by [CN=localhost]
+  server sees 1 CN=localhost by EC
+  javax.net.ssl.SSLHandshakeException: not this one by java.security.cert.CertificateException: not this one
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid false alpn null peer 1 names [type=host_name (0), value=some.host]
+versions
+  server asked for a key of RSA
+  server asked for a key of EC
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f0:SSL routines:OPENSSL_internal:UNSUPPORTED_PROTOCOL (external/boringssl/src/ssl/ssl_versions.cc:342 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000f0:SSL routines:OPENSSL_internal:UNSUPPORTED_PROTOCOL (external/boringssl/src/ssl/ssl_versions.cc:342 P:0x00000000)
+  client NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+  server TLSv1.2 SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+name
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=other.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=other.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
+  server asked for a key of RSA
+  client sees 1 CN=localhost by ECDHE_RSA
+  client TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+TLS_RSA_WITH_AES_128_GCM_SHA256
+  server asked for a key of RSA
+  client sees 1 CN=localhost by RSA
+  client TLSv1.2 TLS_RSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_RSA_WITH_AES_128_GCM_SHA256 id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+TLS_RSA_WITH_AES_256_CBC_SHA
+  server asked for a key of RSA
+  client sees 1 CN=localhost by RSA
+  client TLSv1.2 TLS_RSA_WITH_AES_256_CBC_SHA id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_RSA_WITH_AES_256_CBC_SHA id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+  server asked for a key of EC
+  client sees 1 CN=localhost by ECDHE_ECDSA
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  server asked for a key of RSA
+  client sees 1 CN=localhost by ECDHE_RSA
+  client TLSv1.2 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 id 32 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.2 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 id 32 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+other suites
+  server asked for a key of RSA
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000b8:SSL routines:OPENSSL_internal:NO_SHARED_CIPHER (external/boringssl/src/ssl/handshake_server.cc:215 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000b8:SSL routines:OPENSSL_internal:NO_SHARED_CIPHER (external/boringssl/src/ssl/handshake_server.cc:215 P:0x00000000)
+  client NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+  server TLSv1.2 SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+group X25519
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+group secp256r1
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+group secp384r1
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+group X25519MLKEM768
+  server asked for a key of RSA
+  server asked for a key of EC
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1000010a:SSL routines:OPENSSL_internal:NO_SHARED_GROUP (external/boringssl/src/ssl/tls13_server.cc:674 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1000010a:SSL routines:OPENSSL_internal:NO_SHARED_GROUP (external/boringssl/src/ssl/tls13_server.cc:674 P:0x00000000)
+  client NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+other groups
+  server asked for a key of RSA
+  server asked for a key of EC
+  javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1000010a:SSL routines:OPENSSL_internal:NO_SHARED_GROUP (external/boringssl/src/ssl/tls13_server.cc:674 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:1000010a:SSL routines:OPENSSL_internal:NO_SHARED_GROUP (external/boringssl/src/ssl/tls13_server.cc:674 P:0x00000000)
+  client NONE SSL_NULL_WITH_NULL_NULL id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificate names []
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid false alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+other first
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null javax.net.ssl.SSLPeerUnverifiedException: No peer certificates names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse
+another name
+  server asked for a key of RSA
+  server asked for a key of EC
+  client sees 1 CN=localhost by GENERIC
+  client asked for a key of [EC, RSA] by [CN=localhost]
+  server sees 1 CN=localhost by EC
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 id 0 packets 16709 16384 valid true alpn null peer 1 names [type=host_name (0), value=some.host]
+  client wraps OK NOT_HANDSHAKING 16384
+  client wraps OK NOT_HANDSHAKING 3616
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps OK NOT_HANDSHAKING 16384
+  server unwraps OK NOT_HANDSHAKING 3616
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server wraps OK NOT_HANDSHAKING 5
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps OK NOT_HANDSHAKING 5
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  sums 615498353 hellohello same true
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  server unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  client unwraps BUFFER_UNDERFLOW NOT_HANDSHAKING 0
+  closed falsefalsefalsefalse

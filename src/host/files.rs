@@ -200,7 +200,7 @@ impl Files {
             Request::Read { fd, .. }
             | Request::Scatter { fd, .. }
             | Request::Write { fd, .. }
-            | Request::Left { fd }
+            | Request::Left { fd, .. }
             | Request::Seek { fd, .. }
             | Request::Resize { fd, .. }
             | Request::Changed { fd, .. }

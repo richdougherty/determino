@@ -1,0 +1,746 @@
+o 0: {falsefalse-falsefalse 12-13 17-18 29-30 44-45h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 3-4h}
+[a-z]+ 0: {falsefalse-falsefalse 1-3 4-9 10-15 16-19 23-28 29-33 38-42 43-47 51-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+\w+ 0: {falsefalse-truefalse 0-3 4-15 16-19 20-22 23-28 29-33 34-37 38-42 43-47 50-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+\d+ 0: {falsefalse-falsefalse 20-22 34-37h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\s+ 0: {falsefalse-falsefalse 3-4 15-16 19-20 22-23 28-29 33-34 37-38 42-43 48-50h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\bo\w* 0: {falsefalse-falsefalse 29-33h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {truetruefalsetruetrue 0-4hh}
+\Bo 0: {falsefalse-falsefalse 12-13 17-18 44-45h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2 3-4h}
+^\w+ 0: {falsefalse-truefalse 0-3} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+\w+$ 0: {falsefalse-falsefalse 50-53hrh} {falsetrue-falsetrueh} {truetruetruetruetrue 0-3hrh} {truetruetruetruetrue 0-4hrh}
+(\w+) (\w+) 0: {falsefalse-truefalse 0-15,0-3,4-15 16-22,16-19,20-22 29-37,29-33,34-37 38-47,38-42,43-47h} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {falsetrue-falsetrueh}
+(a|o)(.)? 0: {falsefalse-falsefalse 12-14,12-13,13-14 17-19,17-18,18-19 29-31,29-30,30-31 39-41,39-40,40-41 44-46,44-45,45-46h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2,0-1,1-2 2-3,2-3,-1--1hh} {falsefalse-truefalse 0-2,0-1,1-2 3-4,3-4,-1--1hh}
+x* 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10 11-11 12-12 13-13 14-14 15-15 16-16 17-17 18-19 19-19} {truetruefalsetruetrue 0-0hh} {falsefalse-truefalse 0-0 1-1 2-2 3-3hh} {falsefalse-truefalse 0-0 1-1 2-3 3-3 4-4hh}
+(x*)* 0: {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7 8-8,8-8 9-9,9-9 10-10,10-10 11-11,11-11 12-12,12-12 13-13,13-13 14-14,14-14 15-15,15-15 16-16,16-16 17-17,17-17 18-19,19-19 19-19,19-19} {truetruefalsetruetrue 0-0,0-0hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-3,3-3 3-3,3-3 4-4,4-4hh}
+(x*)+y? 0: {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7 8-8,8-8 9-9,9-9 10-10,10-10 11-11,11-11 12-12,12-12 13-13,13-13 14-14,14-14 15-15,15-15 16-16,16-16 17-17,17-17 18-19,19-19 19-19,19-19} {truetruefalsetruetrue 0-0,0-0hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-3,3-3 3-3,3-3 4-4,4-4hh}
+.* 0: {falsefalse-truefalse 0-28 28-28 29-48 48-48 49-49 50-53h 53-53hh} {truetruefalsetruetrue 0-0hh} {truetruefalsetruetrue 0-3h 3-3hh} {truetruefalsetruetrue 0-4h 4-4hh}
+.+? 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12 12-13 13-14 14-15 15-16 16-17 17-18 18-19 19-20} {falsetrue-falsetrueh} {truefalse-truefalse 0-1 1-2 2-3h} {truefalse-truefalse 0-1 1-2 2-3 3-4h}
+.*?o 0: {falsefalse-truefalse 0-13 13-18 29-30 30-45h} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {truefalse-truefalse 0-1 1-2 2-4h}
+(?:o.)+ 0: {falsefalse-falsefalse 12-14 17-19 29-31 44-46h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-2h}
+(?>[a-z]+)m 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {falsetrue-falsetrueh}
+[a-z]++x 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {falsetrue-falsetrueh}
+[a-z]{3} 0: {falsefalse-falsefalse 4-7 10-13 16-19 23-26 29-32 38-41 43-46h} {falsetrue-falsetrueh} {truefalse-truefalse 0-3h} {falsefalse-truefalse 0-3h}
+[a-z]{2,4}? 0: {falsefalse-falsefalse 1-3 4-6 6-8 10-12 12-14 16-18 23-25 25-27 29-31 31-33 38-40 40-42 43-45 45-47 51-53h} {falsetrue-falsetrueh} {truefalse-truefalse 0-2h} {truefalse-truefalse 0-2 2-4h}
+[a-z]{5,} 0: {falsefalse-falsefalse 4-9 10-15 23-28h} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {falsetrue-falsetrueh}
+(?=o).. 0: {falsefalse-falsefalse 12-14 17-19 29-31 44-46h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-2h}
+(?!o)[a-z]{2} 0: {falsefalse-falsefalse 1-3 4-6 6-8 10-12 13-15 16-18 23-25 25-27 30-32 38-40 40-42 43-45 45-47 51-53h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2h} {falsefalse-falsefalse 2-4h}
+(?<=o)\w 0: {falsefalse-falsefalse 13-14 18-19 30-31 45-46h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2 2-3h}
+(?<!o)\w\b 0: {falsefalse-falsefalse 2-3 14-15 21-22 27-28 32-33 36-37 41-42 46-47 52-53hh} {falsetrue-falsetrueh} {falsefalse-falsefalse 2-3hh} {falsefalse-falsefalse 3-4hh}
+(\w)\w*\1 0: {falsefalse-falsefalse 34-36,34-35h} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3,0-1hh} {truetruefalsetruetrue 0-4,0-1hh}
+(?<n>\w)(?<m>\w)\k<n> 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {truefalse-truefalse 0-3,0-1,1-2h} {falsefalse-falsefalse 1-4,1-2,2-3h}
+\Qk_b\E+ 0: {falsefalse-falsefalse 8-11h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[^a-z]+ 0: {falsefalse-truefalse 0-1 3-4 9-10 15-16 19-23 28-29 33-38 42-43 47-51h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[a-z&&[^aeiou]]+ 0: {falsefalse-falsefalse 1-2 4-5 7-9 10-12 13-15 16-17 18-19 23-24 25-28 30-31 32-33 38-39 40-42 43-44 45-47 51-53hh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalse 2-3h}
+[a-z--[aeiou]]+ 0: {falsefalse-falsefalse 1-2 4-5 7-9 10-12 13-15 16-17 18-19 23-24 25-28 30-31 32-33 38-39 40-42 43-44 45-47 51-53hh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalse 2-3h}
+[[a-e][x-z]] 0: {falsefalse-falsefalse 2-3 7-8 10-11 18-19 31-32 39-40 40-41 41-42 43-44 52-53h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalse 2-3h}
+[\w&&\D]+ 0: {falsefalse-truefalse 0-3 4-15 16-19 23-28 29-33 38-42 43-47 50-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+[a-fA-F0-9]{2} 0: {falsefalse-falsefalse 20-22 34-36h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2h} {falsefalse-falsefalseh}
+\R 0: {falsefalse-falsefalse 28-29 48-50h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\h\v? 0: {falsefalse-falsefalse 3-4 15-16 19-20 22-23 33-34 37-38 42-43h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\A. 0: {falsefalse-truefalse 0-1} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+.\z 0: {falsefalse-falsefalse 52-53hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 3-4hrh}
+.\Z 0: {falsefalse-falsefalse 52-53hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 3-4hrh}
+\G\w 0: {falsefalse-truefalse 0-1 1-2 2-3h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-truefalse 0-1 1-2 2-3 3-4h}
+\p{Lu} 0: {falsefalse-truefalse 0-1 50-51h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{javaLowerCase}+ 0: {falsefalse-falsefalse 1-3 4-9 10-15 16-19 23-28 29-33 38-42 43-47 51-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+\P{L}+ 0: {falsefalse-falsefalse 3-4 9-10 15-16 19-23 28-29 33-38 42-43 47-50h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{IsAlphabetic}+ 0: {falsefalse-truefalse 0-3 4-9 10-15 16-19 23-28 29-33 38-42 43-47 50-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+\p{Alpha}\p{Punct} 0: {falsefalse-falsefalse 8-10 46-48h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[[:digit:]]+ 0: {falsefalse-falsefalse 20-22 34-37h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{IsLatin}+ 0: {falsefalse-truefalse 0-3 4-9 10-15 16-19 23-28 29-33 38-42 43-47 50-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+(?i)THE|END 0: {falsefalse-truefalse 0-3 50-53h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?i:t)he 0: {falsefalse-truefalse 0-3h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?-i)the 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?s).+ 0: {truetruefalsetruetrue 0-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-4hh}
+(?m)^. 0: {falsefalse-truefalse 0-1 29-30 50-51h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h}
+(?m).$ 0: {falsefalse-falsefalse 27-28 47-48 52-53hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 3-4hrh}
+(?x) o  v # c\n e 0: {falsefalse-falsefalse 29-32h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a| 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10 11-11 12-12 13-13 14-14 15-15 16-16 17-17 18-18 19-19} {truetruefalsetruetrue 0-0hh} {falsefalse-truefalse 0-1 1-2 2-3 3-3hh} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4hh}
+ 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10 11-11 12-12 13-13 14-14 15-15 16-16 17-17 18-18 19-19} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 1-1 2-2 3-3h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4h}
+() 0: {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7 8-8,8-8 9-9,9-9 10-10,10-10 11-11,11-11 12-12,12-12 13-13,13-13 14-14,14-14 15-15,15-15 16-16,16-16 17-17,17-17 18-18,18-18 19-19,19-19} {truefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3h} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4h}
+(|o)+ 0: {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7 8-8,8-8 9-9,9-9 10-10,10-10 11-11,11-11 12-12,12-12 13-13,13-13 14-14,14-14 15-15,15-15 16-16,16-16 17-17,17-17 18-18,18-18 19-19,19-19} {truefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3h} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4h}
+(?:(o)|(u))+ 0: {falsefalse-falsefalse 5-6,-1--1,5-6 12-13,12-13,-1--1 17-18,17-18,-1--1 24-25,-1--1,24-25 29-30,29-30,-1--1 44-45,44-45,-1--1h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-2,1-2,-1--1 3-4,3-4,-1--1hh}
+((a)|(b))*?c 0: {falsefalse-falsefalse 7-8,-1--1,-1--1,-1--1h} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {falsefalse-falsefalseh}
+[\]-] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[-a] 0: {falsefalse-falsefalse 39-40h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalseh}
+[a-] 0: {falsefalse-falsefalse 39-40h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalseh}
+[.] 0: {falsefalse-falsefalse 47-48h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\x6f 0: {falsefalse-falsefalse 12-13 17-18 29-30 44-45h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 3-4h}
+\x{6f} 0: {falsefalse-falsefalse 12-13 17-18 29-30 44-45h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 3-4h}
+\u006f 0: {falsefalse-falsefalse 12-13 17-18 29-30 44-45h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 3-4h}
+\157 0:! Back-reference to a non-existent capture group|4|Back-reference to a non-existent capture group near index 4\n\157
+\0157 0: {falsefalse-falsefalse 12-13 17-18 29-30 44-45h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 3-4h}
+\cJ 0: {falsefalse-falsefalse 28-29 49-50h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\. 0: {falsefalse-falsefalse 47-48h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\_ 0: {falsefalse-falsefalse 9-10h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+([a-z])+(\d)* 0: {falsefalse-falsefalse 1-3,2-3,-1--1 4-9,8-9,-1--1 10-15,14-15,-1--1 16-19,18-19,-1--1 23-28,27-28,-1--1 29-33,32-33,-1--1 38-42,41-42,-1--1 43-47,46-47,-1--1 51-53,52-53,-1--1hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3,2-3,-1--1hh} {truetruefalsetruetrue 0-4,3-4,-1--1hh}
+(?<=(o).)\w 0: {falsefalse-falsefalse 14-15,12-13 31-32,29-30 46-47,44-45h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 2-3,0-1 3-4,1-2h}
+(?=(\w+))\1 0: {falsefalse-truefalse 0-3,0-3 4-15,4-15 16-19,16-19 20-22,20-22 23-28,23-28 29-33,29-33 34-37,34-37 38-42,38-42 43-47,43-47 50-53,50-53hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-3,0-3hh} {truetruefalsetruetrue 0-4,0-4hh}
+(\w{2,3}){2} 0: {falsefalse-falsefalse 4-10,7-10 10-15,13-15 23-28,26-28 29-33,31-33 38-42,40-42 43-47,45-47h} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-4,2-4hh}
+(?:\w\w??){2,3}? 0: {falsefalse-truefalse 0-2 4-6 6-8 8-10 10-12 12-14 16-18 20-22 23-25 25-27 29-31 31-33 34-36 38-40 40-42 43-45 45-47 50-52h} {falsetrue-falsetrueh} {truefalse-truefalse 0-2h} {truefalse-truefalse 0-2 2-4h}
+o{0}x? 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10 11-11 12-12 13-13 14-14 15-15 16-16 17-17 18-19 19-19} {truetruefalsetruetrue 0-0hh} {falsefalse-truefalse 0-0 1-1 2-2 3-3hh} {falsefalse-truefalse 0-0 1-1 2-3 3-3 4-4hh}
+[q-u]{0,2} 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-6 6-6 7-7 8-8 9-9 10-10 11-12 12-12 13-13 14-14 15-15 16-16 17-17 18-18 19-19 20-20} {truetruefalsetruetrue 0-0hh} {falsefalse-truefalse 0-0 1-1 2-2 3-3hh} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4hh}
+(a*)+b 0: {falsefalse-falsefalse 10-11,10-10h} {falsetrue-falsetrueh} {falsetrue-falsetrueh} {falsefalse-falsefalseh}
+\d{2}(?=\D) 0: {falsefalse-falsefalse 20-22 35-37h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+$ 0: {falsefalse-falsefalse 53-53hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 3-3hrh} {falsefalse-falsefalse 4-4hrh}
+^ 0: {falsefalse-truefalse 0-0} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0}
+\b 0: {falsefalse-truefalse 0-0 3-3 4-4 15-15 16-16 19-19 20-20 22-22 23-23 28-28 29-29 33-33 34-34 37-37 38-38 42-42 43-43 47-47 50-50 53-53hh} {falsetrue-falsetrueh} {falsefalse-truefalse 0-0 3-3hh} {falsefalse-truefalse 0-0 4-4hh}
+(?m)$ 0: {falsefalse-falsefalse 28-28 48-48 53-53hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 3-3hrh} {falsefalse-falsefalse 4-4hrh}
+(?m)^ 0: {falsefalse-truefalse 0-0 29-29 50-50h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0h} {falsefalse-truefalse 0-0h}
+\Z 0: {falsefalse-falsefalse 53-53hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 3-3hrh} {falsefalse-falsefalse 4-4hrh}
+\z 0: {falsefalse-falsefalse 53-53hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 3-3hrh} {falsefalse-falsefalse 4-4hrh}
+*a 0:! Syntax error in regexp pattern|1|Syntax error in regexp pattern near index 1\n*a\n ^
+a** 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\na**
+a+* 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\na+*
+( 0:! Incorrectly nested parentheses in regexp pattern|1|Incorrectly nested parentheses in regexp pattern near index 1\n(
+) 0:! Incorrectly nested parentheses in regexp pattern|1|Incorrectly nested parentheses in regexp pattern near index 1\n)
+(a 0:! Incorrectly nested parentheses in regexp pattern|2|Incorrectly nested parentheses in regexp pattern near index 2\n(a
+a) 0:! Incorrectly nested parentheses in regexp pattern|2|Incorrectly nested parentheses in regexp pattern near index 2\na)
+[a 0:! Missing closing bracket in character class|2|Missing closing bracket in character class near index 2\n[a
+[z-a] 0:! In a character range [x-y], x is greater than y|4|In a character range [x-y], x is greater than y near index 4\n[z-a]\n    ^
+[] 0:! Missing closing bracket in character class|2|Missing closing bracket in character class near index 2\n[]
+[]a] 0: {falsefalse-truefalse 0-1 1-2h} {falsefalse-falsefalseh}
+a{2 0:! Error in {min,max} interval|3|Error in {min,max} interval near index 3\na{2
+a{ 0:! Error in {min,max} interval|2|Error in {min,max} interval near index 2\na{
+a{2,1} 0:! In {min,max}, max is less than min|6|In {min,max}, max is less than min near index 6\na{2,1}
+a{x} 0:! Error in {min,max} interval|3|Error in {min,max} interval near index 3\na{x}\n   ^
+\ 0:! Unrecognized backslash escape sequence in pattern|1|Unrecognized backslash escape sequence in pattern near index 1\n\
+\y 0:! Unrecognized backslash escape sequence in pattern|2|Unrecognized backslash escape sequence in pattern near index 2\n\y
+\p{Foo} 0:! Incorrect Unicode property|7|Incorrect Unicode property near index 7\n\p{Foo}
+\p 0:! Incorrect Unicode property|2|Incorrect Unicode property near index 2\n\p
+\p{ 0:! Incorrect Unicode property|3|Incorrect Unicode property near index 3\n\p{
+\2(a) 0:! Back-reference to a non-existent capture group|5|Back-reference to a non-existent capture group near index 5\n\2(a)
+(a)\2 0:! Back-reference to a non-existent capture group|5|Back-reference to a non-existent capture group near index 5\n(a)\2
+\k<x> 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|5|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 5\n\k<x>
+(?<x>a)(?<x>b) 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|12|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 12\n(?<x>a)(?<x>b)\n            ^
+(?<1>a) 0:! Syntax error in regexp pattern|4|Syntax error in regexp pattern near index 4\n(?<1>a)\n    ^
+(?q) 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?q)\n   ^
+(?z:a) 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?z:a)\n   ^
+(?<=a*)b 0:! Look-behind pattern matches must have a bounded maximum length|7|Look-behind pattern matches must have a bounded maximum length near index 7\n(?<=a*)b\n       ^
+(?<=a{1,3})b 0: {falsefalse-falsefalse 2-3hh} {falsefalse-falsefalseh}
+a{99999999999} 0:! Decimal number is too large|12|Decimal number is too large near index 12\na{99999999999}\n            ^
+\0 0:! Unrecognized backslash escape sequence in pattern|2|Unrecognized backslash escape sequence in pattern near index 2\n\0
+\08 0:! Unrecognized backslash escape sequence in pattern|3|Unrecognized backslash escape sequence in pattern near index 3\n\08
+\x 0:! Unrecognized backslash escape sequence in pattern|2|Unrecognized backslash escape sequence in pattern near index 2\n\x
+\x{110000} 0:! Unrecognized backslash escape sequence in pattern|2|Unrecognized backslash escape sequence in pattern near index 2\n\x{110000}\n  ^
+\u12 0:! Unrecognized backslash escape sequence in pattern|2|Unrecognized backslash escape sequence in pattern near index 2\n\u12\n  ^
+{ 0:! Syntax error in regexp pattern|1|Syntax error in regexp pattern near index 1\n{
+} 0:! Syntax error in regexp pattern|1|Syntax error in regexp pattern near index 1\n}
+] 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a] 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a{,3} 0:! Error in {min,max} interval|3|Error in {min,max} interval near index 3\na{,3}\n   ^
+[a-\d] 0:! Syntax error in regexp pattern|5|Syntax error in regexp pattern near index 5\n[a-\d]\n     ^
+[\d-z] 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[a&&] 0:! Syntax error in regexp pattern|5|Syntax error in regexp pattern near index 5\n[a&&]
+[&&a] 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n[&&a]\n   ^
+[a&b] 0: {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalseh}
+(? 0:! Syntax error in regexp pattern|2|Syntax error in regexp pattern near index 2\n(?
+(?< 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?<
+(?i 0:! Invalid value for match mode flags|3|Invalid value for match mode flags near index 3\n(?i
+a|* 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\na|*
+(*) 0:! Syntax error in regexp pattern|2|Syntax error in regexp pattern near index 2\n(*)\n  ^
+^* 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h}
+\b+ 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n\b+
+(?:)* 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h}
+\777 0:! Back-reference to a non-existent capture group|4|Back-reference to a non-existent capture group near index 4\n\777
+[[:foo:]] 0:! Incorrect Unicode property|8|Incorrect Unicode property near index 8\n[[:foo:]]\n        ^
+\E 0:! Unrecognized backslash escape sequence in pattern|2|Unrecognized backslash escape sequence in pattern near index 2\n\E
+\Qa 0: {falsefalse-truefalse 0-1 1-2h} {falsefalse-falsefalseh}
+a\Q*\E* 0: {falsefalse-truefalse 0-1 1-2h} {falsefalse-falsefalseh}
++ 0:! Syntax error in regexp pattern|1|Syntax error in regexp pattern near index 1\n+
+? 0:! Syntax error in regexp pattern|1|Syntax error in regexp pattern near index 1\n?
+| 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h}
+(?#x)a 0: {falsefalse-truefalse 0-1 1-2h} {falsefalse-falsefalseh}
+(?#x 0:! Incorrectly nested parentheses in regexp pattern|4|Incorrectly nested parentheses in regexp pattern near index 4\n(?#x
+\q 0:! Unrecognized backslash escape sequence in pattern|2|Unrecognized backslash escape sequence in pattern near index 2\n\q
+\- 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\/ 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\8 0:! Back-reference to a non-existent capture group|2|Back-reference to a non-existent capture group near index 2\n\8
+x{2}{3} 0:! Syntax error in regexp pattern|5|Syntax error in regexp pattern near index 5\nx{2}{3}\n     ^
+x{1,2}+ 0: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2 2-4 4-6h}
+x?+ 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3hh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-6hh}
+x?? 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h}
+x??? 0:! Syntax error in regexp pattern|4|Syntax error in regexp pattern near index 4\nx???
+K 2: {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 2: {truetruefalsetruetrue 0-3hh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 2: {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 2: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7 8-9 10-12h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 2: {falsefalse-falsefalseh} {falsefalse-falsefalse 10-11 11-12h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 2: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+.$ 2: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 2: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 2: {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalse 3-4 4-5 10-11 11-12h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 2: {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 2-3 5-6 6-7 7-8 8-9 9-10h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 2: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2,0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 2: {truetruefalsetruetrue 0-3hh} {falsefalse-truefalse 0-2 3-5 6-7 8-9 10-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {truetruefalsetruetrue 0-3hh}
+σ+ 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {truetruefalsetruetrue 0-3hh}
+K 8: {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 8: {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 8: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 8: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 8: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 8: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h}
+.$ 8: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 8: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 8: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 8: {falsefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 8: {falsefalse-falsefalse 1-2 2-3h} {falsefalse-truefalse 0-1 1-2 2-3 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 8: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 8: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 3-4 6-7 10-11h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {falsefalse-truefalse 0-1 2-3hh}
+σ+ 8: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+K 32: {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 32: {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 32: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 32: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 32: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 32: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+.$ 32: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 32: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {truetruefalsetruetrue 0-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 32: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 32: {falsefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 32: {falsefalse-falsefalse 1-2 2-3h} {falsefalse-truefalse 0-1 1-2 2-3 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 32: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 32: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 3-4 6-7 10-11h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {falsefalse-truefalse 0-1 2-3hh}
+σ+ 32: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+K 4: {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 4: {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 4: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 4: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 4: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 4: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+.$ 4: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 4: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 4: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-2h} {falsefalse-falsefalseh}
+[a-z] 4: {falsefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 4: {falsefalse-falsefalse 1-2 2-3h} {falsefalse-truefalse 0-1 1-2 2-3 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 4: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 4: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 3-4 6-7 10-11h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {falsefalse-truefalse 0-1 2-3hh}
+σ+ 4: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+K 16: {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 16: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 16: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+.$ 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+.+ 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a b #c 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[^a-z] 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(é)\1 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+σ+ 16: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+K 1: {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 1: {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 1: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 1: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 1: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 1: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+.$ 1: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 1: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {falsefalse-truefalse 0-1 2-4 5-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 1: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 1: {falsefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 1: {falsefalse-falsefalse 1-2 2-3h} {falsefalse-truefalse 0-1 1-2 2-3 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 1: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 1: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 3-4 6-7 10-11h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {falsefalse-truefalse 0-1 2-3hh}
+σ+ 1: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+K 64: {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 64: {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 64: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 64: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 64: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 64: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+.$ 64: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 64: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 64: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 64: {falsefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 64: {falsefalse-falsefalse 1-2 2-3h} {falsefalse-truefalse 0-1 1-2 2-3 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 64: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 64: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 3-4 6-7 10-11h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {falsefalse-truefalse 0-1 2-3hh}
+σ+ 64: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+K 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+[k-m]+ 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+É 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+ß 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+s 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+^. 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+.$ 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+.+ 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+a b #c 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+[a-z] 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+[^a-z] 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+(é)\1 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+\p{Lower}+ 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+σ+ 256:! java.lang.IllegalArgumentException: UNICODE_CHARACTER_CLASS flag not supported
+K 10: {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 10: {truetruefalsetruetrue 0-3hh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 10: {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 10: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7 8-9 10-12h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 10: {falsefalse-falsefalseh} {falsefalse-falsefalse 10-11 11-12h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 10: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h}
+.$ 10: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 10: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 10: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 10: {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalse 3-4 4-5 10-11 11-12h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 10: {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 2-3 5-6 6-7 7-8 8-9 9-10h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 10: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2,0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 10: {truetruefalsetruetrue 0-3hh} {falsefalse-truefalse 0-2 3-5 6-7 8-9 10-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {truetruefalsetruetrue 0-3hh}
+σ+ 10: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {truetruefalsetruetrue 0-3hh}
+K 42: {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[k-m]+ 42: {truetruefalsetruetrue 0-3hh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+É 42: {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ß 42: {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7 8-9 10-12h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+s 42: {falsefalse-falsefalseh} {falsefalse-falsefalse 10-11 11-12h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+^. 42: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h}
+.$ 42: {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalse 11-12hrh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hrh} {falsefalse-falsefalse 8-9hrh} {falsefalse-falsefalse 2-3hrh}
+.+ 42: {truetruefalsetruetrue 0-3hh} {truetruefalsetruetrue 0-12hh} {truetruefalsetruetrue 0-12hh} {truetruefalsetruetrue 0-9hh} {truetruefalsetruetrue 0-3hh}
+a b #c 42: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-9h} {falsefalse-falsefalseh}
+[a-z] 42: {falsefalse-truefalse 0-1 1-2 2-3h} {falsefalse-falsefalse 3-4 4-5 10-11 11-12h} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12h} {falsefalse-truefalse 0-1 1-2 3-4 5-6 8-9h} {falsefalse-falsefalseh}
+[^a-z] 42: {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 2-3 5-6 6-7 7-8 8-9 9-10h} {falsefalse-falsefalse 1-2 3-4 4-5 6-7 8-9 10-11h} {falsefalse-falsefalse 2-3 4-5 6-7 7-8h} {falsefalse-truefalse 0-1 1-2 2-3h}
+(é)\1 42: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2,0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{Lower}+ 42: {truetruefalsetruetrue 0-3hh} {falsefalse-truefalse 0-2 3-5 6-7 8-9 10-12hh} {falsefalse-truefalse 0-1 2-3 5-6 7-8 9-10 11-12hh} {falsefalse-truefalse 0-2 3-4 5-6 8-9hh} {truetruefalsetruetrue 0-3hh}
+σ+ 42: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {truetruefalsetruetrue 0-3hh}
+. 0: {falsefalse-truefalse 0-2 2-3 3-4h} {falsefalse-truefalse 0-1 1-2h}
+[😀-😂]+ 0: {falsefalse-falsefalse 1-5hh}
+\x{1F600}|\ud83d\ude01 0: {falsefalse-truefalse 0-2 2-4h}
+(?<=.)x 0: {falsefalse-falsefalse 2-3h}
+? 0: {falsefalse-falsefalse 3-4h}
+Lower 1330 1174248308
+Upper 1021 -1497820665
+ASCII 128 665913344
+Alpha 7055 1172803061
+Digit 290 -970550752
+Alnum 7345 202252309
+Punct 483 -77036319
+Graph 11687 85066229
+Print 11704 1721789106
+Blank 18 1802700286
+Cntrl 65 -80260095
+XDigit 302 1549113696
+Space 25 -353748193
+L 6229 1355415889
+M 1181 -1408340373
+N 581 2077942107
+Z 19 -968191779
+S 3174 24267134
+P 483 -77036319
+C 1133 5140397
+Sc 50 -1614215674
+Pd 20 -2079580838
+IsGreek 367 -1383441153
+IsHan 344 -795322684
+InGreek 144 366881024
+sc=Cyrl 347 1958611647
+gc=Lt 31 -997927075
+IsUppercase 1021 -1497820665
+IsWhite_Space 25 -353748193
+IsPunctuation 483 -77036319
+javaWhitespace 25 -2000408643
+javaLetterOrDigit 6519 384865137
+L& Incorrect Unicode property near index 6
+\p{L&}
+LC 2159 499605725
+Any 12800 1009197056
+Assigned 11771 -963385645
+all 12800 1009197056
+\w 7813 1465356411
+\s 25 -353748193
+\h 18 1802700286
+\v 7 2138518817
+\d 290 -970550752
+. 12793 -1129321761
+\bx 5990 1859283916
+x\b 4951 125354501
+true true 1-2 4-5 true
+true false 1-2 4-5 true
+false true 1-2 4-5 true
+false false 1-2 4-5 true
+true 4 a<1>b<22> [a, b, , c][a1, b2] x$yfo-o-3
+[a--] 0:! Syntax error in regexp pattern|5|Syntax error in regexp pattern near index 5\n[a--]
+[--a] 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n[--a]\n   ^
+[^&&a] 0:! Syntax error in regexp pattern|4|Syntax error in regexp pattern near index 4\n[^&&a]\n    ^
+[a&&&&b] 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[a--b--c] 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+[a&&b--c] 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[[a-z]-[aeiou]] 0: {falsefalse-falsefalse 2-3 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2 2-3 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+[[a-z]&[aeiou]] 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+[a[b]c] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+[a-z[0-9]] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8 9-10h}
+[a-z&&[def]] 0: {falsefalse-falsefalse 6-7h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[a-z&&def] 0: {falsefalse-falsefalse 6-7h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[a-z&&[^def]&&[a-m]] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+[^a[b]] 0: {falsefalse-falsefalse 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-falsefalse 2-3 5-6h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 8-9 9-10h}
+[^a-z&&[def]] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h}
+[\Qab\E] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 3-4 4-5h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+[a\]b] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 3-4 4-5h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+[\b] 0:! Unrecognized backslash escape sequence in pattern|3|Unrecognized backslash escape sequence in pattern near index 3\n[\b]\n   ^
+[\x61-\x63] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+[-] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-4h}
+[--] 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n[--]\n   ^
+[a-c-e] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4 7-8h}
+[a-]] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[ab 0:! Missing closing bracket in character class|3|Missing closing bracket in character class near index 3\n[ab
+[ab\ 0:! Missing closing bracket in character class|4|Missing closing bracket in character class near index 4\n[ab\
+[a- 0:! In a character range [x-y], x is greater than y|3|In a character range [x-y], x is greater than y near index 3\n[a-
+[:alpha:] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+[[:alpha:]0] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+[[:^alpha:]] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 8-9 9-10h}
+[[:alpha]] 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+[^] 0:! Missing closing bracket in character class|3|Missing closing bracket in character class near index 3\n[^]
+[^]a] 0: {falsefalse-falsefalse 2-3 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2 2-3 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 8-9 9-10h}
+[ -~] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h}
+[#] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h}
+[a b] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 3-4 4-5h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 2-3 7-8h}
+[\n\t] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[\w-] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4 7-8 9-10h}
+[\w-z] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4 7-8 9-10h}
+[a-z-9] 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 3-4 7-8h}
+[(] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[{] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h}
+[|^$.*+?] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[a^] 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?=a)* 0:! Syntax error in regexp pattern|6|Syntax error in regexp pattern near index 6\n(?=a)*
+(?=a)+b 0:! Syntax error in regexp pattern|6|Syntax error in regexp pattern near index 6\n(?=a)+b\n      ^
+(?!a)? 0:! Syntax error in regexp pattern|6|Syntax error in regexp pattern near index 6\n(?!a)?
+(?<=a)* 0:! Syntax error in regexp pattern|7|Syntax error in regexp pattern near index 7\n(?<=a)*
+$* 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6hrh} {falsefalse-truefalse 0-0 1-1hrh} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10hrh}
+$+ 0: {falsefalse-falsefalse 7-7hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 6-6hrh} {falsefalse-falsefalse 1-1hrh} {falsefalse-falsefalse 10-10hrh}
+^? 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h} {falsefalse-truefalse 0-0 1-1h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10h}
+\Z* 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n\Z*
+\A+ 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n\A+
+\G* 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n\G*
+(a)* 0: {falsefalse-truefalse 0-2,1-2 2-2,-1--1 3-4,3-4 4-4,-1--1 5-5,-1--1 6-6,-1--1 7-7,-1--1hh} {truetruefalsetruetrue 0-0,-1--1hh} {falsefalse-truefalse 0-1,0-1 1-1,-1--1 2-2,-1--1 3-4,3-4 4-4,-1--1 5-5,-1--1 6-6,-1--1hh} {falsefalse-truefalse 0-0,-1--1 1-1,-1--1hh} {falsefalse-truefalse 0-0,-1--1 1-1,-1--1 2-2,-1--1 3-3,-1--1 4-4,-1--1 5-5,-1--1 6-6,-1--1 7-8,7-8 8-8,-1--1 9-9,-1--1 10-10,-1--1hh}
+(?:a)+ 0: {falsefalse-truefalse 0-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?>a)? 0: {falsefalse-truefalse 0-1 1-2 2-2 3-4 4-4 5-5 6-6 7-7hh} {truetruefalsetruetrue 0-0hh} {falsefalse-truefalse 0-1 1-1 2-2 3-4 4-4 5-5 6-6hh} {falsefalse-truefalse 0-0 1-1hh} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-8 8-8 9-9 10-10hh}
+(?i)* 0:! Syntax error in regexp pattern|5|Syntax error in regexp pattern near index 5\n(?i)*
+(?i:a)* 0: {falsefalse-truefalse 0-2 2-2 3-4 4-4 5-5 6-6 7-7hh} {truetruefalsetruetrue 0-0hh} {falsefalse-truefalse 0-1 1-1 2-2 3-4 4-4 5-5 6-6hh} {falsefalse-truefalse 0-0 1-1hh} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-8 8-8 9-9 10-10hh}
+(?<x!>a) 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|5|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 5\n(?<x!>a)\n     ^
+(?<x 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|4|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 4\n(?<x
+(?<xy>a 0:! Incorrectly nested parentheses in regexp pattern|7|Incorrectly nested parentheses in regexp pattern near index 7\n(?<xy>a
+(?<x1>a)\k<x1> 0: {falsefalse-truefalse 0-2,0-1h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<x_y>a) 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|5|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 5\n(?<x_y>a)\n     ^
+\k 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|2|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 2\n\k
+\kx 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|3|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 3\n\kx
+\k< 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|3|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 3\n\k<
+\k<1> 0:! U_REGEX_INVALID_CAPTURE_GROUP_NAME|4|U_REGEX_INVALID_CAPTURE_GROUP_NAME near index 4\n\k<1>\n    ^
+\1 0:! Back-reference to a non-existent capture group|2|Back-reference to a non-existent capture group near index 2\n\1
+(a)\1 0: {falsefalse-truefalse 0-2,0-1h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(a)\10 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(a)\11 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\c 0: {falsefalse-falsefalse 5-6h} {falsetrue-falsetrueh} {falsefalse-falsefalse 2-3 5-6h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\ca 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\pL 0:! Incorrect Unicode property|3|Incorrect Unicode property near index 3\n\pL
+\pLl 0:! Incorrect Unicode property|3|Incorrect Unicode property near index 3\n\pLl\n   ^
+\p{^L} 0:! Incorrect Unicode property|6|Incorrect Unicode property near index 6\n\p{^L}
+\P{^L} 0:! Incorrect Unicode property|6|Incorrect Unicode property near index 6\n\P{^L}
+\p{ L } 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+\p{Lu 0:! Incorrect Unicode property|5|Incorrect Unicode property near index 5\n\p{Lu
+\p{IsL} 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+\p{isAlpha} 0:! Incorrect Unicode property|11|Incorrect Unicode property near index 11\n\p{isAlpha}
+\p{InBasicLatin} 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h}
+\p{InBasic Latin} 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h}
+\p{script=Latin} 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-falsefalse 7-8h}
+\p{IsScript=Latin} 0:! Incorrect Unicode property|18|Incorrect Unicode property near index 18\n\p{IsScript=Latin}
+\p{general_category=Lu} 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\p{block=BasicLatin} 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h}
+\p{blk=Basic_Latin} 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h}
+\p{javaFoo} 0:! Incorrect Unicode property|11|Incorrect Unicode property near index 11\n\p{javaFoo}
+\p{InFoo} 0:! Incorrect Unicode property|9|Incorrect Unicode property near index 9\n\p{InFoo}
+\p{IsFoo} 0:! U_ILLEGAL_ARGUMENT_ERROR|-1|U_ILLEGAL_ARGUMENT_ERROR\n\p{IsFoo}
+\p{sc=Foo} 0:! Incorrect Unicode property|10|Incorrect Unicode property near index 10\n\p{sc=Foo}
+\p{gc=Foo} 0:! Incorrect Unicode property|10|Incorrect Unicode property near index 10\n\p{gc=Foo}
+\p{foo=L} 0:! Incorrect Unicode property|9|Incorrect Unicode property near index 9\n\p{foo=L}
+\p{L=L} 0:! Incorrect Unicode property|7|Incorrect Unicode property near index 7\n\p{L=L}
+a{0} 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h} {falsefalse-truefalse 0-0 1-1h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10h}
+a{0,0}b 0: {falsefalse-falsefalse 2-3 4-5h} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2 4-5h} {truefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+a{1 0:! Error in {min,max} interval|3|Error in {min,max} interval near index 3\na{1
+a{1, 0:! Error in {min,max} interval|4|Error in {min,max} interval near index 4\na{1,
+a{1,2 0:! Error in {min,max} interval|5|Error in {min,max} interval near index 5\na{1,2
+a{ 1} 0:! Error in {min,max} interval|3|Error in {min,max} interval near index 3\na{ 1}\n   ^
+a{1 } 0:! Error in {min,max} interval|4|Error in {min,max} interval near index 4\na{1 }\n    ^
+a{-1} 0:! Error in {min,max} interval|3|Error in {min,max} interval near index 3\na{-1}\n   ^
+(a{0,2}){3} 0: {falsefalse-truefalse 0-2,2-2 2-2,2-2 3-4,4-4 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7hh} {truetruefalsetruetrue 0-0,0-0hh} {falsefalse-truefalse 0-1,1-1 1-1,1-1 2-2,2-2 3-4,4-4 4-4,4-4 5-5,5-5 6-6,6-6hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-8,8-8 8-8,8-8 9-9,9-9 10-10,10-10hh}
+(a{2}){2,} 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(a|ab)(c|bcd)(d*) 0: {falsefalse-falsefalse 3-7,3-4,4-7,7-7hh} {falsetrue-falsetrueh} {falsefalse-truefalse 0-3,0-2,2-3,3-3 3-6,3-5,5-6,6-6hh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(a+|b)* 0: {falsefalse-truefalse 0-5,4-5 5-5,-1--1 6-6,-1--1 7-7,-1--1hh} {truetruefalsetruetrue 0-0,-1--1hh} {falsefalse-truefalse 0-2,1-2 2-2,-1--1 3-5,4-5 5-5,-1--1 6-6,-1--1hh} {truetruefalsetruetrue 0-1,0-1h 1-1,-1--1hh} {falsefalse-truefalse 0-0,-1--1 1-1,-1--1 2-2,-1--1 3-3,-1--1 4-4,-1--1 5-5,-1--1 6-6,-1--1 7-8,7-8 8-8,-1--1 9-9,-1--1 10-10,-1--1hh}
+(a+|b){0,} 0: {falsefalse-truefalse 0-5,4-5 5-5,-1--1 6-6,-1--1 7-7,-1--1hh} {truetruefalsetruetrue 0-0,-1--1hh} {falsefalse-truefalse 0-2,1-2 2-2,-1--1 3-5,4-5 5-5,-1--1 6-6,-1--1hh} {truetruefalsetruetrue 0-1,0-1h 1-1,-1--1hh} {falsefalse-truefalse 0-0,-1--1 1-1,-1--1 2-2,-1--1 3-3,-1--1 4-4,-1--1 5-5,-1--1 6-6,-1--1 7-8,7-8 8-8,-1--1 9-9,-1--1 10-10,-1--1hh}
+(a*)* 0: {falsefalse-truefalse 0-2,2-2 2-2,2-2 3-4,4-4 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7hh} {truetruefalsetruetrue 0-0,0-0hh} {falsefalse-truefalse 0-1,1-1 1-1,1-1 2-2,2-2 3-4,4-4 4-4,4-4 5-5,5-5 6-6,6-6hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-8,8-8 8-8,8-8 9-9,9-9 10-10,10-10hh}
+(a*)+ 0: {falsefalse-truefalse 0-2,2-2 2-2,2-2 3-4,4-4 4-4,4-4 5-5,5-5 6-6,6-6 7-7,7-7hh} {truetruefalsetruetrue 0-0,0-0hh} {falsefalse-truefalse 0-1,1-1 1-1,1-1 2-2,2-2 3-4,4-4 4-4,4-4 5-5,5-5 6-6,6-6hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1hh} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3 4-4,4-4 5-5,5-5 6-6,6-6 7-8,8-8 8-8,8-8 9-9,9-9 10-10,10-10hh}
+(a|b|c|d|e)f 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh}
+((a)(b)c)(d) 0: {falsefalse-falsefalse 3-7,3-6,3-4,4-5,6-7h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a.+?c 0: {falsetruefalsetruefalse 0-6h} {falsetrue-falsetrueh} {truefalse-truefalse 0-3 3-6h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(a+)+$ 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?:a?){3}a{3} 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(|a)+b 0: {falsefalse-truefalse 0-3,2-2 3-5,4-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2,1-1 3-5,4-4h} {truefalse-truefalse 0-1,0-0h} {falsefalse-falsefalseh}
+(a|)+b 0: {falsefalse-truefalse 0-3,2-2 3-5,4-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2,1-1 3-5,4-4h} {truefalse-truefalse 0-1,0-0h} {falsefalse-falsefalseh}
+()*b 0: {falsefalse-falsefalse 2-3,2-2 4-5,4-4h} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2,1-1 4-5,4-4h} {truefalse-truefalse 0-1,0-0h} {falsefalse-falsefalseh}
+(?:)+b 0: {falsefalse-falsefalse 2-3 4-5h} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2 4-5h} {truefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(a(?=b))+ 0: {falsefalse-falsefalse 1-2,1-2 3-4,3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1,0-1 3-4,3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+((?<=a)b)+ 0: {falsefalse-falsefalse 2-3,2-3 4-5,4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2,1-2 4-5,4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?=(a+))a*b\1 0: {falsefalse-falsefalse 1-4,1-2h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?=(a+)) 0: {falsefalse-truefalse 0-0,0-2 1-1,1-2 3-3,3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-0,0-1 3-3,3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-7,7-8h}
+(.*)c(.*) 0: {truetruefalsetruetrue 0-7,0-5,6-7hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-6,0-5,6-6hh} {falsetrue-falsetrueh} {falsetrue-falsetrueh}
+(a)|b\1 0: {falsefalse-truefalse 0-1,0-1 1-2,1-2 3-4,3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1,0-1 3-4,3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8,7-8h}
+(\1a) 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?:(a)|b)*\1 0: {falsefalse-truefalse 0-4,1-2h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh}
+x{2147483647} 0:! Decimal number is too large|13|Decimal number is too large near index 13\nx{2147483647}
+x{2147483648} 0:! Decimal number is too large|12|Decimal number is too large near index 12\nx{2147483648}\n            ^
+x{0,2147483647} 0:! Decimal number is too large|15|Decimal number is too large near index 15\nx{0,2147483647}
+ab{1,3}?c 0: {falsefalse-falsefalse 3-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-3 3-6h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+ab{1,3}+b 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(ab){1,2}+a 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?s-i:.) 0: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6h} {truefalse-truefalse 0-1h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h}
+(?i-s)A 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?ix) A b 0: {falsefalse-falsefalse 1-3 3-5h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2 3-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?i)(?-i)A 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+((?i)A)a 0: {falsefalse-truefalse 0-2,0-1h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?i)a|(?-i)A 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?im-sx:^A) 0: {falsefalse-truefalse 0-1h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?a) 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?a)\n   ^
+(?--i) 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h} {falsefalse-truefalse 0-0 1-1h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10h}
+(?i-)a 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?-)a 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?P<x>a) 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?P<x>a)\n   ^
+(?'x'a) 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?'x'a)\n   ^
+(?|a) 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?|a)\n   ^
+(?R) 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?R)\n   ^
+(?(1)a) 0:! Use of unimplemented feature|3|Use of unimplemented feature near index 3\n(?(1)a)\n   ^
+\Ba\B 0: {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-falsefalse 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\ba\b 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+a\b. 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-9h}
+\Ra 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\H+ 0: {truetruefalsetruetrue 0-7hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-6hh} {truetruefalsetruetrue 0-1hh} {falsefalse-falsefalse 1-2 3-10hh}
+\V+ 0: {truetruefalsetruetrue 0-7hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-6hh} {truetruefalsetruetrue 0-1hh} {truetruefalsetruetrue 0-10hh}
+\S+ 0: {truetruefalsetruetrue 0-7hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-6hh} {truetruefalsetruetrue 0-1hh} {falsefalse-falsefalse 1-2 3-10hh}
+\W+ 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-7 8-9h}
+\D+ 0: {truetruefalsetruetrue 0-7hh} {falsetrue-falsetrueh} {truetruefalsetruetrue 0-6hh} {truetruefalsetruetrue 0-1hh} {falsefalse-truefalse 0-9h}
+(?<!a)b 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {truefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?<!a|b)c 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=a|bc)d 0: {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=a.{0,2})b 0: {falsefalse-falsefalse 2-3h 4-5hh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h 4-5hh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=\d+)a 0:! Look-behind pattern matches must have a bounded maximum length|8|Look-behind pattern matches must have a bounded maximum length near index 8\n(?<=\d+)a\n        ^
+(?<=(a))b\1 0: {falsefalse-falsefalse 2-4,1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=a\b)b 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=^a)b 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=\Ba)b 0: {falsefalse-falsefalse 2-3 4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=a$) 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=(?=b)b)c 0: {falsefalse-falsefalse 5-6h} {falsefalse-falsefalseh} {falsefalse-falsefalse 2-3 5-6h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?<=\1(a))b 0:! Look-behind pattern matches must have a bounded maximum length|10|Look-behind pattern matches must have a bounded maximum length near index 10\n(?<=\1(a))b\n          ^
+(?w)a 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?u)a 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?d)a 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?U)a 0:! Syntax error in regexp pattern|3|Syntax error in regexp pattern near index 3\n(?U)a\n   ^
+(?idmsux)a 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+# 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h}
+(?x)#a 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h} {falsefalse-truefalse 0-0 1-1h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10h}
+(?x)[a #b] 0:! Missing closing bracket in character class|10|Missing closing bracket in character class near index 10\n(?x)[a #b]
+(?x)a\ b 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?x)a {2} 0: {falsefalse-truefalse 0-2h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?x)( ?:a) 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+(?x)\ #a 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3h}
+\Q\E 0: {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6h} {falsefalse-truefalse 0-0 1-1h} {falsefalse-truefalse 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10h}
+\Qa\Eb 0: {falsefalse-falsefalse 1-3 3-5h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2 3-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\Qab\E{2} 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\Q\\E 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a\Q 0: {falsefalse-truefalse 0-1 1-2 3-4h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-1 3-4h} {falsefalse-falsefalseh} {falsefalse-falsefalse 7-8h}
+&& 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-6h}
+- 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-4h}
+a-b 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\< 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\$ 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\é 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+\{a\} 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-9h}
+[\d&&[^5]] 0: {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[^\s\S] 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+[\s\S]{2} 0: {falsefalse-truefalse 0-2 2-4 4-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2 2-4 4-6h} {falsetrue-falsetrueh} {falsefalse-truefalse 0-2 2-4 4-6 6-8 8-10h}
+ss 2: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ss 66: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ß 2: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ß 66: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+SS+ 2: {falsefalse-truefalse 0-2 3-5 6-8 13-15 16-18hh} {falsefalse-falsefalseh} {falsefalse-falsefalse 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+SS+ 66: {falsefalse-truefalse 0-2 3-5 6-8 13-15 16-18hh} {falsefalse-falsefalseh} {falsefalse-falsefalse 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+s{2} 2: {falsefalse-truefalse 0-2 3-5 6-8 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+s{2} 66: {falsefalse-truefalse 0-2 3-5 6-8 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+fi 2: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2 3-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+fi 66: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2 3-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ﬁ 2: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2 3-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ﬁ 66: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2 3-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+straße 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-6 7-14h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+straße 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-6 7-14h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+STRASSE 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-6 7-14h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+STRASSE 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-6 7-14h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+[ß] 2: {falsefalse-falsefalse 9-10 11-12h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+[ß] 66: {falsefalse-falsefalse 9-10 11-12h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+[s] 2: {falsefalse-truefalse 0-1 1-2 3-4 4-5 6-7 7-8 13-14 14-15 16-17 17-18h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 7-8 11-12 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+[s] 66: {falsefalse-truefalse 0-1 1-2 3-4 4-5 6-7 7-8 13-14 14-15 16-17 17-18h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 7-8 11-12 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+İ 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 8-10h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+İ 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 8-10h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+i 2: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2 6-7h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 8-9h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+i 66: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2 6-7h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 8-9h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ı 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ı 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+I 2: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2 6-7h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 8-9h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+I 66: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2 6-7h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 8-9h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ŉ 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ŉ 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ʼn 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ʼn 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+(ss)\1 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+(ss)\1 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ß+ 2: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18hh} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ß+ 66: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18hh} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+aß 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-5 10-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+aß 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 3-5 10-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+(?:s)(?:s) 2: {falsefalse-truefalse 0-2 3-5 6-8 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+(?:s)(?:s) 66: {falsefalse-truefalse 0-2 3-5 6-8 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+s(?#x)s 2: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+s(?#x)s 66: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+s\Qs\E 2: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+s\Qs\E 66: {falsefalse-truefalse 0-2 3-5 6-8 9-10 11-12 13-15 16-18h} {falsefalse-falsefalseh} {falsefalse-falsefalse 4-5 11-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+[ﬁ] 2: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2 3-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+[ﬁ] 66: {falsefalse-falsefalseh} {falsefalse-truefalse 0-2 3-4 5-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+\P{Lower}+ 2: {falsefalse-falsefalse 2-3 5-6 8-9 10-11 12-13 15-16h} {falsefalse-falsefalse 2-3 4-5 7-8h} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalse 1-2 3-6 7-8 9-10hh} {falsefalse-falsefalse 1-3 4-6h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+\P{Lower}+ 66: {falsefalse-falsefalse 2-3 5-6 8-9 10-11 12-13 15-16h} {falsefalse-falsefalse 2-3 4-5 7-8h} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalse 1-2 3-6 7-8 9-10hh} {falsefalse-falsefalse 1-3 4-6h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+\P{Lu} 2: {falsefalse-falsefalse 2-3 5-6 8-9 10-11 12-13 15-16h} {falsefalse-falsefalse 2-3 3-4 4-5 7-8 8-9h} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalse 1-2 3-4 5-6 6-7 7-8 9-10h} {falsefalse-truefalse 0-1 1-2 2-3 4-5 5-6h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 3-4 5-6 6-7 7-8 8-9h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+\P{Lu} 66: {falsefalse-falsefalse 2-3 5-6 8-9 10-11 12-13 15-16h} {falsefalse-falsefalse 2-3 3-4 4-5 7-8 8-9h} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalse 1-2 3-4 5-6 6-7 7-8 9-10h} {falsefalse-truefalse 0-1 1-2 2-3 4-5 5-6h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 3-4 5-6 6-7 7-8 8-9h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+\p{javaUpperCase} 2: {falsefalse-truefalse 0-1 1-2 3-4 4-5 6-7 7-8 9-10 11-12 13-14 14-15 16-17 17-18h} {falsefalse-truefalse 0-1 1-2 5-6 6-7h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 7-8 8-9 9-10 10-11 11-12 12-13 13-14h} {falsefalse-truefalse 0-1 2-3 4-5 8-9h} {falsefalse-falsefalse 3-4 6-7h} {falsefalse-truefalse 0-1 2-3 4-5 6-7 8-9 10-11h} {falsefalse-truefalse 0-1 2-3 4-5h} {falsefalse-truefalse 0-1 2-3 4-5h} {falsetrue-falsetrueh}
+\p{javaUpperCase} 66: {falsefalse-truefalse 0-1 1-2 3-4 4-5 6-7 7-8 9-10 11-12 13-14 14-15 16-17 17-18h} {falsefalse-truefalse 0-1 1-2 5-6 6-7h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 7-8 8-9 9-10 10-11 11-12 12-13 13-14h} {falsefalse-truefalse 0-1 2-3 4-5 8-9h} {falsefalse-falsefalse 3-4 6-7h} {falsefalse-truefalse 0-1 2-3 4-5 6-7 8-9 10-11h} {falsefalse-truefalse 0-1 2-3 4-5h} {falsefalse-truefalse 0-1 2-3 4-5h} {falsetrue-falsetrueh}
+[^\p{Lower}] 2: {falsefalse-falsefalse 2-3 5-6 8-9 10-11 12-13 15-16h} {falsefalse-falsefalse 2-3 4-5 7-8h} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalse 1-2 3-4 4-5 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 2-3 4-5 5-6h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+[^\p{Lower}] 66: {falsefalse-falsefalse 2-3 5-6 8-9 10-11 12-13 15-16h} {falsefalse-falsefalse 2-3 4-5 7-8h} {falsefalse-falsefalse 6-7h} {falsefalse-falsefalse 1-2 3-4 4-5 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 2-3 4-5 5-6h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8 9-10h} {falsefalse-falsefalse 1-2 3-4 5-6 7-8h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+[^K] 2: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12 12-13 13-14 14-15 15-16 16-17 17-18h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12 12-13 13-14h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+[^K] 66: {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12 12-13 13-14 14-15 15-16 16-17 17-18h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-12 12-13 13-14h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11h} {falsefalse-truefalse 0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9h} {falsefalse-falsefalse 1-2 3-4h} {falsetrue-falsetrueh}
+ſ 2: {falsefalse-truefalse 0-1 1-2 3-4 4-5 6-7 7-8 13-14 14-15 16-17 17-18h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 7-8 11-12 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ſ 66: {falsefalse-truefalse 0-1 1-2 3-4 4-5 6-7 7-8 13-14 14-15 16-17 17-18h} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 7-8 11-12 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ὂͅ 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ὂͅ 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+Ω 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+Ω 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 4-5h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+µ 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7 8-9 10-11h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+µ 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7 8-9 10-11h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ǆ 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 4-5h} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ǆ 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1 2-3 4-5h} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ΐ 2: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7 8-9h} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+ΐ 66: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 6-7 8-9h} {falsefalse-falsefalseh} {falsetrue-falsetrueh}
+^ 0: {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0}
+^ 8: {falsefalse-truefalse 0-0 2-2 5-5 7-7 8-8 10-10h} {falsefalse-truefalse 0-0h} {falsefalse-truefalse 0-0h} {falsefalse-truefalse 0-0h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 2-2h} {falsefalse-truefalse 0-0 2-2h} {falsefalse-truefalse 0-0h}
+^ 9: {falsefalse-truefalse 0-0 2-2 5-5h} {falsefalse-truefalse 0-0 2-2h} {falsefalse-truefalse 0-0 3-3h} {falsefalse-truefalse 0-0 1-1h} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0 2-2 4-4h} {falsefalse-truefalse 0-0 2-2 3-3h} {falsefalse-truefalse 0-0h}
+^ 1: {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0}
+^ 32: {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {truefalse-truefalse 0-0h} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0} {falsefalse-truefalse 0-0}
+$ 0: {falsefalse-falsefalse 13-13hrh} {falsefalse-falsefalse 1-1hr 2-2hrh} {falsefalse-falsefalse 1-1hr 3-3hrh} {falsetruetruetruetrue 0-0hr 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 2-2hr 4-4hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+$ 8: {falsefalse-falsefalse 1-1 3-3 6-6 7-7 9-9 13-13hrh} {falsefalse-falsefalse 1-1 2-2hrh} {falsefalse-falsefalse 1-1 3-3hrh} {falsefalse-truefalse 0-0 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-truefalse 0-0 2-2 4-4hrh} {falsefalse-falsefalse 1-1 2-2 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+$ 9: {falsefalse-falsefalse 1-1 4-4 13-13hrh} {falsefalse-falsefalse 1-1 2-2hrh} {falsefalse-falsefalse 2-2 3-3hrh} {falsefalse-truefalse 0-0 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 1-1 3-3 4-4hrh} {falsefalse-falsefalse 1-1 2-2 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+$ 1: {falsefalse-falsefalse 13-13hrh} {falsefalse-falsefalse 1-1hr 2-2hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsetruetruetruetrue 0-0hr 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 3-3hr 4-4hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+$ 32: {falsefalse-falsefalse 13-13hrh} {falsefalse-falsefalse 1-1hr 2-2hrh} {falsefalse-falsefalse 1-1hr 3-3hrh} {falsetruetruetruetrue 0-0hr 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 2-2hr 4-4hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+^a 0: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+^a 8: {falsefalse-truefalse 0-1 5-6 8-9h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+^a 9: {falsefalse-truefalse 0-1 5-6h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+^a 1: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+^a 32: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+a$ 0: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a$ 8: {falsefalse-truefalse 0-1 5-6 8-9 12-13hrh} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalse 1-2hrh}
+a$ 9: {falsefalse-truefalse 0-1 12-13hrh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalse 1-2hrh}
+a$ 1: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a$ 32: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+^$ 0: {falsefalse-falsefalse} {falsefalse-falsefalse} {falsefalse-falsefalse} {falsetruetruetruetrue 0-0hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse} {falsefalse-falsefalse} {falsefalse-falsefalse}
+^$ 8: {falsefalse-falsefalse 7-7h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-0h} {truetruetruetruetrue 0-0hrh} {falsefalse-truefalse 0-0 2-2h} {falsefalse-falsefalse 2-2h} {falsefalse-falsefalseh}
+^$ 9: {falsefalse-falsefalseh} {falsefalse-falsefalse 2-2hrh} {falsefalse-falsefalse 3-3hrh} {falsefalse-truefalse 0-0 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 4-4hrh} {falsefalse-falsefalse 2-2 3-3hrh} {falsefalse-falsefalseh}
+^$ 1: {falsefalse-falsefalse} {falsefalse-falsefalse} {falsefalse-falsefalse} {falsetruetruetruetrue 0-0hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse} {falsefalse-falsefalse} {falsefalse-falsefalse}
+^$ 32: {falsefalse-falsefalse} {falsefalse-falsefalse} {falsefalse-falsefalse} {falsetruetruetruetrue 0-0hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse} {falsefalse-falsefalse} {falsefalse-falsefalse}
+\Aa 0: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+\Aa 8: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+\Aa 9: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+\Aa 1: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+\Aa 32: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+a\Z 0: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\Z 8: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\Z 9: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\Z 1: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\Z 32: {falsefalse-falsefalse 12-13hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\z 0: {falsefalse-falsefalse 12-13hrh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\z 8: {falsefalse-falsefalse 12-13hrh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\z 9: {falsefalse-falsefalse 12-13hrh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\z 1: {falsefalse-falsefalse 12-13hrh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+a\z 32: {falsefalse-falsefalse 12-13hrh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh}
+^.*$ 0: {falsefalse-falsefalse} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-0hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse} {falsefalse-falsefalse} {truetruetruetruetrue 0-2hrh}
+^.*$ 8: {falsefalse-truefalse 0-1 2-3 5-6 7-7 8-9 10-13hrh} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-0h} {truetruetruetruetrue 0-0hrh} {falsefalse-truefalse 0-0 2-2h} {falsefalse-truefalse 0-1 2-2h} {truetruetruetruetrue 0-2hrh}
+^.*$ 9: {falsefalse-truefalse 0-1 2-4 5-13hrh} {falsefalse-truefalse 0-1 2-2hrh} {falsefalse-truefalse 0-2 3-3hrh} {falsefalse-truefalse 0-0 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-truefalse 0-1 2-3 4-4hrh} {falsefalse-truefalse 0-1 2-2 3-3hrh} {truetruetruetruetrue 0-2hrh}
+^.*$ 1: {falsefalse-falsefalse} {falsetruetruetruetrue 0-1hrh} {falsetruetruetruetrue 0-2hrh} {falsetruetruetruetrue 0-0hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse} {falsefalse-falsefalse} {truetruetruetruetrue 0-2hrh}
+^.*$ 32: {truetruetruetruetrue 0-13hrh} {truetruetruetruetrue 0-2hrh} {truetruetruetruetrue 0-3hrh} {truetruetruetruetrue 0-1hrh} {truetruetruetruetrue 0-0hrh} {truetruetruetruetrue 0-4hrh} {truetruetruetruetrue 0-3hrh} {truetruetruetruetrue 0-2hrh}
+(^|,) 0: {falsefalse-truefalse 0-0,0-0 11-12,11-12h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {truefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h}
+(^|,) 8: {falsefalse-truefalse 0-0,0-0 2-2,2-2 4-4,4-4 5-5,5-5 7-7,7-7 8-8,8-8 10-10,10-10 11-12,11-12h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0 2-2,2-2h} {falsefalse-truefalse 0-0,0-0h} {truefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0 1-1,1-1 2-2,2-2 3-3,3-3h} {falsefalse-truefalse 0-0,0-0 2-2,2-2h} {falsefalse-truefalse 0-0,0-0h}
+(^|,) 9: {falsefalse-truefalse 0-0,0-0 2-2,2-2 5-5,5-5 11-12,11-12h} {falsefalse-truefalse 0-0,0-0 2-2,2-2h} {falsefalse-truefalse 0-0,0-0 3-3,3-3h} {falsefalse-truefalse 0-0,0-0 1-1,1-1h} {truefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0 2-2,2-2 4-4,4-4h} {falsefalse-truefalse 0-0,0-0 2-2,2-2 3-3,3-3h} {falsefalse-truefalse 0-0,0-0h}
+(^|,) 1: {falsefalse-truefalse 0-0,0-0 11-12,11-12h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {truefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h}
+(^|,) 32: {falsefalse-truefalse 0-0,0-0 11-12,11-12h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {truefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h} {falsefalse-truefalse 0-0,0-0h}
+(?=$) 0: {falsefalse-falsefalse 13-13hrh} {falsefalse-falsefalse 1-1hr 2-2hrh} {falsefalse-falsefalse 1-1hr 3-3hrh} {falsetruetruetruetrue 0-0hr 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 2-2hr 4-4hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+(?=$) 8: {falsefalse-falsefalse 1-1 3-3 6-6 7-7 9-9 13-13hrh} {falsefalse-falsefalse 1-1 2-2hrh} {falsefalse-falsefalse 1-1 3-3hrh} {falsefalse-truefalse 0-0 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-truefalse 0-0 2-2 4-4hrh} {falsefalse-falsefalse 1-1 2-2 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+(?=$) 9: {falsefalse-falsefalse 1-1 4-4 13-13hrh} {falsefalse-falsefalse 1-1 2-2hrh} {falsefalse-falsefalse 2-2 3-3hrh} {falsefalse-truefalse 0-0 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 1-1 3-3 4-4hrh} {falsefalse-falsefalse 1-1 2-2 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+(?=$) 1: {falsefalse-falsefalse 13-13hrh} {falsefalse-falsefalse 1-1hr 2-2hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsetruetruetruetrue 0-0hr 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 3-3hr 4-4hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+(?=$) 32: {falsefalse-falsefalse 13-13hrh} {falsefalse-falsefalse 1-1hr 2-2hrh} {falsefalse-falsefalse 1-1hr 3-3hrh} {falsetruetruetruetrue 0-0hr 1-1hrh} {truetruetruetruetrue 0-0hrh} {falsefalse-falsefalse 2-2hr 4-4hrh} {falsefalse-falsefalse 2-2hr 3-3hrh} {falsefalse-falsefalse 2-2hrh}
+\n$ 0: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalse 2-3hrh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2hr 3-4hrh} {falsefalse-falsefalse 1-2hr 2-3hrh} {falsefalse-falsefalseh}
+\n$ 8: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalse 2-3hrh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2 3-4hrh} {falsefalse-falsefalse 1-2 2-3hrh} {falsefalse-falsefalseh}
+\n$ 9: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalse 2-3hrh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 3-4hrh} {falsefalse-falsefalse 1-2 2-3hrh} {falsefalse-falsefalseh}
+\n$ 1: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalse 2-3hrh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 3-4hrh} {falsefalse-falsefalse 1-2hr 2-3hrh} {falsefalse-falsefalseh}
+\n$ 32: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalse 2-3hrh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2hr 3-4hrh} {falsefalse-falsefalse 1-2hr 2-3hrh} {falsefalse-falsefalseh}
+$\n 0: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalseh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalseh}
+$\n 8: {falsefalse-falsefalse 1-2h} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalseh} {truefalse-truefalse 0-1h} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2 2-3h} {falsefalse-falsefalseh}
+$\n 9: {falsefalse-falsefalse 1-2 4-5h} {falsefalse-falsefalse 1-2h} {falsefalse-falsefalse 2-3h} {truefalse-truefalse 0-1h} {falsetrue-falsetrueh} {falsefalse-falsefalse 1-2 3-4h} {falsefalse-falsefalse 1-2 2-3h} {falsefalse-falsefalseh}
+$\n 1: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalse 2-3hrh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalse 3-4hrh} {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalseh}
+$\n 32: {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2hrh} {falsefalse-falsefalseh} {truetruetruetruetrue 0-1hrh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalse 2-3hrh} {falsefalse-falsefalseh}
+(^a|^b) 0: {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h}
+(^a|^b) 8: {falsefalse-truefalse 0-1,0-1 2-3,2-3 5-6,5-6 8-9,8-9 10-11,10-11h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h}
+(^a|^b) 9: {falsefalse-truefalse 0-1,0-1 2-3,2-3 5-6,5-6h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h}
+(^a|^b) 1: {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h}
+(^a|^b) 32: {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1,0-1h} {falsefalse-truefalse 0-1,0-1h}
+^(?:a|b) 0: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+^(?:a|b) 8: {falsefalse-truefalse 0-1 2-3 5-6 8-9 10-11h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h}
+^(?:a|b) 9: {falsefalse-truefalse 0-1 2-3 5-6h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h}
+^(?:a|b) 1: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+^(?:a|b) 32: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1}
+(?:^)a 0: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+(?:^)a 8: {falsefalse-truefalse 0-1 5-6 8-9h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?:^)a 9: {falsefalse-truefalse 0-1 5-6h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?:^)a 1: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+(?:^)a 32: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+(?=^)a 0: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?=^)a 8: {falsefalse-truefalse 0-1 5-6 8-9h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?=^)a 9: {falsefalse-truefalse 0-1 5-6h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?=^)a 1: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?=^)a 32: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+(?!^)a 0: {falsefalse-falsefalse 5-6 8-9 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h}
+(?!^)a 8: {falsefalse-falsefalse 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h}
+(?!^)a 9: {falsefalse-falsefalse 8-9 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h}
+(?!^)a 1: {falsefalse-falsefalse 5-6 8-9 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h}
+(?!^)a 32: {falsefalse-falsefalse 5-6 8-9 12-13h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalse 1-2h}
+^^a 0: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+^^a 8: {falsefalse-truefalse 0-1 5-6 8-9h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+^^a 9: {falsefalse-truefalse 0-1 5-6h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+^^a 1: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+^^a 32: {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-truefalse 0-1} {falsefalse-falsefalse} {falsetrue-falsetrueh} {falsefalse-falsefalse} {falsefalse-truefalse 0-1} {falsefalse-falsefalse}
+a^ 0: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a^ 8: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a^ 9: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a^ 1: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+a^ 32: {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh}
+(?:^a)?b 0: {falsefalse-falsefalse 2-3 10-11h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+(?:^a)?b 8: {falsefalse-falsefalse 2-3 10-11h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+(?:^a)?b 9: {falsefalse-falsefalse 2-3 10-11h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+(?:^a)?b 1: {falsefalse-falsefalse 2-3 10-11h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+(?:^a)?b 32: {falsefalse-falsefalse 2-3 10-11h} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h}
+x*^a 0: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+x*^a 8: {falsefalse-truefalse 0-1 5-6 8-9h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+x*^a 9: {falsefalse-truefalse 0-1 5-6h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+x*^a 1: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+x*^a 32: {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh} {falsetrue-falsetrueh} {falsefalse-falsefalseh} {falsefalse-truefalse 0-1h} {falsefalse-falsefalseh}
+true abb3 truenull falsetruefalsetrue
+java.lang.IllegalStateException: No successful match so far
+java.lang.IndexOutOfBoundsException: Illegal start index
+java.lang.IndexOutOfBoundsException: No group 4
+java.lang.IllegalArgumentException: No capturing group in the pattern with the name n
+3 java.util.regex.Matcher[pattern=a(b)? region=0,5 lastmatch=ab] a(b)?0
+[b$] [b$]
+\$a\\\Qa\E\\E\Qb\Etrue
+true 2
+true false13false
+[b, , :and:f, , ][, a][][a, b, c]abtruetrue
+true false
+false

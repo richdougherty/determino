@@ -8,6 +8,7 @@ use crate::jvm::image::{Image, Jdk};
 use crate::jvm::layout::Width;
 use crate::jvm::version;
 use crate::jvm::Jvm;
+use crate::memory::hotspot::Maker;
 use crate::memory::Memory;
 use crate::os::{Body, Machine, Process, Program};
 use crate::world::World;
@@ -133,6 +134,22 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
         return Err(format!("OpenJ9 class library requires JDK 17, 21 or 25, got {version}"));
     }
     jvm.is_semeru = is_semeru;
+    let is_android = jdk.is_androids();
+    if is_android {
+        if !memory.has_instructions_of(Maker::Art) {
+            return Err("art's instructions are modelled for x86 and for arm of 64 bits, not for this processor".into());
+        }
+        let is_one = |p: &str| [".jar", ".dex", ".apk", ".zip"].iter().any(|e| p.ends_with(e));
+        if jvm.main.is_empty() || is_one(&jvm.main) || !jvm.class_path.split(':').all(is_one) {
+            let wrong = "Android's class path is of jars with DEX files in them, and its main class has to be named";
+            return Err(format!("{wrong}: got {:?} and {:?}", jvm.class_path, jvm.main));
+        }
+        // A relative one is below `/` to Android's library, wherever the program stands.
+        let there = |p: &str| if p.starts_with('/') { p.into() } else { format!("/app/{p}") };
+        jvm.class_path = jvm.class_path.split(':').map(there).collect::<Vec<_>>().join(":");
+        jvm.runs_android(jdk.clone());
+        memory.set_maker(Maker::Art);
+    }
     let width = if memory.is_of_32_bits() { Width::Bits32 } else { jdk.width() };
     m.set_system(system);
     jvm.directory = m.disk.absolute(&jvm.directory);
@@ -146,6 +163,12 @@ fn machine_for(jdk: Image, mut memory: Memory, mut jvm: Jvm, mut m: Machine) -> 
     jvm.is_all_interpreted = memory.is_all_interpreted();
     memory.for_jdk(version.0 as u32);
     m.start(memory, Program::Jvm(Box::new(jvm)));
+    if is_android {
+        // All sockets that its library makes are of IPv6.
+        m.set_ipv6();
+        // Where Android's programs keep their files: there is no `/tmp`.
+        m.disk.put_directory("/data/local/tmp")?;
+    }
     if is_semeru {
         m.set_jvm("openj9")?;
     }
@@ -361,7 +384,7 @@ impl Machine {
         jvm.salt = java.seed.unwrap_or(first.salt + self.processes.len() as u64);
         jvm.has_limits(java.stack, java.heap);
         jvm.arguments = java.arguments.clone();
-        jvm.environment = java.environment.clone().unwrap_or(first.environment.clone());
+        jvm.has_environment(java.environment.as_ref().unwrap_or(&first.environment));
         java.options.iter().try_for_each(|o| jvm.option(o))?;
         self.disk = disk;
         Ok(self.with_process(memory, Program::Jvm(Box::new(jvm))) as u32)
@@ -624,6 +647,14 @@ mod tests {
             .collect();
         numbered.sort();
         assert!(numbered.iter().map(|(_, name)| *name).eq(&names), "{numbered:?}");
+    }
+
+    #[test]
+    fn androids_runtime_runs_no_jdk() {
+        let guests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let jdk = Image::of_this_computer().unwrap();
+        let mut m = java_machine_on(jdk, "jdks", Memory::plain(), &guests, None, "Hello").unwrap();
+        assert!(m.set_jvm("art").is_err_and(|e| e.contains("can't run a JDK")));
     }
 
     #[test]

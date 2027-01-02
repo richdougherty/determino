@@ -30,7 +30,10 @@ pub enum Function {
     Expm1,
     Exp,
     Pow,
+    /// As C libraries have it: a one stays a one whatever the power, and -1 too if it is infinite.
+    PowOfC,
     Cbrt,
+    Hypot,
     Sqrt,
     Remainder,
 }
@@ -38,7 +41,8 @@ pub enum Function {
 impl Function {
     /// Of how many numbers.
     pub fn takes(self) -> usize {
-        1 + matches!(self, Function::Atan2 | Function::Pow | Function::Remainder) as usize
+        1 + matches!(self, Function::Atan2 | Function::Pow | Function::PowOfC | Function::Hypot | Function::Remainder)
+            as usize
     }
 
     /// By the name of a method that is native in JDK 17.
@@ -69,7 +73,7 @@ impl Function {
     /// number: here an argument's, or those that x86-64 makes. Of two, `pow` keeps the first, and the others the second.
     pub fn of(self, x: f64, y: f64) -> f64 {
         let v = self.calculated(x, y);
-        let keeps_second = self.takes() == 2 && self != Function::Pow && y.is_nan();
+        let keeps_second = self.takes() == 2 && !matches!(self, Function::Pow | Function::PowOfC) && y.is_nan();
         let (x, y) = if keeps_second { (y, x) } else { (x, y) };
         match (v.is_nan(), x.is_nan(), self.takes() == 2 && y.is_nan()) {
             (false, ..) => v,
@@ -97,7 +101,10 @@ impl Function {
             Function::Expm1 => expm1(x),
             Function::Exp => exp(x),
             Function::Pow => pow(x, y),
+            Function::PowOfC if x == 1.0 || (x == -1.0 && y.is_infinite()) => 1.0,
+            Function::PowOfC => pow(x, y),
             Function::Cbrt => cbrt(x),
+            Function::Hypot => hypot(x, y),
             Function::Sqrt => x.sqrt(),
             Function::Remainder => remainder(x, y),
         }
@@ -890,6 +897,53 @@ fn cbrt(x: f64) -> f64 {
     let r = a / (t * t);
     let r = (r - t) / (t + t + r);
     (t + t * r).copysign(x)
+}
+
+/// The root of x * x + y * y, with the larger one's square taken apart. Where both are scaled up from next to nothing, the
+/// parts are still those of the numbers before that, as fdlibm has it.
+fn hypot(x: f64, y: f64) -> f64 {
+    let (x, y) = (x.abs(), y.abs());
+    if x.is_infinite() || y.is_infinite() {
+        return f64::INFINITY;
+    }
+    let (mut a, mut b) = if size(y) > size(x) { (y, x) } else { (x, y) };
+    let (mut upper_a, mut upper_b) = (size(a), size(b));
+    if upper_a - upper_b > 0x3c0_0000 || a.is_nan() || b.is_nan() {
+        return a + b;
+    }
+    // By which power of two the answer has to be brought back.
+    let mut back = 0;
+    if upper_a > 0x5f30_0000 {
+        (a, b) = (raised(a, -600), raised(b, -600));
+        (upper_a, upper_b, back) = (size(a), size(b), 600);
+    }
+    if upper_b < 0x20b0_0000 {
+        if b == 0.0 {
+            return a;
+        }
+        if upper_b < 0x10_0000 {
+            let up = f64::from_bits(0x7fd << 52);
+            (a, b, back) = (a * up, b * up, -1022);
+        } else {
+            (a, b) = (raised(a, 600), raised(b, 600));
+            (upper_a, upper_b, back) = (size(a), size(b), back - 600);
+        }
+    }
+    let less = a - b;
+    let root = if less > b {
+        let first = with_upper(0.0, upper_a);
+        let rest = a - first;
+        first * first - (b * -b - rest * (a + first))
+    } else {
+        let twice = a + a;
+        let (first, first_b) = (with_upper(0.0, upper_a + 0x10_0000), with_upper(0.0, upper_b));
+        let (rest, rest_b) = (twice - first, b - first_b);
+        first * first_b - (less * -less - (first * rest_b + rest * b))
+    };
+    match back {
+        0 => root.sqrt(),
+        k => f64::from_bits(((1023 + k) as u64) << 52) * root.sqrt(),
+    }
 }
 
 fn expm1(x: f64) -> f64 {

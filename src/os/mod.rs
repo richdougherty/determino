@@ -348,7 +348,7 @@ impl Machine {
 
     /// The environment variables of its programs, `NAME=value` each. Not told: none.
     pub fn set_environment(&mut self, all: &[String]) {
-        self.jvms().for_each(|j| j.environment = all.to_vec());
+        self.jvms().for_each(|j| j.has_environment(all));
     }
 
     /// The words that a process was started with, the program first.
@@ -369,7 +369,7 @@ impl Machine {
         }
     }
 
-    /// Its JVMs are this one, `hotspot` or `openj9`, with the classes of the machine's JDK. First of all that is said of them.
+    /// Its JVMs are this one, `hotspot`, `openj9` or `art`, with the classes of the machine's JDK. First of all that is said of them.
     pub fn set_jvm(&mut self, name: &str) -> Result<(), String> {
         let flavour = Flavour::named(name)?;
         let system = self.system;
@@ -380,6 +380,12 @@ impl Machine {
         if flavour != Flavour::OpenJ9 && self.jvms().any(|j| j.is_semeru) {
             return Err(format!("{name} can't run this JDK: its class library is OpenJ9's own"));
         }
+        if flavour != Flavour::Art && self.jvms().any(|j| j.has_androids_library()) {
+            return Err(format!("{name} can't run Android's class library: art does"));
+        }
+        if flavour == Flavour::Art && !self.jvms().all(|j| j.has_androids_library()) {
+            return Err(format!("{name} can't run a JDK: it is for Android's own class library"));
+        }
         // Whoever chooses a JVM gets that JVM's code for the processor, and never another's under its name.
         let memories = || self.processes.iter().map(|p| &p.memory).chain(self.starts.iter().map(|s| &s.0));
         if flavour == Flavour::OpenJ9 && memories().any(Memory::is_riscv) {
@@ -387,7 +393,9 @@ impl Machine {
                 "{name} isn't modelled for RISC-V: its instructions there aren't here. riscv memory is for HotSpot"
             ));
         }
-        if flavour == Flavour::OpenJ9 && !memories().all(Memory::has_openj9s_instructions) {
+        if flavour == Flavour::OpenJ9
+            && !memories().all(|m| m.has_instructions_of(crate::memory::hotspot::Maker::OpenJ9))
+        {
             return Err(format!("{name} isn't modelled for a processor of 32 bits, as armv7 memory is: its instructions there aren't here"));
         }
         for j in self.jvms().filter(|j| j.flavour != flavour) {
@@ -408,7 +416,7 @@ impl Machine {
             });
         }
         let memories = self.processes.iter_mut().map(|p| &mut p.memory).chain(self.starts.iter_mut().map(|s| &mut s.0));
-        memories.for_each(|m| m.set_openj9(flavour == Flavour::OpenJ9));
+        memories.for_each(|m| m.set_maker(flavour.maker()));
         Ok(())
     }
 
@@ -1048,15 +1056,16 @@ impl Machine {
                 Ok(Answer::Done)
             }
             Request::Room(size) => {
-                Ok(Answer::Word(process.looks_for(size, self.clocks.read(&self.counter, Clock::Real))? as i64))
+                let (room, ring) = process.looks_for(size, self.clocks.read(&self.counter, Clock::Real))?;
+                Ok(Answer::Word(if process.is_android() { ring << 1 | room as i64 } else { room as i64 }))
             }
             Request::NewVersions => {
                 process.changes(t);
                 Ok(Answer::Done)
             }
             Request::Collect => {
-                process.collect_as_wished(false, self.clocks.read(&self.counter, Clock::Real));
-                Ok(Answer::Done)
+                let ring = process.collect_as_wished(false, self.clocks.read(&self.counter, Clock::Real));
+                Ok(if process.is_android() { Answer::Word(ring) } else { Answer::Done })
             }
             Request::TakeList(at) => {
                 let first = process.memory.at(at, 4);
@@ -1229,6 +1238,10 @@ impl Machine {
             }
             // Simple: none, where the host has them.
             Request::Processes => Ok(Answer::Word(if self.pids.is_empty() { self.processes.len() as i64 } else { 0 })),
+            Request::Appends(fd) => Ok(match self.appends(p, fd) {
+                Ok(is) => Answer::Word(is as i64),
+                Err(e) => Answer::Error(e.into()),
+            }),
             Request::IsTerminal(fd) => Ok(Answer::Word(self.leads_to_terminal(p, fd) as i64)),
             Request::TerminalMode { fd, at, to } => Ok(Answer::Word(if !self.leads_to_terminal(p, fd) {
                 -1

@@ -1,5 +1,7 @@
 //! Which field or method a class file's name stands for (JVMS 5.4.3 and 5.4.6), and what HotSpot throws, in its words,
 //! if there is none, or if it isn't what it was when the program was compiled.
+mod art;
+
 use crate::jvm::classfile::ClassFile;
 use crate::jvm::link::{call, types, INTERFACE, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::{package, plain, shown, Piece};
@@ -116,6 +118,9 @@ impl Jvm {
         descriptor: &str,
         caller: Option<(u32, &str)>,
     ) -> Result<(u32, usize), Trouble> {
+        if self.flavour == Flavour::Art {
+            return self.field_on_art(c, op, (name, descriptor), caller);
+        }
         let class = self.shown_class(c);
         let Some((k, i, is_static)) = self.resolve_field(c, name, descriptor) else {
             let what = match self.flavour {
@@ -187,6 +192,9 @@ impl Jvm {
         short: &str,
         caller: Option<u32>,
     ) -> Result<u32, Trouble> {
+        if self.flavour == Flavour::Art {
+            return self.method_on_art(c, op, short, caller);
+        }
         let (class, interface) = (self.shown_class(c), self.is_interface(c));
         match op {
             VIRTUAL if interface => {
@@ -248,6 +256,9 @@ impl Jvm {
         let by_interface =
             |a: &u32| found != m && self.is_interface(self.methods[found as usize].class) && !self.is_interface(*a);
         if self.methods[found as usize].flags & ABSTRACT != 0 {
+            if self.flavour == Flavour::Art {
+                return self.abstract_on_art(caller, found);
+            }
             return match from.filter(by_interface) {
                 Some(a) if self.flavour == Flavour::HotSpot => Ok(self.overpass(a, &short, &[])),
                 Some(_) => throws(ABSTRACT_CALLED, plain(&self.methods[found as usize].name)),
@@ -297,6 +308,9 @@ impl Jvm {
         let c = self.object(receiver)?.class;
         let of_interface = interface.is_some() && self.is_interface(self.methods[m as usize].class);
         if let Some(i) = interface.filter(|i| (first || of_interface) && !self.is_a(c, *i)) {
+            if self.flavour == Flavour::Art {
+                return self.no_interface_on_art(c, m);
+            }
             return Err(self.is_of_another(c, i));
         }
         let found = self.virtual_method(receiver, selector)?;
@@ -323,6 +337,9 @@ impl Jvm {
 
     /// The same for a receiver whose class has nothing that can be called.
     fn lacks(&mut self, c: u32, m: u32, found: u32, of_interface: bool, first: bool) -> Result<u32, Trouble> {
+        if self.flavour == Flavour::Art {
+            return self.lacks_on_art(c, m, found);
+        }
         let short = self.short(m);
         // HotSpot has made a method that throws, if an interface has any method that isn't abstract.
         let by_interface = self.is_interface(self.methods[found as usize].class);
@@ -392,6 +409,20 @@ impl Jvm {
                 out.push(*a);
             }
             self.interfaces_of(*a, out);
+        }
+    }
+
+    /// The order in which Android's runtime has them: those of the class above it, then each of its own behind those above that.
+    pub(crate) fn interface_table(&self, c: u32, out: &mut Vec<u32>) {
+        let k = &self.classes[c as usize];
+        if let Some(above) = k.above {
+            self.interface_table(above, out);
+        }
+        for i in &k.interfaces {
+            if !out.contains(i) {
+                self.interface_table(*i, out);
+                out.push(*i);
+            }
         }
     }
 

@@ -1,0 +1,16 @@
+main none 65400 java.lang.StackOverflowError: stack size 8188KB, trace 2 longer, none, cause null, suppressed 0
+main some 47600 java.lang.StackOverflowError: stack size 8188KB, trace 2 longer, some, cause null, suppressed 0
+main array 37400 java.lang.StackOverflowError: stack size 8188KB, trace 2 longer, array, cause null, suppressed 0
+main sync 65400 java.lang.StackOverflowError: stack size 8188KB, trace 2 longer, sync, cause null, suppressed 0
+with 10: total 34 MB, free 24, at most 256
+with 50: total 146 MB, free 96, at most 256
+with 100: total 196 MB, free 96, at most 256
+empty: total 24 MB, free 24, at most 256
+300 MB java.lang.OutOfMemoryError: Failed to allocate a 314572816 byte allocation with N free bytes and N until OOM, target footprint N, growth limit 268435456, trace 4 longer, lambda$main$0, cause null, suppressed 1
+250 MB went
+bytes java.lang.OutOfMemoryError: Failed to allocate a 2147483664 byte allocation with N free bytes and N until OOM, target footprint N, growth limit 268435456, trace 4 longer, lambda$main$2, cause null, suppressed 1
+longs java.lang.OutOfMemoryError: Failed to allocate a 17179869192 byte allocation with N free bytes and N until OOM, target footprint N, growth limit 268435456, trace 4 longer, lambda$main$3, cause null, suppressed 1
+objects java.lang.OutOfMemoryError: Failed to allocate a 4294967312 byte allocation with N free bytes and N until OOM, target footprint N, growth limit 268435456, trace 4 longer, lambda$main$4, cause null, suppressed 1
+reflect java.lang.OutOfMemoryError: Failed to allocate a 419430416 byte allocation with N free bytes and N until OOM, target footprint N, growth limit 268435456, trace 6 longer, newArray, cause null, suppressed 1
+many java.lang.OutOfMemoryError: Failed to allocate a 1048592 byte allocation with N free bytes and N until OOM, target footprint 268435456, growth limit 268435456, trace 4 longer, lambda$main$6, cause null, suppressed 1
+after all that: total 24 MB, free 24, at most 256

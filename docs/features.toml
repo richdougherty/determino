@@ -103,7 +103,7 @@ about = "JVM implementations whose behaviour is emulated where Java leaves it op
 "OpenJ9 (Semeru)" = "part: monitors, references, messages on Linux, its own class library with a Semeru JDK 17, 21 or 25, and its compiler in part. See [OpenJ9](reference/emulated/openj9.md)"
 "GraalVM's compiler" = "todo"
 "Native Image" = "todo"
-"Android" = "todo"
+"Android" = "part: Android 17's runtime and class library from a system image, its compiler in part, on x86-64 and 64-bit ARM; no native libraries of a program. See [Android](reference/emulated/android.md)"
 
 [areas."Language and bytecode"]
 "All bytecodes" = "done"

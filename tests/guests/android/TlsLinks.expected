@@ -1,0 +1,263 @@
+names : java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names ALL: 38 [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, ECDHE-ECDSA-AES128-GCM-SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, ECDHE-RSA-AES128-GCM-SHA256, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, ECDHE-ECDSA-AES256-GCM-SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, ECDHE-RSA-AES256-GCM-SHA384, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-ECDSA-CHACHA20-POLY1305, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-RSA-CHACHA20-POLY1305, TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256, ECDHE-PSK-CHACHA20-POLY1305, TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ECDHE-ECDSA-AES128-SHA, TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, ECDHE-RSA-AES128-SHA, TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA, ECDHE-PSK-AES128-CBC-SHA, TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, ECDHE-ECDSA-AES256-SHA, TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA, ECDHE-RSA-AES256-SHA, TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA, ECDHE-PSK-AES256-CBC-SHA, TLS_RSA_WITH_AES_128_GCM_SHA256, AES128-GCM-SHA256, TLS_RSA_WITH_AES_256_GCM_SHA384, AES256-GCM-SHA384, TLS_RSA_WITH_AES_128_CBC_SHA, AES128-SHA, TLS_PSK_WITH_AES_128_CBC_SHA, PSK-AES128-CBC-SHA, TLS_RSA_WITH_AES_256_CBC_SHA, AES256-SHA, TLS_PSK_WITH_AES_256_CBC_SHA, PSK-AES256-CBC-SHA]
+names DEFAULT: 38 [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, ECDHE-ECDSA-AES128-GCM-SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, ECDHE-RSA-AES128-GCM-SHA256, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, ECDHE-ECDSA-AES256-GCM-SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, ECDHE-RSA-AES256-GCM-SHA384, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-ECDSA-CHACHA20-POLY1305, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-RSA-CHACHA20-POLY1305, TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256, ECDHE-PSK-CHACHA20-POLY1305, TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ECDHE-ECDSA-AES128-SHA, TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, ECDHE-RSA-AES128-SHA, TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA, ECDHE-PSK-AES128-CBC-SHA, TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, ECDHE-ECDSA-AES256-SHA, TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA, ECDHE-RSA-AES256-SHA, TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA, ECDHE-PSK-AES256-CBC-SHA, TLS_RSA_WITH_AES_128_GCM_SHA256, AES128-GCM-SHA256, TLS_RSA_WITH_AES_256_GCM_SHA384, AES256-GCM-SHA384, TLS_RSA_WITH_AES_128_CBC_SHA, AES128-SHA, TLS_PSK_WITH_AES_128_CBC_SHA, PSK-AES128-CBC-SHA, TLS_RSA_WITH_AES_256_CBC_SHA, AES256-SHA, TLS_PSK_WITH_AES_256_CBC_SHA, PSK-AES256-CBC-SHA]
+names HIGH:!aRSA: 20 [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, ECDHE-ECDSA-AES128-GCM-SHA256, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, ECDHE-ECDSA-AES256-GCM-SHA384, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-ECDSA-CHACHA20-POLY1305, TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256, ECDHE-PSK-CHACHA20-POLY1305, TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ECDHE-ECDSA-AES128-SHA, TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA, ECDHE-PSK-AES128-CBC-SHA, TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, ECDHE-ECDSA-AES256-SHA, TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA, ECDHE-PSK-AES256-CBC-SHA, TLS_PSK_WITH_AES_128_CBC_SHA, PSK-AES128-CBC-SHA, TLS_PSK_WITH_AES_256_CBC_SHA, PSK-AES256-CBC-SHA]
+names nonsense: java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names ALL:nonsense: 38 [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, ECDHE-ECDSA-AES128-GCM-SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, ECDHE-RSA-AES128-GCM-SHA256, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, ECDHE-ECDSA-AES256-GCM-SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, ECDHE-RSA-AES256-GCM-SHA384, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-ECDSA-CHACHA20-POLY1305, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-RSA-CHACHA20-POLY1305, TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256, ECDHE-PSK-CHACHA20-POLY1305, TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ECDHE-ECDSA-AES128-SHA, TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, ECDHE-RSA-AES128-SHA, TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA, ECDHE-PSK-AES128-CBC-SHA, TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, ECDHE-ECDSA-AES256-SHA, TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA, ECDHE-RSA-AES256-SHA, TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA, ECDHE-PSK-AES256-CBC-SHA, TLS_RSA_WITH_AES_128_GCM_SHA256, AES128-GCM-SHA256, TLS_RSA_WITH_AES_256_GCM_SHA384, AES256-GCM-SHA384, TLS_RSA_WITH_AES_128_CBC_SHA, AES128-SHA, TLS_PSK_WITH_AES_128_CBC_SHA, PSK-AES128-CBC-SHA, TLS_RSA_WITH_AES_256_CBC_SHA, AES256-SHA, TLS_PSK_WITH_AES_256_CBC_SHA, PSK-AES256-CBC-SHA]
+names !ALL: java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names kRSA: 8 [TLS_RSA_WITH_AES_128_GCM_SHA256, AES128-GCM-SHA256, TLS_RSA_WITH_AES_256_GCM_SHA384, AES256-GCM-SHA384, TLS_RSA_WITH_AES_128_CBC_SHA, AES128-SHA, TLS_RSA_WITH_AES_256_CBC_SHA, AES256-SHA]
+names ECDHE+AES: 20 [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, ECDHE-ECDSA-AES128-GCM-SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, ECDHE-RSA-AES128-GCM-SHA256, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, ECDHE-ECDSA-AES256-GCM-SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, ECDHE-RSA-AES256-GCM-SHA384, TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ECDHE-ECDSA-AES128-SHA, TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, ECDHE-RSA-AES128-SHA, TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA, ECDHE-PSK-AES128-CBC-SHA, TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, ECDHE-ECDSA-AES256-SHA, TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA, ECDHE-RSA-AES256-SHA, TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA, ECDHE-PSK-AES256-CBC-SHA]
+names @STRENGTH: java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names ALL:@STRENGTH: 38 [TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, ECDHE-ECDSA-AES256-GCM-SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, ECDHE-RSA-AES256-GCM-SHA384, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-ECDSA-CHACHA20-POLY1305, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, ECDHE-RSA-CHACHA20-POLY1305, TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256, ECDHE-PSK-CHACHA20-POLY1305, TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, ECDHE-ECDSA-AES256-SHA, TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA, ECDHE-RSA-AES256-SHA, TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA, ECDHE-PSK-AES256-CBC-SHA, TLS_RSA_WITH_AES_256_GCM_SHA384, AES256-GCM-SHA384, TLS_RSA_WITH_AES_256_CBC_SHA, AES256-SHA, TLS_PSK_WITH_AES_256_CBC_SHA, PSK-AES256-CBC-SHA, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, ECDHE-ECDSA-AES128-GCM-SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, ECDHE-RSA-AES128-GCM-SHA256, TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, ECDHE-ECDSA-AES128-SHA, TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, ECDHE-RSA-AES128-SHA, TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA, ECDHE-PSK-AES128-CBC-SHA, TLS_RSA_WITH_AES_128_GCM_SHA256, AES128-GCM-SHA256, TLS_RSA_WITH_AES_128_CBC_SHA, AES128-SHA, TLS_PSK_WITH_AES_128_CBC_SHA, PSK-AES128-CBC-SHA]
+names TLS_RSA_WITH_AES_128_CBC_SHA: 2 [TLS_RSA_WITH_AES_128_CBC_SHA, AES128-SHA]
+names [AES128-SHA|AES256-SHA]:PSK: 8 [TLS_RSA_WITH_AES_128_CBC_SHA, AES128-SHA, TLS_RSA_WITH_AES_256_CBC_SHA, AES256-SHA, TLS_PSK_WITH_AES_128_CBC_SHA, PSK-AES128-CBC-SHA, TLS_PSK_WITH_AES_256_CBC_SHA, PSK-AES256-CBC-SHA]
+names +: java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names :: java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names AES128-SHA:-AES128-SHA: java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names TLS_AES_128_GCM_SHA256: java.lang.IllegalArgumentException: Unable to set SSL cipher list
+names 3DES: 2 [TLS_RSA_WITH_3DES_EDE_CBC_SHA, DES-CBC3-SHA]
+SSL_CTX_free: java.lang.NullPointerException: ssl_ctx == null
+SSL_new: java.lang.NullPointerException: ssl_ctx == null
+ctx timeout: java.lang.NullPointerException: ssl_ctx == null
+ctx timeout 5: 7200
+ctx timeout 0: 5
+ctx timeout -1: 7200
+ctx timeout 4294967296: 4294967295
+ctx timeout 7: 7200
+ctx id -1: java.lang.NullPointerException
+ctx id 0: null
+ctx id 32: null
+ctx id 33: java.lang.IllegalArgumentException: length > SSL_MAX_SSL_SESSION_ID_LENGTH
+new of 0: java.lang.NullPointerException: ssl_ctx == null
+SSL_get_mode: 139
+SSL_get_mode of 0: java.lang.NullPointerException: ssl == null
+SSL_get_options: 16388
+SSL_get_options of 0: java.lang.NullPointerException: ssl == null
+SSL_get_signed_cert_timestamp_list: null
+SSL_get_signed_cert_timestamp_list of 0: java.lang.NullPointerException: ssl == null
+SSL_get_ocsp_response: null
+SSL_get_ocsp_response of 0: java.lang.NullPointerException: ssl == null
+SSL_get_tls_unique: null
+SSL_get_tls_unique of 0: java.lang.NullPointerException: ssl == null
+SSL_get_ciphers: 19 longs
+SSL_get_ciphers of 0: java.lang.NullPointerException: ssl == null
+SSL_session_reused: false
+SSL_session_reused of 0: java.lang.NullPointerException: ssl == null
+SSL_get_servername: null
+SSL_get_servername of 0: java.lang.NullPointerException: ssl == null
+SSL_get_current_cipher: null
+SSL_get_current_cipher of 0: java.lang.NullPointerException: ssl == null
+SSL_get_version: TLSv1.2
+SSL_get_version of 0: java.lang.NullPointerException: ssl == null
+SSL_get_curve_name: null
+SSL_get_curve_name of 0: java.lang.NullPointerException: ssl == null
+SSL_get0_peer_certificates: null
+SSL_get0_peer_certificates of 0: java.lang.NullPointerException: ssl == null
+SSL_get_shutdown: 0
+SSL_get_shutdown of 0: java.lang.NullPointerException: ssl == null
+SSL_get_time: 0
+SSL_get_time of 0: java.lang.NullPointerException: ssl == null
+SSL_get_timeout: 0
+SSL_get_timeout of 0: java.lang.NullPointerException: ssl == null
+SSL_session_id: null
+SSL_session_id of 0: java.lang.NullPointerException: ssl == null
+SSL_pending_readable_bytes: 0
+SSL_pending_readable_bytes of 0: java.lang.NullPointerException: ssl == null
+SSL_max_seal_overhead: 5
+SSL_max_seal_overhead of 0: java.lang.NullPointerException: ssl == null
+getApplicationProtocol: null
+getApplicationProtocol of 0: java.lang.NullPointerException: ssl == null
+SSL_get0_ech_name_override: null
+SSL_get0_ech_name_override of 0: java.lang.NullPointerException: ssl == null
+SSL_get0_ech_retry_configs: fe0dffffff
+SSL_get0_ech_retry_configs of 0: java.lang.NullPointerException: ssl == null
+SSL_ech_accepted: false
+SSL_ech_accepted of 0: java.lang.NullPointerException: ssl == null
+SSL_get1_session: 0
+SSL_get1_session of 0: java.lang.NullPointerException: ssl == null
+SSL_enable_signed_cert_timestamps: null
+SSL_enable_signed_cert_timestamps of 0: java.lang.NullPointerException: ssl == null
+SSL_enable_ocsp_stapling: null
+SSL_enable_ocsp_stapling of 0: java.lang.NullPointerException: ssl == null
+SSL_accept_renegotiations: null
+SSL_accept_renegotiations of 0: java.lang.NullPointerException: ssl == null
+SSL_interrupt: null
+SSL_interrupt of 0: null
+SSL_set_connect_state: null
+SSL_set_connect_state of 0: java.lang.NullPointerException: ssl == null
+SSL_set_accept_state: null
+SSL_set_accept_state of 0: java.lang.NullPointerException: ssl == null
+free 0: java.lang.NullPointerException: ssl == null
+seal now: 5
+suites: ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK RSA RSA RSA PSK RSA PSK 
+mode 0: 139 139 139
+mode 256: 395 139 139
+mode -1: 4294967295 0 0
+mode 8589934592: 0 0 0
+options 0: 16388 16388 16388
+options 16384: 16388 4 4
+options 4194304: 4194308 4 4
+options -1: 4294967295 0 0
+options 8589934592: 0 0 0
+mode of 0: java.lang.NullPointerException: ssl == null
+versions 0 0: 1
+ seal: 5
+versions 769 772: 1
+ seal: 5
+versions 768 771: 0
+ seal: 5
+versions 771 769: 1
+ seal: 5
+versions 773 0: 0
+ seal: 5
+versions 66307 771: 1
+ seal: 5
+versions -1 -1: 0
+ seal: 5
+lists null: java.lang.NullPointerException: cipherSuites == null
+ suites: ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK RSA RSA RSA PSK RSA PSK 
+lists []: null
+ suites: 
+lists [AES128-SHA]: null
+ suites: RSA 
+lists [nonsense]: java.lang.IllegalArgumentException: Illegal cipher suite strings.
+ suites: 
+lists [null]: java.lang.NullPointerException
+ suites: 
+lists [AES128-SHA, nonsense]: null
+ suites: RSA 
+lists [ECDHE-RSA-AES128-GCM-SHA256, TLS_RSA_WITH_AES_128_CBC_SHA, PSK-AES128-CBC-SHA]: null
+ suites: ECDHE_RSA RSA PSK 
+lists [TLS_AES_128_GCM_SHA256]: java.lang.IllegalArgumentException: Illegal cipher suite strings.
+ suites: 
+lists []: java.lang.IllegalArgumentException: Illegal cipher suite strings.
+ suites: 
+lists [ALL]: null
+ suites: ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK RSA RSA RSA PSK RSA PSK 
+lists [AES128-SHA, null]: java.lang.NullPointerException
+ suites: ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK ECDHE_ECDSA ECDHE_RSA ECDHE_PSK RSA RSA RSA PSK RSA PSK 
+kx of 0: java.lang.NullPointerException: ssl_cipher == null
+groups null: java.lang.NullPointerException: groups == null
+groups []: null
+groups [29]: javax.net.ssl.SSLException: Error parsing groups
+groups [948]: null
+groups [415, 715, 716, 948, 965]: null
+groups [415, 415]: javax.net.ssl.SSLException: Error parsing groups
+groups [0]: javax.net.ssl.SSLException: Error parsing groups
+groups [-1]: javax.net.ssl.SSLException: Error parsing groups
+groups [966]: null
+groups of 0: java.lang.NullPointerException: ssl == null
+name null: java.lang.NullPointerException
+ name: null
+name : javax.net.ssl.SSLException: Error setting host name: ssl=X: 
+error:100000d5:SSL routines:OPENSSL_internal:SSL3_EXT_INVALID_SERVERNAME (external/boringssl/src/ssl/ssl_lib.cc:2353 P:0x00000000)
+ name: null
+name a.b: null
+ name: a.b
+name a b: null
+ name: a b
+name é: null
+ name: é
+name aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: javax.net.ssl.SSLException: Error setting host name: ssl=X: 
+error:100000d5:SSL routines:OPENSSL_internal:SSL3_EXT_INVALID_SERVERNAME (external/boringssl/src/ssl/ssl_lib.cc:2353 P:0x00000000)
+ name: null
+name aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: null
+ name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+hint null: null
+hint : null
+hint hint: null
+hint aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: null
+hint aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: javax.net.ssl.SSLProtocolException: Failed to set PSK identity hint: ssl=X: Failure in SSL library, usually a protocol error
+error:10000088:SSL routines:OPENSSL_internal:DATA_LENGTH_TOO_LONG (external/boringssl/src/ssl/ssl_lib.cc:2859 P:0x00000000)
+alpn null: null
+alpn server null: null
+alpn : null
+alpn server : null
+alpn 00: javax.net.ssl.SSLException: Unable to set ALPN protocols for client
+alpn server 00: null
+alpn 0161: null
+alpn server 0161: null
+alpn 026832: null
+alpn server 026832: null
+alpn 02683208687474702f312e31: null
+alpn server 02683208687474702f312e31: null
+alpn 0261: javax.net.ssl.SSLException: Unable to set ALPN protocols for client
+alpn server 0261: null
+selector: null
+scts null: java.lang.NullPointerException
+scts : null
+scts 00: null
+scts 0000: null
+scts 0003000161: null
+scts 000300016162: null
+scts 00020000: null
+ocsp null: java.lang.NullPointerException
+ocsp : null
+ocsp 00: null
+timeout 5000: 0 0
+timeout 0: 0 0
+timeout -1: 0 0
+psk: null null
+verify: null
+creation: null 512 null 0
+grease: null
+ech: java.lang.NullPointerException: Null pointer, ech config
+ech server: java.lang.NullPointerException: Null pointer, key bytes
+ech server: java.lang.NullPointerException: Null pointer, config bytes
+fips: true
+certs null: java.lang.NullPointerException: certificates == null
+certs none: java.lang.IllegalArgumentException: certificates.length == 0
+certs no key: java.lang.NullPointerException: privateKey == null
+certs null one: java.lang.NullPointerException: array == null
+certs bad: javax.net.ssl.SSLException: Error configuring certificate: ssl=X: 
+error:10000110:SSL routines:OPENSSL_internal:CANNOT_PARSE_LEAF_CERT (external/boringssl/src/ssl/ssl_cert.cc:305 P:0x00000000)
+certs other: javax.net.ssl.SSLException: Error configuring certificate: ssl=X: 
+error:0b000073:X.509 certificate routines:OPENSSL_internal:KEY_TYPE_MISMATCH (external/boringssl/src/ssl/ssl_cert.cc:322 P:0x00000000)
+certs other: javax.net.ssl.SSLException: Error configuring certificate: ssl=X: 
+error:0b000073:X.509 certificate routines:OPENSSL_internal:KEY_TYPE_MISMATCH (external/boringssl/src/ssl/ssl_cert.cc:322 P:0x00000000)
+certs ec: null
+certs rsa: null
+cas null: java.lang.NullPointerException: principals == null
+cas []: java.lang.IllegalArgumentException: principals.length == 0
+cas [null, ]: java.lang.NullPointerException: array == null
+cas [0102, ]: null
+cas [3000, ]: null
+key type 1025: 6
+key type 1027: 408
+key type 1283: 408
+key type 2052: 6
+key type 2055: 949
+key type 513: 6
+key type 515: 408
+key type 2308: 967
+key type 0: 0
+key type -1: 0
+key type 2057: 0
+key type 1056: 6
+keying: java.lang.NullPointerException
+keying: javax.net.ssl.SSLException: error:1000011c:SSL routines:OPENSSL_internal:HANDSHAKE_NOT_COMPLETE
+SSL_SESSION_session_id: java.lang.NullPointerException: ssl_session == null
+SSL_SESSION_get_time: java.lang.NullPointerException: ssl_session == null
+SSL_SESSION_get_timeout: java.lang.NullPointerException: ssl_session == null
+SSL_SESSION_get_version: java.lang.NullPointerException: ssl_session == null
+SSL_SESSION_cipher: java.lang.NullPointerException: ssl_session == null
+SSL_SESSION_should_be_single_use: java.lang.NullPointerException: ssl_session == null
+SSL_SESSION_up_ref: java.lang.NullPointerException: ssl_session == null
+SSL_SESSION_free: java.lang.NullPointerException: ssl_session == null
+i2d_SSL_SESSION: java.lang.NullPointerException: ssl_session == null
+session null: java.lang.NullPointerException
+session : java.io.IOException: error:100000a0:SSL routines:OPENSSL_internal:INVALID_SSL_SESSION
+session 3000: java.io.IOException: error:100000a0:SSL routines:OPENSSL_internal:INVALID_SSL_SESSION
+session 3003020101: java.io.IOException: error:100000a0:SSL routines:OPENSSL_internal:INVALID_SSL_SESSION
+session 300602010102020304: java.io.IOException: error:100000a0:SSL routines:OPENSSL_internal:INVALID_SSL_SESSION
+set session: null
+error 1: 0
+error 0: 5
+error -1: 5
+clear: null
+bio of 0: java.lang.NullPointerException: ssl == null
+pending of 0: java.lang.NullPointerException: bio == null
+pending: 0
+error: 5
+bio again: true
+free: null null

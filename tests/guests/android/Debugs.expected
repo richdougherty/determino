@@ -1,0 +1,77 @@
+getVmFeatureList[] = [method-trace-profiling, method-trace-profiling-streaming, method-sample-profiling, hprof-heap-dump, hprof-heap-dump-streaming, app_info]
+isDebuggerConnected[] = false
+isDebuggingEnabled[] = false
+lastDebuggerActivity[] = -1
+suspendAllAndSendVmStart[] throws java.lang.RuntimeException: ART's suspendAllAndSendVmStart is not implemented
+getMethodTracingMode[] = 0
+printLoadedClasses[0] = null
+getAllocCount[1] = 0
+getAllocCount[2] = 0
+getAllocCount[4] = 0
+getAllocCount[8] = 0
+getAllocCount[16] = 0
+getAllocCount[32] = 0
+getAllocCount[65536] = 0
+getAllocCount[131072] = 0
+getAllocCount[2097152] = 0
+startAllocCounting[] = null
+resetAllocCount[-1] = null
+stopAllocCounting[] = null
+getAllocCount[4] = 0
+getAllocCount[8] = 0
+getAllocCount[16] = 0
+resetAllocCount[-1] = null
+getAllocCount[1] = 0
+countInstancesOfClass[class Debugs$Thing, false] = 10
+countInstancesOfClass[class Debugs$Thing, true] = 11
+countInstancesOfClass[class Debugs$Sub, true] = 1
+countInstancesOfClass[class Debugs$Err, true] = 0
+countInstancesOfClass[interface java.lang.Runnable, false] = 0
+countInstancesOfClass[null, false] = 0
+countInstancesOfClasses[[class Debugs$Thing, null, class Debugs$Sub, class Debugs$Thing], true] = [11, 0, 1, 11]
+countInstancesOfClasses[[], true] = []
+countInstancesOfClasses[null, true] = null
+dumpHprofData[null, -1] throws java.lang.NullPointerException: fileName == null && fd == null
+dumpReferenceTables[] = null
+startMethodTracingFd[x, -1, 0, 0, false, 0, false] throws java.lang.RuntimeException: Trace fd is invalid: -1
+startMethodTracingFd[x, 999, 0, 0, false, 0, false] throws java.lang.RuntimeException: dup(999) failed: Bad file descriptor
+startMethodTracingFilename[null, 0, 0, false, 0] throws java.lang.NullPointerException
+startMethodTracingFilename[/nowhere/x, 0, 0, false, 0] throws java.lang.RuntimeException: Unable to open trace file '/nowhere/x'
+stopMethodTracing[] = null
+dumpLowOverheadTraceImpl[null] throws java.lang.NullPointerException
+dumpLowOverheadTraceFdImpl[-1] = null
+stopLowOverheadTraceImpl[] = null
+getRuntimeStatInternal[-1] = null
+getRuntimeStatInternal[0] = 0
+getRuntimeStatInternal[1] = 0
+getRuntimeStatInternal[3] = 0
+getRuntimeStatInternal[4] = 0
+getRuntimeStatInternal[5] = 0
+getRuntimeStatInternal[6] = 
+getRuntimeStatInternal[7] = 
+getRuntimeStatInternal[9] = 0
+getRuntimeStatInternal[10] = 0
+getRuntimeStatInternal[11] = null
+nativeAttachAgent[null, null] throws java.lang.NullPointerException: agent is null
+nativeAttachAgent[libx.so, null] throws java.io.IOException: Unable to dlopen libx.so: dlopen failed: library "libx.so" not found
+allowHiddenApiReflectionFrom[null] throws java.lang.SecurityException: Can't exempt class, process is not debuggable.
+allowHiddenApiReflectionFrom[class Debugs] throws java.lang.SecurityException: Can't exempt class, process is not debuggable.
+setAllocTrackerStackDepth[-1] throws java.lang.RuntimeException: Stack depth is invalid: -1
+setAllocTrackerStackDepth[0] = null
+setAllocTrackerStackDepth[16] = null
+setAllocTrackerStackDepth[512] throws java.lang.RuntimeException: Stack depth is invalid: 512
+setAllocTrackerStackDepth[513] throws java.lang.RuntimeException: Stack depth is invalid: 513
+setCurrentProcessName[a.b] = null
+addApplication[a.b] = null
+removeApplication[a.b] = null
+removeApplication[nobody] = null
+setUserId[3] = null
+setWaitingForDebugger[true] = null
+getExecutableMethodFileOffsetsNative[null] throws java.lang.RuntimeException: Could not find mirror::Executable for supplied jobject
+getExecutableMethodFileOffsetsNative[static java.lang.Class Debugs.of(java.lang.String) throws java.lang.Exception] = null
+getExecutableMethodFileOffsetsNative[public int java.lang.String.length()] = null
+getExecutableMethodFileOffsetsNative[public int java.lang.Object.hashCode()] = null
+getStackTraceById[0] = null
+getStackTraceById[-1] = null
+getStackTraceById[99] = null
+getStackTraceById[1] = [org.apache.harmony.dalvik.ddmc.DdmVmInternal.getStackTraceById(Native Method), java.lang.reflect.Method.invoke(Native Method), Debugs.call(Debugs.java:16), Debugs.main(Debugs.java:90)]

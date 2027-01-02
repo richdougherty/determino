@@ -138,7 +138,7 @@ impl Machine {
         };
         let by_position = match r {
             Request::Read { fd, at: None, .. } | Request::Write { fd, at: None, .. } => open(fd),
-            Request::Scatter { fd, .. } | Request::Seek { fd, .. } | Request::Left { fd } => open(fd),
+            Request::Scatter { fd, .. } | Request::Seek { fd, .. } | Request::Left { fd, .. } => open(fd),
             _ => None,
         };
         let changed = match r {

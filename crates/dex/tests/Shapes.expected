@@ -1,0 +1,387 @@
+class LShapes$$ExternalSyntheticLambda0; 0x1011
+ field LShapes$$ExternalSyntheticLambda0;.f$0:I 0x1011
+ method LShapes$$ExternalSyntheticLambda0;.<init>:(I)V 0x11001
+  registers 2 2 1
+  0000 invoke-direct {v0}, Ljava/lang/Object;.<init>:()V
+  0003 iput v1, v0, LShapes$$ExternalSyntheticLambda0;.f$0:I
+  0005 return-void
+  line 0000 0
+ method LShapes$$ExternalSyntheticLambda0;.applyAsInt:(II)I 0x0011
+  registers 4 3 3
+  0000 iget v0, v1, LShapes$$ExternalSyntheticLambda0;.f$0:I
+  0002 invoke-static {v0, v2, v3}, LShapes;.lambda$many$0:(III)I
+  0005 move-result v2
+  0006 return v2
+  line 0000 0
+class LShapes$Pair$$ExternalSyntheticRecord0; 0x1011
+ method LShapes$Pair$$ExternalSyntheticRecord0;.m:(ILjava/lang/Object;)I 0x1009
+  registers 2 2 1
+  0000 mul-int v0, v0, 31
+  0002 invoke-static {v1}, Ljava/util/Objects;.hashCode:(Ljava/lang/Object;)I
+  0005 move-result v1
+  0006 add-int v0, v0, v1
+  0007 return v0
+  line 0000 0
+class LShapes$Pair$$ExternalSyntheticRecord1; 0x1011
+ method LShapes$Pair$$ExternalSyntheticRecord1;.m:([Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/String; 0x1009
+  registers 6 3 2
+  0000 invoke-virtual {v5}, Ljava/lang/String;.length:()I
+  0003 move-result v0
+  0004 const v1, 0
+  0005 if-nez v0, 000a
+  0007 new-array v5, v1, [Ljava/lang/String;
+  0009 goto 0010
+  000a const-string v0, ";"
+  000c invoke-virtual {v5, v0}, Ljava/lang/String;.split:(Ljava/lang/String;)[Ljava/lang/String;
+  000f move-result-object v5
+  0010 new-instance v0, Ljava/lang/StringBuilder;
+  0012 invoke-direct {v0}, Ljava/lang/StringBuilder;.<init>:()V
+  0015 invoke-virtual {v4}, Ljava/lang/Class;.getSimpleName:()Ljava/lang/String;
+  0018 move-result-object v4
+  0019 invoke-virtual {v0, v4}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  001c move-result-object v4
+  001d const-string v2, "["
+  001f invoke-virtual {v4, v2}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  0022 array-length v4, v5
+  0023 if-ge v1, v4, 0043
+  0025 aget-object v4, v5, v1
+  0027 invoke-virtual {v0, v4}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  002a move-result-object v4
+  002b const-string v2, "="
+  002d invoke-virtual {v4, v2}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  0030 move-result-object v4
+  0031 aget-object v2, v3, v1
+  0033 invoke-virtual {v4, v2}, Ljava/lang/StringBuilder;.append:(Ljava/lang/Object;)Ljava/lang/StringBuilder;
+  0036 array-length v4, v5
+  0037 add-int v4, v4, -1
+  0039 if-eq v1, v4, 0040
+  003b const-string v4, ", "
+  003d invoke-virtual {v0, v4}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  0040 add-int v1, v1, 1
+  0042 goto 0022
+  0043 const-string v3, "]"
+  0045 invoke-virtual {v0, v3}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  0048 invoke-virtual {v0}, Ljava/lang/StringBuilder;.toString:()Ljava/lang/String;
+  004b move-result-object v3
+  004c return-object v3
+  line 0000 0
+class LShapes$Pair; 0x0010
+ field LShapes$Pair;.a:I 0x0012
+ field LShapes$Pair;.b:Ljava/lang/String; 0x0012
+ method LShapes$Pair;.$record$equals:(Ljava/lang/Object;)Z 0x1002
+  registers 4 2 2
+  0000 instance-of v0, v3, LShapes$Pair;
+  0002 if-eqz v0, 0018
+  0004 check-cast v3, LShapes$Pair;
+  0006 iget v0, v2, LShapes$Pair;.a:I
+  0008 iget v1, v3, LShapes$Pair;.a:I
+  000a if-ne v0, v1, 0018
+  000c iget-object v0, v2, LShapes$Pair;.b:Ljava/lang/String;
+  000e iget-object v3, v3, LShapes$Pair;.b:Ljava/lang/String;
+  0010 invoke-static {v0, v3}, Ljava/util/Objects;.equals:(Ljava/lang/Object;Ljava/lang/Object;)Z
+  0013 move-result v3
+  0014 if-eqz v3, 0018
+  0016 const v3, 1
+  0017 return v3
+  0018 const v3, 0
+  0019 return v3
+ method LShapes$Pair;.$record$getFieldsAsObjects:()[Ljava/lang/Object; 0x1002
+  registers 3 1 2
+  0000 iget v0, v2, LShapes$Pair;.a:I
+  0002 invoke-static {v0}, Ljava/lang/Integer;.valueOf:(I)Ljava/lang/Integer;
+  0005 move-result-object v0
+  0006 iget-object v1, v2, LShapes$Pair;.b:Ljava/lang/String;
+  0008 filled-new-array {v0, v1}, [Ljava/lang/Object;
+  000b move-result-object v0
+  000c return-object v0
+ method LShapes$Pair;.<init>:(ILjava/lang/String;)V 0x10000
+  registers 3 3 1
+  0000 invoke-direct {v0}, Ljava/lang/Record;.<init>:()V
+  0003 iput v1, v0, LShapes$Pair;.a:I
+  0005 iput-object v2, v0, LShapes$Pair;.b:Ljava/lang/String;
+  0007 return-void
+  line 0000 70
+ method LShapes$Pair;.a:()I 0x0001
+  registers 2 1 0
+  0000 iget v0, v1, LShapes$Pair;.a:I
+  0002 return v0
+  line 0000 70
+ method LShapes$Pair;.b:()Ljava/lang/String; 0x0001
+  registers 2 1 0
+  0000 iget-object v0, v1, LShapes$Pair;.b:Ljava/lang/String;
+  0002 return-object v0
+  line 0000 70
+ method LShapes$Pair;.equals:(Ljava/lang/Object;)Z 0x0011
+  registers 2 2 2
+  0000 invoke-direct {v0, v1}, LShapes$Pair;.$record$equals:(Ljava/lang/Object;)Z
+  0003 move-result v1
+  0004 return v1
+  line 0000 70
+ method LShapes$Pair;.hashCode:()I 0x0011
+  registers 3 1 2
+  0000 iget v0, v2, LShapes$Pair;.a:I
+  0002 iget-object v1, v2, LShapes$Pair;.b:Ljava/lang/String;
+  0004 invoke-static {v0, v1}, LShapes$Pair$$ExternalSyntheticRecord0;.m:(ILjava/lang/Object;)I
+  0007 move-result v0
+  0008 return v0
+  line 0000 70
+ method LShapes$Pair;.toString:()Ljava/lang/String; 0x0011
+  registers 4 1 3
+  0000 invoke-direct {v3}, LShapes$Pair;.$record$getFieldsAsObjects:()[Ljava/lang/Object;
+  0003 move-result-object v0
+  0004 const-class v1, LShapes$Pair;
+  0006 const-string v2, "a;b"
+  0008 invoke-static {v0, v1, v2}, LShapes$Pair$$ExternalSyntheticRecord1;.m:([Ljava/lang/Object;Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/String;
+  000b move-result-object v0
+  000c return-object v0
+  line 0000 70
+class LShapes; 0x0001
+ field LShapes;.HALF:D 0x0018
+ field LShapes;.total:J 0x0008
+ field LShapes;.yes:Z 0x0008
+ field LShapes;.bytes:[B 0x0000
+ field LShapes;.name:Ljava/lang/String; 0x0010
+ field LShapes;.shared:I 0x0040
+ field LShapes;.shorts:[S 0x0000
+ method LShapes;.<clinit>:()V 0x10008
+  registers 2 0 0
+  0000 const-wide v0, 1099511627776
+  0005 sput-wide v0, LShapes;.total:J
+  0007 return-void
+  line 0000 5
+ method LShapes;.<init>:(Ljava/lang/String;)V 0x10000
+  registers 3 2 1
+  0000 invoke-direct {v1}, Ljava/lang/Object;.<init>:()V
+  0003 const v0, 3
+  0004 new-array v0, v0, [B
+  0006 fill-array-data v0, 3 of 1
+  0009 iput-object v0, v1, LShapes;.bytes:[B
+  000b const v0, 2
+  000c new-array v0, v0, [S
+  000e iput-object v0, v1, LShapes;.shorts:[S
+  0010 iput-object v2, v1, LShapes;.name:Ljava/lang/String;
+  0012 return-void
+  0013 nop
+  0014 data
+  line 0000 13
+  line 0003 10
+  line 000b 11
+  line 0010 14
+  line 0012 15
+ method LShapes;.dense:(I)I 0x0008
+  registers 1 1 0
+  0000 switch v0, {0: 000d, 1: 0009, 2: 0006, 3: 0006}
+  0003 mul-int v0, v0, 3
+  0005 goto 000e
+  0006 const v0, 1048576
+  0008 goto 000e
+  0009 const v0, -70000
+  000c goto 000e
+  000d const v0, 5
+  000e return v0
+  000f nop
+  0010 data
+  line 0000 25
+  line 0003 29
+  line 0006 28
+  line 0009 27
+  line 000d 26
+  line 000e 25
+ method LShapes;.lambda$many$0:(III)I 0x1008
+  registers 3 3 0
+  0000 add-int v1, v1, v2
+  0001 add-int v1, v1, v0
+  0002 return v1
+  line 0000 66
+ method LShapes;.sparse:(Ljava/lang/String;)Ljava/lang/String; 0x0008
+  registers 2 1 2
+  0000 invoke-virtual {v1}, Ljava/lang/String;.hashCode:()I
+  0003 move-result v0
+  0004 switch v0, {110182: 0012, 1812107197: 0008}
+  0007 goto 001c
+  0008 const-string v0, "a thousand"
+  000a invoke-virtual {v1, v0}, Ljava/lang/String;.equals:(Ljava/lang/Object;)Z
+  000d move-result v0
+  000e if-eqz v0, 0007
+  0010 const v0, 1
+  0011 goto 001d
+  0012 const-string v0, "one"
+  0014 invoke-virtual {v1, v0}, Ljava/lang/String;.equals:(Ljava/lang/Object;)Z
+  0017 move-result v0
+  0018 if-eqz v0, 0007
+  001a const v0, 0
+  001b goto 001d
+  001c const v0, -1
+  001d switch v0, {0: 0037, 1: 0034}
+  0020 new-instance v0, Ljava/lang/StringBuilder;
+  0022 invoke-direct {v0}, Ljava/lang/StringBuilder;.<init>:()V
+  0025 invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  0028 move-result-object v1
+  0029 const-string v0, "<d800><e9><0>"
+  002b invoke-virtual {v1, v0}, Ljava/lang/StringBuilder;.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+  002e move-result-object v1
+  002f invoke-virtual {v1}, Ljava/lang/StringBuilder;.toString:()Ljava/lang/String;
+  0032 move-result-object v1
+  0033 return-object v1
+  0034 const-string v1, "1000"
+  0036 return-object v1
+  0037 const-string v1, "1"
+  0039 return-object v1
+  003a data
+  0044 data
+  line 0000 34
+  line 0020 40
+  line 0034 38
+  line 0037 36
+ method LShapes;.arrays:(Ljava/lang/Object;I)Ljava/lang/Object; 0x0000
+  registers 7 3 3
+  0000 iget-object v0, v4, LShapes;.shorts:[S
+  0002 iget-object v1, v4, LShapes;.bytes:[B
+  0004 aget-byte v1, v1, v6
+  0006 and-int v1, v1, 255
+  0008 int-to-short v1, v1
+  0009 aput-short v1, v0, v6
+  000b const v6, 2
+  000c new-array v0, v6, [I
+  000e const v1, 1
+  000f const v2, 4
+  0010 aput v2, v0, v1
+  0012 const v2, 0
+  0013 const v3, 3
+  0014 aput v3, v0, v2
+  0016 sget-object v2, Ljava/lang/Integer;.TYPE:Ljava/lang/Class;
+  0018 invoke-static {v2, v0}, Ljava/lang/reflect/Array;.newInstance:(Ljava/lang/Class;[I)Ljava/lang/Object;
+  001b move-result-object v0
+  001c check-cast v0, [[I
+  001e aget-object v1, v0, v1
+  0020 move-object v2, v5
+  0021 check-cast v2, [I
+  0023 array-length v2, v2
+  0024 aput v2, v1, v6
+  0026 const-class v6, [I
+  0028 filled-new-array {v5, v0, v6}, [Ljava/lang/Object;
+  002b move-result-object v6
+  002c nop
+  002d instance-of v5, v5, Ljava/lang/Runnable;
+  002f sput-boolean v5, LShapes;.yes:Z
+  0031 return-object v6
+  0032 move-exception v6
+  0033 instance-of v5, v5, Ljava/lang/Runnable;
+  0035 sput-boolean v5, LShapes;.yes:Z
+  0037 throw v6
+  0038 move-exception v6
+  0039 nop
+  003a instance-of v5, v5, Ljava/lang/Runnable;
+  003c sput-boolean v5, LShapes;.yes:Z
+  003e return-object v6
+  try 0000 002c Ljava/lang/ClassCastException; 0038, Ljava/lang/ArrayIndexOutOfBoundsException; 0038, <any> 0032
+  line 0000 53
+  line 000b 54
+  line 001e 55
+  line 0026 56
+  line 002c 57
+  line 002d 61
+  line 0031 57
+  line 0032 61
+  line 0037 62
+  line 0038 58
+  line 0039 59
+  line 003a 61
+  line 003e 59
+ method LShapes;.enter:(I)I 0x20000
+  registers 4 2 0
+  0000 monitor-enter v2
+  0001 const-class v0, LShapes;
+  0003 monitor-enter v0
+  0004 iget v1, v2, LShapes;.shared:I
+  0006 add-int v1, v1, v3
+  0007 iput v1, v2, LShapes;.shared:I
+  0009 monitor-exit v0
+  000a iget v3, v2, LShapes;.shared:I
+  000c monitor-exit v2
+  000d return v3
+  000e move-exception v3
+  000f monitor-exit v0
+  0010 throw v3
+  0011 move-exception v3
+  0012 monitor-exit v2
+  0013 throw v3
+  try 0001 0004 <any> 0011
+  try 0004 000a <any> 000e
+  try 000a 000c <any> 0011
+  try 000f 0010 <any> 000e
+  try 0010 0013 <any> 0011
+  line 0001 18
+  line 0004 19
+  line 0009 20
+  line 000a 21
+  line 000e 20
+  line 0011 17
+ method LShapes;.many:(IJIDII)I 0x0000
+  registers 19 9 9
+  0000 new-instance v0, LShapes$$ExternalSyntheticLambda0;
+  0002 invoke-direct {v0, v11}, LShapes$$ExternalSyntheticLambda0;.<init>:(I)V
+  0005 if-nez v18, 000e
+  0007 move v8, v17
+  0009 invoke-interface {v0, v14, v8}, Ljava/util/function/IntBinaryOperator;.applyAsInt:(II)I
+  000c move-result v11
+  000d goto 001b
+  000e move v8, v17
+  0010 add-int v9, v18, -1
+  0012 move-object v1, v10
+  0013 move v2, v11
+  0014 move-wide v3, v12
+  0015 move v5, v14
+  0016 move-wide v6, v15
+  0017 invoke-virtual {v1, v2, v3, v4, v5, v6, v7, v8, v9}, LShapes;.many:(IJIDII)I
+  001a move-result v11
+  001b return v11
+  line 0000 66
+  line 0005 67
+ method LShapes;.numbers:(JIFDC)D 0x0000
+  registers 13 8 0
+  0000 int-to-long v0, v8
+  0001 div-long v0, v6, v0
+  0003 shl-long v2, v6, v8
+  0005 xor-long v0, v0, v2
+  0006 not-long v2, v6
+  0007 or-long v0, v0, v2
+  0008 ushr-int v2, v8, 3
+  000a rem-int v2, v2, 7
+  000c int-to-byte v8, v8
+  000d sub-int v2, v2, v8
+  000e long-to-int v8, v6
+  000f int-to-short v8, v8
+  0010 add-int v2, v2, v8
+  0011 sget-wide v3, LShapes;.total:J
+  0013 add-long v3, v3, v0
+  0014 sput-wide v3, LShapes;.total:J
+  0016 int-to-double v2, v2
+  0017 mul-double v2, v2, v10
+  0018 float-to-double v8, v9
+  0019 add-double v2, v2, v8
+  001a double-to-int v8, v10
+  001b int-to-double v8, v8
+  001c sub-double v2, v2, v8
+  001d long-to-float v8, v6
+  001e float-to-double v8, v8
+  001f add-double v2, v2, v8
+  0020 const-wide v8, 4602678819172646912
+  0022 cmpl-double v8, v10, v8
+  0024 if-lez v8, 0028
+  0026 int-to-double v8, v12
+  0027 goto 0029
+  0028 neg-double v8, v10
+  0029 add-double v2, v2, v8
+  002a cmp-long v6, v6, v0
+  002c if-gez v6, 0030
+  002e const v6, 1
+  002f goto 0031
+  0030 const v6, 0
+  0031 int-to-double v6, v6
+  0032 add-double v2, v2, v6
+  0033 return-wide v2
+  line 0000 45
+  line 0008 46
+  line 0011 47
+  line 0016 48

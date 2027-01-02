@@ -37,7 +37,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "determino"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino-base",
  "determino-disk",
@@ -51,15 +51,23 @@ dependencies = [
 
 [[package]]
 name = "determino-base"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
+ "determino-dex",
  "serde",
  "serde_json",
 ]
 
 [[package]]
+name = "determino-dex"
+version = "0.132.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "determino-disk"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino-base",
  "serde",
@@ -68,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "determino-guest"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino-base",
  "determino-disk",
@@ -78,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "determino-java"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino",
  "jni",
@@ -86,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "determino-js"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino",
  "js-sys",
@@ -96,9 +104,10 @@ dependencies = [
 
 [[package]]
 name = "determino-jvm"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino-base",
+ "determino-dex",
  "determino-disk",
  "determino-guest",
  "determino-memory",
@@ -107,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "determino-memory"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino-base",
  "serde",
@@ -116,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "determino-python"
-version = "0.131.0"
+version = "0.132.0"
 dependencies = [
  "determino",
  "pyo3",

@@ -1,0 +1,85 @@
+AES/ECB/PKCS5Padding 128 of 0: AndroidOpenSSL null d7f2ea463dc36eafffcc706be3ed129f true 16 16
+AES/ECB/PKCS5Padding 128 of 15: AndroidOpenSSL 0 828098beab8b8af7c6e5b3b600a506f9 true 16 16
+AES/ECB/PKCS5Padding 128 of 16: AndroidOpenSSL 0 6d6e1a1898bd8a2e24fd10e56fd97269d7f2ea463dc36eafffcc706be3ed129f true 16 32
+AES/ECB/PKCS5Padding 128 of 50: AndroidOpenSSL 16 6d6e1a1898bd8a2e24fd10e56fd972696fbf9af8ba091ec401d21690317f21f3b9d57d7bf4e945ef6b13dace48e30b7e13086b45af8a76853b7ad3c3dd6ce282 true 16 64
+AES/CBC/PKCS5Padding 128 of 0: AndroidOpenSSL null d160699d9d095465fae9a20946068eaf true 16 16
+AES/CBC/PKCS5Padding 128 of 16: AndroidOpenSSL 0 4d705945240d0c24f2b86e7d353272ffddb6bbbb2631c3b105d9da9f58cadaf2 true 16 32
+AES/CBC/PKCS5Padding 128 of 47: AndroidOpenSSL 0 4d705945240d0c24f2b86e7d353272ffec1985b187f3312067f8983b4bcfd3f0e1d58fc126423011ed580cbf7f00e610 true 16 48
+AES/CBC/NoPadding 128 of 48: AndroidOpenSSL 16 4d705945240d0c24f2b86e7d353272ffec1985b187f3312067f8983b4bcfd3f005f1afd89eeb7b5f9b8c7885b16ba55e true 16 48
+AES/CBC/NoPadding 128 of 20: javax.crypto.IllegalBlockSizeException: error:1e00006a:Cipher functions:OPENSSL_internal:DATA_NOT_MULTIPLE_OF_BLOCK_LENGTH
+AES/CTR/NoPadding 128 of 0: AndroidOpenSSL null  true 16 0
+AES/CTR/NoPadding 128 of 1: AndroidOpenSSL null 6e true 16 1
+AES/CTR/NoPadding 128 of 33: AndroidOpenSSL 11 6e640b00879ba71a1fbf59b538871705c194cbf1f5e92cbc618b79eb9d03838c4f true 16 33
+AES/GCM/NoPadding 128 of 0: AndroidOpenSSL null 0a4dfbab07cc879d69d6a315d1e66491 true 16 16
+AES/GCM/NoPadding 128 of 1: AndroidOpenSSL null 07b815afaac51980550facddeb08c991f7 true 16 17
+AES/GCM/NoPadding 128 of 40: AndroidOpenSSL 0 074825ed78c185cc52c673e91ac129ce5f0539a0fbc5df663aad961d196e8e6d8f772cd70b2aa2f21e376309027e9d58d29e73d49cbbc7d3 true 16 56
+AES/ECB/PKCS5Padding 192 of 0: AndroidOpenSSL null 3776aefd9ac228dd83da2bb4cf4ea178 true 16 16
+AES/ECB/PKCS5Padding 192 of 15: AndroidOpenSSL 0 9b41264966705276f6464d60f9dbf663 true 16 16
+AES/ECB/PKCS5Padding 192 of 16: AndroidOpenSSL 0 0c62588991c91fba68fffb6346cd13993776aefd9ac228dd83da2bb4cf4ea178 true 16 32
+AES/ECB/PKCS5Padding 192 of 50: AndroidOpenSSL 16 0c62588991c91fba68fffb6346cd13990441bace6d9b5245c8e72544648e66985849137b912ebb39d37ae72d2adec9563ab800440bf304396e433bf427e67d3c true 16 64
+AES/CBC/PKCS5Padding 192 of 0: AndroidOpenSSL null 1f9cc876deed6a2535aa3d6dbdba6c99 true 16 16
+AES/CBC/PKCS5Padding 192 of 16: AndroidOpenSSL 0 859a1b055b1d88f32ef38a087c3677b4207edfc084d3801ab897843468287c42 true 16 32
+AES/CBC/PKCS5Padding 192 of 47: AndroidOpenSSL 0 859a1b055b1d88f32ef38a087c3677b40020669129ef394dfa92a1d1598d4d72e2a5722e1c519d52263ec36996968a67 true 16 48
+AES/CBC/NoPadding 192 of 48: AndroidOpenSSL 16 859a1b055b1d88f32ef38a087c3677b40020669129ef394dfa92a1d1598d4d72b259788319f4cb7d552287b618246d11 true 16 48
+AES/CBC/NoPadding 192 of 20: javax.crypto.IllegalBlockSizeException: error:1e00006a:Cipher functions:OPENSSL_internal:DATA_NOT_MULTIPLE_OF_BLOCK_LENGTH
+AES/CTR/NoPadding 192 of 0: AndroidOpenSSL null  true 16 0
+AES/CTR/NoPadding 192 of 1: AndroidOpenSSL null 0f true 16 1
+AES/CTR/NoPadding 192 of 33: AndroidOpenSSL 11 0f6849918eef328e53bdb233119376f53b86d2769b5d766a9d33f5b8ac470c9790 true 16 33
+AES/GCM/NoPadding 192 of 0: BC null 768c302a84d02ffddf2289ba14570df1 true 16 16
+AES/GCM/NoPadding 192 of 1: BC null f15dc0d90b37fdc12f24ecfc207a331512 true 16 17
+AES/GCM/NoPadding 192 of 40: BC null f1007508dee075e85384f1d6294933d569ec12584cba35088a1259e06e399b98fd73d1788f01aafd9936d3fd9cdc63f08c39dec152e2bf92 true 16 56
+AES/ECB/PKCS5Padding 256 of 0: AndroidOpenSSL null 1646d593f8e198bc2b789c511cd460dc true 16 16
+AES/ECB/PKCS5Padding 256 of 15: AndroidOpenSSL 0 57ad907ad0b225fd175d3273ceafab16 true 16 16
+AES/ECB/PKCS5Padding 256 of 16: AndroidOpenSSL 0 c7026bd861e77b75ba7949041e8ce3611646d593f8e198bc2b789c511cd460dc true 16 32
+AES/ECB/PKCS5Padding 256 of 50: AndroidOpenSSL 16 c7026bd861e77b75ba7949041e8ce361d1dc88f673e1dc16594a420ecb199e9b35f881bed7eb3f9e2ccb59d6292046ab49abef985b4ac4071e28ac7e39c15fbb true 16 64
+AES/CBC/PKCS5Padding 256 of 0: AndroidOpenSSL null eef7e3afded5871ee38f66f68ec89662 true 16 16
+AES/CBC/PKCS5Padding 256 of 16: AndroidOpenSSL 0 21043bb84372ed77aa809b58b95f05005fae1597c8f20d174445a96c085864e1 true 16 32
+AES/CBC/PKCS5Padding 256 of 47: AndroidOpenSSL 0 21043bb84372ed77aa809b58b95f050009ecd53d6808079c44c4546e95c118a5ca52e632cbe98e07a6a18be783b21219 true 16 48
+AES/CBC/NoPadding 256 of 48: AndroidOpenSSL 16 21043bb84372ed77aa809b58b95f050009ecd53d6808079c44c4546e95c118a55e97be278209afbc5fa12a2144d6e917 true 16 48
+AES/CBC/NoPadding 256 of 20: javax.crypto.IllegalBlockSizeException: error:1e00006a:Cipher functions:OPENSSL_internal:DATA_NOT_MULTIPLE_OF_BLOCK_LENGTH
+AES/CTR/NoPadding 256 of 0: AndroidOpenSSL null  true 16 0
+AES/CTR/NoPadding 256 of 1: AndroidOpenSSL null c4 true 16 1
+AES/CTR/NoPadding 256 of 33: AndroidOpenSSL 11 c4087ac07ec15641813b005449d2860d0e229e31c2c697459ef7de1b5c9020e73d true 16 33
+AES/GCM/NoPadding 256 of 0: AndroidOpenSSL null 5fcaea373b0d0463979002b802da903a true 16 16
+AES/GCM/NoPadding 256 of 1: AndroidOpenSSL null b9adbdf25b92885ebd257c0179749919c3 true 16 17
+AES/GCM/NoPadding 256 of 40: AndroidOpenSSL 0 b9ce1af5ca063e5bcca2acddf72a1ced9f37aead945c9d5e792a2416217c689df568be1ca927b5b99ad01907bf3c266a39ba1bf75753ecbb true 16 56
+AES/GCM/NoPadding 128 of 20: AndroidOpenSSL 0 074825ed78c185cc52c673e91ac129ce5f0539a0933dd90fd01bfef09bd70c77 true 16 32
+AES/GCM/NoPadding 128 of 20: BC null 2f76d328f5a700b330c9608e0cf455128617bdae6add0476fef8ca4fc7b33f11824d2438 true 16 36
+AES/GCM-SIV/NoPadding 128 of 0: AndroidOpenSSL null 2a61ac336d8676a90606d5f885832ba8 true 16 16
+AES/GCM-SIV/NoPadding 128 of 20: AndroidOpenSSL 0 9834c96d1c59806c0419ffce27bdad2a744b297d35a62aabb9e83fca1ad149b3a5c136ed true 16 36
+AES/GCM-SIV/NoPadding 256 of 37: AndroidOpenSSL 0 dc8606486043abe97f70a9fbf1f1e3bf919329ecad5d306161b558a0b5cb3844d0169b56ab4fc8d1e8bfe9074b8ba6fecce70fcd8f true 16 53
+DESede/CBC/PKCS5Padding 192 of 0: AndroidOpenSSL null 9144ae623932a089 true 8 8
+DESede/CBC/PKCS5Padding 192 of 8: AndroidOpenSSL 0 1df0da02ce503c647884a8d692e514ff true 8 16
+DESede/CBC/PKCS5Padding 192 of 21: AndroidOpenSSL 0 1df0da02ce503c64e2c03cb95d42d84f8e1ab0b0d34be492 true 8 24
+DESede/CBC/NoPadding 192 of 16: AndroidOpenSSL 0 1df0da02ce503c64e2c03cb95d42d84f true 8 16
+DESede/CBC/NoPadding 192 of 9: javax.crypto.IllegalBlockSizeException: error:1e00006a:Cipher functions:OPENSSL_internal:DATA_NOT_MULTIPLE_OF_BLOCK_LENGTH
+ChaCha20 256 of 0: AndroidOpenSSL null  true 0 0
+ChaCha20 256 of 70: AndroidOpenSSL 23 2398d21f8540125dd902b437ada4c269edb5f909e9539e4ddeef2a8fd4eeede433d341c87ab41225c13ab4e748890c4ad01adc0b16c891485bc10439708312d70b6b307bfb9c true 0 70
+ChaCha20/Poly1305/NoPadding 256 of 0: AndroidOpenSSL null 46462d8ba40593f48dee8f59c9194a3f true 0 16
+ChaCha20/Poly1305/NoPadding 256 of 70: AndroidOpenSSL 0 cbabf0bb3b5c0062e933e764cfba3e0142467dabfae5bd34667f8520620db6229a87f479695b182c996afac578d31ccebf21018d4f75de492b86711d391a9c10a21390bc80ce0fc157f46cb20e12cb90c7cbff5c6d7c true 0 86
+RC4 128 of 1: AndroidOpenSSL null d3 true 0 1
+RC4 128 of 30: AndroidOpenSSL 10 d3dc1bb24ed35d65ce0f4235750e1c927b9adbc9c9525b20f2a0bcc644bf true 0 30
+RC4 40 of 30: AndroidOpenSSL 10 74a571fbaf1ca9b594bf411a9e2e6d928e592706a418267bfaab0e022f09 true 0 30
+wrong size: javax.crypto.IllegalBlockSizeException: error:1e00007b:Cipher functions:OPENSSL_internal:WRONG_FINAL_BLOCK_LENGTH
+nothing: 
+bad padding: javax.crypto.BadPaddingException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+not sealed: javax.crypto.AEADBadTagException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+too short: javax.crypto.AEADBadTagException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+chacha not sealed: javax.crypto.AEADBadTagException: error:1e000065:Cipher functions:OPENSSL_internal:BAD_DECRYPT
+key of 15: java.security.InvalidKeyException: Unsupported key size: 15 bytes
+iv of 15: java.security.InvalidAlgorithmParameterException: expected IV length of 16 but was 15
+no iv to decrypt: java.lang.RuntimeException: java.security.InvalidAlgorithmParameterException: IV must be specified in CBC mode by java.security.InvalidAlgorithmParameterException: IV must be specified in CBC mode
+the iv twice: java.lang.IllegalStateException: Cannot re-use same key and IV for multiple encryptions
+small room: com.android.org.conscrypt.ShortBufferWithoutStackTraceException: output buffer too small during update: 31 < 32
+beside: 074825ed78c185cc52c673e91ac129ce5f0539a0fbc5df663aad961d196e1ad438a44057f7f605e88509f39a16d4
+direct: 46 074825ed78c185cc52c673e91ac129ce5f0539a0fbc5df663aad961d196e57725d91eff82315f25b8009878c66e5
+wraps: 6d6e1a1898bd8a2e24fd10e56fd97269d7f2ea463dc36eafffcc706be3ed129f 030a11181f262d343b424950575e656c
+cmac: AndroidOpenSSL b49f8e06f6f05e53b56a40766aabb2ca 498835a99ce54617e242cd0ff38a074c 4a5f2ded7af1ef101b4ff7e5bf252038 bd4b8bf89762ad6f19c156f1c4f5e8c8
+cmac key: java.security.InvalidKeyException: invalid key by java.lang.IllegalArgumentException: CMAC_Init: Unsupported key length
+random: 24
+AES: BC
+DES/CBC/PKCS5Padding: BC
+Blowfish: BC
+AES/CFB/NoPadding: BC
+None/None: java.security.NoSuchAlgorithmException: Invalid transformation format:None/None
+scrypt: 022483e508011ffc71727101f6ac31b888b39e79d071ea365eb9defb78940f58

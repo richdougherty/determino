@@ -93,11 +93,15 @@ pub enum Nans {
     /// HotSpot up to 17, which asks the C library for a remainder.
     LibrarysRemainder,
     OpenJ9,
+    /// Android's, whose C library has the processor's old instruction for a remainder and keeps what that gives.
+    Art,
 }
 
 enum Nan {
     First,
     Second,
+    /// That of the larger significand, and of two equal ones the positive.
+    Larger,
     FirstWithoutSign,
     SecondWithoutSign,
     /// Of two numbers, such as 0 / 0.
@@ -110,7 +114,8 @@ fn not_a_number(of: Nans, what: Do, first: bool, second: bool, infinite: bool) -
     match (what, first, second) {
         // OpenJ9's code for a remainder gives the same for all, and the others take the first operand first.
         (Do::Rem, ..) if of == Nans::OpenJ9 => Nan::MadeWithoutSign,
-        (_, true, _) if of == Nans::OpenJ9 => Nan::First,
+        (Do::Rem, true, true) if of == Nans::Art => Nan::Larger,
+        (_, true, _) if matches!(of, Nans::OpenJ9 | Nans::Art) => Nan::First,
         (_, false, false) => Nan::Made,
         (Do::Rem, true, _) if of == Nans::LibrarysRemainder => Nan::First,
         (Do::Rem, true, false) => Nan::FirstWithoutSign,
@@ -164,7 +169,14 @@ pub(super) fn calculated(nans: Nans, ty: Ty, what: Do, a: i64, b: i64) -> Result
             if !v.is_nan() {
                 $to(v)
             } else {
+                let significand = |v: i64| v & i64::wrapping_sub($sign, 1) | $quiet;
+                let is_first_larger = match significand(a).cmp(&significand(b)) {
+                    std::cmp::Ordering::Equal => x.is_sign_positive(),
+                    order => order.is_gt(),
+                };
                 $to($from(match not_a_number(nans, what, x.is_nan(), y.is_nan(), x.is_infinite()) {
+                    Nan::Larger if is_first_larger => a | $quiet,
+                    Nan::Larger => b | $quiet,
                     Nan::First => a | $quiet,
                     Nan::Second => b | $quiet,
                     Nan::FirstWithoutSign => (a | $quiet) & !$sign,
@@ -206,5 +218,30 @@ pub(super) fn converted(from: Ty, to: Ty, v: i64) -> i64 {
         (Ty::Double, Ty::Long) => db(v) as i64,
         (Ty::Double, Ty::Float) => of_f(db(v) as f32),
         _ => v,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As a real Android 17 printed them on x86-64 (guest `LeftOpen`).
+    #[test]
+    fn arts_bits_of_what_is_no_number() {
+        let floats = |what, a: u32, b: u32| {
+            calculated(Nans::Art, Ty::Float, what, a as i32 as i64, b as i32 as i64).unwrap() as u32
+        };
+        for (what, a, b, gives) in [
+            (Do::Add, 0x7fc0_0001, 0xffc0_0002, 0x7fc0_0001),
+            (Do::Mul, 0xffc0_0002, 0x7fc0_0001, 0xffc0_0002),
+            (Do::Rem, 0x7fc0_0001, 0xffc0_0002, 0xffc0_0002),
+            (Do::Rem, 0x7fc0_0001, 0x7f80_0003, 0x7fc0_0003),
+            (Do::Rem, 0xffc0_0456, 0x7fc0_0123, 0xffc0_0456),
+        ] {
+            assert_eq!(floats(what, a, b), gives, "{what:?} of {a:x} and {b:x}");
+        }
+        let doubles = |a: u64, b: u64| calculated(Nans::Art, Ty::Double, Do::Rem, a as i64, b as i64).unwrap() as u64;
+        assert_eq!(doubles(0x7ff8 << 48, 0xfff8_0000_0000_0001), 0xfff8_0000_0000_0001);
+        assert_eq!(doubles(0x7ff0_0000_0000_0001, 0x7ff8_0000_0000_0123), 0x7ff8_0000_0000_0123);
     }
 }

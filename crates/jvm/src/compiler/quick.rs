@@ -983,6 +983,7 @@ impl Jvm {
                 gone: false,
                 is_scoped: false,
                 sites: BTreeSet::new(),
+                bare: BTreeSet::new(),
             },
         ))
     }

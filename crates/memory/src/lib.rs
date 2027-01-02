@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod arm;
+pub mod art;
 pub mod hotspot;
 pub mod mapped;
 mod on_power;
@@ -19,7 +20,7 @@ mod views;
 pub mod width;
 
 use crate::arm::{Arm, Atomic, Barrier, Deferred, Done, Known, Loads, Part as Bytes, Way};
-use crate::hotspot::{Code, Cpu, FullBarriers, Runs, Stays};
+use crate::hotspot::{Code, Cpu, FullBarriers, Maker, Runs, Stays};
 use crate::mapped::Space;
 use crate::on_power::*;
 use crate::power::Power;
@@ -288,6 +289,11 @@ impl Memory {
         Memory { space: Space::default(), backend: Backend::Plain, aside: None, streams: BTreeSet::new() }
     }
 
+    /// Whether each store is seen by all at once, as on no real processor.
+    pub fn is_plain(&self) -> bool {
+        matches!(self.backend, Backend::Plain)
+    }
+
     pub fn x86() -> Memory {
         Memory {
             space: Space::default(),
@@ -444,7 +450,7 @@ impl Memory {
     pub fn interpreter_fences_returns(&self) -> bool {
         match self.own() {
             Backend::Arm { code, .. } | Backend::Power { code, .. } => {
-                code.by_thread.is_some() || code.all.runs == Runs::Interpreter
+                code.by_thread.is_some() || code.all.runs == Runs::Interpreter || code.all.maker == Maker::Art
             }
             _ => false,
         }
@@ -460,18 +466,25 @@ impl Memory {
         }
     }
 
-    /// Whether OpenJ9's instructions for the processor are here, where they differ from JVM to JVM: not for one of 32
-    /// bits, nor for RISC-V.
-    pub fn has_openj9s_instructions(&self) -> bool {
-        !self.is_riscv()
-            && !matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
+    /// Whether this JVM's instructions for the processor are here. OpenJ9's are where they differ from JVM to JVM: not for
+    /// one of 32 bits, nor for RISC-V. Android's are for x86 and ARM of 64 bits.
+    pub fn has_instructions_of(&self, maker: Maker) -> bool {
+        match maker {
+            Maker::HotSpot => true,
+            Maker::OpenJ9 => !self.is_riscv() && !self.is_of_narrow_code(),
+            Maker::Art => self.power().is_none() && !self.is_riscv() && !self.is_s390x() && !self.is_of_narrow_code(),
+        }
     }
 
-    /// The JVM that makes the code for the processor is OpenJ9, or HotSpot again.
-    pub fn set_openj9(&mut self, openj9: bool) {
-        debug_assert!(!openj9 || self.has_openj9s_instructions());
+    fn is_of_narrow_code(&self) -> bool {
+        matches!(self.own(), Backend::Arm { code, .. } | Backend::Power { code, .. } if code.all.cpu == Cpu::Narrow)
+    }
+
+    /// The JVM that makes the code for the processor.
+    pub fn set_maker(&mut self, maker: Maker) {
+        debug_assert!(self.has_instructions_of(maker));
         if let Backend::Arm { code, .. } | Backend::Power { code, .. } = self.own_mut() {
-            code.all.openj9 = openj9;
+            code.all.maker = maker;
         }
     }
 
@@ -1609,7 +1622,7 @@ impl Memory {
         match &mut self.backend {
             Backend::Power { power, code } => {
                 let last = |cell| number(&self.space, 8 * cell, 8) as u64;
-                if code.of(thread).has_barriers_at_monitors() || inflated && code.of(thread).openj9 {
+                if code.of(thread).has_barriers_at_monitors() || inflated && code.of(thread).maker == Maker::OpenJ9 {
                     if let Some(n) = power.barrier(thread, Barrier::Full, &last) {
                         power.brings_to_all(n, &last);
                     }

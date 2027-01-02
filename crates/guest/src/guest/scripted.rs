@@ -303,10 +303,18 @@ impl Call {
             Call::SendTo { fd, to, bytes } => {
                 let Ip::Four(ip) = to.ip else { unreachable!("it is parsed as one of IPv4") };
                 let name = [&[2, 0], &to.port.to_be_bytes()[..], &ip.to_be_bytes()[..], &[0; 8]].concat();
-                net(fd, NetCall::Send { to: Some(Bytes::Own(name)), bytes: Bytes::Own(bytes.clone()) })
+                net(
+                    fd,
+                    NetCall::Send {
+                        to: Some(Bytes::Own(name)),
+                        bytes: Bytes::Own(bytes.clone()),
+                        at_once: false,
+                        urgent: false,
+                    },
+                )
             }
             Call::ReceiveFrom { fd, max, peeks, at_once } => {
-                net(fd, NetCall::Receive { max: *max, peeks: *peeks, at_once: *at_once })
+                net(fd, NetCall::Receive { max: *max, peeks: *peeks, at_once: *at_once, urgent: false })
             }
             Call::Watcher => Request::Make(CreateKind::Watch),
             Call::Watch { watcher, fd, on } => {

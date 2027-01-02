@@ -8,6 +8,7 @@
 use super::notes::{Few, Note};
 use super::races::{Access, At, Clock};
 use super::shards::Shards;
+use super::Who;
 use crate::world::World;
 
 /// Two accesses of one thread, and a store of another that can come between them.
@@ -23,7 +24,7 @@ pub struct LostUpdate {
 }
 
 /// Where a thread stood: who it is, and the place in the code.
-type By = (usize, Option<(u32, u32)>);
+type By = (Who, Option<(u32, u32)>);
 
 #[derive(Clone, Debug, Default)]
 struct Value {
@@ -45,7 +46,7 @@ pub(super) const VALUE: usize = size_of::<Value>();
 pub struct Updates(Shards<(At, u8), Value>);
 
 fn by(a: &Access) -> By {
-    (a.thread, a.origin.place)
+    (a.origin.who, a.origin.place)
 }
 
 fn is_before(a: &Access, b: &Access) -> bool {
@@ -65,12 +66,13 @@ impl Updates {
             *value = Value { object, ..Default::default() };
         }
         if !a.stores {
+            // One with the same place in the clocks has ended, and never stores.
             let thread = a.thread;
             value.loaded.replace(a, |l| l.thread == thread);
             return;
         }
         // A compare-and-swap looks once more by itself.
-        if let Some(load) = value.loaded.take(|l| l.thread == a.thread).filter(|_| !a.loads) {
+        if let Some(load) = value.loaded.take(|l| l.origin.who == a.origin.who).filter(|_| !a.loads) {
             let new = (load, a.clone());
             match value.updates.binary_search_by_key(&(by(&new.0), by(&new.1)), |u| (by(&u.0), by(&u.1))) {
                 Ok(n) => value.updates[n] = new,
@@ -81,7 +83,7 @@ impl Updates {
             }
         }
         // Others have the object only after that, unless one of them has been there already.
-        let others = value.stores.iter().chain(value.loaded.iter()).any(|o| o.thread != a.thread);
+        let others = value.stores.iter().chain(value.loaded.iter()).any(|o| o.origin.who != a.origin.who);
         if !others && constructs() {
             return;
         }
@@ -102,7 +104,7 @@ impl Updates {
 
 /// Whether the other store can come between the load and the store, though a lock or a volatile field orders the three.
 fn can_be_lost(load: &Access, store: &Access, other: &Access) -> bool {
-    if load.thread == other.thread || is_before(other, load) || is_before(store, other) {
+    if load.origin.who == other.origin.who || is_before(other, load) || is_before(store, other) {
         return false;
     }
     let of_all = load.held.iter().filter(|h| other.held.iter().any(|o| o.at == h.at));
