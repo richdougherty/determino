@@ -150,6 +150,13 @@ test("an expression is evaluated without anything happening", () => {
   assert.deepEqual(ann.evaluate("balance / 7"), { type: "int", value: 14 });
   assert.deepEqual(ann.evaluate("Thread.currentThread().getName() + balance"), { type: "java.lang.String", value: "Ann100" });
   assert.deepEqual(ann.evaluate("hits > 2", { variables: { hits: 3 } }), { type: "boolean", value: true });
+  const me = ann.evaluate("Thread.currentThread()").value;
+  assert.deepEqual(ann.evaluate("me.getName()", { variables: { me } }), { type: "java.lang.String", value: "Ann" });
+  const slot = (slot, descriptor) => ann.evaluate("x + 1", { variables: { x: { slot, descriptor } } });
+  assert.deepEqual(slot(0, "I"), { type: "int", value: ann.calls[0].locals.amount + 1 });
+  assert.throws(() => slot(9, "I"), /x: the call has \d slots, and no I in slot 9/);
+  assert.throws(() => slot(-1, "I"), /-1 is not the number of a slot/);
+  assert.throws(() => slot(0, "Ljava/lang/String;"), /x: slot 0 holds no Ljava\/lang\/String;/);
   const { type, value } = ann.evaluate("new StringBuilder(\"ab\").append(balance)");
   assert.deepEqual([type, value.className, value.fields.count], ["java.lang.StringBuilder", "java.lang.StringBuilder", 5]);
   assert.throws(() => ann.evaluate("balance.x"), /The primitive type int of balance does not have a field x/);
@@ -935,6 +942,11 @@ test("compiled code, as the script has it", () => {
   assert.throws(() => machine.compile("Compiles.count"), /there are 2 methods matching Compiles\.count\n {2}Compiles\.count\(/);
   assert.throws(() => machine.code(5), /expected the name of a method, .* not number/);
   assert.throws(() => machine.disassemble("Compiles.none"), /there are 0 methods matching/);
+});
+
+test("a run without a step limit ends as one with a limit that it does not come to", () => {
+  const [one, other] = [Infinity, 1e9].map((maxSteps) => start("Counter").world.run({ maxSteps }));
+  assert.deepEqual([one.reason, one.steps], [other.reason, other.steps]);
 });
 
 test("a loop that a thread is in, compiled", () => {

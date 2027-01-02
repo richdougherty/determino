@@ -572,9 +572,9 @@ impl World {
     /// same steps as another, more slowly: its threads go one step at a time.
     pub fn detect_races(&mut self, on: bool) {
         match on {
-            true if self.outside.notes.races.is_none() => self.outside.notes.races = Some(Arc::default()),
+            true if self.runtime.notes.races.is_none() => self.runtime.notes.races = Some(Arc::default()),
             true => {}
-            false => self.outside.notes.races = None,
+            false => self.runtime.notes.races = None,
         }
     }
 
@@ -582,13 +582,13 @@ impl World {
     /// volatile accesses still order the threads. It takes much less memory: a note stays of each value that was ever touched.
     pub fn detect_races_in(&mut self, packages: &[String]) {
         let packages = packages.iter().map(|p| p.replace('.', "/")).collect();
-        self.outside.notes.races = Some(Arc::new(Races { packages, ..Races::default() }));
+        self.runtime.notes.races = Some(Arc::new(Races { packages, ..Races::default() }));
     }
 
     /// From now on also those pairs that only a lock put in order, though it guards at most one of them: [`World::races_through_locks`].
     /// After [`World::detect_races`]. It takes more memory, and with packages also a note of each value that is used under a lock.
     pub fn detect_races_through_locks(&mut self) {
-        if let Some(races) = self.outside.notes.races.as_mut().map(Arc::make_mut) {
+        if let Some(races) = self.runtime.notes.races.as_mut().map(Arc::make_mut) {
             races.through_locks.get_or_insert_default();
         }
     }
@@ -596,7 +596,7 @@ impl World {
     /// Pairs of accesses that are no race in this run, as a thread took a lock after the other had let it go, but that no lock
     /// guards. In another order of the threads they can race. None that [`World::races`] has.
     pub fn races_through_locks(&self) -> Vec<&Race> {
-        let Some(races) = self.outside.notes.races.as_ref() else { return vec![] };
+        let Some(races) = self.runtime.notes.races.as_ref() else { return vec![] };
         let places = |r: &Race| {
             let mut places = [(r.first.origin.place, r.first.stores), (r.second.origin.place, r.second.stores)];
             places.sort();
@@ -609,12 +609,12 @@ impl World {
     /// The races found since then, the first first; of the same two places in the code one. Those within the parts of the JDK that
     /// race on purpose, as `String.hashCode` does, aren't among them.
     pub fn races(&self) -> &[Race] {
-        self.outside.notes.races.as_ref().map_or(&[], |r| &r.found)
+        self.runtime.notes.races.as_ref().map_or(&[], |r| &r.found)
     }
 
     /// How many steps this world and those that it was copied from have done: the number of the last one, as an [`Origin`] has it.
     pub fn steps_done(&self) -> u64 {
-        self.outside.steps
+        self.runtime.steps
     }
 
     /// Before a step, if races are looked for.
@@ -679,7 +679,7 @@ impl World {
             Does::Takes(_) | Does::Tells(_) => true,
             _ => false,
         } && process.loads_or_links(t);
-        let asks = self.outside.notes.races.as_ref().is_some_and(|r| r.through_locks.is_some());
+        let asks = self.runtime.notes.races.as_ref().is_some_and(|r| r.through_locks.is_some());
         let is_chance = asks
             && match does {
                 Does::Access { is_plain, .. } => process.is_order_by_chance(t, !is_plain),
@@ -695,7 +695,7 @@ impl World {
             Does::Takes(_) | Does::Tells(_) | Does::Starts => true,
             Does::Initializes(_) => false,
         };
-        let is_followed = self.outside.notes.races.as_ref().is_some_and(|r| r.follows.is_some());
+        let is_followed = self.runtime.notes.races.as_ref().is_some_and(|r| r.follows.is_some());
         let shown = (is_followed && orders && !links).then(|| Shown {
             name: self.own_name((m, p, t)).or_else(|| self.thread_name((m, p, t))).unwrap_or_default(),
             what: match machine.next_request(p, t) {
@@ -707,7 +707,7 @@ impl World {
             },
             location: self.location_shown((m, p), place, own),
         });
-        let notes_locks = self.outside.notes.races.as_ref().is_some_and(|r| r.locks.is_some());
+        let notes_locks = self.runtime.notes.races.as_ref().is_some_and(|r| r.locks.is_some());
         let owns = || place.is_some_and(|at| process.method_name(at.0).starts_with(OWNS));
         let is_a_lock = match does {
             Does::Access { stores, .. } => stores && owns(),
@@ -722,7 +722,7 @@ impl World {
                 let way = if let Step::Older(.., n) = s { Some(n) } else { matches!(s, Step::Thread(..)).then_some(0) };
                 let newer = way.and_then(|way| process.memory.newer(t, at, size, order, base, address, way as usize));
                 let waits = process.memory.waits_elsewhere(t, at, size);
-                let races = self.outside.notes.races.as_ref();
+                let races = self.runtime.notes.races.as_ref();
                 waits.and_then(|w| Some(newer? + races?.still_waits(((m, p), at), w)?))
             }
             _ => None,
@@ -746,9 +746,9 @@ impl World {
         let lets_go = done == Carried::PutOff;
         let (m, p, t) = l.who;
         let Some(process) = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize)) else { return };
-        let Some(races) = self.outside.notes.races.as_mut().map(Arc::make_mut) else { return };
+        let Some(races) = self.runtime.notes.races.as_mut().map(Arc::make_mut) else { return };
         let (of, thread) = ((m, p), races.number(l.who));
-        let step = self.outside.steps;
+        let step = self.runtime.steps;
         if races.follows.as_mut().is_some_and(|f| f.counts(l.who, step)) {
             races.passes_on(process, of, &l, step);
         }
@@ -854,7 +854,7 @@ impl World {
                     let object = process.thread_object(t);
                     let without_locks =
                         if through_locks { races.knows_without_locks(thread) } else { races.nothing.clone() };
-                    let origin = Origin { who: l.who, step: self.outside.steps, place: l.place, thread: object };
+                    let origin = Origin { who: l.who, step: self.runtime.steps, place: l.place, thread: object };
                     let known = &races.threads[thread];
                     let (clock, initializes) = (known.clock[thread], known.initializes.last().copied());
                     let (held, family) = (known.held.clone(), known.family.clone());
@@ -939,7 +939,7 @@ impl World {
     /// run would keep something of each value that it ever had. Says how many values there were and are. Simple: a load that
     /// gives an older reference than memory has can still lead to such an object; its race is not found then.
     pub fn sweep_races(&mut self) -> (usize, usize) {
-        let Some(races) = self.outside.notes.races.as_mut().map(Arc::make_mut) else { return (0, 0) };
+        let Some(races) = self.runtime.notes.races.as_mut().map(Arc::make_mut) else { return (0, 0) };
         let mut live: BTreeMap<(u32, u32), Vec<bool>> = BTreeMap::new();
         for (m, machine) in (0..).zip(&self.machines) {
             for (p, process) in (0..).zip(&machine.processes) {

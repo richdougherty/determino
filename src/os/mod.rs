@@ -96,14 +96,14 @@ pub struct Machine {
     /// If the console is a terminal: that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<Box<terminal::Terminal>>,
-    /// Processes that the real world knows, by the numbers that it has for them.
+    /// Processes that the host knows, by the numbers that it has for them.
     pub pids: BTreeMap<u32, i64>,
     /// Threads, by process and number, that wait for an answer from there.
     pub awaits: BTreeSet<(u32, u32)>,
     /// Files on its disk that stand for real ones, and what was stored into them by way of memory: from where on, and what.
     pub goes_through: BTreeSet<crate::disk::Node>,
     pub stored: Vec<(crate::disk::Node, u64, Vec<u8>)>,
-    /// Real files that nobody has open any more, by their numbers in [`crate::outside`].
+    /// Real files that nobody has open any more, by their numbers in [`crate::host`].
     pub let_go: Vec<u32>,
 }
 
@@ -485,11 +485,13 @@ impl Machine {
             ended: None,
             parent: None,
             directory,
+            umask: 0o022,
             heeds: BTreeMap::new(),
             output: Vec::new(),
             since: self.clocks.read(&self.counter, Clock::Real),
             program,
             threads: Vec::new(),
+            living: Vec::new(),
         };
         p.spawn(None);
         self.processes.push(p);
@@ -505,7 +507,7 @@ impl Machine {
     pub(crate) fn next_timer(&self) -> Result<Option<u64>, Stop> {
         let mut first = None;
         for (p, process) in (0..).zip(&self.processes) {
-            for t in 0..process.threads.len() as u32 {
+            for &t in &process.living {
                 let left = self.next_request(p, t)?.and_then(|r| self.timer(p, t, &r));
                 first = first.into_iter().chain(left).min();
             }
@@ -516,7 +518,7 @@ impl Machine {
     /// Whether a thread waits for what is typed.
     pub(crate) fn reads_console(&self) -> Result<bool, Stop> {
         for (p, process) in (0..).zip(&self.processes) {
-            for t in 0..process.threads.len() as u32 {
+            for &t in &process.living {
                 match self.next_request(p, t)? {
                     Some(Request::Read { fd, .. }) if self.is_console(p, fd) => return Ok(true),
                     _ => {}
@@ -622,7 +624,7 @@ impl Machine {
             Thing::Port(p) => _ = self.sockets.ports.remove(&p),
             Thing::Changes(c) => _ = self.sockets.changes.remove(&c),
             Thing::Console => {}
-            Thing::Real(n) => self.let_go.push(n),
+            Thing::HostFile(n) => self.let_go.push(n),
             Thing::File(ref place) => self.loses_locks(Holder::Open(n), place),
         }
         if let (Some(Place::Node(f)), true) = (o.place().cloned(), o.flags & flags::GOES != 0) {
@@ -773,6 +775,7 @@ impl Machine {
         let process = &mut self.processes[p as usize];
         process.ended = Some(status);
         process.threads.iter_mut().for_each(|t| t.gone = true);
+        process.living.clear();
         let calls = std::mem::take(&mut process.calls).into_values().map(|c| c.open);
         // What was written of a write stays.
         let halves = std::mem::take(&mut process.halves).into_values().map(|h| h.open);
@@ -988,9 +991,6 @@ impl Machine {
             return Err(self.processes[p as usize].uses_no_mapping(t, &r));
         }
         self.processes[p as usize].looks_at_native(t, &r)?;
-        if matches!(r, Request::Store { .. } | Request::Swap(_)) && self.processes[p as usize].memory.is_spent() {
-            return Err(Stop("more stores than this memory can keep in order: `x86` and `plain` have no limit".into()));
-        }
         let process = &mut self.processes[p as usize];
         // The thread stays where it is.
         let instruction = if process.memory.sends_barriers() { r.instruction() } else { None };
@@ -1122,6 +1122,10 @@ impl Machine {
                 let count = |n: u64| (n as u128 * if bytes { 1 } else { 1_000_000_000 } / per as u128) as i64;
                 Ok(Answer::Word(n.map_or(-1, count)))
             }
+            Request::Umask(to) => {
+                let was = std::mem::replace(&mut self.processes[p as usize].umask, to & 0o777);
+                Ok(Answer::Word(was as i64))
+            }
             Request::MostOpen => Ok(Answer::Word(self.most_open as i64)),
             Request::OpenNumbers => Ok(Answer::Word(process.numbers.iter().flatten().count() as i64)),
             Request::Peek(b) => Ok(Answer::Bytes(process.bytes(t, &b))),
@@ -1142,16 +1146,16 @@ impl Machine {
             Request::Spawn(argument) => {
                 let new = process.spawn(Some(argument));
                 process.memory.begin(t, new);
-                let live = process.threads.iter().filter(|t| !t.gone).count() as u32;
+                let live = process.living.len() as u32;
                 if let Program::Jvm(j) = &mut process.program {
                     j.peak = j.peak.max(live);
                 }
                 Ok(Answer::Word(new as i64))
             }
             Request::Exit => {
-                process.threads[t as usize].gone = true;
+                process.leaves(t);
                 process.memory.release_key(t, Key::End(t));
-                if process.threads.iter().all(|t| t.gone) {
+                if process.living.is_empty() {
                     self.served.0 += 1;
                     self.ends(p, 0);
                 }
@@ -1219,7 +1223,7 @@ impl Machine {
             Request::Parent(n) => {
                 Ok(Answer::Word(self.known(n).map_or(-1, |c| c.parent.map_or(0, |p| self.number_of(p)))))
             }
-            // Simple: none, where the real world has them.
+            // Simple: none, where the host has them.
             Request::Processes => Ok(Answer::Word(if self.pids.is_empty() { self.processes.len() as i64 } else { 0 })),
             Request::IsTerminal(fd) => Ok(Answer::Word(self.leads_to_terminal(p, fd) as i64)),
             Request::TerminalMode { fd, at, to } => Ok(Answer::Word(if !self.leads_to_terminal(p, fd) {

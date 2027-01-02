@@ -8,7 +8,7 @@ use crate::jvm::loaders::{shown, told};
 use crate::jvm::thread::Frame;
 use crate::jvm::{Element, Field, Jvm, Kind};
 use crate::memory::Memory;
-use crate::os::{Body, Process};
+use crate::os::{Body, Machine, Process};
 use crate::world::World;
 use std::ops::Range;
 
@@ -97,6 +97,15 @@ impl World {
             }
         }
         all
+    }
+
+    /// Those of them that aren't gone.
+    pub fn living_threads(&self) -> Vec<Who> {
+        let of = |(m, machine): (u32, &Machine)| {
+            let all = (0..).zip(&machine.processes);
+            all.flat_map(move |(p, process)| process.living.iter().map(move |t| (m, p, *t))).collect::<Vec<_>>()
+        };
+        (0..).zip(&self.machines).flat_map(of).collect()
     }
 
     pub fn is_gone(&self, (m, p, t): Who) -> bool {

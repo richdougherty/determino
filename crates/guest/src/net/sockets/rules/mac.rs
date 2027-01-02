@@ -37,7 +37,8 @@ pub(super) const RULES: Rules = Rules {
         _ => Ok(ip.is_group()),
     },
     low_ports_everywhere_only: true,
-    ports_rest: true,
+    rest_keeps_port: |_, asks| !asks,
+    rest_keeps_pair: true,
     keeps_port,
     refuses_second_listener: false,
 

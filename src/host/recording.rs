@@ -12,7 +12,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// What had come when the outside was looked at.
+/// What had come when the host was looked at.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Came {
     /// After so many steps.
@@ -137,7 +137,7 @@ pub(super) struct Tape {
     wrong: Option<&'static str>,
 }
 
-const ENDS: &str = "the recording ends before this, and nothing outside is there any more";
+const ENDS: &str = "the recording ends before this, and there is no connection to the host";
 const OTHERWISE: &str = "the program asks for something else here than when it was recorded";
 
 /// Of a question: which, and what about.

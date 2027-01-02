@@ -1,4 +1,4 @@
-//! What a machine has of the real world, and how it is waited for.
+//! A machine's connection to the host, and how the host is waited for.
 
 use super::children::Children;
 use super::files::Files;
@@ -41,9 +41,9 @@ impl Reader {
     }
 }
 
-/// What is on this side is plain data. So a world whose outside is only told again can be copied and written down.
+/// What is on this side is plain data. So a world whose host is only told again can be copied and written down.
 #[derive(Serialize, Deserialize)]
-pub(super) struct Real {
+pub(crate) struct Host {
     #[serde(skip)]
     pub(super) asks: Option<Asks>,
     asked: u64,
@@ -81,15 +81,15 @@ mod place {
     }
 }
 
-impl Real {
-    pub(super) fn new(world: &mut World, m: u32, os: Box<dyn Posix>) -> Result<Real, String> {
+impl Host {
+    pub(super) fn new(world: &mut World, m: u32, os: Box<dyn Posix>) -> Result<Host, String> {
         let mut os = Tape::of(os);
         let machine = world.machines.get_mut(m as usize).ok_or("there is no such machine")?;
         let about = os.about();
         let here = if about.is_mac { System::Mac } else { System::Linux };
         if machine.system != here {
             return Err(format!(
-                "the real world is that of this computer, {here:?}, and needs a JDK for it, not for {:?}",
+                "host passthrough needs a JDK for the host's system, {here:?}, not for {:?}",
                 machine.system
             ));
         }
@@ -98,7 +98,7 @@ impl Real {
         machine.name = about.host;
         machine.pids.insert(0, about.process);
         machine.sockets.ip = about.ip.unwrap_or(machine.sockets.ip);
-        machine.sockets.is_real = true;
+        machine.sockets.uses_host = true;
         if about.ipv6 {
             machine.set_ipv6();
         }
@@ -115,12 +115,12 @@ impl Real {
         let old = machine.processes[0].numbers.get_mut(2).and_then(|n| n.replace(errors));
         old.into_iter().for_each(|n| machine.closed(n));
         let from = machine.counter.cycles;
-        let mut there = Machine::new("outside");
+        let mut there = Machine::new("external");
         there.sockets.ip = 192 << 24 | 2 << 8 | 1;
         there.sockets.ipv6 = true;
         let there = world.add(there);
         let now = os.clocks().0;
-        let mut real = Real {
+        let mut host = Host {
             asks: None,
             asked: now,
             came: false,
@@ -135,15 +135,15 @@ impl Real {
             known: BTreeMap::new(),
             own_name: (None, None),
         };
-        real.looks_at_the_clock(world);
+        host.looks_at_the_clock(world);
         let machine = &mut world.machines[m as usize];
         machine.processes[0].since = machine.clocks.read(&machine.counter, Clock::Real);
-        Ok(real)
+        Ok(host)
     }
 
     /// The same, where what comes from now on is told again. None: it isn't written down.
-    pub(super) fn again(&self) -> Option<Real> {
-        Some(Real {
+    pub(crate) fn again(&self) -> Option<Host> {
+        Some(Host {
             asks: None,
             os: self.os.again()?,
             files: self.files.clone(),
@@ -373,7 +373,7 @@ impl Real {
         typed.or_else(|| self.network.reader(n)).or_else(|| self.children.reader(n))
     }
 
-    /// All that can move between inside and outside does.
+    /// All that can move between the program and the host does.
     fn moves(&mut self, world: &mut World, arrives: bool) -> Result<(), Stop> {
         if self.typed.is_none() && world.machines[self.machine as usize].reads_console()? {
             self.listens_to_the_console();

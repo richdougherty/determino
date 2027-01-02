@@ -108,7 +108,7 @@ class Sweep(NamedTuple):
     shard: tuple[int, int]
     on_run: Optional[Callable[[Any], object]]
     most: int
-    max_steps: int
+    max_steps: Optional[int]
 
 
 def _in_brackets(shown: object) -> str:
@@ -149,7 +149,7 @@ class DelayedHits(HitRuns[DelayedHit]):
     which the held thread had a lock that others waited for; `cut`, whether there were more hits than `most`; `unreached`, why there was
     none, or None. Printed, it lists the different ones and the outliers, and counts the blocking ones."""
 
-    def __init__(self, baseline: object, runs: list[DelayedHit], cut: bool, unreached: Optional[str], max_steps: int):
+    def __init__(self, baseline: object, runs: list[DelayedHit], cut: bool, unreached: Optional[str], max_steps: Optional[int]):
         super().__init__(baseline, runs, cut, unreached)
         self._max_steps = max_steps
 
@@ -160,7 +160,7 @@ class DelayedHits(HitRuns[DelayedHit]):
         at once until the late one arrives. The outcome need not show that."""
         steps = sorted(run.other_steps for run in self.runs)
         usual = steps[len(steps) // 2] if steps else 0
-        return [run for run in self.runs if run.other_steps >= self._max_steps or run.other_steps > 10 * max(usual, 1_000_000)]
+        return [run for run in self.runs if self._max_steps is not None and run.other_steps >= self._max_steps or run.other_steps > 10 * max(usual, 1_000_000)]
 
     @property
     def blocking_hits(self) -> list[DelayedHit]:

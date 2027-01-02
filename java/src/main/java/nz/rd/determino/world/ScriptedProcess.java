@@ -69,6 +69,40 @@ public final class ScriptedProcess extends EmulatedProcess {
             return new Act<>(NOTHING, "rename", path, to);
         }
 
+        /** The names of a file's extended attributes, such as {@code user.note}. */
+        public static Act<List<String>> attributes(String path) {
+            return new Act<>((p, words) -> words, "attributes", path);
+        }
+
+        public static Act<byte[]> getAttribute(String path, String name) {
+            return new Act<>((p, words) -> words.get(0).getBytes(StandardCharsets.ISO_8859_1), "get attribute", path, name);
+        }
+
+        /**
+         * Sets an extended attribute of a file ({@code setxattr}). On Linux the name begins with {@code user.}; those that begin
+         * with {@code trusted.} or {@code security.} are for root.
+         */
+        public static Act<Void> setAttribute(String path, String name, byte[] value) {
+            return new Act<>(NOTHING, "set attribute", path, name, new String(value, StandardCharsets.ISO_8859_1));
+        }
+
+        public static Act<Void> removeAttribute(String path, String name) {
+            return new Act<>(NOTHING, "remove attribute", path, name);
+        }
+
+        /** Creates a file without a name, as Linux's {@code memfd_create} does, open for reading and writing. */
+        public static Act<OpenFile> memoryFile() {
+            return new Act<>(OPEN, "memory file");
+        }
+
+        /**
+         * Sets the permission bits that new files and directories of the process will lack. Returns the previous ones, which
+         * are octal 022 at first.
+         */
+        public static Act<Long> umask(int mask) {
+            return new Act<>(NUMBER, "umask", mask);
+        }
+
         public static Act<Void> exit(int status) {
             return new Act<>(NOTHING, "exit", status);
         }
@@ -76,6 +110,17 @@ public final class ScriptedProcess extends EmulatedProcess {
         /** Reads at most {@code count} bytes from the current file position. None at the end. */
         public static Act<byte[]> read(OpenFile file, int count) {
             return new Act<>((p, words) -> words.get(0).getBytes(StandardCharsets.ISO_8859_1), "read", file.number(), count, "");
+        }
+
+        /**
+         * Receives at most {@code count} bytes that have arrived on a connection. None once the other end has closed it.
+         *
+         * @param peek the bytes stay there for the next call ({@code MSG_PEEK})
+         * @param wait if false, the kernel refuses with {@code EAGAIN} if nothing has arrived ({@code MSG_DONTWAIT})
+         */
+        public static Act<byte[]> receive(OpenFile connection, int count, boolean peek, boolean wait) {
+            return new Act<>((p, words) -> words.get(0).getBytes(StandardCharsets.ISO_8859_1), "receive from",
+                    connection.number(), count, peek, !wait);
         }
 
         /** Writes at the current file position. Returns how many bytes were written. */

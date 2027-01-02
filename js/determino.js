@@ -184,7 +184,7 @@ export class World {
    * holdAt: points as for `until`; a thread that reaches one of them stands still from then on, and `held` of the result lists them.
    * nextHit: true, or the threads that go on from a point where they stand already.
    * policy: what this run does wherever nothing here says it, as `world.policy`. chaos: a seed, short for `{ policy: { chaos: seed } }`.
-   * only, maxSteps, seconds: as in Python.
+   * only, maxSteps, seconds: as in Python. `maxSteps: Infinity` for no limit, here and in the other methods with `maxSteps`.
    */
   run(options = {}) {
     return this.#run(options);
@@ -192,7 +192,7 @@ export class World {
 
   #run(options, passing = {}) {
     if (typeof options === "string" || Array.isArray(options) || options instanceof Map) options = { until: options };
-    const { until, hold, holdAt, only, maxSteps = 100_000_000, seconds, policy, chaos, nextHit = false } = options;
+    const { until, hold, holdAt, only, maxSteps = 1_000_000_000, seconds, policy, chaos, nextHit = false } = options;
     if (policy !== undefined && chaos !== undefined) throw new Error("specify either policy or chaos: { policy: { chaos: SEED, threads: \"round-robin\" } } changes single parts of chaos");
     const words = chaos === undefined ? policy === undefined ? undefined : policyWords(policy) : policyWords({ chaos });
     // A point of `until` comes first where a thread stands at one of each.
@@ -555,7 +555,7 @@ export class World {
    * and where, what the others did meanwhile, and what the run came to, or why the order was not reached. `different` has those
    * with another outcome than `baseline`, which is that without a thread held.
    */
-  tryRace(race, outcome, { maxSteps = 100_000_000 } = {}) {
+  tryRace(race, outcome, { maxSteps = 1_000_000_000 } = {}) {
     return new Orders(this, race, outcome, maxSteps).tried();
   }
 
@@ -1969,7 +1969,8 @@ export class Thread {
   /**
    * The `{type, value}` of a Java expression in one of its active calls (0 is the innermost), such as `list.size() > 3`. The methods
    * that it calls run in a copy of the world, where all other threads stand still: this world does not change, and a returned object
-   * belongs to the copy. `variables` provides more variables. The expression is compiled by the Eclipse compiler for Java, which
+   * belongs to the copy. `variables` provides more variables: values, objects of the program, or `{slot: 1, descriptor: "Ljava/lang/String;"}` for what
+   * the call has in a slot, which its class file need not name. The expression is compiled by the Eclipse compiler for Java, which
    * `useExpressionCompiler(jar)` needs to have been given; only the name of a variable alone needs no compiler.
    */
   evaluate(expression, { call = 0, variables = {} } = {}) {

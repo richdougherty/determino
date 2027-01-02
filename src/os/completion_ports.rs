@@ -55,7 +55,7 @@ impl Machine {
         if let Act::Changes(at, room, tree) = b.act {
             let told = self.reads_changes(b.open, room as usize, tree)?;
             return Ok(told.map(|told| {
-                self.processes[b.process as usize].memory.store_from_outside(at, &told, Key::Told(b.overlapped));
+                self.processes[b.process as usize].memory.store_by_kernel(at, &told, Key::Told(b.overlapped));
                 told.len() as u32
             }));
         }
@@ -67,7 +67,7 @@ impl Machine {
                 let mut left = &bytes[..];
                 for (at, n) in places {
                     let (here, rest) = left.split_at(left.len().min(*n as usize));
-                    self.processes[b.process as usize].memory.store_from_outside(*at, here, Key::Told(b.overlapped));
+                    self.processes[b.process as usize].memory.store_by_kernel(*at, here, Key::Told(b.overlapped));
                     left = rest;
                 }
                 Ok(Some(bytes.len() as u32))

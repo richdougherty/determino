@@ -15,7 +15,7 @@ pub(super) const RULES: Rules = Rules {
     // Three requests: 3 seconds, 6, and 12.
     request_time: 21_000_000_000,
     answer_time: 21_000_000_000,
-    rest_time: 60_000_000_000,
+    rest_time: 120_000_000_000,
     linger_time: |seconds, waits| if waits { seconds as i64 * 1_000_000_000 } else { 0 },
     stream_sends: KEEPS,
     stream_holds: HOLDS,
@@ -26,7 +26,8 @@ pub(super) const RULES: Rules = Rules {
     has_one_loopback: false,
     binds_to_group: |_, _| Ok(false),
     low_ports_everywhere_only: false,
-    ports_rest: false,
+    rest_keeps_port: |_, _| false,
+    rest_keeps_pair: true,
     keeps_port,
     refuses_second_listener: false,
 

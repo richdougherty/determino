@@ -576,8 +576,8 @@ impl Process {
             let next = q.all.iter().find(|w| q.next.is_none_or(|n| n == w.who));
             return next.and_then(|w| w.thread).into_iter().collect();
         }
-        let waits = |t: &Thread| matches!(self.next(t), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
-        (0..).zip(&self.threads).filter(|(_, t)| waits(t)).map(|(n, _)| n).collect()
+        let waits = |t: &u32| matches!(self.next(&self.threads[*t as usize]), Ok(Some(Request::Lock(b) | Request::Again(b))) if a == b);
+        self.living.iter().copied().filter(waits).collect()
     }
 
     fn is_to_wake(&mut self, t: u32, all: Vec<u32>) {

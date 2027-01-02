@@ -203,7 +203,8 @@ impl World {
     pub fn scripted_call(&mut self, m: u32, p: u32, call: scripted::Call) -> Result<Option<CallResult>, String> {
         let waits = |w: &World, call: &scripted::Call| match call {
             scripted::Call::Lock { waits, .. } => *waits,
-            scripted::Call::Connect { .. } | scripted::Call::Accept { .. } | scripted::Call::ReceiveFrom { .. } => true,
+            scripted::Call::ReceiveFrom { at_once, .. } => !at_once,
+            scripted::Call::Connect { .. } | scripted::Call::Accept { .. } => true,
             scripted::Call::Read { fd, .. } | scripted::Call::Write { fd, .. } => {
                 let of = &w.machines[m as usize];
                 let open = of.processes[p as usize].number(*fd).and_then(|n| of.open.get(&n));

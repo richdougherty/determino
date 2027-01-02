@@ -322,3 +322,19 @@ fn class_files_that_no_compiler_makes_are_refused_as_by_each_jvm() {
 fn a_class_file_of_a_later_java_is_refused_as_by_each_jvm() {
     prints_what_a_real_one_does("TooNew", &[]);
 }
+
+#[test]
+fn a_var_handle_for_an_array_refuses_one_of_another_kind_as_each_jvm_does() {
+    prints_what_a_real_one_does("WrongArrays", &[]);
+}
+
+/// On 17 it is in `earlier.rs`.
+#[test]
+fn a_jvm_tells_the_version_of_its_management_and_its_own_as_the_real_one() {
+    prints_what_a_real_one_does("JvmVersions", &[]);
+}
+
+#[test]
+fn a_port_that_rests_is_for_who_asks_if_the_one_before_did_too() {
+    prints_what_a_real_one_does("RestingPort", &[]);
+}

@@ -89,7 +89,7 @@ impl Machine {
         let mut all = usual_errors(self.system, &r);
         if let Request::Read { fd, .. } | Request::Scatter { fd, .. } | Request::Write { fd, .. } = r {
             let open = self.processes[p as usize].number(fd).map(|o| &self.open[&o].thing);
-            let is_file = matches!(open, Some(Thing::File(_) | Thing::Real(_)));
+            let is_file = matches!(open, Some(Thing::File(_) | Thing::HostFile(_)));
             all.retain(|e| is_file != matches!(*e, "ECONNRESET" | "ETIMEDOUT" | "EPIPE"));
         }
         if let Request::Write { fd, .. } | Request::Net { fd, call: NetCall::Send { .. } } = r {

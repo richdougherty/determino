@@ -2,7 +2,7 @@
 
 HotSpot's C2 compiler moves, joins, and drops a method's loads and stores. The machine does this only when a script asks it to compile a method. What the quick compiler C1 does is covered [separately](#the-quick-compiler-c1), and so are [HotSpot's intrinsics](#hotspots-intrinsics), which are on unless a script switches them off.
 
-## How it works
+## Compilation as a step
 
 - No step compiles automatically; nothing counts calls to detect hot methods.
 - One compile is one step. It takes a method's instructions, builds a graph of values and memory states, rewrites the graph, and writes the result as instructions of the same kind. Stepping and inspecting a thread work on compiled code as on any other code.
@@ -35,7 +35,7 @@ In Python:
 
 If a check in compiled code fails (null, index, division by zero, cast, or a branch expected never to be taken), execution leaves for the interpreter at that instruction with the locals and locks needed there. If the check is sure to throw and nothing in the method catches it, the check needs no locals and so holds no load. A check for null goes if the program has asked already. So does an exception that comes out of a call.
 
-## What it does
+## Optimizations
 
 - A load takes the value of the thread's own earlier store, or of an earlier equal load. Where paths meet and only one path has the value, the load is inserted on the other paths. Equal loads on two paths become one load ahead of the branch.
 - A store is omitted if it is overwritten before anything can read it, or if it changes nothing. Stores to the same field of other objects between the two do not prevent this.
@@ -93,7 +93,7 @@ A thread that closes a shared arena waits until every other thread can be looked
 
 A class is known from the declared type of a parameter, a field or a method's result, from `new`, from a cast, or from a constant. OpenJ9 has [other rules](openj9.md#plain-accesses-by-unsafe).
 
-## How it was checked
+## How the compiler model was checked
 
 - One thread: 25 small methods give the same results as the interpreter, including exceptions: on `plain` with 60 sets of choices (a run of 3,000 found no difference), and on `arm`, `arm-mixed`, and `views` with 3 sets each.
 - Discarding code at many points in a run, and entering via `over` on many iterations, gives the same output.
@@ -107,9 +107,9 @@ Our model cannot reproduce some things that real C2 may do:
 
 - an object that stays in its method but is stored in an array, merged with another value, or locked across a call: it counts as escaping;
 - compiled exception handlers: here execution continues in the interpreter;
-- counted loops other than an `int` stepping up or down by a constant to a fixed limit: here they keep their polls and their iterations are not grouped;
+- counted loops other than an `int` stepping up or down by a constant to a fixed limit, or to one in a field that nothing in the loop changes: here they keep their polls and their iterations are not grouped. That includes a limit in a field if the loop has any call, such as `i < list.size()`;
 - a store by `Unsafe` to an array or outside the heap that moves out of its loop: here it stays in the loop;
-- inlining of a method that finds its caller, such as `Class.forName`, and of reflection other than [described above](#what-it-does), such as `Array.newInstance` and a `Field`, `Method`, or `Constructor` that was not made accessible;
+- inlining of a method that finds its caller, such as `Class.forName`, and of reflection other than [described above](#optimizations), such as `Array.newInstance` and a `Field`, `Method`, or `Constructor` that was not made accessible;
 - inlining of an interface method that a `MethodHandle` calls.
 
 These stay calls, which gives nothing new to observe: the bitwise modes of a `VarHandle`, the acquire and release forms of `getAndAdd` and `getAndSet`, and `getAndAdd` for types other than `int` and `long`. C2 inlines them as the JDK's loops around a compare-and-set, which no load or store crosses either. An access by a `VarHandle` that is not a constant is a call in C2 as well.
@@ -207,7 +207,7 @@ The machine also has code of its own for `String.equals`, `String.charAt`, and `
 - No garbage collection and no thread dump can occur in the middle of an intrinsic, because HotSpot has no safepoint there. In the Java code, one can occur.
 - When a calculation or a check would throw, the JDK's Java code runs instead and throws, with its own message and stack trace.
 - `Math.sin`, `cos`, `tan`, `tanh`, `log`, `log10`, `exp`, `pow`, and `cbrt` give the results of `StrictMath`. HotSpot's own versions can differ from it in the last digit.
-- When the machine [compiles](#how-it-works) a method, calls to methods that only calculate, to `getChar` and `putChar`, and to the three methods of `String` are inlined from the JDK's Java code.
+- When the machine [compiles](#compilation-as-a-step) a method, calls to methods that only calculate, to `getChar` and `putChar`, and to the three methods of `String` are inlined from the JDK's Java code.
 - Results, exceptions, and messages are the same both ways, compared with real JDKs 21 and 25 at lengths around a block's end.
 - The field `W` of the JDK's digest objects, a work array of the Java code, stays null when the intrinsic runs, as it does with HotSpot's.
 - HotSpot's intrinsics for several blocks of a cipher at once are not implemented: the JDK's Java code loops from block to block. Intrinsics for ML-KEM and ML-DSA, for sorting, and for the [Vector API](jvm.md#the-vector-api) are not implemented either.

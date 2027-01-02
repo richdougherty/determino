@@ -14,7 +14,7 @@ class State(unittest.TestCase):
         w, m = world("Buffers", memory="x86")
         self.assertEqual(w.state("machines/0/name", 0), "m0")
         self.assertIn(w.state("machines/0/system"), ("Linux", "Mac", "Windows"))
-        self.assertEqual(set(w.state("", 1)), {"machines", "network", "real", "outside"})
+        self.assertEqual(set(w.state("", 1)), {"machines", "network", "passthrough_machine", "runtime"})
         self.assertEqual(w.state("machines/0/processes/0/program/Jvm/main"), "Buffers")
         self.assertIsInstance(w.state("machines/0/processes/0/program/Jvm/class_names/java/lang/Object"), int)
 
@@ -36,7 +36,7 @@ class State(unittest.TestCase):
 
     def test_a_path_that_leads_nowhere_names_what_is_there(self):
         w, m = world("Buffers")
-        with self.assertRaisesRegex(ValueError, "no entry `engines` at the top; entries: machines, network, real, outside"):
+        with self.assertRaisesRegex(ValueError, "no entry `engines` at the top; entries: machines, network, passthrough_machine, runtime"):
             w.state("engines")
         with self.assertRaisesRegex(ValueError, "no entry `3` at machines; entries: 0"):
             w.state("machines/3/name")
@@ -120,7 +120,7 @@ class Commands(unittest.TestCase):
 
     def test_state_shows_a_place_as_lines(self):
         self.assertEqual(self.say("state machines/0/name"), '"m0"')
-        self.assertEqual(self.say("state").splitlines(), ["machines: 1 entry", "network: 7 entries", 'outside: [0, null, "", ""]', "real: null"])
+        self.assertEqual(self.say("state").splitlines(), ["machines: 1 entry", "network: 7 entries", "passthrough_machine: null", 'runtime: [0, null, "", ""]'])
         counter = self.say("state machines/0/counter").splitlines()
         self.assertRegex("\n".join(counter[:2]), r"^cycles: (\d+)\nhertz: \1$")
         self.assertIn("  counter: 4 entries", self.say("state machines 2").splitlines())

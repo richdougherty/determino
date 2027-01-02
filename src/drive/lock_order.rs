@@ -96,6 +96,8 @@ pub(super) struct LockOrder {
 
 /// So many edges between the same two locks are kept. Each is by another thread, or at another place, or the last of its kind.
 const SAME: usize = 16;
+/// And so many of them by one thread at the same places: the first and the last ones.
+const LIKE: usize = 4;
 /// Circles of more threads aren't looked for.
 const THREADS: usize = 5;
 /// Nor are more steps of the search done.
@@ -136,15 +138,19 @@ impl LockOrder {
                     second: second.clone(),
                     guards: guards.clone(),
                 };
-                // The first one counts beside threads that began before this one's, and the last one beside those that it started
-                // meanwhile. Of those that began no thread in between, the first one that has the fewest others.
-                let began = |e: &Edge| e.second.family.get(e.thread).copied();
                 let like_it: Vec<usize> = (0..all.len()).filter(|n| place(&all[*n]) == place(&edge)).collect();
-                match (like_it.iter().find(|n| began(&all[**n]) == began(&edge)), &like_it[..]) {
-                    (Some(n), _) if all[*n].guards.len() > edge.guards.len() => all[*n] = edge,
-                    (Some(_), _) => {}
-                    (None, [_, last, ..]) => all[*last] = edge,
+                if like_it.iter().any(|n| all[*n].covers(&edge)) {
+                    continue;
+                }
+                match (like_it.iter().find(|n| edge.covers(&all[**n])), &like_it[..]) {
+                    (Some(n), _) => all[*n] = edge,
+                    (None, [_, second, .., last]) if like_it.len() == LIKE => {
+                        // Of the others, those that began long ago have most likely ended.
+                        all.remove(*second);
+                        all.insert(*last, edge);
+                    }
                     (None, _) if all.len() < SAME => all.push(edge),
+                    (None, [_, .., last]) => all[*last] = edge,
                     _ => {}
                 }
             }
@@ -164,6 +170,17 @@ pub(super) enum Does {
 }
 
 impl Edge {
+    /// Of two by the same thread at the same places, whether each circle with the other is one with this as well. A thread that it
+    /// starts has all that came before it: so the later one is beside more threads. Of one that it waits for to end it has
+    /// all: so the earlier one is. With another lock held it may be beside fewer.
+    fn covers(&self, other: &Edge) -> bool {
+        let count = |c: &Clock, n: usize| c.get(n).copied().unwrap_or(0);
+        let (of, mine, others) = (self.thread, &self.first.family, &other.first.family);
+        count(&self.second.family, of) >= count(&other.second.family, of)
+            && (0..mine.len()).all(|n| n == of || count(mine, n) <= count(others, n))
+            && self.guards.iter().all(|lock| other.guards.contains(lock))
+    }
+
     /// Whether this thread can be between its two locks while the other is between its own.
     fn is_beside(&self, other: &Edge) -> bool {
         let is_before = |a: &Edge, b: &Edge| {
@@ -178,14 +195,14 @@ impl Edge {
 impl World {
     /// From now on it is noted which locks each thread takes while it has others. The world takes the same steps, more slowly.
     pub fn log_lock_order(&mut self) {
-        let races = self.outside.notes.races.get_or_insert_with(|| Arc::new(Races::only_of_locks()));
+        let races = self.runtime.notes.races.get_or_insert_with(|| Arc::new(Races::only_of_locks()));
         Arc::make_mut(races).locks = Some(LockOrder::default());
     }
 
     /// Since [`World::log_lock_order`]: locks that threads take in opposite orders; of the same places in the code one circle, and first
     /// those that nothing rules out.
     pub fn lock_inversions(&self) -> Vec<LockInversion> {
-        let Some(order) = self.outside.notes.races.as_ref().and_then(|r| r.locks.as_ref()) else { return vec![] };
+        let Some(order) = self.runtime.notes.races.as_ref().and_then(|r| r.locks.as_ref()) else { return vec![] };
         let mut order = order.clone();
         self.adds_who_waits(&mut order);
         let mut search =
@@ -215,13 +232,13 @@ impl World {
                 for (t, status, what, owner) in process.threads_waits() {
                     let who = (m, p, t);
                     let Some(stands) = process.stands_for_locks(t) else { continue };
-                    let Some(thread) = self.outside.notes.races.as_ref().and_then(|r| r.number_of(who)) else {
+                    let Some(thread) = self.runtime.notes.races.as_ref().and_then(|r| r.number_of(who)) else {
                         continue;
                     };
                     if what == 0 || owner.is_none() || status & super::rests::BLOCKED != 0 {
                         continue;
                     }
-                    let family = self.outside.notes.races.as_ref().map(|r| r.family(thread)).unwrap_or_default();
+                    let family = self.runtime.notes.races.as_ref().map(|r| r.family(thread)).unwrap_or_default();
                     let origin = self.origin_now(process, who);
                     let Some(lock) = process.jvm().map(|j| j.number(what)) else { continue };
                     order.notes(process, (m, p), thread, (origin, &stands, family), lock, Does::Waits);
@@ -232,7 +249,7 @@ impl World {
 
     fn origin_now(&self, process: &Process, who: Who) -> Origin {
         let place = process.stands_in_own(who.2);
-        Origin { who, step: self.outside.steps, place, thread: process.thread_object(who.2) }
+        Origin { who, step: self.runtime.steps, place, thread: process.thread_object(who.2) }
     }
 
     fn nested(&self, order: &LockOrder, of: (u32, u32), e: &Edge) -> Nested {
@@ -443,7 +460,9 @@ mod tests {
     /// What a thread did before it started another counts for nothing beside that one, and what it does there again afterwards does.
     #[test]
     fn locks_taken_again_after_a_thread_was_started_count() {
-        for (way, times) in [("before", None), ("again", Some(1)), ("after", None)] {
+        for (way, times) in
+            [("before", None), ("again", Some(1)), ("after", None), ("between", Some(1)), ("guarded", Some(1))]
+        {
             let found = ran("LocksAgain", &[way]).lock_inversions(true).unwrap();
             assert_eq!(found.iter().map(|i| i.times).next(), times, "{way}: {found:?}");
         }

@@ -1,12 +1,12 @@
-//! The real network. A connection to somewhere else is one between the program's socket and one on the machine `outside`, and what
+//! The real network. A connection to somewhere else is one between the program's socket and one on the machine `external`, and what
 //! goes by there is carried from and to a real one. So selectors, time limits and options are the emulated kernel's. A
 //! listener has a real one beside it from the time that it is bound, and a datagram socket too.
 //!
 //! What there is no way to is told or left: urgent bytes go among the others, two listeners can't share a port, and sockets with a
 //! path aren't here.
 
+use super::connection::{Reader, WAITS};
 use super::posix::{Goes, Number, Posix};
-use super::real::{Reader, WAITS};
 use crate::disk::Error;
 use crate::guest::calls::Change;
 use crate::guest::{stop, Answer, NetCall, Request, Stop};
@@ -23,12 +23,12 @@ const BROADCAST: u32 = 1 << 16 | 6;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Stream {
-    /// Of the socket on the machine `outside`.
+    /// Of the socket on the machine `external`.
     ghost: u32,
     reader: Reader,
     /// So many bytes are on their way out.
     waits: usize,
-    /// The end from there, or an error, was told inside; and the program's end there.
+    /// The end from there, or an error, was told to the program; and the program's end there.
     ended: bool,
     sent: bool,
 }
@@ -40,7 +40,7 @@ struct Listener {
     came: VecDeque<Came>,
 }
 
-/// Who was let in outside, and not yet inside.
+/// Who was let in by the host, and not yet by the emulated machine.
 #[derive(Clone, Serialize, Deserialize)]
 struct Came {
     n: Number,
@@ -118,7 +118,7 @@ impl Network {
                 })
             }
             Request::Net { call: NetCall::BindPath(_) | NetCall::ConnectPath(_), .. } => {
-                return stop("not emulated: sockets with a path in the real world");
+                return stop("not emulated: Unix domain sockets with host passthrough");
             }
             _ => Ok(None),
         };
@@ -222,7 +222,7 @@ impl Network {
         world.machines[m as usize].notice();
     }
 
-    /// The other end of a connection, on the machine `outside`: its number.
+    /// The other end of a connection, on the machine `external`: its number.
     fn carries(
         &mut self,
         world: &mut World,
@@ -265,7 +265,7 @@ impl Network {
         }
     }
 
-    /// Real ones whose own is gone.
+    /// Host ones whose own is gone.
     fn closes(&mut self, machine: &Machine, os: &mut dyn Posix) {
         let there = &machine.sockets.sockets;
         self.listeners.retain(|s, l| {
@@ -289,7 +289,7 @@ impl Network {
     pub(super) fn moves(&mut self, world: &mut World, m: u32, os: &mut dyn Posix, arrives: bool) -> Result<(), Stop> {
         self.closes(&world.machines[m as usize], os);
         self.lets_in(world, m);
-        self.asks_outside(world, m, os);
+        self.ask_host(world, m, os);
         loop {
             if arrives {
                 world.deliver_all(u64::MAX)?;
@@ -331,11 +331,11 @@ impl Network {
         }
     }
 
-    /// Whoever asks for a connection that nobody inside could answer.
-    fn asks_outside(&mut self, world: &World, m: u32, os: &mut dyn Posix) {
+    /// Whoever asks for a connection that no emulated machine could answer.
+    fn ask_host(&mut self, world: &World, m: u32, os: &mut dyn Posix) {
         for (s, socket) in &world.machines[m as usize].sockets.sockets {
             let asks = socket.kind == Kind::Stream && socket.state == State::Connecting;
-            let to = socket.remote.filter(|to| asks && world.is_outside(m, *to));
+            let to = socket.remote.filter(|to| asks && world.routed_to_host(m, *to));
             if let Some(to) = to.filter(|_| !self.asks.values().any(|a| a == s)) {
                 self.asks.insert(os.connects(to), *s);
             }

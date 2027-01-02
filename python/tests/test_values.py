@@ -56,6 +56,9 @@ class Values(unittest.TestCase):
         main, before = jvm.main, w.copy()
         self.assertEqual(main.evaluate("list.size() * n + 0.5", call=1), 10.5)
         self.assertEqual(main.evaluate("this.who() + more + list", {"more": 3}, call=1), "plain3[a, bc]")
+        self.assertEqual(main.evaluate("x / 2 + y.size()", {"x": determino.Slot(1, "I"), "y": determino.Slot(2, "Ljava/util/List;")}, call=1), 4)
+        with self.assertRaisesRegex(ValueError, "x: slot 1 holds no Ljava/util/List;"):
+            main.evaluate("x", {"x": determino.Slot(1, "Ljava/util/List;")}, call=1)
         # An object that is there is this world's; what a method changed is the copy's.
         self.assertEqual(main.evaluate("numbers", call=1)._process._world, w)
         self.assertEqual(determino.fields(main.evaluate("next", call=1))["own"], 11)

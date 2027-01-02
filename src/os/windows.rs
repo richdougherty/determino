@@ -1,7 +1,7 @@
 //! What Windows has beside what its kernel does as others do: paths with a drive, and how an open file is shared.
 //!
 //! The disk here has paths as Linux's: `C:\tmp\a` is its `/tmp/a`. Java's native methods give paths in Windows's way and
-//! are given such; they are translated where they come to the kernel (`inside`) and where they leave (`outside`).
+//! are given such; they are translated where they come to the kernel (`to_disk_path`) and where they leave (`to_windows_path`).
 //!
 //! Who opens a file says what others may do with it meanwhile: read it, write to it, or take its name away. `java.io`
 //! never allows the last. So deletes and renames fail there that go well elsewhere, and only while the file is open.

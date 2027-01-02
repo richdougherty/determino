@@ -27,7 +27,7 @@ class Client:
     def __init__(self, world: World, socket: File, ended: Optional[str] = None):
         self.world, self.socket, self.ended = world, socket, ended
 
-    def request(self, data: Union[bytes, str] = b"", *, seconds: float = 0, max_steps: int = 1_000_000_000) -> bytes:
+    def request(self, data: Union[bytes, str] = b"", *, seconds: float = 0, max_steps: Optional[int] = 1_000_000_000) -> bytes:
         """Sends the data, runs the world until nothing more can happen, and returns all bytes that have arrived. Without data it only
         returns what the server sends by itself, such as a greeting.
 
@@ -60,7 +60,7 @@ class Client:
         return Client(world, self.socket.on(world), self.ended)
 
     def each_exchange(self, messages: Union[Messages, Callable[[Optional[Exchange]], Messages]], depth: int = 1, *,
-                      most: int = 1000, seconds: float = 0, max_steps: int = 1_000_000_000) -> Exchanges:
+                      most: int = 1000, seconds: float = 0, max_steps: Optional[int] = 1_000_000_000) -> Exchanges:
         """Sends each of the messages from this moment, each in its own copy of the world, and lists the replies. With a greater
         depth, each message is sent again after each of these, and so on: all sequences of up to `depth` messages. What does the
         server allow before a login, or after half of one?

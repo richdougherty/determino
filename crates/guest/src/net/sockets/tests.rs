@@ -195,3 +195,20 @@ fn a_group_of_ipv6_is_heard_by_who_joined_it_and_never_goes_out_by_the_machines_
     s.at(all[1]).options.insert(options::GROUPS_BY, 0x7f00_0001);
     assert_eq!(s.send(all[1], Some(to), 3, 0), Err("ENETUNREACH"));
 }
+
+/// Or a program that connects for hours would have a list of all its ports.
+#[test]
+fn a_port_that_no_longer_rests_is_forgotten_when_another_begins_to() {
+    let at = |port| Address { ip: Ip::Four(127 << 24 | 1), port };
+    let mut s = Sockets::default();
+    let mut closes = |port, now| {
+        let n = s.socket(Kind::Stream);
+        let own = s.at(n);
+        (own.state, own.local, own.remote, own.first) = (State::Connected, at(port), Some(at(80)), true);
+        s.close(n, now, false);
+        s.resting.keys().copied().collect::<Vec<_>>()
+    };
+    assert_eq!(closes(5_000, 0), [5_000]);
+    assert_eq!(closes(5_001, 1_000_000_000), [5_000, 5_001]);
+    assert_eq!(closes(5_002, 60_500_000_000), [5_001, 5_002]);
+}

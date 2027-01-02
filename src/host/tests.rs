@@ -379,7 +379,7 @@ fn what_is_typed_comes_line_by_line_until_it_ends() {
     assert_eq!(fake.asked(), ["input 1"]);
     fake.tells(Event::Bytes(1, b"one\n".into()));
     assert_eq!(goes(&mut w), Some(CallResult::Bytes(b"one\n".into())));
-    // The next is read outside only when this one was here.
+    // The next is read on the host only when this one was here.
     fake.tells(Event::End(1, None));
     assert_eq!(does(&mut w, call("read", &["0", "100", ""])), Some(CallResult::Bytes(vec![])));
     assert_eq!(fake.asked(), ["go on 1"]);
@@ -464,7 +464,7 @@ fn a_run_ends_when_somebody_asks_for_it() {
 #[test]
 fn the_process_has_the_number_that_it_has_outside() {
     let (mut w, _) = begins();
-    let me = w.asks_outside((0, 0, 0), &crate::guest::Request::Me).unwrap();
+    let me = w.ask_host((0, 0, 0), &crate::guest::Request::Me).unwrap();
     assert_eq!(me, None);
     assert_eq!(w.machines[0].serve(0, 0, crate::guest::Request::Me, 0).unwrap(), Answer::Word(4321));
 }
@@ -512,7 +512,7 @@ fn a_copy_of_what_was_recorded_goes_back_and_on_without_the_system() {
     assert_eq!(had(&c), Some(CallResult::Bytes(b"typed\n".into())));
     assert_eq!(fake.asked(), [""; 0]);
     assert!(h.undo().unwrap_err().0.contains("only a copy of this world"));
-    // After its end there is nothing outside.
+    // After its end there is no host.
     c.machines[0].set_scripted_call(0, call("open", &["a", "r"])).unwrap();
     assert!(c.run(&Run::default()).unwrap_err().0.contains("the recording ends"));
 }
@@ -625,7 +625,7 @@ fn who_sleeps_goes_on_though_its_time_was_over_before_anybody_looked() {
 #[test]
 fn a_computer_is_asked_for_its_own_name_once() {
     let (mut w, fake) = begins();
-    let asks = |w: &World, name| has(w.outside.real.as_ref().unwrap()).looks_up(name, name == "fake");
+    let asks = |w: &World, name| has(w.runtime.host.as_ref().unwrap()).looks_up(name, name == "fake");
     let n = asks(&w, "fake").unwrap();
     fake.tells(Event::Known(n, vec![ME]));
     goes(&mut w);

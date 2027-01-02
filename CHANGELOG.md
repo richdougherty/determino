@@ -1,5 +1,30 @@
 # Changes
 
+## 0.130.0, 2 January 2027
+
+- **Host passthrough:** `World.java(..., os="host-passthrough")` replaces `World.real_java(...)`. This mode is now called host passthrough instead of the real world. The default remains `os="emulated"`. Options that configure the emulated system, such as `disk` or `user`, are rejected in host-passthrough mode.
+- **Renamed fields in world state:** `outside` is now `runtime`, and `real` is now `passthrough_machine`. The machine representing the host's peers is now `external` instead of `outside`. In Rust, the `outside` module is now `host`. Saved worlds from earlier versions cannot be loaded.
+- **`VarHandle` array element access in compiled code:** C2-compiled code previously skipped the array type check, allowing an `int[]` handle to read or overwrite a `byte[]`. It now throws `ClassCastException`, matching a real JVM.
+- **Counted loops in compiled code:** C2 recognises more counted loops than the model previously did, including loops with a field limit (such as `i < size`), loops using `!=`, and loops that update the counter in the condition (such as `n-- > 0`). The model can now unroll these loops and run them without a safepoint poll.
+- **Final fields:** In HotSpot-compiled code, a constructor now ends with a store barrier only if it stores to a `final` field itself (or, on POWER, a `volatile` field). Previously, every constructor of a class containing such a field emitted the barrier, which prevented the model from reproducing some unsafe publication outcomes on ARM, RISC-V, and POWER.
+- **Versions:** `getManagementSpecVersion()` now returns `3.0` on JDK 17 and `5.0` on JDK 28. For OpenJ9, `java.vm.version` now matches the JDK in use.
+- **Ports in `TIME_WAIT`:** Each OS now handles the port of a closed connection according to its own rules. On Linux, another socket can bind to the port only if both the old and new sockets have `SO_REUSEADDR`. On macOS, setting `SO_REUSEADDR` on the new socket is enough. Reconnecting from that port to the same address fails for 30 seconds on macOS and 120 seconds on Windows.
+- **Directory watching:** When more changes occurred than Linux queues for a program and the program read only part of them, the emulated system could report lost events twice. It now reports them once, matching Linux.
+- **Long runs on ARM, RISC-V, POWER, `views`, and `jam`:** A program that performs stores for hours without allocating no longer consumes unbounded host memory. These memory models retain older values for threads that may still read them, so a run now [settles](docs/reference/emulated/memory.md#settling) automatically after 262,144 stores unless it holds a thread. Runs also no longer have a limit on the total number of stores.
+- **Programs that start many threads or throw many exceptions:** Previously, each started thread, printed stack trace, and stack walk left internal methods behind, and finished threads were still inspected on every round. This caused memory use to grow and made a program that had started 20,000 threads run several times slower than at the start.
+- **Programs that allocate for a long time:** The JVM model kept a record for each part of the Java heap it had ever used, even after everything in that part was collected. In one long run, this added about 100 MB for every 900,000 rounds of the program.
+- **Lock order inversions:** An inversion could go unreported if the same thread took the same two locks again after the other thread had ended.
+- **Expressions:** The `variables` argument to `evaluate` can now reference a frame slot directly: `Slot(1, "Ljava/lang/String;")` in Python, or `{ slot: 1, descriptor: "Ljava/lang/String;" }` in JavaScript. This lets you name local variables in methods compiled without debug information, such as JDK methods. In JavaScript, a variable can now also be an object from the program.
+- **Repeated backward stepping:** After the first step back, the history caches snapshots of the world near that point so subsequent steps replay only a short segment of the run. In a 30-million-step run, each additional step back by a line now takes about 2 ms instead of 1.5 s.
+- **No step limit:** Pass `max_steps=None` in Python, `noStepLimit()` in Java, or `maxSteps: Infinity` in JavaScript to run without a step limit. `determino-java` has no step limit unless you pass `--max-steps`.
+- **Step limit in JavaScript:** `run` and `tryRace` now default to 1 billion steps, matching Python and Java. Previously they stopped after 100 million steps.
+- **Documentation headings:** Headings now state their full subject. Existing links to sections of earlier versions may need updating.
+- **Performance on ARM and RISC-V:** On the 64-bit ARM and RISC-V memory models, a program that repeatedly stores to one field and loads an adjacent field no longer slows down over time. One such program dropped from over eight minutes to 17 seconds.
+- **`umask`:** A scripted process can set its file mode creation mask via `ScriptedProcess.umask` in Python and `Act.umask` in Java. Child processes inherit the mask.
+- **Receiving data:** In Python, `File.receive` and `receive_from` now accept `peek=True` (to leave data in the buffer for the next call) and `wait=False` (to raise `BlockingIOError` instead of blocking). Java provides `Act.receive`.
+- **Anonymous files:** On Linux, `ScriptedProcess.memory_file()` creates an anonymous memory file using `memfd_create` semantics. Java provides `Act.memoryFile`.
+- **Extended attributes:** A scripted process can list, read, set, and remove a file's extended attributes by path using `attributes`, `get_attribute`, `set_attribute`, and `remove_attribute` in Python, and the corresponding acts in Java. On Linux, the kernel now validates the attribute name prefix.
+
 ## 0.129.0, 2 January 2027
 
 - **Lock order:** A lock inversion is now detected when a thread acquires the locks both before and after starting the other thread. Previously, only the first acquisition counted, and the inversion was omitted from the report.
@@ -176,7 +201,7 @@
 - **World files:** `determino --world world.json` and `World.from_file` (`fromFile` in Java and JavaScript) start from [a JSON file](docs/reference/world-file.md) with a program, its options, environment and files. VS Code's launch configuration takes it as `worldFile`.
 - **JDK 17:** `Thread.stop`, `suspend`, and `resume` [work](docs/reference/emulated/jvm.md#jdk-17) with HotSpot and OpenJ9. On x86, HotSpot 17 accepts `-XX:+UseBiasedLocking` and `-XX:+UseHeavyMonitors`. A new thread takes three more steps before its `run` method on JDK 17, so saved scripts with step numbers shift.
 - **Files that are never closed:** after `System.gc()`, the JDK's cleaner closes the files that a program can no longer reach, as on a real JVM. Before, they stayed open. The call takes more steps if files are open.
-- **Debugging protocol:** `jdb`, IntelliJ, and VS Code can [stop at method entry and exit and at monitors, drop frames, return early, redefine classes](docs/reference/debugging-protocol.md#what-is-supported), and throw into or interrupt a thread.
+- **Debugging protocol:** `jdb`, IntelliJ, and VS Code can now [break on method entry, method exit, and monitors, drop frames, return early, redefine classes](docs/reference/debugging-protocol.md#supported-debugger-features), and throw an exception into or interrupt a thread.
 - **Stack traces of blocked threads:** in interpreted code, a thread waiting to enter a `synchronized` block has the line of the block's first instruction, as on a real HotSpot.
 - **OpenJ9:** `Thread.stop` takes effect where a method begins, after a jump, or after a native method, as in OpenJ9's interpreter.
 - The nightly [library programs](docs/software.md) also run on Semeru 25.
@@ -358,7 +383,7 @@ Closer to a real JVM:
 ## 0.107.0, 31 December 2026
 
 - Programs run faster again with `memory="plain"` and `memory="x86"`, with the same steps: method calls, strings and maps take 20 to 25% less time, and the start of JUnit, which reads and unpacks classes from a jar, 30% less.
-- Compiled code on HotSpot takes the [target of a call site](docs/reference/emulated/compiler.md#what-it-does) for a constant until it is set, also for `invokedynamic`. **Fixed:** with either JVM, compiled code could go on calling the old target after `MutableCallSite.setTarget`.
+- On HotSpot, compiled code treats a [call site's target](docs/reference/emulated/compiler.md#optimizations) as a constant until it is updated, including for `invokedynamic`. **Fixed:** On both HotSpot and OpenJ9, compiled code could keep calling the old target after `MutableCallSite.setTarget`.
 - C2 inlines `Constructor.newInstance` too, for a `Constructor` in a `static final` field on which `setAccessible(true)` was called, and method handles of constructors.
 - [C1](docs/reference/emulated/compiler.md#the-quick-compiler-c1) inlines methods with a `try`. **Fixed:** in a handler, and after a `catch` that continues, C1's code loads a field again unless it was loaded before the basic block that throws.
 - In Java, a test can be [the client of a server](docs/guides/played-server.md#play-the-client-of-a-server): `world.connectClient(7000)` returns a `Client`, whose `request` sends bytes and returns the reply, and whose `eachExchange` tries every sequence of some messages, as in Python.
@@ -373,12 +398,12 @@ Closer to a real JVM:
 - Programs run faster with `memory="plain"` and `memory="x86"`: method calls, strings and maps take 35 to 40% less time. They take the same steps.
 - In Java, [`world.eachSpuriousWakeup(outcome)`](docs/guides/java.md) ends each wait once for no reason, as `each_spurious_wakeup` does in Python.
 - `options=["-XX:-ShowCodeDetailsInExceptionMessages"]` leaves out what was `null` from the message of a `NullPointerException`, with either JVM. `HotSpotDiagnosticMXBean.getVMOption` reports this option and `HeapDumpOnOutOfMemoryError` as they were given.
-- C2 inlines [reflection](docs/reference/emulated/compiler.md#what-it-does) through a `Field` or `Method` in a `static final` field on which `setAccessible(true)` was called: `X.getInt(o)` becomes the field's own load, and moves like one. `Field` now uses method handles for its accesses, as the JDK does, where it used `Unsafe` before. **Changed:** the first access by a `Field` takes more steps, so a step number or a schedule recorded with 0.105 may not fit a program that uses one.
+- C2 now inlines [reflection](docs/reference/emulated/compiler.md#optimizations) through a `Field` or `Method` stored in a `static final` field after `setAccessible(true)`. For example, `X.getInt(o)` becomes a direct field load and can be reordered like one. `Field` now accesses fields through method handles, matching the JDK, instead of `Unsafe`. **Changed:** The first access through a `Field` takes more steps, so step numbers or schedules recorded with 0.105 may not match programs that use one.
 
 ## 0.105.0, 31 December 2026
 
 - `world.each_spurious_wakeup(outcome)` runs a program once for each time a thread waits in `Object.wait` or `LockSupport.park`, and [ends that wait for no reason](docs/guides/tests.md#wake-each-waiting-thread-for-no-reason), as Java allows. It finds a wait under an `if` where a loop belongs.
-- In compiled code, a load can now move past [calls that have to do with no Java memory](docs/reference/emulated/compiler.md#what-it-does), such as `System.nanoTime()`, `getClass()` and `Math.sin()`, and out of a loop with them. `while (!done && System.nanoTime() < end)` with a plain field `done` can then run until its time is up, as on real HotSpot 21 and 25. With `jvm="openj9"` the clocks still hold loads, as on a real one. **Changed:** choice numbers of methods with such calls may stand for other code than before.
+- In compiled code, loads can now move past [calls that do not access Java memory](docs/reference/emulated/compiler.md#optimizations), such as `System.nanoTime()`, `getClass()`, and `Math.sin()`, and be hoisted out of loops containing them. A loop like `while (!done && System.nanoTime() < end)` with a plain `done` field can therefore run until the deadline expires, matching real HotSpot 21 and 25. With `jvm="openj9"`, clock calls still act as load barriers, matching real OpenJ9. **Changed:** Choice numbers for methods containing such calls may refer to different code than before.
 - Points name a nested class as Java code does, `Feed.Listener.onItem`, or as the JVM does, `Feed$Listener.onItem`. The second was the only way before.
 - `each_delayed_hit` and the other sweeps over the hits of a point say why the point was never reached, such as a misspelt method: in `unreached`, and when printed. Java's `eachDelayedHit` and `eachAlteredHit` do too.
 - The guide shows how to [check that your listener is never called by two threads at once](docs/guides/tests.md#check-that-your-listener-is-never-called-by-two-threads-at-once).
@@ -416,7 +441,7 @@ Closer to a real JVM:
 - `world.try_race` needs much less memory and time for a large program: the runs of the other orders no longer look for races themselves, so `world.races()` is empty in the outcome function.
 - Programs can read [`sun.java.command` and `sun.java.launcher`](docs/reference/emulated/jvm.md), and `java.library.path` has the folders of a real JVM, on Linux, macOS and Windows, with HotSpot and OpenJ9. It was empty. A JVM's start takes a few more steps, so runs that older versions saved don't have the same step numbers.
 - `HotSpotDiagnosticMXBean` knows about 50 [options](docs/reference/limits.md) instead of 13, such as `HeapDumpOnOutOfMemoryError`, and a program can set those that HotSpot lets it set. With `jvm="openj9"` it knows none, as on a real one.
-- Compiled code inlines calls through a [`MethodHandle` in a `static final` field](docs/reference/emulated/compiler.md#what-it-does), with HotSpot and OpenJ9: a getter becomes the field's own load, which can be reordered or moved out of a loop, and the target of `findStatic`, `findVirtual`, or `guardWithTest` becomes code of its caller. They were calls, which no load passes.
+- On both HotSpot and OpenJ9, compiled code now inlines calls through a [`MethodHandle` stored in a `static final` field](docs/reference/emulated/compiler.md#optimizations). A getter becomes a direct field load that can be reordered or hoisted out of a loop, and the target of `findStatic`, `findVirtual`, or `guardWithTest` is inlined into the caller. Previously, these remained calls that loads could not move past.
 - `world.each_skipped_call(method, outcome)` and `world.each_repeated_call(method, outcome)` run a program once for each call of a method, [with that one call left out or made twice](docs/guides/tests.md#skip-or-repeat-each-call-of-a-method): a message that is lost, or arrives twice. `thread.force_return(value)` and `thread.repeat_call()` do it once.
 
 ## 0.101.0, 31 December 2026
@@ -442,7 +467,7 @@ Closer to a real JVM:
 - `thread.evaluate` is much faster in a large program: an expression with three method calls took 126 ms in a program with several thousand classes and now takes 7 ms. `when` and `show` no longer take most of the time of a trace or a sweep.
 - `SecurityManager.getClassContext` works. SLF4J and other libraries call it to find their caller.
 - With OpenJ9, compiled code takes the [monitor of a local object](docs/reference/emulated/openj9.md#monitors-of-local-objects) where a real one does. Two synchronized calls on a local object take it, for example, while a call within a `synchronized` block no longer makes a difference.
-- `machine.compile(method, recursion=1)` [inlines a recursive method in itself](docs/reference/emulated/compiler.md#what-it-does), once for HotSpot's C2 and twice for OpenJ9. OpenJ9 also makes a [loop](docs/reference/emulated/openj9.md) of a method whose last act is to call itself, with one frame in a stack trace.
+- `machine.compile(method, recursion=1)` [inlines a recursive method into itself](docs/reference/emulated/compiler.md#optimizations): once for HotSpot's C2 and twice for OpenJ9. OpenJ9 also turns a tail-recursive method into a [loop](docs/reference/emulated/openj9.md), leaving a single frame in a stack trace.
 - Fixed: compiling a native method that no library has, once it was called, crashed. It is refused by name, as before the call.
 - Each release has the [JavaScript library](js/README.md) too, as WebAssembly for browsers and Node.js.
 
@@ -589,7 +614,7 @@ Closer to a real JVM:
 
 - `world.monitors()`, `process.heap_usage`, `machine.clock` and `machine.disk_latency` in Python, and the same in JavaScript (`heapUsage`, `diskLatency`), return as data what `look` prints as text.
 - `world.set_bandwidth(a, b, bytes_per_second)` in Python and `setBandwidth` in Java limit the bandwidth of a link, together with its latency. The debugger has the command `bandwidth`.
-- On ARM and POWER, code compiled by C2 has the store-store barrier that follows an allocation, so a thread that finds a new object in a plain field [sees what its constructor stored](docs/reference/emulated/compiler.md#what-it-does).
+- On ARM and POWER, C2-compiled code now emits the store-store barrier after an allocation, so a thread that reads the new object from a plain field [sees the writes from its constructor](docs/reference/emulated/compiler.md#optimizations).
 - C2 has [instructions for the plain accesses of `Unsafe`](docs/reference/emulated/compiler.md#plain-accesses-by-unsafe), such as `getInt` and `putLong`. Loads and stores can now move past an access to a field, an array or outside the heap, as in a real one.
 - C2 inlines a call of a final method without a check of the object's class. A load of an array element after a locked region no longer takes the value that the thread stored inside it.
 - **Changed:** the debugger's help, screen and messages use standard debugger terms. The page KEPT is now SNAPSHOTS.
@@ -929,7 +954,7 @@ Closer to a real JVM:
 
 ## 0.42.0, 28 December 2026
 
-- [C2](docs/reference/emulated/compiler.md#what-it-does) inlines accesses by `VarHandle`, compare-and-set, and the atomic classes. Plain `get` and `set` are reordered, merged, and moved out of loops as field accesses are, so races in code that uses them can be reproduced.
+- [C2](docs/reference/emulated/compiler.md#optimizations) now inlines `VarHandle`, compare-and-set, and atomic-class accesses. Plain `get` and `set` operations can be reordered, merged, and hoisted out of loops like regular field accesses, allowing races in code that uses them to be reproduced.
 - C2 can inline methods that make calls or allocate objects: `machine.compile(method, nested=1)`. An object can then be published before its constructor's stores.
 - C2's vector loops: with [`vector=1`](docs/guides/compiled-code.md#fill-an-array-in-any-order), another thread can see the elements stored by a loop in any order, also on x86.
 
@@ -1068,7 +1093,7 @@ Debugging and scripts:
 
 ## 0.27.0, 28 December 2026
 
-- `determino-java` runs a program in the real world, as `java` does: with this computer's files, network, clock, terminal, environment and processes. [How](docs/guides/java-command.md), and [what differs from `java`](docs/reference/emulated/real-world.md). On Linux and macOS.
+- `determino-java` runs a program like `java` does, using the host's files, network, clock, terminal, environment, and processes. Supported on Linux and macOS. See the [guide](docs/guides/java-command.md) and [differences from `java`](docs/reference/emulated/host-passthrough.md).
 - With `--isolated` the program is in a world of its own, and each run is the same. `--save`, `--input` and `--file` mean that, too.
 - `World.real_java` is the same for a script.
 - `-p` and `-cp` can stand together in the real world.

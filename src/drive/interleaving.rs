@@ -46,12 +46,12 @@ pub struct Interleaving {
 impl World {
     /// From now on what threads do with one another is noted. The world takes the same steps, more slowly.
     pub(crate) fn log_interleaving(&mut self) {
-        self.outside.notes.order = Some(Box::default());
+        self.runtime.notes.order = Some(Box::default());
     }
 
     /// Those and the accesses, in order.
     pub(crate) fn interleaving(&self) -> Vec<Event> {
-        let mut all = self.outside.notes.order.as_ref().map_or(vec![], |o| o.all.clone());
+        let mut all = self.runtime.notes.order.as_ref().map_or(vec![], |o| o.all.clone());
         all.extend(self.logged_accesses().iter().map(of_access));
         // What was changed by hand comes after the step that it was done behind.
         all.sort_by_key(|e| (e.step, e.who.is_none()));
@@ -60,7 +60,7 @@ impl World {
 
     /// A value that was put into memory by hand.
     pub(super) fn notes_change_in_order(&mut self, c: &ByHand) {
-        if self.outside.notes.order.is_none() || c.is_object {
+        if self.runtime.notes.order.is_none() || c.is_object {
             return;
         }
         let Some((view, process)) = self.views(c.of, c.at).zip(self.process_of(c.of)) else { return };
@@ -75,11 +75,11 @@ impl World {
             loaded: None,
             is_stale: false,
         };
-        self.outside.notes.order.as_mut().expect("it is there").all.push(event);
+        self.runtime.notes.order.as_mut().expect("it is there").all.push(event);
     }
 
     pub(super) fn sees_order(&self, who: Who, r: &Request) -> Option<Event> {
-        self.outside.notes.order.as_ref()?;
+        self.runtime.notes.order.as_ref()?;
         let process = self.process_of((who.0, who.1))?;
         let other = |t: u32| {
             let other = (who.0, who.1, t);
@@ -130,7 +130,7 @@ impl World {
         }
         let origin = Origin {
             who,
-            step: self.outside.steps + 1,
+            step: self.runtime.steps + 1,
             place: if notifies { own } else { process.accesses_in(who.2) },
             thread: process.thread_object(who.2),
         };
@@ -160,7 +160,7 @@ impl World {
             }
             _ => {}
         }
-        if let Some(order) = &mut self.outside.notes.order {
+        if let Some(order) = &mut self.runtime.notes.order {
             let last = order.all.iter().rev().find(|e| e.who == event.who);
             let is_same =
                 |e: &Event| (e.does, &e.subject, &e.location) == (event.does, &event.subject, &event.location);

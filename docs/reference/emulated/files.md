@@ -6,17 +6,18 @@ Each machine has a disk of inodes and an operating system that behaves like Linu
 
 - Inodes: a file lives as long as it has a name or is open.
 - Directories, hard links, rename, permission bits (only the owner's are checked; on Linux and macOS, directory search permission bits are also checked), and times of last change. A file larger than 16 GiB stops the run by name.
-- Each file has an owner and a group, exposed through `Files.getOwner` and the `posix` and `unix` attributes, and as safe as the permission bits. Programs run as `user` with UID 1000 (501 in group `staff` on macOS), or as the UID given by the `user` setting (`0` is root). The kernel enforces owner, group, and other permission bits; only the file's owner and root can change its permissions or timestamps. Root can read and write every file. On macOS, a new file inherits the group of its parent directory.
+- Each file has an owner and group exposed through `Files.getOwner` and the `posix` and `unix` attribute views. They survive a power failure as the permission bits do. Programs run as `user` with UID 1000 (UID 501, group `staff` on macOS), or the UID specified by the `user` setting (`0` is root). New files and directories lack the permission bits in the process's `umask`; the default is `022` unless a [scripted process](../python.md#scriptedprocess) changes it, and child processes inherit that mask. The kernel enforces owner, group, and other permission bits; only the owner or root can change permissions or timestamps. Root can read and write every file. On macOS, new files inherit their parent directory's group.
 - `/`, `/etc`, `/usr`, and the JDK files belong to root. The program's files live in `/app`, owned by the program's user. Programs start in `/app` (`C:\app` on Windows), so a relative path like `data/log` resolves to `/app/data/log`; use `working_directory` to override this. The home directory is `/home/user`. Files that a script places in `/tmp` or in a new directory under `/` belong to the program's user.
 - `chown` follows Linux rules: root can change ownership to any user or group, while an unprivileged user can only specify themselves and their own group. Set-user-ID bits are not preserved.
-- Named attributes kept beside a file (`UserDefinedFileAttributeView`), on Linux and macOS; on Windows, see [streams](windows.md#streams). They are as safe as the permission bits. ext4 has room for about 4,000 bytes per file, and btrfs has room for 16,000 in each attribute.
+- Anonymous files (`memfd_create`) for scripted processes on Linux. They use space on the emulated disk instead of memory.
+- Extended attributes (`UserDefinedFileAttributeView`) on Linux and macOS; on Windows, see [streams](windows.md#streams). Scripted processes access them by path using kernel names (for example, `user.note` for Java's `note`). As on Linux, other prefixes are rejected, and `trusted.` and `security.` are restricted to root. They survive a power failure as the permission bits do. Capacity is about 4,000 bytes per file on ext4 and 16,000 bytes per attribute on btrfs.
 - The JDK's classes are read-only under `/jdk`. The program's files are under `/app`.
 
 ## The operating system
 
 - A process has file numbers pointing to the machine's open files, each with a position. The lowest free number is assigned, at most 1,024 unless the script sets [another limit](#a-limit-on-open-files). Flags and error names are Linux's.
 - Console input can be read: `machine.send_input("text")` (the step `type 0 TEXT`) types a line, and a read waits for it. `machine.console` holds what was written. It is a [terminal](#a-terminal) if the script says so.
-- Random bytes come from the machine. They are the same in every run unless a seed sets another sequence ([jvm.md](jvm.md#what-java-leaves-open)).
+- Random bytes come from the machine and are identical across runs unless a seed selects a different sequence ([jvm.md](jvm.md#behaviour-that-java-does-not-specify)).
 
 ## A terminal
 
@@ -67,7 +68,7 @@ Supported APIs: `FileInputStream`, `FileOutputStream`, `RandomAccessFile`, `File
 
 - Users and groups: each machine defines only root and the program's user; other numeric IDs have no name.
 - Simplified: a file opened with `ExtendedOpenOption.DIRECT` is read and written through the page cache. The JDK checks sizes and positions as on a real system.
-- In [the real world](real-world.md), `Files.newDirectoryStream` returns an ordinary `DirectoryStream`, and looking up another user's name stops the run.
+- With [host passthrough](host-passthrough.md), `Files.newDirectoryStream` returns a standard `DirectoryStream`, and looking up another user's name stops the run.
 
 Test programs `Streams` and `Paths` print what OpenJDK 21 prints across three memory models, in 2 mixed orders each, on an ext4 disk with 8-byte pages performing its own steps in between. On `views`, these runs settle every 1,000 steps, so they show older values only from within such a stretch.
 

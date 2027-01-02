@@ -86,6 +86,13 @@ class Run(unittest.TestCase):
             self.assertEqual((a.console, a.status), (b.console, b.status))
             ends.add(said(a))
         self.assertIn("one read: all of it\none park: true\ntwo threads: 100\n", ends)
+        # How many seeds it takes to a third outcome differs from one JDK to another.
+        for seed in range(12, 60):
+            if len(ends) > 2:
+                break
+            w, m = world("Hasty")
+            w.run(chaos=seed)
+            ends.add(said(m))
         self.assertGreater(len(ends), 2)
 
     def test_a_policy_for_a_run_and_for_a_world(self):
@@ -120,6 +127,12 @@ class Run(unittest.TestCase):
             w.save(f"{at}/saved")
             again = determino.World.load(f"{at}/saved")
         self.assertTrue(again.state_equals(w))
+
+    def test_a_run_has_no_step_limit_if_none_is_wanted(self):
+        ended = [world("Turns")[0].run(max_steps=most) for most in (None, 1_000_000_000)]
+        self.assertEqual(*[(e.reason, e.steps) for e in ended])
+        jvm = world("Turns")[1]
+        self.assertFalse(jvm.main.accesses(max_steps=None).reached)
 
     def test_a_policy_goes_with_its_world(self):
         w, _ = world("Turns")

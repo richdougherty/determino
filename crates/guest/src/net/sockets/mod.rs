@@ -35,7 +35,17 @@ use determino_base::ip::{Ip, NEAR};
 use limits::*;
 use rules::{rules, Asks, Rules, Speaks, Urgent};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+/// A TCP connection that this side ended first: for a while its port isn't as free as others (`TIME_WAIT`).
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Rest {
+    pub until: i64,
+    /// Its socket had `SO_REUSEADDR`.
+    pub reuse: bool,
+    pub local: Ip,
+    pub remote: Option<Address>,
+}
 
 /// All of a machine's.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -45,8 +55,8 @@ pub struct Sockets {
     pub ip: u32,
     /// It has IPv6 too: `::1` for itself, and [`Sockets::six`]. Simple: no link-local addresses.
     pub ipv6: bool,
-    /// It speaks with the real world, which knows by itself what can be reached from where.
-    pub is_real: bool,
+    /// It speaks with the host, which knows by itself what can be reached from where.
+    pub uses_host: bool,
     pub sockets: BTreeMap<u32, Socket>,
     pub pipes: BTreeMap<u32, Pipe>,
     pub watches: BTreeMap<u32, Watch>,
@@ -64,8 +74,8 @@ pub struct Sockets {
     pub joined: BTreeMap<u32, (u32, u32)>,
     /// What was begun and isn't done, the oldest first.
     pub begun: Vec<Begun>,
-    /// TCP ports at rest, and until when.
-    pub resting: BTreeMap<u16, i64>,
+    /// TCP ports at rest, with the connections that they had, the oldest first.
+    pub resting: BTreeMap<u16, VecDeque<Rest>>,
     /// The next number for one of these: none is used twice.
     next: u32,
     /// The port that is given out next if it's free. Linux takes one at random.
@@ -78,7 +88,7 @@ impl Default for Sockets {
             system: System::Linux,
             ip: 10 << 24 | 1,
             ipv6: false,
-            is_real: false,
+            uses_host: false,
             sockets: BTreeMap::new(),
             pipes: BTreeMap::new(),
             watches: BTreeMap::new(),
@@ -252,17 +262,24 @@ impl Sockets {
     /// Whether a socket of this kind could have the address, beside the others.
     fn is_free(&self, kind: Kind, a: Address, reuse: bool, reuse_port: bool, now: i64) -> bool {
         let (rules, asks) = (self.rules(), Asks { ip: a.ip, reuse, reuse_port });
-        let rests = self.resting.get(&a.port).is_some_and(|until| *until > now);
+        let rests = kind == Kind::Stream && self.rests(a.port, now).any(|r| (rules.rest_keeps_port)(r.reuse, reuse));
         let keeps = |s: &Socket| s.kind == kind && s.local.port == a.port && (rules.keeps_port)(s, &asks);
-        !(rules.ports_rest && kind == Kind::Stream && !reuse && rests) && !self.sockets.values().any(keeps)
+        !rests && !self.sockets.values().any(keeps)
     }
 
+    /// The connections that this port rests from.
+    fn rests(&self, port: u16, now: i64) -> impl Iterator<Item = &Rest> {
+        self.resting.get(&port).into_iter().flatten().filter(move |r| r.until > now)
+    }
+
+    /// One that nobody has, and that doesn't rest.
     fn port(&mut self, kind: Kind, ip: Ip, now: i64) -> Result<u16, Error> {
         let (first, last) = self.system.ports();
         for _ in first..=last {
             let port = self.next_port;
             self.next_port = if port == last { first } else { port + 1 };
-            if self.is_free(kind, Address { ip, port }, false, false, now) {
+            let rests = kind == Kind::Stream && self.rests(port, now).next().is_some();
+            if !rests && self.is_free(kind, Address { ip, port }, false, false, now) {
                 return Ok(port);
             }
         }
@@ -334,7 +351,7 @@ impl Sockets {
         if is_stream && to.is_group() {
             return Err(self.rules().no_stream_to_group);
         }
-        if self.is_real {
+        if self.uses_host {
             return Ok(if own.is_any() && to.is_loopback() {
                 to.loopback()
             } else if own.is_any() {
@@ -396,6 +413,12 @@ impl Sockets {
             Err(e) => return Err(e),
         };
         let port = if local.port == 0 { self.port(kind, ip, now)? } else { local.port };
+        if kind == Kind::Stream && rules.rest_keeps_pair {
+            let same = |r: &Rest| r.local == ip && r.remote == Some(to);
+            if self.rests(port, now).any(same) {
+                return Err("EADDRINUSE");
+            }
+        }
         let s = self.at(n);
         if s.remote.is_none() {
             s.spoke_as = s.local.ip;
@@ -624,9 +647,16 @@ impl Sockets {
                 } else if !s.shut_sending {
                     s.ends();
                 }
-                let (rests, port) = (s.first && !s.way.reset, s.local.port);
-                if rests {
-                    self.resting.insert(port, now.saturating_add(time));
+                if s.first && !s.way.reset {
+                    let (port, reuse) = (s.local.port, s.has(options::REUSE));
+                    let rest = Rest { until: now.saturating_add(time), reuse, local: s.local.ip, remote: s.remote };
+                    self.resting.retain(|_, all| {
+                        while all.front().is_some_and(|r| r.until <= now) {
+                            all.pop_front();
+                        }
+                        !all.is_empty()
+                    });
+                    self.resting.entry(port).or_default().push_back(rest);
                 }
                 self.tidy(n);
             }
@@ -757,6 +787,13 @@ impl Sockets {
         s.tells_on(system)?;
         let is_over = s.end || s.shut_receiving || s.state == State::Over;
         Ok(if is_over { Ok(vec![]) } else { Err(Waits(0)) })
+    }
+
+    /// It is connected, and nothing is there to be read, nor ever said that nothing more comes.
+    pub fn awaits_bytes(&self, n: u32) -> bool {
+        let s = &self.sockets[&n];
+        let is_over = s.end || s.shut_receiving || s.state == State::Over;
+        self.system == System::Linux && s.readable(self.system) == 0 && !is_over
     }
 
     /// One for datagrams gets a port when it first needs one.

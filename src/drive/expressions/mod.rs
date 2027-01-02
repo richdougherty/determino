@@ -45,6 +45,14 @@ pub struct Evaluated {
     pub is_new: bool,
 }
 
+/// What a name stands for that whoever asks gives.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Named {
+    Value(Given),
+    /// What the call has in this slot, as a variable with this descriptor: of a method whose class file doesn't name its variables.
+    Slot(u16, String),
+}
+
 /// What may be used: as Java has it, with the private members of the class itself and of those around it, or all.
 const KINDS: [&str; 2] = ["java", "all"];
 
@@ -92,7 +100,7 @@ impl World {
         who: Who,
         call: usize,
         text: &str,
-        names: &[(String, Given)],
+        names: &[(String, Named)],
     ) -> Result<Evaluated, String> {
         if text.trim().is_empty() {
             return Err("expected an expression".into());
@@ -125,10 +133,10 @@ impl World {
         who: Who,
         call: usize,
         name: &str,
-        names: &[(String, Given)],
+        names: &[(String, Named)],
     ) -> Option<Result<Evaluated, String>> {
         if let Some((_, given)) = names.iter().find(|n| n.0 == name) {
-            let (_, descriptor, slots) = match self.given((who.0, who.1), name, given) {
+            let (_, descriptor, slots) = match self.given(who, call, name, given) {
                 Ok(v) => v,
                 Err(e) => return Some(Err(e)),
             };
@@ -146,9 +154,9 @@ impl World {
         who: Who,
         call: usize,
         text: &str,
-        names: &[(String, Given)],
+        names: &[(String, Named)],
     ) -> Result<Evaluated, String> {
-        let given = names.iter().map(|(name, v)| self.given((who.0, who.1), name, v)).collect::<Result<Vec<_>, _>>()?;
+        let given = names.iter().map(|(name, v)| self.given(who, call, name, v)).collect::<Result<Vec<_>, _>>()?;
         let (class, compiled, arguments) = self.compiled(compiler, who, call, text, given)?;
         let process = &mut self.machines[who.0 as usize].processes[who.1 as usize];
         let crate::os::Program::Jvm(jvm) = &mut process.program else { return Err("no JVM".into()) };
@@ -183,10 +191,15 @@ impl World {
     }
 
     /// A name that whoever asks gives: an object, or a number.
-    fn given(&mut self, of: (u32, u32), name: &str, v: &Given) -> Result<(String, String, Vec<i64>), String> {
+    fn given(&mut self, who: Who, call: usize, name: &str, v: &Named) -> Result<(String, String, Vec<i64>), String> {
+        let of = (who.0, who.1);
         if !is_name(name) {
             return Err(format!("{name} is not a name that a variable can have"));
         }
+        let v = match v {
+            Named::Value(v) => v,
+            Named::Slot(slot, descriptor) => return self.in_slot(who, call, name, *slot, descriptor),
+        };
         let (descriptor, v) = match v {
             Given::Text(t) => ("Ljava/lang/String;", self.makes_text(of, t)?),
             Given::Bytes(b) => ("[B", self.makes_bytes(of, b)?),
@@ -196,6 +209,47 @@ impl World {
             Given::Value(Value::Float(f)) => ("D", f.to_bits() as i64),
             Given::Value(Value::Reference(r)) => ("Ljava/lang/Object;", *r),
         };
+        Ok((name.into(), descriptor.into(), slots(descriptor, v)))
+    }
+
+    /// A variable by its slot. A wrong descriptor must not make a number an address.
+    fn in_slot(
+        &self,
+        who: Who,
+        call: usize,
+        name: &str,
+        slot: u16,
+        descriptor: &str,
+    ) -> Result<(String, String, Vec<i64>), String> {
+        if !is_descriptor(descriptor) {
+            return Err(format!(
+                "{name}: {descriptor:?} is not the descriptor of a type, such as I or Ljava/lang/String;"
+            ));
+        }
+        let here = self.calls(who).into_iter().nth(call).ok_or("thread is not in that call")?;
+        let last = slot as usize + slots(descriptor, 0).len() - 1;
+        if last >= here.locals.len() {
+            return Err(format!(
+                "{name}: the call has {} slots, and no {descriptor} in slot {slot}",
+                here.locals.len()
+            ));
+        }
+        let v = here.locals[slot as usize];
+        let jvm = self.jvm(who.0, who.1).ok_or("no JVM")?;
+        // A slot doesn't say what it holds. What can't be of the type is told.
+        let fits = match descriptor {
+            "Z" => matches!(v, 0 | 1),
+            "B" => i8::try_from(v).is_ok(),
+            "S" => i16::try_from(v).is_ok(),
+            "C" => u16::try_from(v).is_ok(),
+            "I" => i32::try_from(v).is_ok(),
+            "F" => i32::try_from(v).is_ok() || u32::try_from(v).is_ok(),
+            "J" | "D" => true,
+            _ => v == 0 || is_of(jvm, v, descriptor),
+        };
+        if !fits {
+            return Err(format!("{name}: slot {slot} holds no {descriptor}"));
+        }
         Ok((name.into(), descriptor.into(), slots(descriptor, v)))
     }
 
@@ -363,6 +417,24 @@ impl World {
 
 /// In place of the type of an expression that has none.
 const VOID: &str = "V";
+
+/// Whether it is the descriptor of one type that a variable can have.
+fn is_descriptor(d: &str) -> bool {
+    let of = d.trim_start_matches('[');
+    let is_class = |name: &str| !name.is_empty() && !name.contains([';', '[', '.']);
+    matches!(of, "B" | "C" | "D" | "F" | "I" | "J" | "S" | "Z")
+        || of.strip_prefix('L').and_then(|c| c.strip_suffix(';')).is_some_and(is_class)
+}
+
+/// Whether an object begins there that a variable of this type can have.
+fn is_of(jvm: &Jvm, v: i64, descriptor: &str) -> bool {
+    let Ok(o) = jvm.object(v) else { return false };
+    let class = &jvm.classes[o.class as usize];
+    let name = descriptor.strip_prefix('L').map_or(descriptor, |d| &d[..d.len() - 1]);
+    o.at == v as u64
+        && (class.all.iter().any(|c| plain(&jvm.classes[*c as usize].name) == name)
+            || jvm.class_names.get(name).is_some_and(|c| jvm.is_a(o.class, *c)))
+}
 
 /// A long and a double have two slots.
 fn slots(descriptor: &str, v: i64) -> Vec<i64> {

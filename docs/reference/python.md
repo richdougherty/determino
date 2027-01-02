@@ -32,6 +32,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 [PowerCut](#powercut) ·
 [Thread](#thread) ·
 [Call](#call) ·
+[Slot](#slot) ·
 [Object](#object) ·
 [Array](#array) ·
 [Ended](#ended) ·
@@ -87,7 +88,7 @@ Written from the library's own words by `scripts/python_reference.py`. `help(det
 
 ## World
 
-Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
+Emulated machines and the network between them. A new world has no machines: `java`, `machine`, and `toy` each
 add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them.
 
 **`profile(every=1009)`**
@@ -101,7 +102,7 @@ Context manager that profiles steps executed by threads inside the block, howeve
 Samples one of every `every` steps. The run matches one without profiling, and identical runs produce the same profile.
 Steps run via `World.step` and `Thread.step` are excluded. For a run that is over, see `history_profile`.
 
-**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, start_time=None, options=(), arguments=(), environment={}, processors=None, user=None, working_directory=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True)`**
+**`java(files, main='', *, class_path=None, memory='plain', jdk=None, name=None, seed=None, stack=0, heap=0, gc=None, disk=None, pace=None, start_time=None, options=(), arguments=(), environment={}, processors=None, user=None, working_directory=None, bits=None, ipv6=False, quirks={}, jvm='hotspot', start=True, os='emulated')`**
 
 Creates a machine that runs a Java program.
 
@@ -136,22 +137,18 @@ ipv6: enables IPv6, as on most real machines: ::1 for localhost, and an address 
 - `heap`: maximum heap size in bytes; 0 uses `-Xmx` in `options` or one quarter of the machine's 8 GB.
 - `gc`: whether `collect` can be called.
 - `disk`: ext4, btrfs, or apfs filesystem rules for what survives a power failure, or None if all writes are durable at once.
+- `os`: "emulated", or "host-passthrough" to use the host's operating system in place of an emulated one.
 
-**`real_java(class_path, main='', *, memory='plain', jdk=None, jvm='hotspot', seed=None, gc=None, pace=100, options=(), arguments=(), processors=None)`**
+With os="host-passthrough", the program uses the host's files, network, clock, terminal, user, and environment, from the Python
+process's current directory. File writes and network sends are real, and child processes are real OS processes. Only the JVM,
+its threads, and its memory are emulated. Threads can still be held, stopped at a point, and inspected, but external side
+effects cannot be undone. If `world.history = True` is set before running, inputs from the host are recorded. A `copy` of the
+world (or a saved and loaded world) then acts as a recording: it can go backward and forward along the recorded run without
+using the host. A world can have one such machine alongside emulated ones. Supported on Linux and macOS with a JDK for the host.
 
-Creates a machine that runs a Java program in the real world, as `java` does, using this computer's files, network,
-clock, terminal, and environment from the Python process's current directory. File writes and network sends are real,
-and child processes are real OS processes. The JVM has not begun.
-
-Threads can still be held, stopped at a point, and inspected, but external side effects cannot be taken back. If
-`world.history = True` is set before running, external inputs are recorded. A `copy` of the world (or a saved and loaded
-world) then acts as a recording: it can go backward and forward along what was done without touching the real world. A
-world can have one such machine alongside machines of the usual kind. Supported on Linux and macOS with a JDK for this
-computer.
-
-- `class_path`: as `java` takes it. Without `main`, specifies a jar with its own main class.
-- `pace`: nanoseconds of processor time counted per step when queried by the program; the wall clock is the real one.
-- `processors`: defaults to this computer's processor count. Other parameters match `java`.
+`files` is then a class path as `java` takes it; without `main`, it is a jar with its own main class. `pace` defaults to 100
+and counts processor time only; the wall clock is the host's. `processors` defaults to the host's count. The JVM is not started.
+Settings that describe the emulated system, such as `disk`, `start_time`, or `user`, are refused.
 
 **`machine(name=None)`**
 
@@ -198,6 +195,7 @@ Runs, by the world's `policy`, until a thread stands at one of the points, or no
     `Ended.held` lists these threads. The next run holds them again only if it has the same point in `hold_at`, or
     the threads in `hold`.
 - `max_steps`: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
+    `None` for no limit, here and in the other methods with `max_steps`.
 - `seconds`: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run is `idle`:
     `seconds=1` for a program with a thread that checks every minute and does nothing else.
 - `policy`: what the run does wherever nothing here says it: a `Policy`, or its text such as `"quantum=100 network=delayed"`. By
@@ -278,7 +276,7 @@ other threads run, goes with a copy, and is saved with the world. It isn't part 
 Whether actions from now on are recorded so you can go back over them. Off initially. Script changes made outside
 steps and runs can be gone back over, but not into.
 
-With a machine in the real world (`real_java`), external inputs are recorded too. That world cannot go back itself, but
+With a host-passthrough machine (`java(..., os="host-passthrough")`), inputs from the host are recorded too. That world cannot go back itself, but
 a copy of it can while the real one continues. In the copy, `run` and `step` replay what was done to the end, following
 the original thread order.
 
@@ -602,8 +600,8 @@ first lock before another gets its second, they deadlock. This finds them in a r
     print(*world.lock_order_inversions(), sep="\n")
 
 Covered are monitors (`synchronized`), `ReentrantLock`, and the write lock of `ReentrantReadWriteLock`. A lock acquired with
-`tryLock` counts as held, but no thread waits for it, so it is never the second one. Threads that cannot run at the same time,
-because one starts after the other was joined, are left out. Other means that keep threads apart, such as a queue or a latch,
+`tryLock` counts as held, but no thread waits for it forever, so it is never the second one. Threads that cannot run at the
+same time, because one starts after the other was joined, are left out. Other means that keep threads apart, such as a queue or a latch,
 are not considered: an inversion is a potential deadlock, not a certain one.
 
 The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
@@ -737,8 +735,8 @@ data race, so `races` does not list them.
 Considered are values whose accesses are all volatile (or `VarHandle` modes, or an `AtomicInteger`), or all under one
 monitor or `ReentrantLock`. A compare-and-swap checks the value itself and is not listed as the store. Each pair of places in the
 code is listed once. A lost update is possible, not certain: the stored value may have nothing to do with the loaded
-one, or something else may keep the other thread away. To check, hold the thread at `store.location` and let the other
-one run.
+one, or something else may keep the other thread away, such as a queue that hands the object from one thread to the
+next. To check, hold the thread at `store.location` and let the other one run, or use `try_race`.
 
 - `package`: only updates whose value or one of whose places lies in this package or below it, as for `races`.
 
@@ -1480,6 +1478,30 @@ console, or whatever the parent process chose.
 
 Renames a file, replacing whatever was at the new name.
 
+**`attributes(path, *, now=True)`**
+
+The names of a file's extended attributes (`listxattr`). What Java's `UserDefinedFileAttributeView` calls `note` is
+`user.note` here.
+
+**`get_attribute(path, name, *, now=True)`**
+
+**`set_attribute(path, name, value, *, now=True)`**
+
+Sets an extended attribute of a file (`setxattr`). On Linux the name begins with `user.`; those that begin with `trusted.`
+or `security.` are for root.
+
+**`remove_attribute(path, name, *, now=True)`**
+
+**`memory_file(*, now=True)`**
+
+Creates a file without a name (Linux's `memfd_create`), open for reading and writing. It is gone when the last process that
+has it open closes it.
+
+**`umask(mask, *, now=True)`**
+
+Sets the permission bits that new files and directories of this process will lack, such as `0o077`, and returns the
+previous ones. The default is `0o022`. A process that it starts inherits them.
+
 **`connect(port, to=None, *, now=True)`**
 
 Connects to a listener on this machine or another machine. Its connection request must arrive as a network step, so
@@ -1568,10 +1590,21 @@ Accepts the next incoming connection on a listening port.
 
 Sends a datagram to an address, such as `(machine.address, 5353)`. It arrives by a network step.
 
-**`receive_from(count=65535, *, now=True)`**
+**`receive_from(count=65535, *, peek=False, wait=True, now=True)`**
 
 Receives the next datagram: its data, and the sender's address as `(address, port)`. A datagram longer than `count` is
 cut off, as in a real system.
+
+- `peek`: the datagram stays there for the next call (`MSG_PEEK`).
+- `wait`: with False, `BlockingIOError` if there is none (`MSG_DONTWAIT`).
+
+**`receive(count=1048576, *, peek=False, wait=True, now=True)`**
+
+Receives at most the given number of bytes from a connection, like `read`. Returns no bytes once the other end has
+closed it.
+
+- `peek`: the bytes stay there for the next call (`MSG_PEEK`).
+- `wait`: with False, `BlockingIOError` if nothing has arrived (`MSG_DONTWAIT`).
 
 **`on(world)`**
 
@@ -2122,7 +2155,7 @@ The thread's active calls, innermost first.
 
 The value of a Java expression in one of the thread's active calls, the innermost by default, such as
 `list.size() > 3` or `order.customer().name`. It can use local variables, `this`, fields, classes, and method calls,
-and private members too. `variables` provides more.
+and private members too. `variables` provides more: values, objects, or a `Slot` of the call, which its class file need not name.
 
 This world does not change: the methods that the expression calls run in a copy, where all other threads stand still.
 If they changed anything, a returned object belongs to that copy. Raises `ValueError` if the expression is wrong, throws
@@ -2352,6 +2385,11 @@ performs this change.
 **`local(local)`**
 
 The object a local variable refers to, by its slot number or name. In an instance method, local 0 is `this`.
+
+## Slot
+
+What an active call has in one of its slots, as a variable with this descriptor: `Slot(1, "Ljava/lang/String;")`. For
+`Thread.evaluate` in methods whose class files don't name their variables.
 
 ## Object
 

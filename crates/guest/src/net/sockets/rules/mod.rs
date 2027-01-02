@@ -51,8 +51,10 @@ pub(super) struct Rules {
     pub binds_to_group: fn(Kind, Ip) -> Result<bool, Error>,
     /// A port below 1024 is for anyone, but only at all of the machine's addresses.
     pub low_ports_everywhere_only: bool,
-    /// A port that rests can't be had, unless it is asked for with `SO_REUSEADDR`.
-    pub ports_rest: bool,
+    /// Whether a port that rests can't be had: by whether the socket before had `SO_REUSEADDR`, and who asks has it.
+    pub rest_keeps_port: fn(bool, bool) -> bool,
+    /// From there nobody connects to the same place as before while it rests.
+    pub rest_keeps_pair: bool,
     /// Whether this other socket, of the same kind and port, keeps the address from who asks for it.
     pub keeps_port: fn(&Socket, &Asks) -> bool,
     /// Two sockets can have one port, but only one of them can listen there.

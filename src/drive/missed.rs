@@ -58,11 +58,11 @@ const CONDITION: &str = "Synchronizer$ConditionObject.signal";
 impl World {
     /// From now on `signal` is noted too. The world takes the same steps, more slowly.
     pub fn log_signals(&mut self) {
-        self.outside.notes.notices = Some(Arc::new(Notices { has_signals: true, ..Notices::default() }));
+        self.runtime.notes.notices = Some(Arc::new(Notices { has_signals: true, ..Notices::default() }));
     }
 
     pub(super) fn logs_signals(&self) -> bool {
-        self.outside.notes.notices.as_ref().is_some_and(|n| n.has_signals)
+        self.runtime.notes.notices.as_ref().is_some_and(|n| n.has_signals)
     }
 
     /// Whether what a thread asks for may be a notification.
@@ -85,9 +85,9 @@ impl World {
         let Some(number) = process.jvm().map(|j| j.number(at as i64)).filter(|n| *n != 0) else { return };
         let key = (of, number);
         let tells_all = process.frames(who.2).next().is_some_and(|m| process.method_name(m) == TO_ALL);
-        let has_told = self.outside.notes.notices.as_ref().is_some_and(|n| n.tells.get(&who) == Some(&number));
+        let has_told = self.runtime.notes.notices.as_ref().is_some_and(|n| n.tells.get(&who) == Some(&number));
         if is_heard || tells_all && has_told {
-            let notices = Arc::make_mut(self.outside.notes.notices.get_or_insert_default());
+            let notices = Arc::make_mut(self.runtime.notes.notices.get_or_insert_default());
             notices.unheard.remove(&key);
             if is_heard && tells_all {
                 notices.tells.insert(who, number);
@@ -98,8 +98,8 @@ impl World {
         }
         // Without the JVM's own part of it.
         let place = process.own_below(who.2, usize::from(does == "notify"));
-        let origin = Origin { who, step: self.outside.steps + 1, place, thread: process.thread_object(who.2) };
-        let notices = Arc::make_mut(self.outside.notes.notices.get_or_insert_default());
+        let origin = Origin { who, step: self.runtime.steps + 1, place, thread: process.thread_object(who.2) };
+        let notices = Arc::make_mut(self.runtime.notes.notices.get_or_insert_default());
         notices.unheard.insert(key, Unheard { does, origin });
         if notices.unheard.len() > KEPT {
             // The oldest goes.
@@ -111,7 +111,7 @@ impl World {
     /// The threads that wait without a time limit for a notification, where the last one came before they waited: for monitors, and
     /// since [`World::log_signals`] for conditions.
     pub fn missed_notifications(&self) -> Vec<MissedNotification> {
-        let Some(notices) = &self.outside.notes.notices else { return vec![] };
+        let Some(notices) = &self.runtime.notes.notices else { return vec![] };
         let mut all = vec![];
         for (m, machine) in (0..).zip(&self.machines) {
             for (p, process) in (0..).zip(&machine.processes) {

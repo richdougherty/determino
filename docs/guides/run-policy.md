@@ -126,7 +126,7 @@ If you also specify `priorities`, those take precedence, and the random prioriti
 
 In text form, each priority is written as `priority=pattern:value`, such as `priority=pool-*:2`, and `chaos=7 threads=round-robin` starts from a chaos policy and overrides `threads`.
 
-## What a script controls instead
+## Choices that a run policy does not make
 
 A policy decides only what nothing else does. To hold threads, stores, packets, or the clock back, see [`hold`, `only`, and `until`](tests.md). To make a single event happen, see [steps](../reference/points-and-steps.md).
 

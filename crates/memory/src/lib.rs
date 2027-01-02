@@ -602,7 +602,7 @@ impl Memory {
 
     /// The kernel stores by itself what a thread began to read. Who takes the key has seen it, and whoever hears of it from
     /// that one.
-    pub fn store_from_outside(&mut self, at: u64, bytes: &[u8], key: Key) {
+    pub fn store_by_kernel(&mut self, at: u64, bytes: &[u8], key: Key) {
         if let Backend::Views(v) = &mut self.backend {
             for (a, b) in (at..).zip(bytes) {
                 let (part, was) = (Part::of(a, 1), number(&self.space, a / 8 * 8, 8) as u64);
@@ -1046,9 +1046,13 @@ impl Memory {
         if let Backend::Arm { arm, .. } = &mut self.backend {
             arm.has_let_go(thread);
         }
-        if let (Backend::Power { power, .. }, Key::End(_)) = (self.own_mut(), key) {
-            power.ends(thread);
-            self.settles();
+        match (self.own_mut(), key) {
+            (Backend::Power { power, .. }, Key::End(_)) => {
+                power.ends(thread);
+                self.settles();
+            }
+            (Backend::Arm { arm, .. }, Key::End(_)) => arm.ends(thread),
+            _ => {}
         }
         if let Backend::Views(v) = &mut self.backend {
             let (seen, before) = (v.thread(thread).view.clone(), v.thread(thread).before.clone());
@@ -1702,21 +1706,12 @@ impl Memory {
     }
 
     /// A number that was made of loads left open is there: what was put off with it can go on.
-    pub fn set_register(&mut self, thread: u32, number: u32, value: i64, known: Known) {
+    pub fn set_register(&mut self, thread: u32, number: u64, value: i64, known: Known) {
         if let Backend::Arm { arm, .. } = &mut self.backend {
             arm.resolve_register(thread, number, value, known);
         }
         if let Backend::Power { power, .. } = &mut self.backend {
             power.number_comes(thread, number, value, known);
-        }
-    }
-
-    /// Whether the order of stores can't be kept for many more: 2 billion of them on ARM, and 4 on POWER.
-    pub fn is_spent(&self) -> bool {
-        match &self.backend {
-            Backend::Arm { arm, .. } => arm.is_spent(),
-            Backend::Power { power, .. } => power.is_spent(),
-            _ => false,
         }
     }
 
@@ -1735,6 +1730,17 @@ impl Memory {
         if let Backend::Power { power, .. } = &mut self.backend {
             power.propagate_all(&|cell| number(&self.space, 8 * cell, 8) as u64);
             self.settles();
+        }
+    }
+
+    /// How many stores went out since [`settle`](Memory::settle), which this memory keeps, as a thread may still read what was there
+    /// before. 0 where it keeps none.
+    pub fn kept_stores(&self) -> u64 {
+        match &self.backend {
+            Backend::Plain | Backend::StoreBuffers(_) => 0,
+            Backend::Views(v) => v.kept as u64,
+            Backend::Arm { arm, .. } => arm.kept(),
+            Backend::Power { power, .. } => power.kept(),
         }
     }
 
@@ -1759,7 +1765,7 @@ impl Memory {
             }
             Backend::Views(v) => {
                 // A cell without a history has one value, and a view says nothing of it: that is the last value, seen.
-                v.history.clear();
+                (v.kept, _) = (0, v.history.clear());
                 v.before.clear();
                 v.before_fences.clear();
                 v.agreed.clear();

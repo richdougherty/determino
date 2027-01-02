@@ -2,7 +2,7 @@
 //! does to its machine is what any process does; only what it wants next is made up.
 
 use crate::guest::calls::{events, flags, Address, Kind};
-use crate::guest::{Answer, Bytes, CreateKind, IoTarget, NetCall, PathCall, Request};
+use crate::guest::{Answer, AttributeCall, Bytes, CreateKind, IoTarget, NetCall, PathCall, Request};
 use determino_base::clock::Deadline;
 use determino_base::ip::Ip;
 use serde::{Deserialize, Serialize};
@@ -96,11 +96,32 @@ pub enum Call {
         path: String,
         to: String,
     },
+    /// The names of a file's attributes.
+    Attributes {
+        path: String,
+    },
+    GetAttribute {
+        path: String,
+        name: String,
+    },
+    SetAttribute {
+        path: String,
+        name: String,
+        value: Vec<u8>,
+    },
+    RemoveAttribute {
+        path: String,
+        name: String,
+    },
+    /// What the files that it makes from now on may not have in their mode.
+    Umask(u32),
     /// The same by Windows's own call.
     Move {
         path: String,
         to: String,
     },
+    /// A file without a name.
+    MemoryFile,
     Socket,
     DatagramSocket,
     /// A datagram to an address of IPv4, whatever the socket is connected to.
@@ -109,10 +130,14 @@ pub enum Call {
         to: Address,
         bytes: Vec<u8>,
     },
-    /// The next datagram that has arrived, and who sent it.
+    /// The next datagram that has arrived, and who sent it; or what has arrived on a connection.
     ReceiveFrom {
         fd: u32,
         max: u32,
+        /// It stays there for the next call.
+        peeks: bool,
+        /// Where it would have to wait it is an error.
+        at_once: bool,
     },
     /// Something that tells which of the numbers it watches have something to read: see [`Thread::waits`].
     Watcher,
@@ -172,7 +197,7 @@ impl Call {
         let at = |text: &str| if text.is_empty() { Ok(None) } else { number(text).map(Some) };
         let yes = |text: &str| text == "true";
         Ok(match (name, words) {
-            ("open", [path, how]) => Call::Open { path: path.to_string(), flags: opens(how)?, mode: 0o644 },
+            ("open", [path, how]) => Call::Open { path: path.to_string(), flags: opens(how)?, mode: 0o666 },
             ("read", [fd, count, from]) => Call::Read { fd: number(fd)?, count: number(count)?, at: at(from)? },
             ("write", [fd, bytes, to]) => Call::Write { fd: number(fd)?, bytes: bytes_of(bytes)?, at: at(to)? },
             ("seek", [fd, to]) => Call::Seek { fd: number(fd)?, to: number(to)?, from: 0 },
@@ -192,6 +217,16 @@ impl Call {
             ("remove", [path]) => Call::Remove { path: path.to_string(), directory: false },
             ("remove directory", [path]) => Call::Remove { path: path.to_string(), directory: true },
             ("rename", [path, to]) => Call::Rename { path: path.to_string(), to: to.to_string() },
+            ("attributes", [path]) => Call::Attributes { path: path.to_string() },
+            ("get attribute", [path, name]) => Call::GetAttribute { path: path.to_string(), name: name.to_string() },
+            ("set attribute", [path, name, value]) => {
+                Call::SetAttribute { path: path.to_string(), name: name.to_string(), value: bytes_of(value)? }
+            }
+            ("remove attribute", [path, name]) => {
+                Call::RemoveAttribute { path: path.to_string(), name: name.to_string() }
+            }
+            ("umask", [mode]) => Call::Umask(number(mode)?),
+            ("memory file", []) => Call::MemoryFile,
             ("socket", []) => Call::Socket,
             ("datagram socket", []) => Call::DatagramSocket,
             ("send to", [fd, ip, port, bytes]) => {
@@ -202,7 +237,10 @@ impl Call {
                     bytes: bytes_of(bytes)?,
                 }
             }
-            ("receive from", [fd, max]) => Call::ReceiveFrom { fd: number(fd)?, max: number(max)? },
+            ("receive from", [fd, max, peeks, at_once]) => {
+                let (peeks, at_once) = (yes(peeks), yes(at_once));
+                Call::ReceiveFrom { fd: number(fd)?, max: number(max)?, peeks, at_once }
+            }
             ("watcher", []) => Call::Watcher,
             ("watch", [watcher, fd]) => Call::Watch { watcher: number(watcher)?, fd: number(fd)?, on: true },
             ("unwatch", [watcher, fd]) => Call::Watch { watcher: number(watcher)?, fd: number(fd)?, on: false },
@@ -229,6 +267,7 @@ impl Call {
         let text = |t: &str| Bytes::Own(t.as_bytes().to_vec());
         let net = |fd: &u32, call: NetCall| Request::Net { fd: *fd, call };
         let path = |path: &str, call: PathCall| Request::Path { path: text(path), call };
+        let attribute = |path: &str, call| Request::Attribute { of: IoTarget::Path(text(path)), call };
         match self {
             Call::Open { path, flags, mode } => Request::Open { path: text(path), flags: *flags, mode: *mode },
             Call::Read { fd, count, at } => Request::Read { fd: *fd, max: *count, at: *at },
@@ -243,10 +282,22 @@ impl Call {
             Call::Unlock { fd, from, count } => Request::UnlockPart { fd: *fd, from: *from, count: *count },
             Call::Close { fd } => Request::Close { fd: *fd },
             Call::List { path } => Request::List(text(path)),
-            Call::MakeDirectory { path: p } => path(p, PathCall::MakeDirectory(0o755)),
+            Call::MakeDirectory { path: p } => path(p, PathCall::MakeDirectory(0o777)),
             Call::Remove { path: p, directory } => path(p, PathCall::Remove { directory: *directory }),
             Call::Move { path: p, to } => path(p, PathCall::Move { to: text(to), replaces: true }),
             Call::Rename { path: p, to } => path(p, PathCall::Rename(text(to))),
+            // As much as Linux lets there be of each.
+            Call::Attributes { path } => attribute(path, AttributeCall::Names { most: 1 << 16 }),
+            Call::GetAttribute { path, name } => {
+                attribute(path, AttributeCall::Get { name: text(name), most: 1 << 16 })
+            }
+            Call::SetAttribute { path, name, value } => {
+                let value = Bytes::Own(value.clone());
+                attribute(path, AttributeCall::Set { name: text(name), value, new: None })
+            }
+            Call::RemoveAttribute { path, name } => attribute(path, AttributeCall::Remove { name: text(name) }),
+            Call::Umask(mode) => Request::Umask(*mode),
+            Call::MemoryFile => Request::Make(CreateKind::Memory),
             Call::Socket => Request::Make(CreateKind::Socket(Kind::Stream)),
             Call::DatagramSocket => Request::Make(CreateKind::Socket(Kind::Datagram)),
             Call::SendTo { fd, to, bytes } => {
@@ -254,7 +305,9 @@ impl Call {
                 let name = [&[2, 0], &to.port.to_be_bytes()[..], &ip.to_be_bytes()[..], &[0; 8]].concat();
                 net(fd, NetCall::Send { to: Some(Bytes::Own(name)), bytes: Bytes::Own(bytes.clone()) })
             }
-            Call::ReceiveFrom { fd, max } => net(fd, NetCall::Receive { max: *max }),
+            Call::ReceiveFrom { fd, max, peeks, at_once } => {
+                net(fd, NetCall::Receive { max: *max, peeks: *peeks, at_once: *at_once })
+            }
             Call::Watcher => Request::Make(CreateKind::Watch),
             Call::Watch { watcher, fd, on } => {
                 Request::Watch { fd: *watcher, what: if *on { 1 } else { 2 }, of: *fd, events: events::IN }
@@ -352,14 +405,22 @@ impl Thread {
             (Call::Lock { waits: false, .. }, Answer::Error(e)) if e == "EAGAIN" => CallResult::Truth(false),
             (_, Answer::Error(e)) => CallResult::Error(e.clone()),
             (Call::Lock { .. }, a) => CallResult::Truth(*a == Answer::Word(1)),
-            (Call::Open { .. } | Call::Socket | Call::DatagramSocket | Call::Watcher, Answer::Word(n)) => {
-                CallResult::Open(*n as u32)
-            }
+            (
+                Call::Open { .. } | Call::MemoryFile | Call::Socket | Call::DatagramSocket | Call::Watcher,
+                Answer::Word(n),
+            ) => CallResult::Open(*n as u32),
             (Call::Accept { .. }, Answer::Words(w)) => CallResult::Open(w[0] as u32),
             (Call::Connect { fd, .. }, _) => CallResult::Open(*fd),
             (Call::Size { .. }, Answer::About(a)) => CallResult::Number(a.words[3]),
-            (Call::Write { .. } | Call::SendTo { .. } | Call::Seek { .. }, Answer::Word(n)) => CallResult::Number(*n),
+            (Call::Write { .. } | Call::SendTo { .. } | Call::Seek { .. } | Call::Umask(_), Answer::Word(n)) => {
+                CallResult::Number(*n)
+            }
             (_, Answer::From(from, _, b)) => CallResult::Datagram(*from, b.clone()),
+            // Each name ends in a nought.
+            (Call::Attributes { .. }, Answer::Bytes(b)) => {
+                let names = b.split_inclusive(|b| *b == 0).map(|n| String::from_utf8_lossy(&n[..n.len() - 1]).into());
+                CallResult::Names(names.collect())
+            }
             (_, Answer::Bytes(b)) => CallResult::Bytes(b.clone()),
             (_, Answer::Names(names, _)) => CallResult::Names(names.clone()),
             _ => CallResult::Nothing,

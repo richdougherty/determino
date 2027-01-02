@@ -40,7 +40,7 @@ The tests of the Python library are in `python/tests`, one file for each subject
 | `test_compiler`, `test_profile`, `test_kept` | Compiled code, intrinsics and quirks; profiles; kept worlds. |
 | `test_disk`, `test_network`, `test_processes` | Files and power cuts; connections; several processes on a machine. |
 | `test_debugger`, `test_dap` | The debugger and the Debug Adapter Protocol server. |
-| `test_java`, `test_real` | `determino-java --isolated`, and the same command with this computer's files and network. |
+| `test_java`, `test_host_passthrough` | `determino-java --isolated`, and the same command with the files and network of the host. |
 | `test_examples`, `test_docs`, `test_stub` | `examples/`, the samples and links in the documentation, and the types of the native module. |
 
 The tests of the Java library are in `java/src/test/java/WorldTest.java`.
@@ -55,7 +55,7 @@ JAVA_HOME=$LINUX_JDK21 JDK25=$LINUX_JDK25 make world
 
 Use the last line to test on a Mac. The emulated machine uses the system of the JDK it receives, and most tests are for Linux.
 
-## Where things are
+## Repository layout
 
 | | |
 |---|---|
@@ -67,7 +67,8 @@ Use the last line to test on a Mac. The emulated machine uses the system of the 
 | `src/os/` | The machine: the kernel's part, which serves the requests. `src/os/rules/` has a table for each operating system of what it does differently. `crates/guest/src/net/sockets/rules/` has the same for sockets. |
 | `crates/memory/`, `crates/disk/` | Crates of their own below the machine: a process's memory by the rules of each processor, and the disk with the file systems of each operating system. Neither knows anything of a JVM. |
 | `crates/base/` | What the others share: ZIP compression, clocks, IP addresses, the files of a JDK, `StrictMath`'s functions. It depends on none of them. |
-| `src/outside/` | Connects a machine to the real files, network and clock, and records them. |
+| `src/host/` | Host passthrough: connects a machine to the host's files, network and clock, and records what comes from there. |
+| `src/runtime.rs` | What a world carries beside its state: step count, run policy, recorders, connection to the host. |
 | `tests/` | Rust tests, each driving one world to one place. `tests/worlds/` has a file for each subject. |
 | `tests/guests/` | Java programs that the tests of all three languages run, their class files, and what a real JVM printed. |
 | `python/` | The Python library and its debugger. |

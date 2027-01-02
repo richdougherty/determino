@@ -2,9 +2,10 @@
 //!
 //! What can be done again is data: a list of steps, or a [`Run`], which chooses the steps itself and has no other state than
 //! what is written in it. After anything else, the world is kept as it was then. So it is, too, now and then on a long way, so that
-//! to go back never takes much longer than some seconds of running.
+//! to go back never takes much longer than some seconds of running. And once somebody goes back, worlds near to there are kept
+//! for a while, since the next step back is seldom far: see `near`.
 //!
-//! The real world can't be done again. But what came from it is written down with the rest: a copy of such a world has it told
+//! What was done on the host can't be done again. But what came from it is written down with the rest: a copy of such a world has it told
 //! again, and that one can go back while the real one goes on. There the threads go as they went, and to go on is to go along
 //! what was done, up to its end.
 //!
@@ -13,15 +14,17 @@
 mod analysis;
 mod bookmarks;
 pub mod file;
+mod near;
 
 pub use analysis::{Analysis, Wanted};
 pub use bookmarks::Bookmark;
 
 use crate::drive::change::Given;
-use crate::drive::expressions::Evaluated;
+use crate::drive::expressions::{Evaluated, Named};
 use crate::drive::history::file::Line;
+use crate::drive::history::near::Near;
 use crate::drive::profile::Profile;
-use crate::drive::run::{Asks, Turns, Watch};
+use crate::drive::run::{Asks, Position, Turns, Watch};
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
 use crate::drive::{
@@ -39,7 +42,7 @@ use std::ops::{Deref, DerefMut};
 const EVERY: u64 = 1_000_000;
 /// Once there are more, every other one goes, and the next are twice as far apart.
 const KEPT: usize = 32;
-const LIVE: &str = "changes to the real world cannot be undone; only a copy of this world can step back";
+const LIVE: &str = "changes to the host cannot be undone; only a copy of this world can step back";
 const AS_IT_WENT: &str = "not possible within a recorded run: go to its end first";
 
 #[derive(Clone, Debug)]
@@ -54,7 +57,7 @@ enum Does {
 struct Did {
     does: Does,
     steps: u64,
-    /// The place then in what came from the real world: some may have come after the last step.
+    /// The place then in what came from the host: some may have come after the last step.
     told: usize,
 }
 
@@ -196,6 +199,8 @@ pub struct History {
     every: u64,
     /// The observed world that [`History::observed`] made last, and where that is: after something that was done, or among steps.
     observed: Option<(Place, World)>,
+    /// Worlds near to where somebody went back to. They only save time.
+    near: Near,
     /// In the order of the history.
     bookmarks: Vec<Bookmark>,
 }
@@ -204,7 +209,19 @@ impl From<World> for History {
     /// Without a history: only the world.
     fn from(now: World) -> History {
         let (done, at, kept) = (vec![], (0, 0), BTreeMap::new());
-        History { now, keeps: false, done, at, kept, changes: false, every: EVERY, observed: None, bookmarks: vec![] }
+        let near = Near::default();
+        History {
+            now,
+            keeps: false,
+            done,
+            at,
+            kept,
+            changes: false,
+            every: EVERY,
+            observed: None,
+            near,
+            bookmarks: vec![],
+        }
     }
 }
 
@@ -242,6 +259,7 @@ impl History {
     pub fn observe(&mut self, on: bool) {
         self.now.observe(on);
         self.kept.values_mut().for_each(|w| w.observe(on));
+        self.near.clear();
         self.observed = None;
     }
 
@@ -249,18 +267,21 @@ impl History {
     pub fn detect_races(&mut self, on: bool) {
         self.now.detect_races(on);
         self.kept.values_mut().for_each(|w| w.detect_races(on));
+        self.near.clear();
     }
 
     /// The same, as [`World::detect_races_through_locks`].
     pub fn detect_races_through_locks(&mut self) {
         self.now.detect_races_through_locks();
         self.kept.values_mut().for_each(|w| w.detect_races_through_locks());
+        self.near.clear();
     }
 
     /// The same, as [`World::detect_races_in`].
     pub fn detect_races_in(&mut self, packages: &[String]) {
         self.now.detect_races_in(packages);
         self.kept.values_mut().for_each(|w| w.detect_races_in(packages));
+        self.near.clear();
     }
 
     /// [`World::tag`], which changes nothing of the world itself.
@@ -384,7 +405,7 @@ impl History {
         let told = self.now.told();
         let ended = self.now.run_told(run, profile, tally);
         match &ended {
-            // Whatever stopped it, no point does the next time. In the real world it may only have waited.
+            // Whatever stopped it, no point does the next time. With host passthrough it may only have waited.
             Ok((_, n)) if *n > 0 || self.now.told() > told => {
                 let mut asked =
                     [&run.asked[..], &run.points.iter().flat_map(|p| p.0.clone()).collect::<Vec<_>>()].concat();
@@ -512,7 +533,7 @@ impl History {
         who: Who,
         call: usize,
         text: &str,
-        names: &[(String, Given)],
+        names: &[(String, Named)],
     ) -> Result<Evaluated, String> {
         self.edits(|w| w.evaluate(who, call, text, names))
     }
@@ -531,6 +552,7 @@ impl History {
             self.bookmarks.retain(|b| b.at <= here);
         }
         self.kept.retain(|k, _| *k <= i);
+        self.near.ends((i, n));
         self.observed.take_if(|(at, _)| *at > (i, n));
         self.done.truncate(if n > 0 { i + 1 } else { i });
         if n > 0 {
@@ -580,6 +602,9 @@ impl History {
 
     /// The world as it was there.
     fn world_at(&self, (i, n): Place) -> Result<World, Stop> {
+        if let Some(world) = self.world_from_near((i, n)) {
+            return world;
+        }
         let (from, world) = self.kept.range(..=i).next_back().ok_or_else(nothing_kept)?;
         let mut world = world.clone();
         self.done[*from..i].iter().try_for_each(|d| d.again(&mut world, d.steps))?;
@@ -603,9 +628,9 @@ impl History {
     /// The world with the races of all of its history, for which it is done again. Looked for is what this world was told to look for,
     /// such as [`World::detect_races_in`], or else every race; and [`World::races_through_locks`], too, if that is asked for here.
     pub fn with_races(&mut self, through_locks: bool) -> Result<World, Stop> {
-        let races = self.now.outside.notes.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
+        let races = self.now.runtime.notes.races.as_ref().map(|r| r.afresh()).unwrap_or_default();
         self.replay_with(|w| {
-            w.outside.notes.races = Some(std::sync::Arc::new(races));
+            w.runtime.notes.races = Some(std::sync::Arc::new(races));
             if through_locks {
                 w.detect_races_through_locks();
             }
@@ -627,7 +652,7 @@ impl History {
     /// The loads since the history began that gave an older value than another thread's last store, as [`History::access_log`]
     /// has the accesses.
     pub fn stale_loads(&mut self) -> Result<Vec<StaleLoad>, Stop> {
-        if !self.keeps && self.now.outside.notes.stale.is_some() {
+        if !self.keeps && self.now.runtime.notes.stale.is_some() {
             return Ok(self.now.noted_stale_loads().to_vec());
         }
         let world = self.replay_with(World::log_stale_loads)?;
@@ -637,7 +662,7 @@ impl History {
     /// What the program has left open, as [`World::open_files`] has it, noted since the history began. With `all` also what the program
     /// can still close, and what the JDK has open for itself.
     pub fn leaked_files(&mut self, all: bool) -> Result<Vec<LeakedFile>, Stop> {
-        let open = if !self.keeps && self.now.outside.notes.files.is_some() {
+        let open = if !self.keeps && self.now.runtime.notes.files.is_some() {
             self.now.open_files()
         } else {
             self.replay_with(World::log_open_files)?.open_files()
@@ -658,7 +683,7 @@ impl History {
 
     /// Output of threads whose last writes to files weren't durable by then, since the history began: [`World::unsynced_outputs`].
     pub fn unsynced_outputs(&mut self) -> Result<Vec<UnsyncedOutput>, Stop> {
-        if !self.keeps && self.now.outside.notes.unsynced.is_some() {
+        if !self.keeps && self.now.runtime.notes.unsynced.is_some() {
             return Ok(self.now.unsynced_outputs().to_vec());
         }
         Ok(self.replay_with(World::log_unsynced_outputs)?.unsynced_outputs().to_vec())
@@ -667,7 +692,7 @@ impl History {
     /// Locks that threads took in opposite orders since the history began, as [`World::lock_inversions`] has them. With `all` also those
     /// where a further lock keeps the threads from waiting for one another.
     pub fn lock_inversions(&mut self, all: bool) -> Result<Vec<LockInversion>, Stop> {
-        let found = if !self.keeps && self.now.outside.notes.races.as_ref().is_some_and(|r| r.locks.is_some()) {
+        let found = if !self.keeps && self.now.runtime.notes.races.as_ref().is_some_and(|r| r.locks.is_some()) {
             self.now.lock_inversions()
         } else {
             self.replay_with(World::log_lock_order)?.lock_inversions()
@@ -712,7 +737,7 @@ impl History {
         self.done.iter().any(|d| matches!(d.does, Does::Unknown))
     }
 
-    /// The world that the history begins with. What was done in the real world isn't done there again.
+    /// The world that the history begins with. What was done on the host isn't done there again.
     fn begins(&self) -> Result<World, Stop> {
         match self.now.is_live() {
             true => Err(Stop(LIVE.into())),
@@ -744,6 +769,7 @@ impl History {
         }
         self.has_changed();
         let to = if self.done.get(i).is_some_and(|d| n > 0 && n >= d.steps) { (i + 1, 0) } else { (i, n) };
+        self.near.counts(self.way_to(to));
         let world = self.world_at(to)?;
         self.stands(world, to);
         Ok(())
@@ -751,7 +777,7 @@ impl History {
 
     /// The world is this one now, which is as it was there. The policy is the session's, wherever that goes.
     fn stands(&mut self, mut world: World, at: Place) {
-        world.outside.policy = std::mem::take(&mut self.now.outside.policy);
+        world.runtime.policy = std::mem::take(&mut self.now.runtime.policy);
         (self.now, self.at) = (world, at);
     }
 
@@ -770,6 +796,7 @@ impl History {
         if self.now.is_live() {
             return Err(Stop(LIVE.into()));
         }
+        self.keeps_near(self.at)?;
         // Where a run ended, a thread stands at a point as well, unless that is where the world is now.
         let here = self.steps();
         // How far one kept world leads, those behind it first.
@@ -777,12 +804,19 @@ impl History {
         while end > (0, 0) {
             let before = if end.1 > 0 { end.0 } else { end.0 - 1 };
             let (from, world) = self.kept.range(..=before).next_back().ok_or_else(nothing_kept)?;
+            let near = self.near.before_for(end, points).filter(|(at, _)| *at > (*from, 0));
+            let (begin, world) = near.map_or(((*from, 0), world), |(at, spot)| (at, &spot.world));
             let mut world = world.clone();
             let mut last = None;
             // Who stands at one already came there in an earlier part, or stood there when the history began.
-            let mut told = if *from > 0 { standing(&world, points)? } else { Stood::new() };
-            let mut steps: u64 = self.done[..*from].iter().map(|d| d.steps).sum();
-            for i in *from..=before {
+            let mut told = match near {
+                Some((_, spot)) => spot.told(points)?,
+                None if *from > 0 => standing(&world, points)?,
+                None => Stood::new(),
+            };
+            let mut way = near.and_then(|(_, spot)| spot.way.clone());
+            let mut steps: u64 = self.done[..begin.0].iter().map(|d| d.steps).sum();
+            for i in begin.0..=before {
                 let did = &self.done[i];
                 let most = if (i, did.steps) > end { end.1 } else { did.steps };
                 // Of something unknown there is nothing to see.
@@ -790,19 +824,25 @@ impl History {
                     break;
                 }
                 let known = still_there(&world, &told);
-                did.comes_past(&mut world, most, points, &known, &mut |world, who, point, n| {
+                let past = way.as_ref().map(|_| told.clone()).unwrap_or_default();
+                let mut tells = |world: &World, who, point, n| {
                     told.insert(who, world.position(who));
                     if steps + n < here && is_it(world, who) {
                         last = Some(((i, n), who, point));
                     }
-                })?;
+                };
+                match way.take() {
+                    Some(way) => did.comes_past_from(&mut world, way, most, points, past, &mut tells)?,
+                    None => did.comes_past(&mut world, most, points, &known, &mut tells)?,
+                }
                 steps += did.steps;
             }
+            self.near.counts(self.steps_at(end) - self.steps_at(begin));
             if let Some((place, who, point)) = last {
                 self.goes_to(place)?;
                 return Ok(Some((who, point)));
             }
-            end = (*from, 0);
+            end = begin;
         }
         Ok(None)
     }
@@ -815,9 +855,17 @@ impl History {
         }
         self.has_changed();
         let here = self.at;
+        self.keeps_near(here)?;
         let mut world = self.world_at((here.0, 0))?;
         // Who stands at one now isn't there anew when it goes on, however much later that is.
         let mut told = standing(&world, points)?;
+        let near = self.near.before_for((here.0, here.1 + 1), points).filter(|(at, _)| at.0 == here.0);
+        let mut way = near.and_then(|(_, spot)| spot.way.clone());
+        if let Some((_, spot)) = near.filter(|_| way.is_some()) {
+            told.retain(|who, at| spot.is_still_at(*who, *at));
+            told.extend(spot.told(points)?);
+            world = spot.world.clone();
+        }
         for i in here.0..self.done.len() {
             let did = &self.done[i];
             let mut first = None;
@@ -826,12 +874,17 @@ impl History {
                 continue;
             }
             let known = still_there(&world, &told);
-            did.comes_past(&mut world, did.steps, points, &known, &mut |world, who, point, n| {
+            let past = way.as_ref().map(|_| told.clone()).unwrap_or_default();
+            let mut tells = |world: &World, who, point, n| {
                 told.insert(who, world.position(who));
                 if first.is_none() && (i, n) > here {
                     first = Some(((i, n), who, point));
                 }
-            })?;
+            };
+            match way.take() {
+                Some(way) => did.comes_past_from(&mut world, way, did.steps, points, past, &mut tells)?,
+                None => did.comes_past(&mut world, did.steps, points, &known, &mut tells)?,
+            }
             if let Some((place, who, point)) = first {
                 self.goes_to(place)?;
                 return Ok(Some((who, point)));
@@ -1003,7 +1056,7 @@ fn is_needed(done: &[Did], i: usize) -> bool {
 }
 
 /// Where threads stood when they were told of.
-type Stood = HashMap<Who, (usize, Option<(u32, u32)>)>;
+type Stood = HashMap<Who, Position>;
 
 /// The threads that stand at one of these points now.
 fn standing(world: &World, points: &Points) -> Result<Stood, Stop> {

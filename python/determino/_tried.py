@@ -64,7 +64,7 @@ class TriedRace(Compared[TriedOrder]):
 PAST, FAR = "past the other access", "until they all wait"
 
 
-def try_race(world: World, race: Union[Race, LostUpdate], outcome: Callable[[World], object], max_steps: int) -> TriedRace:
+def try_race(world: World, race: Union[Race, LostUpdate], outcome: Callable[[World], object], max_steps: Optional[int]) -> TriedRace:
     from ._world import LostUpdate
     if not isinstance(race, LostUpdate) and race.first.op == "call":
         raise ValueError("try_race takes races of fields and lost updates, not calls: try the entries of world.lost_updates(), or "
@@ -100,7 +100,7 @@ def try_race(world: World, race: Union[Race, LostUpdate], outcome: Callable[[Wor
 
 
 def _of_the_processor(accesses: _Accesses, held: Access, other: Access,
-                      max_steps: int) -> Iterator[tuple[World, Optional[str], str]]:
+                      max_steps: Optional[int]) -> Iterator[tuple[World, Optional[str], str]]:
     """What only some machines do: a half of a long is seen on 32 bits, and ARM and POWER do a store after what follows it."""
     name = accesses.name
     copy, thread, unreached = accesses.before(held)
@@ -216,7 +216,7 @@ def _as_far_as_it_is_late(world: World, thread: Thread) -> World:
 
 
 def _brought_about(accesses: _Accesses, held: Access, store: Optional[Access], other: Access, how: str,
-                   max_steps: int) -> tuple[World, Optional[str]]:
+                   max_steps: Optional[int]) -> tuple[World, Optional[str]]:
     """A copy in which the one thread was held at its access, before `held`, or between `held` and its `store`, while the others
     went on; or why there is none."""
     name = accesses.name
@@ -305,7 +305,7 @@ MOST_REPLAYED = 300
 MOST_BETWEEN = 100_000
 
 
-def _others_go(world: World, thread: Optional[Thread], name: str, other: Access, how: str, max_steps: int) -> Optional[str]:
+def _others_go(world: World, thread: Optional[Thread], name: str, other: Access, how: str, max_steps: Optional[int]) -> Optional[str]:
     """The others go on while the thread is held. Returns why they can't, if so."""
     if how == FAR:
         # Not on into the time: a program with a timer would never come to an end.

@@ -4,7 +4,7 @@
 
 A `World` is an isolated, self-contained data structure representing simulated machines and the network connecting them. Each machine simulates memory, disks, clocks, and a minimal OS with processes (including JVMs). Nothing inside an isolated world touches real OS threads, files, or sockets. The exception is a machine that you [connect to the real one](../guides/java-command.md), as `determino-java` does: its files, network and clock are your computer's.
 
-Because the entire state is plain data, a world can be copied in a few milliseconds, diffed against another world, or serialized to disk and reloaded later. It is also why nothing outside gets in: the Java program sees only the simulated environment.
+Because the entire state is plain data, a world can be copied in a few milliseconds, diffed against another world, or serialized to disk and reloaded later. It is also why nothing from the host gets in: the Java program sees only the simulated environment.
 
 ## Explicit scheduling and determinism
 

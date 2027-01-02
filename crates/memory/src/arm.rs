@@ -22,16 +22,16 @@ use determino_base::shared::Pieces;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// How many stores had gone out.
-pub type Moment = u32;
+/// How many stores had gone out. 64 bits, so that no run comes to the end of them.
+pub type Moment = u64;
 
 /// A number that is made of loaded ones: when the last of those was read, or which load it still waits for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
-pub struct Known(u32);
+pub struct Known(u64);
 
-const OPEN: u32 = 1 << 31;
+const OPEN: u64 = 1 << 63;
 /// Of the numbers of what is still to come, those of what the guest makes of loads.
-const MADE: u32 = 1 << 30;
+const MADE: u64 = 1 << 62;
 
 impl Known {
     pub fn at(m: Moment) -> Known {
@@ -39,17 +39,17 @@ impl Known {
     }
 
     /// The load that it is still to come from.
-    pub fn open(self) -> Option<u32> {
+    pub fn open(self) -> Option<u64> {
         (self.0 & OPEN != 0).then_some(self.0 & !OPEN)
     }
 
     /// Of a load that is still to come.
-    pub fn of_load(number: u32) -> Known {
+    pub fn of_load(number: u64) -> Known {
         Known(OPEN | number)
     }
 
     /// What the guest makes of loads that are still to come, by a number of its own.
-    pub fn made(number: u32) -> Known {
+    pub fn made(number: u64) -> Known {
         Known(OPEN | MADE | number)
     }
 
@@ -169,9 +169,14 @@ pub struct Arm {
     /// When each lock was let go last.
     locks: BTreeMap<u64, Moment>,
     cores: Vec<Core>,
+    /// The threads that haven't ended, in order: a program can have had very many.
+    living: Vec<u32>,
     /// Cells from here on are of files that another process has mapped too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shared_from: Option<u64>,
+    /// What `now` was when all threads had seen all last.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    settled: Moment,
     /// When another process stored to one of those last.
     #[serde(default, skip_serializing_if = "is_zero")]
     elsewhere: Moment,
@@ -188,6 +193,52 @@ struct Store {
     mask: u8,
     /// The whole cell after it.
     cell: u64,
+    /// Each so many, by byte: the place in the history of the last store to it before this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    before: Option<Box<[u32; 8]>>,
+}
+
+impl Store {
+    /// What was there before all of them, which counts as a store to every byte.
+    fn first(cell: u64) -> Store {
+        Store { moment: 0, by: u32::MAX, mask: 0xff, cell, before: None }
+    }
+}
+
+/// Adds the newest store to a cell, after the first one.
+fn add(history: &mut Vec<Store>, mut s: Store) {
+    // So often that a look back is short, and so seldom that it takes little room.
+    const EACH: usize = 64;
+    if history.len().is_multiple_of(EACH) {
+        let last = |byte: usize| last_to(history, 1 << byte).expect("the first is to all") as u32;
+        s.before = Some(Box::new(std::array::from_fn(last)));
+    }
+    history.push(s);
+}
+
+/// The place of the last store to any of these bytes. It doesn't look at all that came after it: a thread can store to one
+/// field again and again while the other in its cell stays as it was.
+fn last_to(history: &[Store], mask: u8) -> Option<usize> {
+    let mut next = history.len();
+    while let Some(s) = history[..next].last() {
+        if s.mask & mask != 0 {
+            return Some(next - 1);
+        }
+        next = match &s.before {
+            Some(b) => (0..8).filter(|n| mask >> n & 1 != 0).map(|n| b[n] as usize + 1).max().unwrap_or(0),
+            None => next - 1,
+        };
+    }
+    None
+}
+
+/// The stores to some of these bytes from this place on, the newest first.
+fn stores_to(history: &[Store], mask: u8, from: usize) -> impl Iterator<Item = &Store> {
+    let mut next = history.len();
+    std::iter::from_fn(move || {
+        next = last_to(&history[..next], mask).filter(|n| *n >= from)?;
+        Some(&history[next])
+    })
 }
 
 /// What a processor has to know of its thread's past.
@@ -206,7 +257,7 @@ struct Core {
     latest: Moment,
     /// What was put off, in the program's order, and barriers that it is before.
     put_off: Vec<Deferred>,
-    next: u32,
+    next: u64,
     /// What was read and stored since it began to note that, by when.
     noted: Vec<Vec<(Part, Moment)>>,
 }
@@ -228,7 +279,7 @@ pub enum Deferred {
     Barrier(Barrier),
     Load(Open),
     Store {
-        number: u32,
+        number: u64,
         part: Part,
         /// What it will store, if that isn't open.
         value: i64,
@@ -314,7 +365,7 @@ pub enum Way {
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct Open {
-    pub number: u32,
+    pub number: u64,
     pub part: Part,
     pub floor: Moment,
     /// The latest moment at which a load before it read some of its bytes.
@@ -324,7 +375,7 @@ pub struct Open {
 }
 
 /// The moment of the store that a byte came from; or of one that is still put off its number, beyond all moments.
-type Source = u32;
+type Source = Moment;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Read {
@@ -353,9 +404,22 @@ impl Arm {
 
     fn core(&mut self, t: u32) -> &mut Core {
         if self.cores.len() <= t as usize {
+            self.living.extend(self.cores.len() as u32..=t);
             self.cores.resize(t as usize + 1, Core::default());
         }
         &mut self.cores[t as usize]
+    }
+
+    /// It reads and stores nothing any more.
+    pub fn ends(&mut self, t: u32) {
+        let c = self.core(t);
+        debug_assert!(c.put_off.is_empty());
+        *c = Core::default();
+        self.living.retain(|o| *o != t);
+    }
+
+    fn cores(&self) -> impl Iterator<Item = (u32, &Core)> {
+        self.living.iter().map(|t| (*t, &self.cores[*t as usize]))
     }
 
     /// The thread begins, and has seen all; who starts it has nothing put off.
@@ -379,7 +443,7 @@ impl Arm {
     /// Whether some thread's atomic instruction has loaded from a cell from there on, and is still to store.
     pub fn keeps_any(&self, from: u64) -> bool {
         let is = |l: &Deferred| matches!(l, Deferred::Store { part, loaded: Some(_), .. } if part.cell >= from);
-        self.cores.iter().flat_map(|c| &c.put_off).any(is)
+        self.cores().flat_map(|(_, c)| &c.put_off).any(is)
     }
 
     /// The thread called the kernel: what other processes stored before is before what it loads next.
@@ -501,10 +565,8 @@ impl Arm {
     /// Whether nothing has been stored to these bytes since what was read of them.
     fn is_the_last(&self, part: Part, r: &Read) -> bool {
         let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
-        part.bytes().all(|b| {
-            let to_it = history.iter().rev().find(|h| h.mask >> b & 1 != 0);
-            r.from[b] & OPEN != 0 || r.from[b] == to_it.map_or(0, |h| h.moment)
-        })
+        part.bytes()
+            .all(|b| r.from[b] & OPEN != 0 || r.from[b] == last_to(history, 1 << b).map_or(0, |n| history[n].moment))
     }
 
     /// Of a load in this place among what was put off.
@@ -556,9 +618,8 @@ impl Arm {
         let mut moments = vec![floor];
         let later = |m: &Moment| *m > floor;
         // Their moments rise. A cell that is stored to all the time has very many, and few are after the floor.
-        let after = &history[history.partition_point(|s| s.moment <= floor || s.moment < own)..];
-        let to_it = |s: &&Store| s.mask & part.mask != 0;
-        moments.extend(after.iter().filter(to_it).map(|s| s.moment));
+        let after = history.partition_point(|s| s.moment <= floor || s.moment < own);
+        moments.extend(stores_to(history, part.mask, after).map(|s| s.moment));
         moments.extend(waits.iter().filter(|w| w.3.open().is_none()).map(|w| w.3.moment()).filter(later));
         moments.extend(place.into_iter().flat_map(|p| part.bytes().map(|b| own_known(p, b))).filter(later));
         moments.sort_unstable();
@@ -569,7 +630,6 @@ impl Arm {
                 let then = history.partition_point(|s| s.moment <= m).checked_sub(1);
                 let (mut cell, mut from, mut can) = (then.map_or(last, |i| history[i].cell), [0; 8], true);
                 for b in part.bytes() {
-                    let to_it = |s: &&Store| s.mask >> b & 1 != 0;
                     let own = place.map(|p| ((p.own[b].0, own_known(p, b)), p.values[b])).filter(|o| o.0 .0 > m);
                     let mut set = |value: u8| cell = cell & !(0xff << (8 * b)) | (value as u64) << (8 * b);
                     if let Some((i, p, value, known)) = waits.iter().find(|w| w.1.has(b)) {
@@ -581,7 +641,7 @@ impl Arm {
                         set(value);
                         from[b] = out;
                     } else if let Some(i) = then {
-                        from[b] = history[..=i].iter().rev().find(to_it).map_or(0, |s| s.moment);
+                        from[b] = last_to(&history[..=i], 1 << b).map_or(0, |n| history[n].moment);
                     }
                 }
                 // Loads of one place don't go backwards: one before it that took a later moment has seen nothing newer, and
@@ -613,7 +673,7 @@ impl Arm {
         let first = part.bytes().map(|b| from[b]).min().unwrap_or(0);
         let up_to = |m: Moment| history.partition_point(|s| s.moment <= m);
         let (after, end) = (up_to(first), up_to(until));
-        let mut others = history.get(after..end).unwrap_or(&[]).iter().filter(|s| s.by != t);
+        let mut others = stores_to(&history[..end], part.mask, after).filter(|s| s.by != t);
         others.any(|s| part.bytes().any(|b| s.mask >> b & 1 != 0 && s.moment > from[b]))
     }
 
@@ -740,7 +800,7 @@ impl Arm {
     /// Whether another thread's atomic instruction has loaded some of these bytes from what is there, and is still to
     /// store.
     fn is_kept(&self, t: u32, part: Part) -> bool {
-        (0..).zip(&self.cores).any(|(o, _)| o != t && self.kept_by(o, part).is_some())
+        self.living.iter().any(|o| *o != t && self.kept_by(*o, part).is_some())
     }
 
     /// Which of the things that this thread put off keeps others from storing there.
@@ -794,7 +854,7 @@ impl Arm {
                 if o != t && kept.is_some_and(|k| p.over(k)) {
                     return true;
                 }
-                for u in (0..self.threads()).filter(|u| *u != o) {
+                for u in self.living.iter().copied().filter(|u| *u != o) {
                     if let Some(k) = self.kept_by(u, p) {
                         let (p, releases) = self.put_off(u)[k].stores().expect("it is one");
                         to_see.push((u, k, p, releases));
@@ -865,16 +925,16 @@ impl Arm {
     /// Whether some thread still has to let it go, though it has gone on.
     pub fn has_deferred_unlock(&self, lock: u64) -> bool {
         let lets_go = |l: &Deferred| matches!(l, Deferred::LetsGo(a) | Deferred::Frees(a) if *a == lock);
-        self.cores.iter().any(|c| c.put_off.iter().any(lets_go))
+        self.cores().any(|(_, c)| c.put_off.iter().any(lets_go))
     }
 
     pub fn threads(&self) -> u32 {
         self.cores.len() as u32
     }
 
-    /// Whether hardly any numbers are left for stores.
-    pub fn is_spent(&self) -> bool {
-        self.now > OPEN - (1 << 20)
+    /// How many stores went out since all threads had seen all: so many are kept.
+    pub fn kept(&self) -> u64 {
+        self.now - self.settled
     }
 
     pub fn several(&self) -> bool {
@@ -942,12 +1002,11 @@ impl Arm {
             return cell;
         }
         self.now += 1;
-        assert!(self.now < OPEN, "more stores than can be counted");
         let moment = self.now;
         let known = if self.riscv && loaded.is_some() { Known::at(moment) } else { known };
-        let first = Store { moment: 0, by: u32::MAX, mask: 0xff, cell: last };
+        let first = Store::first(last);
         let h = self.history.get_or_insert_with(part.cell, || vec![first]);
-        h.push(Store { moment, by: t, mask: part.mask, cell });
+        add(h, Store { moment, by: t, mask: part.mask, cell, before: None });
         let c = self.core(t);
         c.stored = moment;
         c.latest = moment;
@@ -1065,7 +1124,7 @@ impl Arm {
         &mut self,
         t: u32,
         n: usize,
-        number: u32,
+        number: u64,
         part: Part,
         value: i64,
         known: Known,
@@ -1087,7 +1146,7 @@ impl Arm {
     }
 
     /// The same of a load: it took that. Its number, its result, and when that was known.
-    fn comes_in(&mut self, t: u32, n: usize, o: &Open, r: Read, result: i64) -> (u32, i64, Known) {
+    fn comes_in(&mut self, t: u32, n: usize, o: &Open, r: Read, result: i64) -> (u64, i64, Known) {
         let has_history = self.history.contains_key(&o.part.cell);
         let c = self.core(t);
         c.has_read(o.part, r.moment, has_history);
@@ -1105,7 +1164,7 @@ impl Arm {
     }
 
     /// A number that was still to come is known now: stores of it can go out.
-    pub fn resolve_register(&mut self, t: u32, number: u32, result: i64, moment: Known) {
+    pub fn resolve_register(&mut self, t: u32, number: u64, result: i64, moment: Known) {
         for l in &mut self.core(t).put_off {
             match l {
                 Deferred::Store { value, known, .. } | Deferred::Swap { swap: Swap { new: value, known, .. }, .. }
@@ -1123,7 +1182,10 @@ impl Arm {
         if let Some(h) = self.history.get_mut(&part.cell) {
             self.now += 1;
             let last = h.last().expect("it has the first").cell;
-            h.push(Store { moment: self.now, by: u32::MAX, mask: part.mask, cell: part.put(last, value) });
+            add(
+                h,
+                Store { moment: self.now, by: u32::MAX, mask: part.mask, cell: part.put(last, value), before: None },
+            );
             let now = self.now;
             if let Some(t) = by {
                 self.core(t).reads_from(part, now);
@@ -1135,7 +1197,7 @@ impl Arm {
     /// `last`, if nobody had stored there.
     pub fn stored_elsewhere(&mut self, part: Part, value: i64, last: u64) {
         if self.several {
-            let first = Store { moment: 0, by: u32::MAX, mask: 0xff, cell: last };
+            let first = Store::first(last);
             self.history.get_or_insert_with(part.cell, || vec![first]);
             self.kernel_write(part, value, None);
             self.elsewhere = self.now;
@@ -1163,8 +1225,8 @@ impl Arm {
     pub fn publish_tracked(&mut self, t: u32) {
         let all = self.core(t).noted.pop().unwrap_or_default();
         for (part, moment) in &all {
-            for c in &mut self.cores {
-                c.reads_from(*part, *moment);
+            for o in &self.living {
+                self.cores[*o as usize].reads_from(*part, *moment);
             }
         }
         if let Some(outer) = self.core(t).noted.last_mut() {
@@ -1177,6 +1239,7 @@ impl Arm {
         self.history.clear();
         self.locks.clear();
         let now = self.now;
+        self.settled = now;
         for c in &mut self.cores {
             debug_assert!(c.put_off.is_empty());
             c.rise(now);
@@ -1191,7 +1254,7 @@ pub struct Done {
     /// A cell, and what it is now.
     pub stored: Option<(u64, u64)>,
     /// The number of a load or an atomic instruction, its result, and when that was known.
-    pub loaded: Option<(u32, i64, Known)>,
+    pub loaded: Option<(u64, i64, Known)>,
     /// A lock.
     pub lets_go: Option<u64>,
 }
@@ -1239,9 +1302,8 @@ impl Deferred {
 }
 
 impl Core {
-    fn number(&mut self) -> u32 {
+    fn number(&mut self) -> u64 {
         self.next += 1;
-        assert!(self.next < MADE, "more was put off than can be counted");
         self.next - 1
     }
 
@@ -1339,6 +1401,25 @@ mod tests {
         pub(super) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         /// Also what leaves another load without a way.
         pub(super) static OFFERS_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// However long the history, the look back gives what looking at each store would.
+    #[test]
+    fn the_last_store_to_some_bytes_is_found_without_a_look_at_each() {
+        let (mut history, mut seed) = (vec![Store::first(0)], 1u64);
+        for moment in 1..1000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            // Most are to two of the fields, and few to the others.
+            let mask = [3, 0xc, 3, 0xc, 3, 0xc, 3, if seed >> 60 == 0 { 0xf0 } else { 3 }][(seed >> 40) as usize % 8];
+            add(&mut history, Store { moment, by: 0, mask, cell: 0, before: None });
+            for mask in [1, 4, 0x10, 0x80, 0xf, 0xff] {
+                let each = |s: &Store| s.mask & mask != 0;
+                assert_eq!(last_to(&history, mask), history.iter().rposition(each));
+                let from = history.len() / 2;
+                let all: Vec<_> = history[from..].iter().rev().filter(|s| each(s)).collect();
+                assert_eq!(stores_to(&history, mask, from).collect::<Vec<_>>(), all);
+            }
+        }
     }
 
     /// As a stream does with its position, before anything holds the thread's loads back. Each load looked at all the stores.

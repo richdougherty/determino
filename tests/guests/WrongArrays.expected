@@ -1,0 +1,31 @@
+get: 0
+getVolatile: 0
+setRelease: done
+compareAndSet: true
+a byte: 0
+a boolean: false
+now others
+get: java.lang.ClassCastException: class [B cannot be cast to class [I ([B and [I are in module java.base of loader 'bootstrap')
+getVolatile: java.lang.ClassCastException: class [B cannot be cast to class [I ([B and [I are in module java.base of loader 'bootstrap')
+setRelease: java.lang.ClassCastException: class [B cannot be cast to class [I ([B and [I are in module java.base of loader 'bootstrap')
+compareAndSet: java.lang.ClassCastException: class [B cannot be cast to class [I ([B and [I are in module java.base of loader 'bootstrap')
+a byte: java.lang.ClassCastException: class [Z cannot be cast to class [B ([Z and [B are in module java.base of loader 'bootstrap')
+a boolean: java.lang.ClassCastException: class [B cannot be cast to class [Z ([B and [Z are in module java.base of loader 'bootstrap')
+get: java.lang.ClassCastException: class [F cannot be cast to class [I ([F and [I are in module java.base of loader 'bootstrap')
+getVolatile: java.lang.ClassCastException: class [F cannot be cast to class [I ([F and [I are in module java.base of loader 'bootstrap')
+setRelease: java.lang.ClassCastException: class [F cannot be cast to class [I ([F and [I are in module java.base of loader 'bootstrap')
+compareAndSet: java.lang.ClassCastException: class [F cannot be cast to class [I ([F and [I are in module java.base of loader 'bootstrap')
+a byte: java.lang.ClassCastException: class [I cannot be cast to class [B ([I and [B are in module java.base of loader 'bootstrap')
+a boolean: java.lang.ClassCastException: class java.lang.String cannot be cast to class [Z (java.lang.String and [Z are in module java.base of loader 'bootstrap')
+get: java.lang.NullPointerException: Cannot load from int array because "array" is null
+getVolatile: java.lang.NullPointerException: Cannot read the array length because "array" is null
+setRelease: java.lang.NullPointerException: Cannot read the array length because "array" is null
+compareAndSet: java.lang.NullPointerException: Cannot read the array length because "array" is null
+a byte: java.lang.NullPointerException: Cannot load from byte/boolean array because "array" is null
+a boolean: java.lang.NullPointerException: Cannot read the array length because "array" is null
+get: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+getVolatile: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+setRelease: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+compareAndSet: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+a byte: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+a boolean: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2

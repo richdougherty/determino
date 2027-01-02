@@ -36,7 +36,8 @@ pub(super) const RULES: Rules = Rules {
         _ => Ok(ip.is_group() && (kind == Kind::Datagram || ip.is_four())),
     },
     low_ports_everywhere_only: false,
-    ports_rest: true,
+    rest_keeps_port: |before, asks| !(before && asks),
+    rest_keeps_pair: false,
     keeps_port,
     refuses_second_listener: true,
 

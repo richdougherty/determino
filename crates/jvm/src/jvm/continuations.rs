@@ -433,12 +433,16 @@ impl Thread {
         let frames: Vec<_> = self.told(jvm, from, self.frames.len()).map(|f| f.1).collect();
         let classes: Vec<u32> =
             frames.iter().rev().filter(|f| counts(f)).map(|f| jvm.methods[f.0 as usize].class).collect();
+        let name = format!("the array of the classes {classes:?}");
+        if let Some(m) = jvm.method_names.get(name.as_str()) {
+            return *m;
+        }
         let mut code = vec![Const(classes.len() as i64), jvm.refer(Ref::NewArray("[Ljava/lang/Class;".into()))];
         for (i, c) in (0..).zip(&classes) {
             code.extend([Dup(1, 0), Const(i), Const(jvm.mirror(*c)), PutElement(Element::Reference)]);
         }
         code.push(ReturnValue);
-        jvm.made(&format!("the array of the classes {classes:?}"), 0, 0, code)
+        jvm.made(&name, 0, 0, code)
     }
 
     /// What the nearest method on the stack that binds scoped values has bound: they pass it to `runWith`.

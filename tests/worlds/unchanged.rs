@@ -34,7 +34,7 @@ fn to_try(can: &[Step]) -> Vec<Step> {
                 Step::Drain(m, p, t),
                 Step::Later(m, p, t),
                 Step::Late(m, p, t, 0, 0),
-                Step::Reach(m, p, t, 0),
+                Step::Reach(m, p, t as u64, 0),
                 Step::Keep(m, p, t),
                 Step::First(m, p, t),
                 Step::Fail(m, p, t),
@@ -122,4 +122,27 @@ fn a_step_that_is_not_done_changes_nothing() {
 #[test]
 fn a_step_that_is_not_done_changes_nothing_with_threads() {
     checked(&["Sound"], vec![("x86", Memory::x86()), ("arm", Memory::arm(Runs::Interpreter))]);
+}
+
+/// The call of `Math.round` links it, and then needs no stack: what the JVM does in its place is done.
+#[test]
+fn a_call_that_cannot_overflow_the_stack_is_not_linked_by_trying() {
+    let mut w = java("Arithmetic", Memory::x86());
+    // Which of its overloads is called, and by whom, differs between the updates of JDK 21.
+    let main = Step::Thread(0, 0, 0);
+    while !w.describe(main).contains("links call java/lang/Math.round") {
+        if !w.step(main).unwrap() {
+            w.must_step(Step::Drain(0, 0, 0)).unwrap();
+        }
+    }
+    let mut not_done = 0;
+    for _ in 0..10 {
+        let mut copy = w.clone();
+        if !copy.step(Step::Fail(0, 0, 0)).unwrap() {
+            assert!(copy == w, "{:?}", w.can());
+            not_done += 1;
+        }
+        w.step(Step::Thread(0, 0, 0)).unwrap();
+    }
+    assert!(not_done > 0);
 }

@@ -31,7 +31,7 @@ from ._profile import Profile
 from ._native_library import Calls, NativeLibrary
 from ._reasons import reasons
 from ._scripted import ScriptedProcess
-from ._thread import Hold, Thread, is_pattern, several
+from ._thread import NO_LIMIT, Hold, Thread, is_pattern, several
 from ._timeline import Timeline, timeline
 from ._tried import TriedRace, try_race
 from ._usage import MonitorState
@@ -395,7 +395,7 @@ class LostUpdate(NamedTuple):
 
 
 class World(SuggestsNames):
-    """Emulated machines and the network between them. A new world has no machines: `java`, `real_java`, `machine`, and `toy` each
+    """Emulated machines and the network between them. A new world has no machines: `java`, `machine`, and `toy` each
     add one. Nothing happens in it except by `run` and `step`, and by the methods of its machines and threads that use them."""
 
     def __init__(self) -> None:
@@ -433,7 +433,7 @@ class World(SuggestsNames):
              environment: Mapping[str, str] = {},
              processors: Optional[int] = None, user: Optional[int] = None, working_directory: Optional[str] = None,
              bits: Optional[int] = None, ipv6: bool = False,
-             quirks: Mapping[str, bool] = {}, jvm: str = "hotspot", start: bool = True) -> Machine:
+             quirks: Mapping[str, bool] = {}, jvm: str = "hotspot", start: bool = True, os: str = "emulated") -> Machine:
         """Creates a machine that runs a Java program.
 
         files: a directory of class files, a jar, or a class path of several separated by `os.pathsep`.
@@ -466,7 +466,26 @@ class World(SuggestsNames):
         stack: maximum call depth per thread; 0 uses the interpreter stack capacity from `-Xss` in `options` or the default size.
         heap: maximum heap size in bytes; 0 uses `-Xmx` in `options` or one quarter of the machine's 8 GB.
         gc: whether `collect` can be called.
-        disk: ext4, btrfs, or apfs filesystem rules for what survives a power failure, or None if all writes are durable at once."""
+        disk: ext4, btrfs, or apfs filesystem rules for what survives a power failure, or None if all writes are durable at once.
+        os: "emulated", or "host-passthrough" to use the host's operating system in place of an emulated one.
+
+        With os="host-passthrough", the program uses the host's files, network, clock, terminal, user, and environment, from the Python
+        process's current directory. File writes and network sends are real, and child processes are real OS processes. Only the JVM,
+        its threads, and its memory are emulated. Threads can still be held, stopped at a point, and inspected, but external side
+        effects cannot be undone. If `world.history = True` is set before running, inputs from the host are recorded. A `copy` of the
+        world (or a saved and loaded world) then acts as a recording: it can go backward and forward along the recorded run without
+        using the host. A world can have one such machine alongside emulated ones. Supported on Linux and macOS with a JDK for the host.
+
+        `files` is then a class path as `java` takes it; without `main`, it is a jar with its own main class. `pace` defaults to 100
+        and counts processor time only; the wall clock is the host's. `processors` defaults to the host's count. The JVM is not started.
+        Settings that describe the emulated system, such as `disk`, `start_time`, or `user`, are refused."""
+        if os not in ("emulated", "host-passthrough"):
+            raise ValueError(f'os must be "emulated" or "host-passthrough", not {os!r}')
+        if os == "host-passthrough":
+            return self._java_on_host(files, main, memory, jdk, jvm, seed, gc, pace, options, arguments, processors, class_path=(class_path, None),
+                                      name=(name, None), stack=(stack, 0), heap=(heap, 0), disk=(disk, None), start_time=(start_time, None),
+                                      environment=(environment, {}), user=(user, None), working_directory=(working_directory, None),
+                                      bits=(bits, None), ipv6=(ipv6, False), quirks=(quirks, {}), start=(start, True))
         if seed is None and self._native.machines:
             seed = self._native.machines
         for path in (files, jdk or _cached.default_jdk()):
@@ -504,24 +523,13 @@ class World(SuggestsNames):
             _cached.note_input(read)
         return overridden, main, [str(p) for p in class_path]
 
-    def real_java(self, class_path: str, main: str = "", *, memory: str = "plain", jdk: Optional[str] = None, jvm: str = "hotspot",
-                  seed: Optional[int] = None, gc: Optional[bool] = None, pace: int = 100, options: Iterable[str] = (),
-                  arguments: Iterable[str] = (), processors: Optional[int] = None) -> Machine:
-        """Creates a machine that runs a Java program in the real world, as `java` does, using this computer's files, network,
-        clock, terminal, and environment from the Python process's current directory. File writes and network sends are real,
-        and child processes are real OS processes. The JVM has not begun.
-
-        Threads can still be held, stopped at a point, and inspected, but external side effects cannot be taken back. If
-        `world.history = True` is set before running, external inputs are recorded. A `copy` of the world (or a saved and loaded
-        world) then acts as a recording: it can go backward and forward along what was done without touching the real world. A
-        world can have one such machine alongside machines of the usual kind. Supported on Linux and macOS with a JDK for this
-        computer.
-
-        class_path: as `java` takes it. Without `main`, specifies a jar with its own main class.
-        pace: nanoseconds of processor time counted per step when queried by the program; the wall clock is the real one.
-        processors: defaults to this computer's processor count. Other parameters match `java`."""
-        number = self._native.real_java(class_path, main, memory, jdk, jvm, seed, gc, pace, strings(options=options), strings(arguments=arguments),
-                                        processors or os.cpu_count() or 1)
+    def _java_on_host(self, files: str, main: str, memory: str, jdk: Optional[str], jvm: str, seed: Optional[int], gc: Optional[bool],
+                      pace: Optional[int], options: Iterable[str], arguments: Iterable[str], processors: Optional[int], **emulated: Any) -> Machine:
+        for name, (value, default) in emulated.items():
+            if value != default:
+                raise ValueError(f'`{name}` is a setting of the emulated system (os="emulated"); with os="host-passthrough" the host provides it')
+        number = self._native.java_on_host(files, main, memory, jdk, jvm, seed, gc, 100 if pace is None else pace, strings(options=options),
+                                           strings(arguments=arguments), processors or os.cpu_count() or 1)
         return Machine(self, number)
 
     def machine(self, name: Optional[str] = None) -> Machine:
@@ -569,7 +577,7 @@ class World(SuggestsNames):
         return [Thread(self, who) for who in self._native.threads() if not self._native.is_gone(who)]
 
     def run(self, until: object = None, *, hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
-            max_steps: int = 1_000_000_000, seconds: Optional[float] = None, policy: Union[Policy, str, None] = None,
+            max_steps: Optional[int] = 1_000_000_000, seconds: Optional[float] = None, policy: Union[Policy, str, None] = None,
             chaos: Optional[int] = None, next_hit: bool = False, hold_at: object = None,
             when: Optional[Callable[[Thread], object]] = None) -> Ended:
         """Runs, by the world's `policy`, until a thread stands at one of the points, or nothing else can happen.
@@ -588,6 +596,7 @@ class World(SuggestsNames):
             `Ended.held` lists these threads. The next run holds them again only if it has the same point in `hold_at`, or
             the threads in `hold`.
         max_steps: maximum number of steps, by default some half a minute of them, to stop a thread spinning for what never arrives.
+            `None` for no limit, here and in the other methods with `max_steps`.
         seconds: maximum time to advance when nothing else can happen. If threads only wait beyond that, the run is `idle`:
             `seconds=1` for a program with a thread that checks every minute and does nothing else.
         policy: what the run does wherever nothing here says it: a `Policy`, or its text such as `"quantum=100 network=delayed"`. By
@@ -624,7 +633,7 @@ class World(SuggestsNames):
         return ended.thread
 
     def _run_to(self, points: list[tuple[Union[list[tuple[int, int, int]], str], Point]], hold: Union[Hold, Iterable[Hold]] = (), only: Union[Hold, Iterable[Hold]] = (),
-                *, max_steps: int, seconds: Optional[float] = None, policy: Union[Policy, str, None] = None, chaos: Optional[int] = None,
+                *, max_steps: Optional[int], seconds: Optional[float] = None, policy: Union[Policy, str, None] = None, chaos: Optional[int] = None,
                 past: Iterable[Thread] = (), hold_at: list[tuple[Union[list[tuple[int, int, int]], str], Point]] = [],
                 when: Optional[Callable[[Thread], object]] = None, drift: list[int] = [], uses_up_time: bool = False) -> Ended:
         """`run`, with the points as `points_by_thread` gives them. The point where a thread of `past` stands now doesn't
@@ -644,6 +653,8 @@ class World(SuggestsNames):
         parts = {h for h in hold if isinstance(h, str)} - set(named)
         held, past = [t.who for t in hold if isinstance(t, Thread)], [t.who for t in past]
         alone = [t.who for t in self._only(only)]
+        if max_steps is None:
+            max_steps = NO_LIMIT
         steps, gone, tally = 0, 0.0, {}
         since = [self._native.clock(m)[0] for m in range(self._native.machines)]
         # What single steps woke.
@@ -756,7 +767,7 @@ class World(SuggestsNames):
         return held
 
     def advance_time(self, seconds: float, hold: Union[Hold, Iterable[Hold]] = (), *, drift: Mapping[Machine, float] = {},
-                     max_steps: int = 1_000_000_000) -> Ended:
+                     max_steps: Optional[int] = 1_000_000_000) -> Ended:
         """Lets this much time go by on all machines, and runs the program meanwhile. Time stops at each event on the way
         (`pending_events`): threads run as in `run`, and time goes on when nothing else can happen. At the end, the clocks of all
         machines have advanced by this much, unless the run ended early: see `Ended.reason`. Where a machine has a `pace`, the
@@ -833,7 +844,7 @@ class World(SuggestsNames):
         """Whether actions from now on are recorded so you can go back over them. Off initially. Script changes made outside
         steps and runs can be gone back over, but not into.
 
-        With a machine in the real world (`real_java`), external inputs are recorded too. That world cannot go back itself, but
+        With a host-passthrough machine (`java(..., os="host-passthrough")`), inputs from the host are recorded too. That world cannot go back itself, but
         a copy of it can while the real one continues. In the copy, `run` and `step` replay what was done to the end, following
         the original thread order."""
         return self._native.history
@@ -1254,8 +1265,8 @@ class World(SuggestsNames):
             print(*world.lock_order_inversions(), sep="\\n")
 
         Covered are monitors (`synchronized`), `ReentrantLock`, and the write lock of `ReentrantReadWriteLock`. A lock acquired with
-        `tryLock` counts as held, but no thread waits for it, so it is never the second one. Threads that cannot run at the same time,
-        because one starts after the other was joined, are left out. Other means that keep threads apart, such as a queue or a latch,
+        `tryLock` counts as held, but no thread waits for it forever, so it is never the second one. Threads that cannot run at the
+        same time, because one starts after the other was joined, are left out. Other means that keep threads apart, such as a queue or a latch,
         are not considered: an inversion is a potential deadlock, not a certain one.
 
         The world needs a history (`world.history = True` before the first run), which is replayed; the world stays as it is.
@@ -1408,8 +1419,8 @@ class World(SuggestsNames):
         Considered are values whose accesses are all volatile (or `VarHandle` modes, or an `AtomicInteger`), or all under one
         monitor or `ReentrantLock`. A compare-and-swap checks the value itself and is not listed as the store. Each pair of places in the
         code is listed once. A lost update is possible, not certain: the stored value may have nothing to do with the loaded
-        one, or something else may keep the other thread away. To check, hold the thread at `store.location` and let the other
-        one run.
+        one, or something else may keep the other thread away, such as a queue that hands the object from one thread to the
+        next. To check, hold the thread at `store.location` and let the other one run, or use `try_race`.
         package: only updates whose value or one of whose places lies in this package or below it, as for `races`."""
         updates = [LostUpdate(name, *(Access(*a) for a in all)) for name, all in self._native.lost_updates()]
         return updates if package is None else [
@@ -1425,7 +1436,7 @@ class World(SuggestsNames):
         package: as for `races`."""
         return races_report(self.races(package), self.lost_updates(package), uncaught(self))
 
-    def try_race(self, race: Union[Race, LostUpdate], outcome: Callable[[World], object], *, max_steps: int = 1_000_000_000) -> TriedRace:
+    def try_race(self, race: Union[Race, LostUpdate], outcome: Callable[[World], object], *, max_steps: Optional[int] = 1_000_000_000) -> TriedRace:
         """Runs a copy of this world for each other order of the two accesses of a race or a lost update, and lists what the
         program came to. It tells whether an entry of `races` or `lost_updates` does harm:
 
@@ -1532,7 +1543,7 @@ class World(SuggestsNames):
                          when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
                          seconds: Optional[float] = None, detach: bool = False, return_value: object = None,
                          shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[DelayedHit], object]] = None, most: int = 100,
-                         max_steps: int = 1_000_000_000) -> DelayedHits:
+                         max_steps: Optional[int] = 1_000_000_000) -> DelayedHits:
         """Runs a copy of this world once for each time a thread reaches a point, and in that run holds the thread there until
         the others are idle; then it lets go, and `outcome` finishes the run. It lists the runs whose outcome differs. The
         point is the program's own notion of a step that may come late: a write to its journal, the delivery of a message,
@@ -1560,7 +1571,7 @@ class World(SuggestsNames):
     def each_altered_hit(self, point: Union[Point, str], change: Callable[[Thread], object], outcome: Callable[[World], object], *,
                          when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
                          shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
-                         most: int = 100, max_steps: int = 1_000_000_000) -> AlteredHits:
+                         most: int = 100, max_steps: Optional[int] = 1_000_000_000) -> AlteredHits:
         """Runs a copy of this world once for each time a thread reaches a point. In that run, `change` does something to the thread there;
         then `outcome` finishes the run. It lists the runs whose outcome differs. `each_skipped_call`, `each_repeated_call`,
         `each_thrown_exception` and `each_clock_shift` are such sweeps for one change each; this one takes any other:
@@ -1582,7 +1593,7 @@ class World(SuggestsNames):
     def each_skipped_call(self, method: Union[Point, str], outcome: Callable[[World], object], *, return_value: object = None,
                           when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
                           shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
-                          most: int = 100, max_steps: int = 1_000_000_000) -> AlteredHits:
+                          most: int = 100, max_steps: Optional[int] = 1_000_000_000) -> AlteredHits:
         """Runs a copy of this world once for each call of a method, and in that run the call does nothing and returns at once; then
         `outcome` finishes the run. It lists the runs whose outcome differs: what does the program do if one message is lost, or if
         one store, notification or cleanup is left out?
@@ -1603,7 +1614,7 @@ class World(SuggestsNames):
     def each_repeated_call(self, method: Union[Point, str], outcome: Callable[[World], object], *,
                           when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
                           shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
-                          most: int = 100, max_steps: int = 1_000_000_000) -> AlteredHits:
+                          most: int = 100, max_steps: Optional[int] = 1_000_000_000) -> AlteredHits:
         """Runs a copy of this world once for each call of a method, and in that run the call is made twice, one after the other, with
         the same arguments; then `outcome` finishes the run. It lists the runs whose outcome differs: is a message that arrives
         twice handled once?
@@ -1623,7 +1634,7 @@ class World(SuggestsNames):
     def each_thrown_exception(self, point: Union[Point, str], outcome: Callable[[World], object], exception: str, message: Optional[str] = None, *,
                               when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
                               shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[ThrownException], object]] = None,
-                              most: int = 100, max_steps: int = 1_000_000_000) -> ThrownExceptions:
+                              most: int = 100, max_steps: Optional[int] = 1_000_000_000) -> ThrownExceptions:
         """Runs a copy of this world once for each time a thread reaches a point, and in that run the thread throws an exception there;
         then `outcome` finishes the run. It lists the runs whose outcome differs. With a method as the point, one call of it
         fails per run: a pool that refuses one task, a listener that throws for one message, a connection that breaks once:
@@ -1646,7 +1657,7 @@ class World(SuggestsNames):
     def each_clock_shift(self, seconds: float, outcome: Callable[[World], object], *, package: Optional[str] = None,
                          when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
                          shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[ClockShift], object]] = None,
-                         most: int = 100, max_steps: int = 1_000_000_000) -> ClockShifts:
+                         most: int = 100, max_steps: Optional[int] = 1_000_000_000) -> ClockShifts:
         """Runs a copy of this world once for each time the program reads the wall clock, and in that run somebody sets the clock
         forward or back just before; then `outcome` finishes the run. It lists the runs whose outcome differs. A lease, a token's
         end, a cache's entry or an id made of the time must bear that:
@@ -1669,7 +1680,7 @@ class World(SuggestsNames):
     def each_spurious_wakeup(self, outcome: Callable[[World], object], *, package: Optional[str] = None,
                              when: Optional[Callable[[Thread], object]] = None, show: Optional[Callable[[Thread], object]] = None,
                              shard: tuple[int, int] = (1, 1), on_run: Optional[Callable[[AlteredHit], object]] = None,
-                             most: int = 100, max_steps: int = 1_000_000_000) -> AlteredHits:
+                             most: int = 100, max_steps: Optional[int] = 1_000_000_000) -> AlteredHits:
         """Runs a copy of this world once for each time a thread waits in `Object.wait` or `LockSupport.park`, and in that run the
         wait ends at once for no reason; then `outcome` finishes the run. It lists the runs whose outcome differs. Java allows such
         a wake-up at any time, and a permit left over from an earlier `unpark` has the same effect, so every wait belongs in a loop

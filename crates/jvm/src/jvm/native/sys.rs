@@ -386,7 +386,7 @@ impl Jvm {
         match name {
             b"root" => Ok(0),
             name if name == own.as_bytes() => Ok(self.own_number(group) as i32 as i64),
-            _ if self.is_in_the_real_world() => stop(format!("the number of another {of} by its name")),
+            _ if self.uses_host() => stop(format!("the number of another {of} by its name")),
             _ => Ok(-1),
         }
     }
@@ -595,13 +595,23 @@ impl Sys {
             Sys::ModeOf => Request::Mode { fd, mode: o[1] as u32 },
             Sys::OwnerOf => Request::Owner { fd, user: whose(1), group: whose(2) },
             Sys::Owner { itself } => return of(PathCall::Owner { user: whose(1), group: whose(2), itself }),
-            Sys::Attribute => Request::Attribute { fd, call: AttributeCall::Get { name: path(1)?, most: o[3] as u32 } },
+            Sys::Attribute => Request::Attribute {
+                of: IoTarget::Number(fd),
+                call: AttributeCall::Get { name: path(1)?, most: o[3] as u32 },
+            },
             Sys::SetAttribute => {
                 let value = Bytes::At { from: o[2] as u64, count: o[3] as u32 };
-                Request::Attribute { fd, call: AttributeCall::Set { name: path(1)?, value } }
+                Request::Attribute {
+                    of: IoTarget::Number(fd),
+                    call: AttributeCall::Set { name: path(1)?, value, new: None },
+                }
             }
-            Sys::RemoveAttribute => Request::Attribute { fd, call: AttributeCall::Remove { name: path(1)? } },
-            Sys::AttributeNames => Request::Attribute { fd, call: AttributeCall::Names { most: o[2] as u32 } },
+            Sys::RemoveAttribute => {
+                Request::Attribute { of: IoTarget::Number(fd), call: AttributeCall::Remove { name: path(1)? } }
+            }
+            Sys::AttributeNames => {
+                Request::Attribute { of: IoTarget::Number(fd), call: AttributeCall::Names { most: o[2] as u32 } }
+            }
             Sys::Sync => Request::Sync { fd, contents_only: o[1] == 1, full: o[1] == 2 },
             Sys::Close => Request::Close { fd },
             Sys::Map => {
@@ -724,7 +734,7 @@ impl Sys {
             }
             Sys::Receive => {
                 jvm.bytes_at(0, o[1], o[2])?;
-                return net(NetCall::Receive { max: o[2] as u32 });
+                return net(NetCall::Receive { max: o[2] as u32, peeks: false, at_once: false });
             }
             Sys::WriteParts => {
                 jvm.bytes_at(0, o[1], 2 * jvm.width.address() * o[2])?;
@@ -953,14 +963,16 @@ impl Sys {
                 slots.push(at);
                 return Ok(left);
             }
-            (Sys::Whole, Answer::Bytes(b)) => match windows::inside(&jvm.whole_path(&String::from_utf8_lossy(&b))) {
-                Ok(path) => {
-                    let (at, left) = fill(jvm, windows::outside(&crate::disk::plain(&path)).into_bytes());
-                    slots.push(at);
-                    return Ok(left);
+            (Sys::Whole, Answer::Bytes(b)) => {
+                match windows::to_disk_path(&jvm.whole_path(&String::from_utf8_lossy(&b))) {
+                    Ok(path) => {
+                        let (at, left) = fill(jvm, windows::to_windows_path(&crate::disk::plain(&path)).into_bytes());
+                        slots.push(at);
+                        return Ok(left);
+                    }
+                    Err(e) => slots.push(-number_of(e)),
                 }
-                Err(e) => slots.push(-number_of(e)),
-            },
+            }
             (Sys::Host | Sys::CommandLine, Answer::Bytes(b)) => {
                 let (at, left) = fill(jvm, b);
                 slots.push(at);

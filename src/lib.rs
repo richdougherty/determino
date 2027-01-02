@@ -13,7 +13,7 @@
 //! - **The machine**: [`os`] serves the requests, with [`memory`], [`disk`] and [`net`] below it. Each is plain data too.
 //!   Memory and disk are crates of their own, which know nothing of what is above. So are the boundary with the network
 //!   (`determino-guest`) and the JVMs with their compilers (`determino-jvm`).
-//! - **Outside**: [`outside`] connects one machine to this computer's files, network and clock, and records what came of it.
+//! - **Host**: [`host`] connects one machine to the host's files, network and clock, and records what came of it.
 //!
 //! What a real machine does and this one doesn't stops a run by name, as a [`Stop`](guest::Stop): no answer is better than a wrong
 //! one. Where a comment says "Simple:", the model does less than a real one there, and says what.
@@ -33,7 +33,8 @@ pub use determino_disk as disk;
 pub use determino_memory as memory;
 pub mod os;
 
-pub mod outside;
+pub mod host;
+pub mod runtime;
 
 use determino_base::random;
 pub use determino_base::shared;

@@ -2,7 +2,7 @@
 
 use crate::support::*;
 use determino::compiler::graph::About;
-use determino::drive::{toy_machine, Point, Run, Who};
+use determino::drive::{toy_machine, Point, Policy, Run, Who};
 use determino::memory::hotspot::Runs;
 use determino::memory::Memory;
 use determino::world::{Step, World};
@@ -104,25 +104,69 @@ fn who_asks_for_another_threads_stack_sees_what_that_one_stored() {
     }
 }
 
-/// A number for each store that went out: the run stops with the reason before there are none left.
+/// Each store that goes out has a number, and so has each load that is put off. A run, with much put off, is the same when
+/// those numbers go past 32 bits on the way, as they do after hours.
 #[test]
-fn a_run_with_more_stores_than_can_be_kept_in_order_says_so() {
-    for (memory, field, most) in [("arm", "now", 1u64 << 31), ("power", "next", 1 << 32)] {
-        let mut w = two_threads("Buffers", Memory::named(memory).unwrap());
-        until(&mut w, A, "store Buffers.x");
-        let mut all = serde_json::to_value(&w).unwrap();
-        fn of<'a>(v: &'a mut serde_json::Value, name: &str) -> Option<&'a mut serde_json::Value> {
-            let v = v.as_object_mut()?;
-            if v.contains_key(name) {
-                return v.get_mut(name);
+fn a_run_goes_on_after_four_billion_stores() {
+    for memory in ["arm", "armv7", "riscv", "power"] {
+        for seed in 1..=3 {
+            let ends = |more: u64| {
+                let mut w = two_threads("Buffers", Memory::named(memory).unwrap());
+                until(&mut w, A, "store Buffers.x");
+                let mut all = serde_json::to_value(&w).unwrap();
+                let backend = &mut all["machines"][0]["processes"][0]["memory"]["backend"];
+                let (_, model) = backend.as_object_mut().unwrap().iter_mut().next().unwrap();
+                let model = model.as_object_mut().unwrap().values_mut().find(|v| v.get("cores").is_some()).unwrap();
+                let raise = |v: &mut serde_json::Value, name: &str| {
+                    if let Some((v, n)) = v.get_mut(name).and_then(|v| v.as_u64().map(|n| (v, n))) {
+                        *v = (n + more).into();
+                    }
+                };
+                // And when it last settled, or it would do that at once. A zero isn't written down.
+                for name in ["now", "next", "settled", "last_settled"] {
+                    if name.ends_with("settled") && model.get(name).is_none() {
+                        model[name] = 0.into();
+                    }
+                    raise(model, name);
+                }
+                for core in model["cores"].as_array_mut().unwrap() {
+                    for name in ["now", "next"] {
+                        raise(core, name);
+                    }
+                }
+                let mut w: World = serde_json::from_value(all).unwrap();
+                let run = Run { policy: Policy::chaos(seed), most: 10_000_000, ..Run::default() };
+                let end = w.run(&run).unwrap();
+                (w.console(0).to_string(), format!("{end:?}"))
+            };
+            let first = ends(0);
+            assert!(!first.0.is_empty(), "{memory}, {seed}: {}", first.1);
+            for more in [(1 << 31) - 5, (1 << 32) - 5] {
+                assert_eq!(ends(more), first, "{memory}, {seed}, from {more}");
             }
-            v.values_mut().find_map(|v| of(v, name))
         }
-        let memory_of = of(&mut all["machines"][0]["processes"][0]["memory"]["backend"], field);
-        *memory_of.expect(field) = (most - 100).into();
-        let mut w: World = serde_json::from_value(all).unwrap();
-        let said = w.step(step(A)).unwrap_err().to_string();
-        assert!(said.contains("more stores than this memory can keep in order"), "{memory}: {said}");
+    }
+}
+
+/// Where a thread may be far behind, each store is kept for it. A run has all threads see them now and then, or a loop that goes on
+/// for hours takes all of the host's memory. Not while it holds a thread, which is to be left behind.
+#[test]
+fn a_run_doesnt_keep_every_store_of_a_long_loop() {
+    for memory in ["views", "jam", "arm", "riscv", "power"] {
+        let mut w = java("StoresOn", Memory::named(memory).unwrap());
+        until(&mut w, MAIN, "spawn");
+        w.must_step(step(MAIN)).unwrap();
+        let kept = |w: &World| w.machines[0].processes[0].memory.kept_stores();
+        let first = w.run(&Run { most: 2_000_000, ..Run::default() }).unwrap();
+        let mut held = w.clone();
+        assert!((1..300_000).contains(&kept(&w)), "{memory}: {} after {first:?}", kept(&w));
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.console(0), "600000\n", "{memory}");
+        assert!(kept(&w) < 300_000, "{memory}: {}", kept(&w));
+        if memory == "arm" {
+            held.run(&Run { hold: vec![MAIN], ..Run::default() }).unwrap();
+            assert!(kept(&held) > 300_000, "{memory}: {} with a thread held", kept(&held));
+        }
     }
 }
 
@@ -1438,4 +1482,37 @@ fn on_a_mixed_memory_a_method_that_openj9_compiled_has_its_compilers_instruction
     assert!(compiled.step(Step::Quick(0, 0, b, 0)).is_err());
     compiled.must_step(Step::Compile(0, 0, b, 0, 0)).unwrap();
     assert_eq!(load_after_a_swap_that_fails_takes_what_was_there_before(compiled).as_deref(), Some("0,0"));
+}
+
+/// HotSpot's compilers look at what the constructor stores to, and OpenJ9 at what fields its class has. On POWER a volatile
+/// field is one of those for HotSpot.
+#[test]
+fn a_constructor_ends_with_a_fence_if_it_stores_to_a_final_field() {
+    for (jvm, memory, expected) in [
+        ("hotspot", "arm", [true, false, false, false]),
+        ("hotspot", "power", [true, false, false, true]),
+        ("openj9", "arm", [true, true, false, false]),
+    ] {
+        let mut w = from_the_start(CLASSES, "SetsFinals", Memory::named(memory).unwrap());
+        w.machines[0].set_jvm(jvm).unwrap();
+        let mut w = start(w);
+        w.run(&Run::default()).unwrap();
+        assert_eq!(w.console(0), "10 true\n");
+        let all = [
+            "SetsFinals.<init>(IZ)V",
+            "SetsFinals.<init>()V",
+            "SetsFinals$Task.<init>(I)V",
+            "SetsFinals$Task.<init>(Z)V",
+        ];
+        let has = all.map(|m| w.code(0, 0, m).unwrap().contains("StoreFence"));
+        assert_eq!(has, expected, "{jvm}, {memory}");
+    }
+}
+
+/// So what it stores behind a call of the other constructor can be seen late, if it is compiled.
+#[test]
+fn a_store_after_the_constructor_of_the_final_field_can_be_seen_late() {
+    shape_gives_on("arm", 21, "StoreAfterOtherConstructor", &["0,0", "0,10", "0,11"]);
+    shape_gives_on("arm", 25, "StoreAfterOtherConstructor", &["0,0", "0,10", "0,11"]);
+    shape_gives_on("arm-interpreted", 21, "StoreAfterOtherConstructor", &["0,0", "0,11"]);
 }

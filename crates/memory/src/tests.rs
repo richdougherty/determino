@@ -489,7 +489,7 @@ fn what_the_kernel_puts_somewhere_is_the_newest_there_for_every_thread_of_arm_an
         let mut m = Memory::named(name).unwrap();
         (1..3).for_each(|t| m.begin(0, t));
         m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), 0);
-        m.store_from_outside(X, &7i32.to_le_bytes(), Key::Told(0));
+        m.store_by_kernel(X, &7i32.to_le_bytes(), Key::Told(0));
         assert_eq!(m.at(X, 4), 7);
         for t in 0..3 {
             let read = m.read(t, X, 4, Plain, 0, false, Known::default(), 0).0;
@@ -1116,4 +1116,24 @@ fn a_compare_and_swap_tells_what_it_found_and_whether_it_stored() {
         }
     }
     assert_eq!(fail_for_no_reason, ["jam", "riscv", "power"]);
+}
+
+/// A field that is loaded beside one that is stored to all the time: each load finds its last store at once, however many went
+/// to the other since. With a look at each of those this takes minutes.
+#[test]
+fn on_arm_a_load_beside_a_field_with_many_stores_is_as_fast_as_any() {
+    let begun = std::time::Instant::now();
+    for (beside, size) in [(X + 4, 4), (X + 4, 1)] {
+        let mut m = Memory::named("arm").unwrap();
+        (1..3).for_each(|t| m.begin(0, t));
+        let none = Known::default();
+        m.write(2, beside, size, 7, Plain, none, none, 0);
+        for n in 0..200_000 {
+            // For the short one also another neighbour, in turn.
+            m.write(1, if size == 1 && n % 2 == 0 { X + 6 } else { X }, 2, n & 0xff, Plain, none, none, 0);
+            assert!(m.ways_to_load(1, beside, size, Plain, 0, none) > 0);
+        }
+        assert_eq!(m.latest_value(1, beside, size), 7);
+    }
+    assert!(begun.elapsed().as_secs() < 30, "{:?}", begun.elapsed());
 }

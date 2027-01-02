@@ -163,6 +163,25 @@ jobs:
           path: target/libraries/*/*.txt
           retention-days: 7
 
+  # A program that goes on for ever: neither its memory nor its time for a round may grow.
+  long-runs:
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [plain x86, arm, power, views]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sh scripts/jdks.sh "$HOME/jdks" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.97 --profile minimal && rustup default 1.97
+      - run: PROFILE=release sh python/build.sh
+      - run: JAVA_HOME=$LINUX_JDK21 PYTHONPATH=python python3 scripts/long_runs.py --minutes 40 ${{ matrix.memory }}
+
   # With the newest of each crate that our versions allow, and the newest Rust: what a user of the crate gets.
   newest:
     runs-on: ubuntu-24.04

@@ -692,6 +692,10 @@ impl Jvm {
     /// Throws that there is no file of such a class. The JDK's loader of the program says so itself, with its methods in
     /// the trace of the cause. `told`: what the error calls it.
     pub(crate) fn not_there(&mut self, name: &str, told: &str) -> u32 {
+        let key = format!("throw that there is no file of {name} for {told}");
+        if let Some(m) = self.method_names.get(key.as_str()) {
+            return *m;
+        }
         let app = "appClassLoader()Ljava/lang/ClassLoader;";
         let app = self.refer(call(STATICALLY, "jdk/internal/loader/ClassLoaders", app));
         let load = self.refer(call(VIRTUAL, LOADER, &format!("loadClass({TEXT})Ljava/lang/Class;")));
@@ -700,7 +704,7 @@ impl Jvm {
         code.add(&[SetLocal(0), Local(0), self.refer(Ref::InstanceOf(ABSENT.into()))]);
         code.add(&[If(crate::jvm::If::Ne, label(0)), Local(0), Throw]);
         code.mark(0).add(&[Local(0), Call(self.absent(told)), Return]);
-        let m = self.made(&format!("throw that there is no file of {name} for {told}"), 0, 1, code.end());
+        let m = self.made(&key, 0, 1, code.end());
         let handler = crate::jvm::Handler { from: 0, to: at, at, class: None };
         if self.methods[m as usize].handlers.is_empty() {
             self.methods[m as usize].handlers.push(handler);

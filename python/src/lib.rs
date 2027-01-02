@@ -6,13 +6,14 @@ use determino::compiler::graph::{About, Choice};
 use determino::compiler::Compiled;
 use determino::disk::Contents;
 use determino::drive::change::Given;
+use determino::drive::expressions::Named;
 use determino::drive::history::file::Line;
 use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::world_file::WorldFile;
 use determino::drive::Asks;
 use determino::drive::{
-    empty_machine, java_machine_on, java_machine_outside, started, toy_machine, Java, Settings, Who,
+    empty_machine, java_machine_on, java_machine_on_host, started, toy_machine, Java, Settings, Who,
 };
 use determino::drive::{
     Analysis, Argument, Asked, Back, Due, Ended, FileSyscall, HeapObject, Pending, Point, Policy, Run, Told, Value,
@@ -184,7 +185,7 @@ impl PyWorld {
 
     fn has_a_copy(&self) -> PyResult<()> {
         if self.0.is_live() && !self.0.is_kept() {
-            return Err(wrong(REAL));
+            return Err(wrong(NOT_RECORDED));
         }
         Ok(())
     }
@@ -196,8 +197,8 @@ impl PyWorld {
     }
 }
 
-const REAL: &str =
-    "a world with a machine in the real one can be copied and saved only if what comes from outside is written down: \
+const NOT_RECORDED: &str =
+    "a world with host passthrough can be copied and saved only if it records its input from the host: \
                     world.history = True before it runs";
 /// What a handler of a signal raised while something ran.
 type Raised = Arc<Mutex<Option<PyErr>>>;
@@ -299,7 +300,7 @@ impl PyWorld {
 
     /// A machine with a JVM that has this computer's files, network, clock and terminal. Answers its number.
     #[allow(clippy::too_many_arguments)]
-    fn real_java(
+    fn java_on_host(
         &mut self,
         py: Python,
         class_path: &str,
@@ -315,7 +316,7 @@ impl PyWorld {
         processors: u32,
     ) -> PyResult<u32> {
         let memory = Memory::named(memory).ok_or_else(|| wrong(format!("there is no memory {memory}")))?;
-        let mut m = java_machine_outside(jdk(jdk_home)?, "here", memory, class_path, main).map_err(wrong)?;
+        let mut m = java_machine_on_host(jdk(jdk_home)?, "here", memory, class_path, main).map_err(wrong)?;
         let settings = Settings {
             jvm: Some(jvm.into()),
             pace: Some(pace),
@@ -331,7 +332,7 @@ impl PyWorld {
         py.detach(|| self.0.connect_to_host(n)).map_err(wrong)?;
         let asks = self.asks_python();
         self.0.set_stop_check(Some(asks));
-        // It begins with what is outside.
+        // It begins with what comes from the host.
         if self.0.is_kept() {
             self.0.set_recording(true);
         }
@@ -589,7 +590,7 @@ impl PyWorld {
         self.0.is_observed()
     }
 
-    /// Whether it goes on in the real world, where nothing can be done again.
+    /// Whether it uses the host, where nothing can be undone.
     fn is_live(&self) -> bool {
         self.0.is_live()
     }
@@ -1378,7 +1379,13 @@ impl PyWorld {
         text: &str,
         names: Vec<(String, String, Bound<PyAny>)>,
     ) -> PyResult<(PyValue, bool)> {
-        let names = names.into_iter().map(|(name, kind, v)| Ok((name, from_python(&kind, v)?)));
+        let names = names.into_iter().map(|(name, kind, v)| {
+            let named = match &*kind {
+                "slot" => v.extract().map(|(n, descriptor)| Named::Slot(n, descriptor))?,
+                _ => Named::Value(from_python(&kind, v)?),
+            };
+            Ok((name, named))
+        });
         let names = names.collect::<PyResult<Vec<_>>>()?;
         let found = py.detach(|| self.0.evaluate(who, call, text, &names)).map_err(PyValueError::new_err)?;
         Ok((to_python(py, found.value)?, found.is_new))

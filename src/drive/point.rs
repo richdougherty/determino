@@ -87,6 +87,27 @@ pub enum Point {
     Any,
 }
 
+impl Point {
+    /// Whether the thread's place in its code says all about it, whatever the thread has done there already: of an instruction that
+    /// takes several steps, each is at this point or none.
+    pub(super) fn is_by_position(&self) -> bool {
+        use Point::*;
+        matches!(
+            self,
+            Method(_)
+                | Line(..)
+                | Source(..)
+                | Instruction(..)
+                | Next { .. }
+                | Code(..)
+                | Returns(_)
+                | CalledFrom(..)
+                | Depth(_)
+                | AnyLine(_)
+        )
+    }
+}
+
 /// What a [`Point::Thread`] is before.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ThreadStep {

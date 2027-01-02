@@ -45,15 +45,15 @@ pub struct Event {
 #[serde(untagged)]
 pub enum Watched {
     Here(Place),
-    /// In the real world: its disk and its number there.
-    Outside(u64, u64),
+    /// With host passthrough: its disk on the host and its number there.
+    HostFile(u64, u64),
 }
 
 impl std::fmt::Debug for Watched {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Watched::Here(place) => place.fmt(f),
-            Watched::Outside(disk, file) => write!(f, "file {file} of disk {disk} outside"),
+            Watched::HostFile(disk, file) => write!(f, "host file {file} of disk {disk}"),
         }
     }
 }
@@ -106,7 +106,8 @@ impl Changes {
     pub(crate) fn push(&mut self, e: Event) {
         let is_same = |l: &Event| (l.watch, l.what, &l.name) == (e.watch, e.what, &e.name) && l.what != happens::ENDED;
         if self.events.len() >= MOST {
-            if self.events.back().is_none_or(|l| l.what != happens::OVERFLOW) {
+            // One tells it for all that are lost, wherever it stands by now.
+            if !self.events.iter().any(|l| l.what == happens::OVERFLOW) {
                 self.events.push_back(Event { watch: -1, what: happens::OVERFLOW, rename: 0, name: String::new() });
             }
         } else if !self.events.back().is_some_and(is_same) {
@@ -193,5 +194,20 @@ mod tests {
         assert_eq!(c.ends(1), Err("EINVAL"));
         assert_eq!(c.watch(Watched::Here(Place::Node(7)), happens::MADE), 2);
         assert_eq!(c.events.back().map(|e| e.what), Some(happens::ENDED));
+    }
+
+    /// As Linux 6.18 does with a queue that was read a little and filled again.
+    #[test]
+    fn a_full_queue_says_once_that_events_were_lost() {
+        let mut c = watched();
+        let write = |c: &mut Changes, times: usize| {
+            (0..times).for_each(|n| c.tell(7, happens::WRITTEN, 0, ["a", "b"][n % 2]));
+        };
+        write(&mut c, MOST + 6);
+        assert_eq!(c.events.len(), MOST + 1);
+        c.read(64, ByteOrder::Little).unwrap();
+        write(&mut c, 4);
+        let lost: Vec<_> = (0..).zip(&c.events).filter(|e| e.1.what == happens::OVERFLOW).map(|e| e.0).collect();
+        assert_eq!((c.events.len(), lost), (MOST, vec![MOST - 2]));
     }
 }

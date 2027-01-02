@@ -19,7 +19,7 @@ pub enum Step {
     /// What the thread put off as this number, counted from 0, is done; in this one of the ways that a load has.
     Late(u32, u32, u32, u32, u32),
     /// On POWER: a store or a barrier that has gone out reaches one more thread: machine, process, its number, thread.
-    Reach(u32, u32, u32, u32),
+    Reach(u32, u32, u64, u32),
     /// The packet of this number arrives.
     Deliver(u32),
     /// The packet is lost.
@@ -328,6 +328,11 @@ impl std::str::FromStr for Step {
                 return Ok(Step::Compile(*m, *p, *method, *at, n));
             }
         }
+        if let ("reach", [m, p, n, t]) = (word, &*rest.split('/').collect::<Vec<_>>()) {
+            if let (Ok(m), Ok(p), Ok(n), Ok(t)) = (m.parse(), p.parse(), n.parse(), t.parse()) {
+                return Ok(Step::Reach(m, p, n, t));
+            }
+        }
         let n: Option<Vec<u32>> = rest.split('/').map(|n| n.parse().ok()).collect();
         match (word, n.as_deref()) {
             ("", Some(&[m, p, t])) => Ok(Step::Thread(m, p, t)),
@@ -335,7 +340,6 @@ impl std::str::FromStr for Step {
             ("drain", Some(&[m, p, t])) => Ok(Step::Drain(m, p, t)),
             ("later", Some(&[m, p, t])) => Ok(Step::Later(m, p, t)),
             ("late", Some(&[m, p, t, n, way])) => Ok(Step::Late(m, p, t, n, way)),
-            ("reach", Some(&[m, p, n, t])) => Ok(Step::Reach(m, p, n, t)),
             ("deliver", Some(&[n])) => Ok(Step::Deliver(n)),
             ("send", Some(&[m, n])) => Ok(Step::Disk(m, BackgroundOp::Send(n))),
             ("page", Some(&[m, n, p])) => Ok(Step::Disk(m, BackgroundOp::Page(n, p))),

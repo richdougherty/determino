@@ -519,7 +519,7 @@ b'nne'
 
 The state was `one`, and bit 0 of its first byte is flipped. The change survives a power failure. It is available on a disk without file system rules and on `disk="ext4"`: see [files](../reference/emulated/files.md#a-bit-that-flips-on-the-drive). In Java, call `machine.flipBit(path, byte, bit)`, and in the debugger, use `rot FILE BYTE [BIT]`.
 
-For other failures of the outside world, see [power cuts](power-cuts.md), [networks between machines](several-machines.md), and [steps](../reference/points-and-steps.md#steps) such as `disk-space` for a full disk and `refuse` for a page that the drive cannot write.
+For other failures of the environment, see [power cuts](power-cuts.md), [networks between machines](several-machines.md), and [steps](../reference/points-and-steps.md#steps) such as `disk-space` for a full disk and `refuse` for a page that the drive cannot write.
 
 ## Run garbage collection between steps
 

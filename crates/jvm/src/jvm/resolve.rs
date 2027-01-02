@@ -61,6 +61,10 @@ impl Jvm {
         let Some(by) = by.filter(|_| self.is_semeru) else { return Trouble::Throw(class, Some(named)) };
         const TEXT: &str = "Ljava/lang/String;";
         const CLASS: &str = "Ljava/lang/Class;";
+        let name = format!("throw {class} of {named} of {asked} for {by}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return Trouble::Do(*m);
+        }
         let tells = format!("formatNoSuchMethod({TEXT}{CLASS}{TEXT}{CLASS}{TEXT}){TEXT}");
         let tells = self.refer(call(STATICALLY, "java/lang/J9VMInternals", &tells));
         let init = self.refer(call(SPECIAL, class, &format!("<init>({TEXT})V")));
@@ -68,7 +72,7 @@ impl Jvm {
         let [asked_for, asks] = [asked, by].map(|c| Ins::Const(self.mirror(c)));
         let code =
             vec![new, Ins::Dup(1, 0), text, asked_for, Ins::Const(0), asks, Ins::Const(0), tells, init, Ins::Throw];
-        Trouble::Do(self.made(&format!("throw {class} of {named} for {by}"), 0, 0, code))
+        Trouble::Do(self.made(&name, 0, 0, code))
     }
 
     /// What throws that no library has this native method.

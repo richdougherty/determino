@@ -292,4 +292,4 @@ about = "A single protocol is planned, so that every debugger supports the same 
 "Running JUnit tests under script control" = "done: [how](guides/junit.md)"
 "JUnit extension" = "todo"
 "`determino-java`" = "done: takes a class, JAR file, module, or source file, and the [common JVM options](reference/emulated/jvm.md#options). [How](guides/java-command.md)"
-"Running with the host's real files, network, clock, and processes" = "part: Linux and macOS only. [How](guides/java-command.md) and [what differs](reference/emulated/real-world.md)"
+"Host passthrough: the host's files, network, clock, and processes" = "part: Linux and macOS only. [How](guides/java-command.md) and [what differs](reference/emulated/host-passthrough.md)"

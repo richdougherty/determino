@@ -3,7 +3,7 @@
 //! isn't modelled becomes an instruction that stops by name, if a run comes to it.
 
 use crate::guest::{stop, Stop};
-use crate::jvm::classfile::{units_of, ClassFile, Const};
+use crate::jvm::classfile::{units_of, ClassFile, Const, Member};
 use crate::jvm::flags::STRICT;
 use crate::jvm::layout::{self, Wanted, Width, OUTSIDE};
 use crate::jvm::layout_openj9::{self, Fits};
@@ -157,6 +157,13 @@ impl Jvm {
         self.method(Method::own(name, arguments, locals, code))
     }
 
+    /// The same for what is looked up by more than its name says, which would be long to read.
+    pub(crate) fn made_for(&mut self, key: String, name: &str, arguments: u32, locals: u32, code: Vec<Ins>) -> u32 {
+        let m = self.made_unnamed(name, arguments, locals, code);
+        self.method_names.insert(key.into(), m);
+        m
+    }
+
     /// One that nobody will look for by its name, such as a debugger's call: so many are made in short-lived copies of a world that
     /// none of what they share may be made anew for it.
     pub fn made_unnamed(&mut self, name: &str, arguments: u32, locals: u32, code: Vec<Ins>) -> u32 {
@@ -166,7 +173,7 @@ impl Jvm {
 
     /// Is it one of VarHandle's that take whatever they are given (JVMS 2.9.3)?
     pub(crate) fn takes_any(&self, c: u32, method: &str) -> bool {
-        let named = |m: &&crate::jvm::classfile::Member| method.split('(').next() == Some(&m.name);
+        let named = |m: &&Member| method.split('(').next() == Some(&m.name);
         let found = self.classes[c as usize].file.as_ref().and_then(|f| f.methods.iter().find(named));
         found.is_some_and(|m| m.flags & NATIVE != 0)
     }
@@ -209,11 +216,15 @@ impl Jvm {
 
     /// It leaves the monitor that it is given, and throws an exception for that in the method that calls it.
     pub(crate) fn leaves_and_throws(&mut self) -> u32 {
+        const NAME: &str = "throw after leaving a monitor";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
         let class = "java/lang/IllegalMonitorStateException";
         let new = self.refer(Ref::New(class.into()));
         let init = self.refer(call(SPECIAL, class, "<init>()V"));
         let code = vec![Ins::Local(0), Ins::Leave, new, Ins::Dup(1, 0), init, Ins::Throw];
-        self.made("throw after leaving a monitor", 1, 1, code)
+        self.made(NAME, 1, 1, code)
     }
 
     pub(crate) fn needs_init(&self, c: u32, thread: u32) -> bool {
@@ -368,17 +379,21 @@ impl Jvm {
     /// Throws what a class gives whose initialization has failed.
     fn not_initialized(&mut self, c: u32, class: &str) -> u32 {
         const NONE: &str = "java/lang/NoClassDefFoundError";
+        let name = format!("throw that {class}, {c}, isn't initialized");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
         if self.is_semeru {
             let says = "initializationAlreadyFailed(Ljava/lang/Class;)V";
             let says = self.refer(call(STATICALLY, "java/lang/J9VMInternals", says));
             let code = vec![Ins::Const(self.mirror(c)), says, Ins::Return];
-            return self.made(&format!("throw that {class} isn't initialized"), 0, 0, code);
+            return self.made(&name, 0, 0, code);
         }
         let text = self.refer(Ref::Text(self.flavour.not_initialized(class)));
         let init = self.refer(call(SPECIAL, NONE, "<init>(Ljava/lang/String;Ljava/lang/Throwable;)V"));
         let new = self.refer(Ref::New(NONE.into()));
         let code = vec![new, Ins::Dup(1, 0), text, Ins::InitFailure(c), init, Ins::Throw];
-        self.made(&format!("throw that {class} isn't initialized"), 0, 0, code)
+        self.made(&name, 0, 0, code)
     }
 
     /// Of what an initializer threw: what is kept of it, for all who come to the class later. HotSpot keeps no other
@@ -443,7 +458,7 @@ impl Jvm {
             _ => Fits::Single,
         });
         let own: Vec<_> = own.collect();
-        let has = |m: &crate::jvm::classfile::Member| m.name == "finalize" && m.descriptor == "()V";
+        let has = |m: &Member| m.name == "finalize" && m.descriptor == "()V";
         let finalizes = above.is_some() && file.methods.iter().any(has);
         let more = layout_openj9::hidden(&file.name, self.version, self.is_semeru);
         // As the processors have it that the memory models are of.
@@ -463,7 +478,7 @@ impl Jvm {
         let known = |j: &Jvm, n: &String| j.class_names[n.as_str()];
         let above = (!file.super_name.is_empty()).then(|| known(self, &file.super_name));
         let interfaces: Vec<u32> = file.interfaces.iter().map(|n| known(self, n)).collect();
-        let is = |f: &crate::jvm::classfile::Member, s: bool| (f.flags & STATIC != 0) == s;
+        let is = |f: &Member, s: bool| (f.flags & STATIC != 0) == s;
         let mut all = above.map_or(vec![], |a| (*self.classes[a as usize].fields).clone());
         let mut hidden_above = above.map_or(vec![], |a| self.classes[a as usize].hidden.clone());
         let placed = |s: bool, above: &[Field], from: u32, apart: bool, above_apart: bool| {
@@ -1308,18 +1323,23 @@ impl Jvm {
             let what = if m.flags & NATIVE != 0 { "native" } else { "abstract" };
             return stop(format!("the {what} method {}", m.name));
         };
-        // A constructor of a class with final fields ends with a fence, so that who gets the object sees them (JLS 17.5).
+        // A constructor that stores to a final field ends with a fence, so that who gets the object sees it (JLS 17.5). So
+        // HotSpot's compilers have it; for OpenJ9 it is enough that the class has one. HotSpot's interpreter has a barrier
+        // before each return, see `ends_behind_stores`.
         // Strict fields are all set before the constructor above is called, and the fence is there: see `values.rs`.
         let strict = if self.has_values() && file.has_strict_fields() { STRICT } else { 0 };
         let finals = |of: u16| file.fields.iter().any(|f| f.flags & (FINAL | STATIC | strict) == FINAL | of);
         let is_constructor = m.name.contains(".<init>(");
         // On POWER HotSpot's barrier of a volatile store is before the next volatile load, so a constructor ends with one too if it
-        // stores to such a field.
+        // stores to such a field. Simple: of its own class.
         let volatile = || {
             let is = file.fields.iter().any(|f| f.flags & (VOLATILE | STATIC) == VOLATILE);
             is && self.flavour == Flavour::HotSpot && self.architecture == "ppc64le"
         };
-        let freeze = [finals(0) || volatile(), strict != 0 && finals(strict)].map(|f| f && is_constructor);
+        let asks = |f: &Member| f.flags & (FINAL | STATIC | strict) == FINAL || f.flags & VOLATILE != 0 && volatile();
+        let stores = || self.flavour != Flavour::HotSpot || stores_to(&file, &code.bytes, asks);
+        let at_end = (finals(0) || volatile()) && is_constructor && stores();
+        let freeze = [at_end, strict != 0 && finals(strict) && is_constructor];
         let (ins, bytecode) =
             self.instructions(m.class, &file, &code.bytes, types(&m.name[m.name.find('(').unwrap_or(0)..]).1, freeze)?;
         let place = |b: u16| bytecode.partition_point(|x| *x < b) as u32;
@@ -1802,8 +1822,14 @@ impl Jvm {
             j.refer(Ref::Field { op: 0xb5, class, name, descriptor })
         };
         const STRING: &str = "Ljava/lang/String;";
+        let frames = self.traces.get(&exception).cloned().unwrap_or_default();
+        // A program that throws again and again does so at the same places.
+        let key = format!("the trace of {frames:?}");
+        if let Some(m) = self.method_names.get(key.as_str()) {
+            return *m;
+        }
         let mut code = Vec::new();
-        for (i, (m, at)) in (0..).zip(self.traces.get(&exception).cloned().unwrap_or_default()) {
+        for (i, (m, at)) in (0..).zip(frames) {
             let told = self.frame_told(m, at);
             let (loader, line, of_app) = (told.loader, told.line, told.app);
             let texts = [
@@ -1814,7 +1840,7 @@ impl Jvm {
                 ("moduleVersion", told.version),
                 ("classLoaderName", told.app.then(|| "app".to_string())),
             ];
-            let m = self.methods[m as usize].clone();
+            let m = self.methods[m as usize].class;
             for (field, text) in texts {
                 let Some(text) = text else { continue };
                 let text = self.refer(Ref::Text(text));
@@ -1833,7 +1859,7 @@ impl Jvm {
                 code.extend([Ins::Const(loader), name, put(self, "classLoaderName", STRING)]);
             }
             // From the class the JDK's code finds what of this isn't worth showing.
-            let class = Ins::Const(self.mirror(m.class));
+            let class = Ins::Const(self.mirror(m));
             let line = ("lineNumber", "I", Ins::Const(line));
             let of_class = ("declaringClassObject", "Ljava/lang/Class;", class);
             let named = Ins::Const((loader != 0 && !self.is_builtin(loader)) as i64);
@@ -1845,7 +1871,7 @@ impl Jvm {
             }
         }
         code.push(Ins::Return);
-        self.made(&format!("the trace of {exception}"), 1, 1, code)
+        self.made_for(key, "the trace of an exception", 1, 1, code)
     }
 
     /// What a trace says of a method, at one of its instructions.
@@ -1938,4 +1964,22 @@ pub(crate) struct FrameTold {
     pub app: bool,
     /// Another loader's object, or 0.
     pub loader: i64,
+}
+
+/// Whether a method of this class stores to one of its fields that are such, in any branch.
+fn stores_to(c: &ClassFile, b: &[u8], is_such: impl Fn(&Member) -> bool) -> bool {
+    let mut at = 0;
+    while let Some(size) = length(b, at) {
+        let index = || (b[at + 1] as u16) << 8 | b[at + 2] as u16;
+        let is = |(of, name, descriptor): (&str, &str, &str)| {
+            let field = c.fields.iter().find(|f| *f.name == *name && *f.descriptor == *descriptor);
+            of == c.name && field.is_some_and(&is_such)
+        };
+        // A `putfield`.
+        if b[at] == 0xb5 && c.member(index()).is_ok_and(is) {
+            return true;
+        }
+        at += size;
+    }
+    false
 }

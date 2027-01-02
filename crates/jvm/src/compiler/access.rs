@@ -61,9 +61,9 @@ enum Variable {
         base: i64,
         at: i64,
     },
-    /// Where the first element is, and by how many bits its number is shifted.
+    /// The class that the array has to be of, where the first element is, and by how many bits its number is shifted.
     Array {
-        of: Option<u32>,
+        of: u32,
         first: i64,
         shift: i64,
     },
@@ -181,7 +181,9 @@ fn by_handle(jvm: &Jvm, memory: &Memory, handle: i64, described: i64) -> Option<
             (Variable::Static { base: of(handle, "base")?, at: of(handle, "fieldOffset")? }, "fieldType")
         }
         "Array" => {
-            let class = if kind == 'L' { Some(mirrored("arrayType")?) } else { None };
+            // One of a primitive kind casts to that array's class: the handle has been made from it, so it is there.
+            let class =
+                if kind == 'L' { mirrored("arrayType")? } else { *jvm.class_names.get(&*format!("[{kind}"))? };
             (Variable::Array { of: class, first: of(handle, "abase")?, shift: of(handle, "ashift")? }, "componentType")
         }
         _ => return None,
@@ -444,8 +446,7 @@ impl Graph<'_> {
         };
         let (place, values) = (of[..places].to_vec(), &of[places..]);
         let class = match variable {
-            Variable::Field { of, .. } => Some(of),
-            Variable::Array { of, .. } => of,
+            Variable::Field { of, .. } | Variable::Array { of, .. } => Some(of),
             Variable::Static { .. } => None,
         };
         // If one of these isn't so, the call throws.

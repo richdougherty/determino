@@ -108,7 +108,7 @@ impl Machine {
                 Some(Place::Device(_)) => Err("EPERM"),
                 _ => Err("EROFS"),
             },
-            Request::Attribute { fd, call } => self.attribute(p, t, fd, call),
+            Request::Attribute { of, call } => self.attribute(p, t, of, call),
             Request::Sync { fd, contents_only, full } => {
                 let full = full || self.always_flushes(p);
                 match self.open.get_mut(&self.number(p, fd)?) {
@@ -154,7 +154,7 @@ impl Machine {
             Request::LinkOf { fd } => match self.open[&self.number(p, fd)?].place() {
                 Some(Place::Node(n)) if self.disk.is_link(*n) => {
                     let to = String::from_utf8_lossy(self.disk.bytes(&Place::Node(*n))?).into_owned();
-                    Ok(Answer::Bytes(crate::os::windows::link_outside(&to).into_bytes()))
+                    Ok(Answer::Bytes(crate::os::windows::to_windows_link(&to).into_bytes()))
                 }
                 _ => Err("ENOLINK"),
             },
@@ -281,7 +281,7 @@ impl Machine {
         if flags & 3 != 0 || !was_there {
             self.tells_directory(&path);
         }
-        let place = self.place(&path, flags, mode, now)?;
+        let place = self.place(&path, flags, (mode, self.processes[p as usize].umask), now)?;
         let by = self.name_in(&path);
         // It has been written now also if it was empty.
         if let (Place::Node(n), true) = (&place, was_there && flags & flags::CUT > 0) {
@@ -409,9 +409,54 @@ impl Machine {
         Ok(Answer::Word(bytes.len() as i64))
     }
 
-    fn attribute(&mut self, p: u32, t: u32, fd: u32, call: AttributeCall) -> Result<Answer, Error> {
-        let n = self.number(p, fd)?;
-        let place = self.open[&n].place().cloned().ok_or("EPERM")?;
+    /// Whether one of a file's attributes may be read (4) or changed (2). On Linux that hangs on what its name begins with, as
+    /// seen on 6.18: `trusted.` and `security.` are root's, and the kernel has none without such a word.
+    fn may_attribute(&self, place: &Place, name: &str, what: u32) -> Result<(), Error> {
+        if self.system != System::Linux {
+            return self.may(place, what);
+        }
+        let refused = Err(if what == 2 { "EPERM" } else { "ENODATA" });
+        let kind = name.split_once('.').map(|(kind, rest)| (kind, rest.is_empty()));
+        match kind {
+            Some(("trusted" | "security", _)) if self.disk.user.user != 0 => return refused,
+            Some(("system", _)) => return Err("EOPNOTSUPP"),
+            // Only files and directories have them.
+            Some(("user", _)) => {
+                let Place::Node(n) = place else { return refused };
+                if self.disk.nodes[n].mode & 0o170000 == 0o120000 {
+                    return refused;
+                }
+                self.may(place, what)?;
+            }
+            Some(("trusted" | "security", _)) => {}
+            _ => {
+                self.may(place, what)?;
+                return Err("EOPNOTSUPP");
+            }
+        }
+        match kind {
+            Some((_, true)) => Err("EINVAL"),
+            _ => Ok(()),
+        }
+    }
+
+    fn attribute(&mut self, p: u32, t: u32, of: IoTarget, call: AttributeCall) -> Result<Answer, Error> {
+        if let AttributeCall::Get { name, .. } | AttributeCall::Set { name, .. } | AttributeCall::Remove { name } =
+            &call
+        {
+            let count = self.raw(p, t, name).len();
+            if self.system == System::Linux && !(1..=255).contains(&count) {
+                return Err("ERANGE");
+            }
+        }
+        let (place, by) = match &of {
+            IoTarget::Number(fd) => {
+                let open = &self.open[&self.number(p, *fd)?];
+                (open.place().cloned().ok_or("EPERM")?, open.by.clone())
+            }
+            IoTarget::Path(path) => (self.disk.find(&self.path_given(p, t, path)?)?, None),
+            IoTarget::Itself(path) => (self.disk.find_nofollow(&self.path_given(p, t, path)?)?, None),
+        };
         let file = if let Place::Node(f) = place { Some(f) } else { None };
         let all = file.map_or(&[][..], |f| &self.disk.nodes[&f].attributes);
         let given = |bytes: Vec<u8>, most: u32| match most {
@@ -425,19 +470,30 @@ impl Machine {
                 return given(names, most);
             }
             AttributeCall::Get { name, most } => {
-                self.may(&place, 4)?;
-                let found = file.and_then(|f| self.disk.nodes[&f].attribute(&self.raw(p, t, &name)));
+                let name = self.raw(p, t, &name);
+                self.may_attribute(&place, &name, 4)?;
+                let found = file.and_then(|f| self.disk.nodes[&f].attribute(&name));
                 return given(found.ok_or(self.rules().no_attribute)?.clone(), most);
             }
-            AttributeCall::Set { name, value } => {
-                (self.raw(p, t, &name), Some(self.processes[p as usize].bytes(t, &value)))
+            AttributeCall::Set { name, value, new } => {
+                let name = self.raw(p, t, &name);
+                self.may_attribute(&place, &name, 2)?;
+                let is_there = file.is_some_and(|f| self.disk.nodes[&f].attribute(&name).is_some());
+                match new {
+                    Some(true) if is_there => return Err("EEXIST"),
+                    Some(false) if !is_there => return Err(self.rules().no_attribute),
+                    _ => {}
+                }
+                (name, Some(self.processes[p as usize].bytes(t, &value)))
             }
-            AttributeCall::Remove { name } => (self.raw(p, t, &name), None),
+            AttributeCall::Remove { name } => {
+                let name = self.raw(p, t, &name);
+                self.may_attribute(&place, &name, 2)?;
+                (name, None)
+            }
         };
         let f = file.ok_or("EROFS")?;
-        self.may(&place, 2)?;
         self.disk.set_attribute(f, &name, value)?;
-        let by = self.open[&n].by.clone();
         self.tells_change(f, by, happens::ABOUT);
         Ok(Answer::Done)
     }
@@ -595,7 +651,8 @@ impl Machine {
                 let (d, name) = self.new_name(&path)?;
                 self.disk.fits_directory()?;
                 self.tells_directory(&path);
-                self.disk.make((d, name), true, mode & !0o022, now);
+                let umask = self.processes[p as usize].umask;
+                self.disk.make((d, name), true, mode & !umask, now);
                 self.tells((d, name), happens::MADE, true);
             }
             PathCall::Remove { directory } => {
@@ -648,7 +705,7 @@ impl Machine {
             PathCall::MakeLink { to, directory } => {
                 let mut to = self.raw(p, t, &to);
                 if self.rules().links_know_directories {
-                    to = crate::os::windows::link_inside(&to)?;
+                    to = crate::os::windows::to_disk_link(&to)?;
                 }
                 if to.is_empty() {
                     return Err("ENOENT");
@@ -783,8 +840,14 @@ impl Machine {
         Ok(())
     }
 
-    /// What `open` opens: finds it, or makes it.
-    pub(crate) fn place(&mut self, path: &str, flags: u32, mode: u32, now: i64) -> Result<Place, Error> {
+    /// What `open` opens: finds it, or makes it. A new file's mode has nothing of `umask`.
+    pub(crate) fn place(
+        &mut self,
+        path: &str,
+        flags: u32,
+        (mode, umask): (u32, u32),
+        now: i64,
+    ) -> Result<Place, Error> {
         let writes = flags & 3 != 0 || flags & flags::CUT > 0;
         // A new file isn't made where a link leads, but one that may be there already is.
         let is_new = flags & flags::MAKE > 0 && flags & flags::NEW > 0;
@@ -802,7 +865,7 @@ impl Machine {
             }
             Err("ENOENT") if flags & flags::MAKE > 0 && (any_name || !given.ends_with("/.")) => {
                 let name = self.in_directory(path)?;
-                let new = self.disk.make(name, false, mode & !0o022, now);
+                let new = self.disk.make(name, false, mode & !umask, now);
                 self.tells(name, happens::MADE, false);
                 return Ok(Place::Node(new));
             }
@@ -1045,5 +1108,54 @@ mod tests {
         let Ok(Answer::Word(fd)) = m.file(0, 0, open, None) else { panic!("it doesn't open") };
         let end = Request::Seek { fd: fd as u32, to: 0, from: 2 };
         assert_eq!(m.file(0, 0, end, None), Ok(Answer::Word(i64::MAX)));
+    }
+
+    #[test]
+    fn what_a_process_makes_lacks_the_modes_of_its_mask() {
+        let mut m = crate::drive::empty_machine("m0");
+        m.add_scripted("p", vec![]);
+        let mut mask = |mode| m.serve(0, 0, Request::Umask(mode), 0).unwrap();
+        assert_eq!([mask(0o022), mask(0o077)], [Answer::Word(0o022), Answer::Word(0o022)]);
+        let flags = flags::MAKE | flags::WRITE;
+        let open = Request::Open { path: Bytes::Own(b"/f".to_vec()), flags, mode: 0o666 };
+        m.file(0, 0, open, None).unwrap();
+        let Ok(Place::Node(f)) = m.disk.find("/f") else { panic!() };
+        assert_eq!(m.disk.nodes[&f].mode & 0o777, 0o600);
+    }
+
+    /// As seen on Linux 6.18 with ext4.
+    #[test]
+    fn linux_looks_at_the_beginning_of_an_attributes_name() {
+        let mut m = crate::drive::empty_machine("m0");
+        m.add_scripted("p", vec![]);
+        m.disk.put("/f", b"x".to_vec()).unwrap();
+        m.disk.put("/l", b"x".to_vec()).unwrap();
+        let Ok(Place::Node(l)) = m.disk.find("/l") else { panic!() };
+        m.disk.nodes.get_mut(&l).unwrap().mode = 0o120777;
+        let own = |b: &str| Bytes::Own(b.as_bytes().to_vec());
+        let mut ask = |path: &str, call| m.file(0, 0, Request::Attribute { of: IoTarget::Path(own(path)), call }, None);
+        let set = |name: &str, new| AttributeCall::Set { name: own(name), value: own("v"), new };
+        let get = |name: &str| AttributeCall::Get { name: own(name), most: 9 };
+        assert_eq!(ask("/f", set("user.a", Some(false))), Err("ENODATA"));
+        assert_eq!(ask("/f", set("user.a", Some(true))), Ok(Answer::Done));
+        assert_eq!(ask("/f", set("user.a", Some(true))), Err("EEXIST"));
+        for (name, error) in [
+            ("a", "EOPNOTSUPP"),
+            ("system.a", "EOPNOTSUPP"),
+            ("User.a", "EOPNOTSUPP"),
+            ("user.", "EINVAL"),
+            ("", "ERANGE"),
+        ] {
+            assert_eq!((ask("/f", set(name, None)), ask("/f", get(name))), (Err(error), Err(error)), "{name}");
+        }
+        assert_eq!(ask("/f", AttributeCall::Names { most: 99 }), Ok(Answer::Bytes(b"user.a\0".to_vec())));
+        // Of a link itself.
+        let mut ask = |call| m.file(0, 0, Request::Attribute { of: IoTarget::Itself(own("/l")), call }, None);
+        assert_eq!((ask(set("user.a", None)), ask(get("user.a"))), (Err("EPERM"), Err("ENODATA")));
+        m.disk.user = crate::disk::Owner { user: 1000, group: 1000 };
+        let mut ask = |path: &str, call| m.file(0, 0, Request::Attribute { of: IoTarget::Path(own(path)), call }, None);
+        for name in ["trusted.a", "security.a"] {
+            assert_eq!((ask("/f", set(name, None)), ask("/f", get(name))), (Err("EPERM"), Err("ENODATA")), "{name}");
+        }
     }
 }

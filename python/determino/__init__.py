@@ -51,7 +51,7 @@ from ._timeline import StateSpan, ThreadTimeline, Timeline
 from ._tried import TriedOrder, TriedRace
 from ._times import PendingEvent
 from ._usage import ClockState, HeapUsage, Instruction, MonitorState
-from ._values import Array, Call, Object, address, class_name, fields
+from ._values import Array, Call, Object, Slot, address, class_name, fields
 from ._views import View, Views
 from ._clock_shifted import ClockShift, ClockShifts
 from ._altered import AlteredHit, AlteredHits
@@ -162,6 +162,7 @@ __all__ = [
     "Schedule",
     "ScriptedProcess",
     "Server",
+    "Slot",
     "SocketState",
     "StateSpan",
     "Sockets",

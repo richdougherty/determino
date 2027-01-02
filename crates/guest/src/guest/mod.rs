@@ -66,7 +66,7 @@ pub enum Request {
         address: Known,
     },
     /// The thread needs the value of this load, which was left open.
-    Loaded(u32),
+    Loaded(u64),
     Store {
         at: u64,
         size: u8,
@@ -294,9 +294,11 @@ pub enum Request {
     },
     /// One of what a program keeps beside a file's contents, or all their names.
     Attribute {
-        fd: u32,
+        of: IoTarget,
         call: AttributeCall,
     },
+    /// What a new file's mode may not have from now on. Answers what it was.
+    Umask(u32),
     Sync {
         fd: u32,
         contents_only: bool,
@@ -549,6 +551,8 @@ pub enum CreateKind {
     Pipe {
         waits: bool,
     },
+    /// A file without a name, as Linux's `memfd_create` makes it. Simple: it takes its room on the disk.
+    Memory,
     /// Linux's `epoll`, and its `eventfd`.
     Watch,
     Queue,
@@ -655,9 +659,13 @@ pub enum NetCall {
         to: Option<Bytes>,
         bytes: Bytes,
     },
-    /// Answers address and port, and the bytes.
+    /// Answers address and port, and the bytes; of a stream the bytes alone.
     Receive {
         max: u32,
+        /// It stays there for the next call.
+        peeks: bool,
+        /// This call doesn't wait, whatever holds for the others.
+        at_once: bool,
     },
 }
 
@@ -719,6 +727,8 @@ pub enum AttributeCall {
     Set {
         name: Bytes,
         value: Bytes,
+        /// It is an error if there is one already, or if there is none.
+        new: Option<bool>,
     },
     Remove {
         name: Bytes,

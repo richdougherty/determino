@@ -348,3 +348,8 @@ fn a_datagram_comes_to_who_asks_for_it_without_ever_waiting() {
         }
     }
 }
+
+#[test]
+fn a_port_that_rests_is_for_who_asks_and_doesnt_connect_to_the_same_place_for_half_a_minute() {
+    gives("RestingPort", &[]);
+}

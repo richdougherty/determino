@@ -76,7 +76,7 @@ impl Thread {
     }
 
     /// The load of this number, which was left open, is done.
-    pub fn loaded(&mut self, number: u32, value: i64, known: Known) {
+    pub fn loaded(&mut self, number: u64, value: i64, known: Known) {
         for (r, k) in self.registers.iter_mut().zip(&mut self.known) {
             if k.open() == Some(number) {
                 (*r, *k) = (value, known);

@@ -148,9 +148,14 @@ impl Machine {
             | Request::Owner { fd, .. }
             | Request::CopyStreams { fd, .. }
             | Request::Changed { fd, .. }
-            | Request::Attribute { fd, call: AttributeCall::Set { .. } | AttributeCall::Remove { .. } } => {
-                [node(fd), None]
-            }
+            | Request::Attribute {
+                of: crate::guest::IoTarget::Number(fd),
+                call: AttributeCall::Set { .. } | AttributeCall::Remove { .. },
+            } => [node(fd), None],
+            Request::Attribute {
+                of: crate::guest::IoTarget::Path(at),
+                call: AttributeCall::Set { .. } | AttributeCall::Remove { .. },
+            } => [path(at, false), None],
             Request::Open { path: at, flags, .. } if flags & flags::CUT > 0 => [path(at, false), None],
             Request::Path { path: at, call } => match call {
                 PathCall::Rename(to) => [path(at, true), path(to, true)],

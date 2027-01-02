@@ -317,6 +317,21 @@ public class WorldTest {
         }
     }
 
+    static void aScriptedProcessHasTheKernelsOtherCalls() {
+        try (World w = new World()) {
+            ScriptedProcess p = w.machine("m0").scriptedProcess("p");
+            same(022L, p.act(Act.umask(077)));
+            OpenFile file = p.act(Act.open("/tmp/f", "w"));
+            p.act(Act.setAttribute("/tmp/f", "user.note", new byte[] {0, -1}));
+            same(List.of("user.note"), p.act(Act.attributes("/tmp/f")));
+            same(-1, (int) p.act(Act.getAttribute("/tmp/f", "user.note"))[1]);
+            p.act(Act.removeAttribute("/tmp/f", "user.note"));
+            fails(KernelException.class, () -> p.act(Act.getAttribute("/tmp/f", "user.note")));
+            same(2L, p.act(Act.write(p.act(Act.memoryFile()), new byte[2])));
+            fails(KernelException.class, () -> p.act(Act.receive(file, 1, true, false)));
+        }
+    }
+
     static String text(byte[] bytes) {
         return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
     }
@@ -1535,6 +1550,10 @@ public class WorldTest {
             same(Ended.Reason.INTERRUPTED, ended.reason());
             same(true, ended.steps() < 1_000_000);
             same(Ended.Reason.LIMIT, w.run().maxSteps(200_000).go().reason());
+            // Without a limit it would go on for good.
+            Thread.currentThread().interrupt();
+            same(Ended.Reason.INTERRUPTED, w.run().noStepLimit().go().reason());
+            same(true, Thread.interrupted());
         }
     }
 

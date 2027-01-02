@@ -26,11 +26,11 @@ LAYERS = [
     ["os"],
     ["world", "step"],
     ["drive"],
-    ["jdwp", "outside"],
+    ["jdwp", "host", "runtime"],
 ]
 KNOWN = {
-    ("drive", "outside"): 2,
-    ("world", "outside"): 1,
+    ("drive", "host"): 2,
+    ("world", "runtime"): 1,
 }
 
 ROOT = pathlib.Path(__file__).parent.parent

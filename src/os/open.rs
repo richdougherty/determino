@@ -35,8 +35,8 @@ pub enum Thing {
     Counter(u32),
     Port(u32),
     Changes(u32),
-    /// A file of the real world's, by its number in [`crate::outside`].
-    Real(u32),
+    /// A file of the host's, by its number in [`crate::host`].
+    HostFile(u32),
 }
 
 impl Open {

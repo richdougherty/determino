@@ -722,7 +722,7 @@ mod tests {
         assert_eq!(w.state("", 0), Ok(json!({"...": "4 entries"})));
         let top = w.state("", 1).unwrap();
         assert_eq!(top["machines"], json!({"...": "2 entries"}));
-        assert_eq!(top["real"], Value::Null);
+        assert_eq!(top["passthrough_machine"], Value::Null);
         let machines = w.state("machines", 2).unwrap();
         assert_eq!(machines[1]["name"], json!("second"));
         assert_eq!(machines[1]["counter"], json!({"...": "4 entries"}));

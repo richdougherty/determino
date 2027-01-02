@@ -1,0 +1,31 @@
+get: 0
+getVolatile: 0
+setRelease: done
+compareAndSet: true
+a byte: 0
+a boolean: false
+now others
+get: java.lang.ClassCastException: Cannot cast [B to [I
+getVolatile: java.lang.ClassCastException: Cannot cast [B to [I
+setRelease: java.lang.ClassCastException: Cannot cast [B to [I
+compareAndSet: java.lang.ClassCastException: Cannot cast [B to [I
+a byte: java.lang.ClassCastException: Cannot cast [Z to [B
+a boolean: java.lang.ClassCastException: Cannot cast [B to [Z
+get: java.lang.ClassCastException: Cannot cast [F to [I
+getVolatile: java.lang.ClassCastException: Cannot cast [F to [I
+setRelease: java.lang.ClassCastException: Cannot cast [F to [I
+compareAndSet: java.lang.ClassCastException: Cannot cast [F to [I
+a byte: java.lang.ClassCastException: Cannot cast [I to [B
+a boolean: java.lang.ClassCastException: Cannot cast java.lang.String to [Z
+get: java.lang.NullPointerException: Cannot load from int array because "array" is null
+getVolatile: java.lang.NullPointerException: Cannot read the array length because "array" is null
+setRelease: java.lang.NullPointerException: Cannot read the array length because "array" is null
+compareAndSet: java.lang.NullPointerException: Cannot read the array length because "array" is null
+a byte: java.lang.NullPointerException: Cannot load from byte/boolean array because "array" is null
+a boolean: java.lang.NullPointerException: Cannot read the array length because "array" is null
+get: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 2
+getVolatile: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+setRelease: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+compareAndSet: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2
+a byte: java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 2
+a boolean: java.lang.ArrayIndexOutOfBoundsException: Index 2 out of bounds for length 2

@@ -117,12 +117,14 @@ impl Machine {
             return Err(Stop(format!("not emulated: the program {path}, which a process starts")));
         };
         let theirs = l.numbers.map(|fd| self.processes[p as usize].number(fd));
+        let umask = self.processes[p as usize].umask;
         for n in theirs.into_iter().flatten() {
             self.open.get_mut(&n).expect("it is open").users += 1;
         }
         let process = &mut self.processes[new];
         process.parent = Some(p);
         process.directory = directory;
+        process.umask = umask;
         // The console that each process begins with.
         for n in std::mem::replace(&mut process.numbers, theirs.to_vec()).into_iter().flatten() {
             self.closed(n);
@@ -240,7 +242,7 @@ impl Machine {
                         if whole == "/" {
                             whole
                         } else {
-                            windows::outside(&whole)
+                            windows::to_windows_path(&whole)
                         }
                     }
                     None => by.directory.clone(),

@@ -894,7 +894,7 @@ for arguments in ([], ["loop"]):
 
 The hit numbers count every place where a thread blocks, including those left out. Include the elapsed time in the outcome if a limit matters: a wait that starts again with its full limit returns the right value too late. `package` selects the waits that your code or the library under test makes, directly or through the JDK. `thread.spurious_wakeup()` does the same once.
 
-### What it costs
+### Cost of race detection
 
 A run with race detection takes the same steps as a run without it, but about three times more slowly.
 
@@ -1166,7 +1166,7 @@ An inversion is a potential deadlock, not a certain one:
 - Threads that cannot run at the same time, because one starts after the other was joined, are left out too.
 - Other synchronization that prevents concurrent execution, such as a queue or a latch, is not considered.
 
-This check covers `synchronized`, `ReentrantLock`, and the write lock of `ReentrantReadWriteLock`. Because no thread waits for a lock in `tryLock`, a lock acquired with `tryLock` is never reported as the second lock in an inversion.
+This check covers `synchronized`, `ReentrantLock`, and the write lock of `ReentrantReadWriteLock`. Because no thread waits for a lock in `tryLock`, a lock acquired with `tryLock` is never reported as the second lock in an inversion. The same applies to `tryLock` with a time limit: the thread waits, but only until the limit expires, so no deadlock can result.
 
 ### Find files and connections that are never closed
 

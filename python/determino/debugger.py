@@ -1643,7 +1643,7 @@ def steps_in(script: list[str]) -> int:
 
 
 def can_replay(world: World) -> bool:
-    """Whether all that a world did can be done again from its history: not in the real world, nor what a script did as a
+    """Whether all that a world did can be done again from its history: not with host passthrough, nor what a script did as a
     process that it plays."""
     native = world._native
     return not native.is_live() and not any(native.is_scripted(p._id) for m in world.machines for p in m.processes)
