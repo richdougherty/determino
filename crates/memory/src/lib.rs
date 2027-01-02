@@ -752,6 +752,61 @@ impl Memory {
         }
     }
 
+    /// Whether a load can see another value than the last that a thread has stored.
+    pub fn can_see_older(&self) -> bool {
+        !matches!(self.backend, Backend::Plain)
+    }
+
+    /// The other threads with stores to just these bytes in their buffers, or put off, each as often as it has one. None:
+    /// another store there has only some of the bytes or more, or it is an atomic instruction.
+    pub fn waits_elsewhere(&self, t: u32, a: u64, size: u8) -> Option<Vec<u32>> {
+        let threads = match &self.backend {
+            Backend::StoreBuffers(b) => b.len() as u32,
+            Backend::Arm { arm, .. } => arm.threads(),
+            Backend::Power { power, .. } => power.threads(),
+            _ => 0,
+        };
+        let mut all = vec![];
+        for o in (0..threads).filter(|o| *o != t) {
+            let buffered = self.waiting(o).iter().filter(|w| w.overlaps(a, size)).map(|w| w.at == a && w.size == size);
+            let put_off = self.put_off(o).iter().filter_map(|d| match d {
+                Deferred::Store { part, .. } => part.over(Bytes::of(a, size)).then_some(*part == Bytes::of(a, size)),
+                Deferred::Swap { load, .. } => load.part.over(Bytes::of(a, size)).then_some(false),
+                _ => None,
+            });
+            for is_whole in buffered.chain(put_off) {
+                all.push(is_whole.then_some(o)?);
+            }
+        }
+        Some(all)
+    }
+
+    /// How many of the stores to these bytes came after the one that a load sees if it is done in this way. None: that isn't known.
+    #[allow(clippy::too_many_arguments)]
+    pub fn newer(
+        &self,
+        t: u32,
+        a: u64,
+        size: u8,
+        order: Order,
+        base: i64,
+        address: Known,
+        way: usize,
+    ) -> Option<usize> {
+        match &self.backend {
+            Backend::Views(v) => v.newer(t, Part::of(a, size), order, base, way),
+            Backend::Arm { arm, code } => {
+                let (part, made) = (Bytes::of(a, size), code.of(t).load(order));
+                let ways = arm.reads(t, part, address, made.before, made.how, self.cell(part.cell));
+                ways.get(way).map(|r| arm.skips(part, r))
+            }
+            // Simple: what came to the thread and what it takes of that isn't told apart.
+            Backend::Power { power, .. } if way == 0 => power.newer(t, Bytes::of(a, size)),
+            Backend::Power { .. } => None,
+            _ => Some(0),
+        }
+    }
+
     /// A number without a sign, as the thread sees it: its own waiting stores first; and so many stores older than the
     /// last. The base is the reference that the address was made from, or 0; `leads`: what it loads is one.
     #[allow(clippy::too_many_arguments)]

@@ -638,7 +638,7 @@ impl World {
                 Ok(Some((s, from, to, bytes))) => {
                     let n = bytes.len() as i64;
                     if to.ip.is_group() {
-                        let (itself, others) = machine.sockets.reaches(s, from);
+                        let (itself, others) = machine.sockets.reaches(s, from, to.ip);
                         for other in (0..self.machines.len() as u32).filter(|o| if *o == m { itself } else { others }) {
                             self.network.send(m, other, PacketKind::Datagram(from, to, bytes.clone()));
                         }

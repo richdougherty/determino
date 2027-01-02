@@ -76,6 +76,8 @@ pub(super) struct Rules {
     pub no_stream_to_group: Error,
     pub no_way: fn(&Speaks) -> Option<Error>,
     pub says_no_way_later: bool,
+    /// A stream socket whose connection failed is as new once it was told of that, and a shutdown ends a request.
+    pub connects_again: bool,
     /// A datagram socket speaks with nobody any more. `was`: it spoke with somebody.
     pub forgets_remote: fn(&mut Socket, bool),
 

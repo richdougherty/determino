@@ -206,6 +206,13 @@ impl Views {
         later.map(|i| i as u32).chain([oldest]).collect()
     }
 
+    /// How many of the stores to some of these bytes came after the one that a load sees if it is done in this way.
+    pub(super) fn newer(&self, t: u32, p: Part, order: Order, base: i64, way: usize) -> Option<usize> {
+        let last = *self.choices(t, p, order, base).get(way)?;
+        let h = self.history.get(&p.cell).map_or(&[][..], |h| h);
+        Some(h.iter().skip(last as usize + 1).filter(|s| s.mask & p.mask() != 0).count())
+    }
+
     /// The thread's volatile stores, and those that it has seen, come before its volatile load of now.
     pub(super) fn agree(&mut self, t: u32) {
         let view = &self.threads[t as usize].view;

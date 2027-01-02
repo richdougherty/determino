@@ -27,7 +27,7 @@ use crate::memory::{Order, Swaps};
 use crate::os::{Body, Process};
 use crate::step::Carried;
 use crate::world::{Step, World};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 /// How often each thread, by its place in [`Races::threads`], had let others know something.
@@ -143,6 +143,8 @@ pub struct Races {
     initializations: u32,
     /// What whoever takes the monitor, or loads the value, knows from then on.
     told: QuickMap<At, Clock>,
+    /// Of a value that threads tell one another something by, on a memory where a load can see an older one.
+    lately: QuickMap<At, Lately>,
     /// The same of a lock's state, by those that let go what they had to read: only one that takes it to write knows that.
     read: QuickMap<At, Clock>,
     /// By the address at which the eight bytes that a value is in begin.
@@ -191,6 +193,25 @@ struct ThroughLocks {
     known: QuickMap<((u32, u32), Places), Option<usize>>,
 }
 
+/// So many stores are kept of each.
+const LATELY: usize = 16;
+
+/// What its last stores told, the oldest first: who loads the value of one comes after that one and those before, and not
+/// after the later ones. Simple: where a store was put off and another thread stores there too, its place among those isn't
+/// known, and each load comes after all.
+#[derive(Clone, Debug, Default)]
+struct Lately {
+    /// And the same without the locks.
+    told: VecDeque<(Clock, Clock)>,
+    /// By which thread of the process each was.
+    by: VecDeque<u32>,
+    /// Some have gone.
+    had_more: bool,
+    had_put_off: bool,
+    /// So the order isn't known.
+    was_put_off: bool,
+}
+
 /// What a step is about to do, as far as races go.
 pub(crate) struct Looks {
     who: Who,
@@ -199,6 +220,8 @@ pub(crate) struct Looks {
     own: Option<(u32, u32)>,
     /// The number of the object that it uses, which isn't its address. 0: none.
     object: i64,
+    /// Of a load that learns something: how many stores came after the one that it sees.
+    newer: Option<usize>,
     /// Whether the JVM loads or links for the thread.
     links: bool,
     /// Whether it is in the code of a lock that readers share: to read, or to write.
@@ -339,6 +362,55 @@ impl Races {
                 self.known.insert((of, places), Some(self.found.len()));
                 self.found.push(Race { of, name: name.into(), first, second, times: 1 });
             }
+        }
+    }
+
+    /// What a load knows that doesn't see the newest store: with the locks and without. None: as if it did.
+    fn told_by_older(&self, at: At, newer: Option<usize>) -> Option<(Clock, Clock)> {
+        let newer = newer.filter(|n| *n > 0)?;
+        let of = self.lately.get(&at).filter(|l| !l.was_put_off)?;
+        Some(match of.told.len().checked_sub(newer + 1) {
+            Some(n) => of.told[n].clone(),
+            None if of.had_more => of.told.front()?.clone(),
+            None => Default::default(),
+        })
+    }
+
+    /// How many of the last stores are still in other threads' buffers. None: a later one isn't.
+    fn still_waits(&self, at: At, mut waits: Vec<u32>) -> Option<usize> {
+        let all = waits.len();
+        for by in self.lately.get(&at).iter().flat_map(|l| l.by.iter().rev()) {
+            if waits.is_empty() {
+                break;
+            }
+            waits.swap_remove(waits.iter().position(|w| w == by)?);
+        }
+        // Those that are left came before all that are known here.
+        Some(all)
+    }
+
+    /// A store by this thread of the process, whether it tells something or not.
+    fn notes_store(&mut self, at: At, by: u32, is_put_off: bool) {
+        let told = self.told.get(&at).cloned();
+        if told.is_none() && !is_put_off {
+            return;
+        }
+        let without = self.through_locks.as_ref().and_then(|l| l.told.get(&at)).cloned();
+        let of = self.lately.entry(at).or_default();
+        of.had_put_off |= is_put_off;
+        // One thread's stores to a place keep their order.
+        of.was_put_off |= of.had_put_off && of.by.iter().any(|o| *o != by);
+        if of.was_put_off {
+            of.told.clear();
+            of.by.clear();
+            return;
+        }
+        of.by.push_back(by);
+        of.told.push_back((told.unwrap_or_default(), without.unwrap_or_default()));
+        if of.told.len() > LATELY {
+            of.told.pop_front();
+            of.by.pop_front();
+            of.had_more = true;
         }
     }
 
@@ -643,7 +715,19 @@ impl World {
             _ => false,
         };
         let stands = if notes_locks && is_a_lock { process.stands_for_locks(t) } else { None };
-        Some(Looks { who: (m, p, t), does, place, own, object, links, locks, is_chance, shown, stands })
+        let newer = match machine.next_request(p, t).ok()?? {
+            Request::Load { at, size, order, base, address, .. }
+                if order != Order::Plain && process.memory.can_see_older() =>
+            {
+                let way = if let Step::Older(.., n) = s { Some(n) } else { matches!(s, Step::Thread(..)).then_some(0) };
+                let newer = way.and_then(|way| process.memory.newer(t, at, size, order, base, address, way as usize));
+                let waits = process.memory.waits_elsewhere(t, at, size);
+                let races = self.outside.notes.races.as_ref();
+                waits.and_then(|w| Some(newer? + races?.still_waits(((m, p), at), w)?))
+            }
+            _ => None,
+        };
+        Some(Looks { who: (m, p, t), does, place, own, object, newer, links, locks, is_chance, shown, stands })
     }
 
     /// After the step was done. What a thread puts off counts where it stands in the program.
@@ -749,9 +833,16 @@ impl World {
             }
             Does::Access { at, size, loads, stores, takes, tells, is_plain, value } => {
                 if takes && !l.links {
-                    races.takes(thread, (of, at));
-                    if !l.is_chance {
-                        races.takes_without_locks(thread, (of, at));
+                    if let Some((told, without)) = races.told_by_older((of, at), l.newer) {
+                        joins(&mut races.threads[thread].clock, &told);
+                        if !l.is_chance && races.through_locks.is_some() {
+                            joins(Arc::make_mut(&mut races.threads[thread].without_locks), &without);
+                        }
+                    } else {
+                        races.takes(thread, (of, at));
+                        if !l.is_chance {
+                            races.takes_without_locks(thread, (of, at));
+                        }
                     }
                     if let Some(read) = races.read.get(&(of, at)).filter(|_| l.locks == Some(Locks::ToWrite)) {
                         joins(&mut races.threads[thread].clock, read);
@@ -808,6 +899,9 @@ impl World {
                     }
                     races.tells_of(thread, (of, at), l.locks == Some(Locks::ToRead));
                 }
+                if stores && process.memory.can_see_older() {
+                    races.notes_store((of, at), t, lets_go);
+                }
                 // How a `ReentrantLock` says who has it.
                 if stores && l.place.is_some_and(|p| process.method_name(p.0).starts_with(OWNS)) {
                     races.holds(thread, at, value != 0);
@@ -833,6 +927,7 @@ impl Races {
         self.cells = self.words.values().map(|w| w.cells.len()).sum();
         self.told.retain(|at, _| !went(at));
         self.read.retain(|at, _| !went(at));
+        self.lately.retain(|at, _| !went(at));
         if let Some(l) = &mut self.through_locks {
             l.told.retain(|at, _| !went(at));
         }
@@ -865,6 +960,7 @@ impl World {
         };
         races.told.retain(|at, _| is_there(at));
         races.read.retain(|at, _| is_there(at));
+        races.lately.retain(|at, _| is_there(at));
         if let Some(l) = &mut races.through_locks {
             l.told.retain(|at, _| is_there(at));
         }

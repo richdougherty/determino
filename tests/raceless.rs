@@ -69,9 +69,10 @@ fn outcomes(w: World, own: &str) -> Option<BTreeSet<String>> {
     let shared = |w: &World| -> Vec<i64> {
         let at = |from: u64| w.machines[0].processes[0].memory.at(from, 4);
         let mut all: Vec<i64> = (0..64).map(|i| at(object + 4 * i)).collect();
-        let far = |v: &i64| (object as i64 + 256..object as i64 + (1 << 20)).contains(v);
-        for other in all.clone().into_iter().filter(far) {
-            all.extend((0..6).map(|i| at(other as u64 + 4 * i)));
+        // A reference is an eighth of its address.
+        let far = all.clone().into_iter().map(|v| 8 * v as u64).filter(|a| (object + 256..1 << 32).contains(a));
+        for other in far {
+            all.extend((0..6).map(|i| at(other + 4 * i)));
         }
         all
     };
@@ -151,6 +152,12 @@ fn runs_compiled(w: &World) {
 fn next(last: &mut u64) -> u64 {
     *last = last.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
     *last >> 11
+}
+
+#[test]
+fn ends_that_differ_only_in_an_object_that_a_thread_made_are_all_found() {
+    let found = outcomes(two_threads("hotspot", "BoxedBetween", "plain"), "BoxedBetween").unwrap();
+    assert_eq!(found, ["0 0", "1 0", "1 1"].map(String::from).into());
 }
 
 #[test]

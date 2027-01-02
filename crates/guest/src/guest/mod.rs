@@ -646,9 +646,9 @@ pub enum NetCall {
     /// See [`crate::net::groups`].
     Group {
         what: Change,
-        group: u32,
+        group: Ip,
         by: u32,
-        sender: u32,
+        sender: Ip,
     },
     /// To an address as Linux has it in memory (`struct sockaddr_in`), or to the one it speaks with.
     Send {

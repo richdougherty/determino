@@ -1342,7 +1342,10 @@ impl Jvm {
                     }
                 }
                 let checked = if is_old {
-                    Checked { asks: vec![], fault: flow_fault(&file, &(&*self, c), true)? }
+                    // With HotSpot it was looked at just now.
+                    let is_openj9 = self.flavour == Flavour::OpenJ9;
+                    let fault = if is_openj9 { flow_fault(&file, &(&*self, c), true)? } else { None };
+                    Checked { asks: vec![], fault }
                 } else {
                     check(&file, &(&*self, c), self.flavour == Flavour::OpenJ9)
                 };

@@ -17,7 +17,7 @@ use crate::jvm::compiled::{live, next, WhyNot};
 pub use crate::jvm::compiled::{About, Choice};
 use crate::jvm::link::{ABSTRACT, FINAL, NATIVE as IS_NATIVE, STATIC, SYNCHRONIZED};
 use crate::jvm::native::values::AboutValues;
-use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Narrow, Swapping, Thread, Ty};
+use crate::jvm::{Check, Do, Element, If, Init, Ins, Jvm, Method, Narrow, Swapping, Thread, Ty};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Memory, Order, Swaps};
 use crate::quirks::Quirk;
@@ -2034,6 +2034,17 @@ pub(super) fn only_one(jvm: &Jvm, selector: u32, m: u32) -> Option<u32> {
 /// What the JVM looks for on the stack to know who asks with which permissions.
 const PRIVILEGED: [&str; 2] = ["/AccessController.executePrivileged(", "/AccessController.doPrivileged("];
 
+/// So many bytes a method can have that C2 takes in where the call is hot (`FreqInlineSize`): on POWER, s390x and ARMv7, and elsewhere.
+const LARGEST: [u16; 2] = [175, 325];
+
+/// Whether C2 never takes the method in for its size. Simple: OpenJ9 weighs what the code does, and here it has no limit.
+fn is_large(jvm: &Jvm, of: &Method) -> bool {
+    let is_lower = ["ppc64", "ppc64le", "s390x", "arm"].contains(&&*jvm.architecture);
+    let most = LARGEST[!is_lower as usize];
+    let is_forced = jvm.member_of(of).is_some_and(|m| m.forced);
+    !jvm.flavour.compiles_statements && !is_forced && of.bytecode.last().is_some_and(|b| *b >= most)
+}
+
 fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     let of = &jvm.methods[m as usize];
     let locks = of.flags & SYNCHRONIZED != 0;
@@ -2052,6 +2063,9 @@ fn fits(jvm: &mut Jvm, m: u32, callers: &mut Vec<u32>) -> Result<Fits, Stop> {
     // Simple: the JVM looks for the frames of these.
     let looked_for = jvm.member_of(of).is_some_and(|m| m.reserved);
     if looked_for || PRIVILEGED.iter().chain(&[".runWith("]).any(|n| of.name.contains(n)) {
+        return Ok(Fits::Not);
+    }
+    if is_large(jvm, of) {
         return Ok(Fits::Not);
     }
     if of.code.is_empty() {

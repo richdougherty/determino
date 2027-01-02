@@ -32,6 +32,8 @@ a text that is none: java.lang.ClassFormatError: JVMCFRE111 malformed UTF8; clas
 48, a subroutine: gave null
 48, a subroutine left by a jump: gave null
 48, a subroutine in itself: java.lang.VerifyError: JVMVRFY010 multiple jsrs use single return; class=Made, method=m()V, pc=5
+48, a store last of what is caught: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=6
+48, a store within what is caught: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=7
 49, nothing to pop: java.lang.VerifyError: JVMVRFY036 stack underflow; class=Made, method=m()V, pc=0
 49, two heights of the stack: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=4
 49, off the end: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=0
@@ -40,6 +42,8 @@ a text that is none: java.lang.ClassFormatError: JVMCFRE111 malformed UTF8; clas
 49, a subroutine: gave null
 49, a subroutine left by a jump: gave null
 49, a subroutine in itself: java.lang.VerifyError: JVMVRFY010 multiple jsrs use single return; class=Made, method=m()V, pc=5
+49, a store last of what is caught: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=6
+49, a store within what is caught: java.lang.VerifyError: JVMVRFY012 stack shape inconsistent; class=Made, method=m()V, pc=7
 annotations cut off: has 10 methods
 a missing class in an array of arrays: java.lang.NoClassDefFoundError: Missing <- java.lang.ClassNotFoundException: null
 a missing class in an array: java.lang.NoClassDefFoundError: LMissing <- java.lang.ClassNotFoundException: null

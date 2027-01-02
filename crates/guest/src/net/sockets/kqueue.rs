@@ -73,6 +73,12 @@ impl Queue {
         out
     }
 
+    /// The process has closed the number, and its entries go with it, also if another number still has the file open.
+    pub fn closes(&mut self, number: u32) {
+        self.list.retain(|l| l.0 != number);
+        self.entries.retain(|e| e.number != number);
+    }
+
     /// An open file is gone, and its entries with it.
     pub fn forgets(&mut self, open: u32) {
         let gone: Vec<_> = self.entries.iter().filter(|e| e.open == open).map(|e| (e.number, e.writes)).collect();
@@ -126,6 +132,21 @@ mod tests {
         // What has nothing to tell any more leaves the list.
         assert_eq!(q.takes(9, |_, writes| writes), [(5, true)]);
         assert_eq!(q.list, [(5, true)]);
+    }
+
+    #[test]
+    fn a_number_that_is_closed_takes_its_entries_along_while_a_copy_keeps_the_file_open() {
+        let mut q = Queue::default();
+        for (number, writes) in [(5, false), (5, true), (6, false)] {
+            q.change(number, 100, writes, ADD).unwrap();
+        }
+        q.list.extend(q.found(|_, _| true));
+        q.closes(5);
+        assert_eq!(q.takes(9, |_, _| true), [(6, false)]);
+        // Another file has the number now.
+        q.change(5, 200, false, ADD).unwrap();
+        q.list.extend(q.found(|open, _| open == 200));
+        assert_eq!(q.takes(9, |_, _| true), [(6, false), (5, false)]);
     }
 
     #[test]

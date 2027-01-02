@@ -94,8 +94,8 @@ pub(super) struct LockOrder {
     names: HashMap<Lock, String>,
 }
 
-/// So many edges between the same two locks are kept. Each is by another thread, or at another place.
-const SAME: usize = 8;
+/// So many edges between the same two locks are kept. Each is by another thread, or at another place, or the last of its kind.
+const SAME: usize = 16;
 /// Circles of more threads aren't looked for.
 const THREADS: usize = 5;
 /// Nor are more steps of the search done.
@@ -136,10 +136,15 @@ impl LockOrder {
                     second: second.clone(),
                     guards: guards.clone(),
                 };
-                // The first one that has the fewest others.
-                match all.iter().position(|e| place(e) == place(&edge)) {
-                    Some(n) if all[n].guards.len() > edge.guards.len() => all[n] = edge,
-                    None if all.len() < SAME => all.push(edge),
+                // The first one counts beside threads that began before this one's, and the last one beside those that it started
+                // meanwhile. Of those that began no thread in between, the first one that has the fewest others.
+                let began = |e: &Edge| e.second.family.get(e.thread).copied();
+                let like_it: Vec<usize> = (0..all.len()).filter(|n| place(&all[*n]) == place(&edge)).collect();
+                match (like_it.iter().find(|n| began(&all[**n]) == began(&edge)), &like_it[..]) {
+                    (Some(n), _) if all[*n].guards.len() > edge.guards.len() => all[*n] = edge,
+                    (Some(_), _) => {}
+                    (None, [_, last, ..]) => all[*last] = edge,
+                    (None, _) if all.len() < SAME => all.push(edge),
                     _ => {}
                 }
             }
@@ -183,7 +188,8 @@ impl World {
         let Some(order) = self.outside.notes.races.as_ref().and_then(|r| r.locks.as_ref()) else { return vec![] };
         let mut order = order.clone();
         self.adds_who_waits(&mut order);
-        let mut search = Search { order: &order, found: vec![], known: HashMap::new(), left: SEARCHES };
+        let mut search =
+            Search { order: &order, found: vec![], known: HashMap::new(), counted: BTreeSet::new(), left: SEARCHES };
         let next = search.on_circles();
         for start in next.keys() {
             search.goes_on(&next, *start, &mut vec![(*start, None)]);
@@ -251,12 +257,16 @@ fn is_the_jvms(shown: &str) -> bool {
 }
 
 /// Where a circle's threads take their locks.
-type Places = Vec<[Option<(u32, u32)>; 2]>;
+type Places = Vec<Both>;
+/// The first lock's place and the second's.
+type Both = [Option<(u32, u32)>; 2];
 
 struct Search<'a> {
     order: &'a LockOrder,
     found: Vec<(Vec<&'a Edge>, Option<Lock>, u64)>,
     known: HashMap<(Places, bool), usize>,
+    /// The threads, locks and places of each circle: the first and the last time that a thread was there are one.
+    counted: BTreeSet<Vec<(usize, i64, Both)>>,
     left: u32,
 }
 
@@ -315,10 +325,12 @@ impl<'a> Search<'a> {
     fn closes(&mut self, of: (u32, u32), circle: Vec<&'a Edge>) {
         let pairs = || circle.iter().enumerate().flat_map(|(i, a)| circle[..i].iter().map(move |b| (a, b)));
         let shared = pairs().find_map(|(a, b)| a.guards.iter().find(|g| b.guards.contains(g)));
-        let mut places: Places = circle.iter().map(|e| [e.first.origin.place, e.second.origin.place]).collect();
+        let place = |e: &&Edge| [e.first.origin.place, e.second.origin.place];
+        let is_new = self.counted.insert(circle.iter().map(|e| (e.thread, e.first.lock, place(e))).collect());
+        let mut places: Places = circle.iter().map(place).collect();
         places.sort();
         match self.known.get(&(places.clone(), shared.is_some())) {
-            Some(n) => self.found[*n].2 += 1,
+            Some(n) => self.found[*n].2 += is_new as u64,
             None => {
                 self.known.insert((places, shared.is_some()), self.found.len());
                 self.found.push((circle, shared.map(|g| (of, *g)), 1));
@@ -426,6 +438,15 @@ mod tests {
         assert_eq!(h.lock_inversions(false).unwrap(), []);
         let all = h.lock_inversions(true).unwrap();
         assert!(all.len() == 1 && all[0].guard.as_ref().is_some_and(|g| g.starts_with("java.lang.Object@")), "{all:?}");
+    }
+
+    /// What a thread did before it started another counts for nothing beside that one, and what it does there again afterwards does.
+    #[test]
+    fn locks_taken_again_after_a_thread_was_started_count() {
+        for (way, times) in [("before", None), ("again", Some(1)), ("after", None)] {
+            let found = ran("LocksAgain", &[way]).lock_inversions(true).unwrap();
+            assert_eq!(found.iter().map(|i| i.times).next(), times, "{way}: {found:?}");
+        }
     }
 
     /// Of a run that did come to the deadlock.

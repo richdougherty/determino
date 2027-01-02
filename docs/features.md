@@ -220,7 +220,7 @@ See [network](reference/emulated/network.md) and [time](reference/emulated/time.
 | ✅ | Network partitions, slow links, and dropped datagrams |  |
 | ✅ | Datagrams in another sender's name | from a script |
 | ✅ | TCP resets, lingering closes, full buffers |  |
-| 🟡 | IPv6 | no multicast and no link-local addresses |
+| 🟡 | IPv6 | multicast on Linux only; no link-local addresses |
 | ✅ | Clock adjustments and skew between machines |  |
 | ✅ | Clock drift | a rate for each machine while time passes |
 | ✅ | Stepping from one pending event to the next | timeouts, sleeps, data in transit, and delayed replies, in the order they are due |

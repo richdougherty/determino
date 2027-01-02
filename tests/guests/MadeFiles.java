@@ -183,6 +183,9 @@ public class MadeFiles extends ClassLoader {
             // It is left by a jump, and begun again: n = 3; do { jsr } while; the subroutine: if (--n > 0) again; return
             tries(version + ", a subroutine left by a jump", c -> { c.version = version; c.code(6, 0x3b, 0, 0xa8, 0, 4, 0xb1, 0x4c, 0x84, 0, 0xff, 0x1a, 0x9d, 0xff, 0xf6, 0xa9, 1); });
             tries(version + ", a subroutine in itself", c -> { c.version = version; c.code(0xa8, 0, 4, 0xb1, 0x4c, 0xa8, 0xff, 0xff); });
+            // Whoever catches what a store throws finds what was there before it.
+            tries(version + ", a store last of what is caught", c -> { c.version = version; c.handler = new int[] { 2, 4, 5, 0 }; c.code(1, 0x4b, 3, 0x3b, 0xb1, 0x57, 0x2a, 0x57, 0xb1); });
+            tries(version + ", a store within what is caught", c -> { c.version = version; c.handler = new int[] { 2, 5, 6, 0 }; c.code(1, 0x4b, 3, 0x3b, 0, 0xb1, 0x57, 0x2a, 0x57, 0xb1); });
         }
 
         // Only who asks for annotations reads them.

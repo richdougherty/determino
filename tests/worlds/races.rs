@@ -185,3 +185,71 @@ fn what_the_language_orders_is_no_race() {
         }
     }
 }
+
+/// Who loads an older value of a volatile variable comes after the store that made it, and not after the later ones.
+/// A value from before the flag was stored tells nothing: a race then, and none with either value that was stored.
+#[test]
+fn a_load_of_an_older_value_learns_only_what_was_told_by_then() {
+    let at_flag = |w: &World, who: (u32, u32, u32)| {
+        let does = w.describe(step(who));
+        does.contains("flag") && !does.contains("links")
+    };
+    for (memory, values) in [
+        ("plain", "12"),
+        ("x86", "012"),
+        ("views", "012"),
+        ("jam", "012"),
+        ("arm", "012"),
+        ("riscv", "012"),
+        ("power", "012"),
+    ] {
+        let mut w = start(from_the_start(CLASSES, "ToldTwice", Memory::named(memory).unwrap()));
+        for _ in 0..2 {
+            while !w.run_until(MAIN, "spawn").unwrap() {
+                w.must_step(Step::Drain(0, 0, 0)).unwrap();
+            }
+            w.must_step(step(MAIN)).unwrap();
+        }
+        w.detect_races(true);
+        // It stands there before the other begins: what it did until then shows it nothing.
+        while !at_flag(&w, B) {
+            w.must_step(step(B)).unwrap();
+        }
+        let mut seen = BTreeSet::new();
+        let mut looks = |w: &World| {
+            let all = w.can().unwrap().into_iter();
+            for s in all.filter(|s| matches!(s, Step::Thread(0, 0, 2) | Step::Older(0, 0, 2, _))) {
+                let mut w = w.clone();
+                w.must_step(s).unwrap();
+                w.run_cooperative(1_000_000).unwrap();
+                let value = w.console(0).trim().to_string();
+                let races = if value == "0" { names(&["ToldTwice.data"]) } else { names(&[]) };
+                assert_eq!(raced(&w), races, "{memory}, {s}, {value}");
+                seen.insert(value);
+            }
+        };
+        // What a store of the other's waits for: to leave its buffer, to be done, or to reach all.
+        let on_its_way = |w: &World| {
+            let is = |s: &Step| matches!(s, Step::Drain(0, 0, 1) | Step::Late(0, 0, 1, ..) | Step::Reach(..));
+            w.can().unwrap().into_iter().find(is)
+        };
+        for _ in 0..2 {
+            while !at_flag(&w, A) {
+                if !w.step(step(A)).unwrap() {
+                    let s = on_its_way(&w).unwrap();
+                    w.must_step(s).unwrap();
+                }
+            }
+            // On ARM and POWER it is put off, if it can be.
+            if !w.step(Step::Later(0, 0, 1)).unwrap() {
+                w.must_step(step(A)).unwrap();
+            }
+            looks(&w);
+            while let Some(s) = on_its_way(&w) {
+                w.must_step(s).unwrap();
+                looks(&w);
+            }
+        }
+        assert_eq!(seen.into_iter().collect::<String>(), values, "{memory}");
+    }
+}

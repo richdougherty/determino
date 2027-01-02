@@ -1,0 +1,6 @@
+OfSecond: second
+OfSecond: second
+OfTwo: java.lang.IncompatibleClassChangeError: Conflicting default methods: SuperCalls$First.m SuperCalls$Other.m
+OfTwo: java.lang.IncompatibleClassChangeError: Conflicting default methods: SuperCalls$First.m SuperCalls$Other.m
+OfLess: java.lang.AbstractMethodError: Method SuperCalls$Less.m()Ljava/lang/String; is abstract
+OfLess: java.lang.AbstractMethodError: Method SuperCalls$Less.m()Ljava/lang/String; is abstract

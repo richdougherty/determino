@@ -238,6 +238,8 @@ pub enum Sys {
     SetOption,
     /// Number, a group's address, that of an interface or 0, and of the only sender that is meant or 0.
     Group(crate::guest::calls::Change),
+    /// Number, group, interface, and a sender or none: each address in four numbers, but that of the interface.
+    GroupOfSix(crate::guest::calls::Change),
     /// Number, may its calls wait?
     Waits,
     /// Number, what for, until when: what it is ready for.
@@ -434,6 +436,7 @@ impl Sys {
             Sys::LookUp => 2,
             Sys::NameOf => 4,
             Sys::Same | Sys::BindPath | Sys::ConnectPath | Sys::Listen | Sys::Shutdown | Sys::Waits => 2,
+            Sys::GroupOfSix(_) => 10,
             Sys::Option | Sys::Receive | Sys::ReadParts | Sys::WriteParts => 3,
             Sys::Bind | Sys::Connect => 6,
             Sys::SetOption | Sys::Group(_) | Sys::Poll | Sys::Watch | Sys::Change | Sys::Send => 4,
@@ -484,7 +487,16 @@ impl Sys {
             || matches!(self, JoinPort | Post | TakeDone | Cancel | Begin(_))
             || matches!(
                 self,
-                Name { .. } | PathName { .. } | Option | SetOption | Group(_) | Waits | Poll | Send | Receive
+                Name { .. }
+                    | PathName { .. }
+                    | Option
+                    | SetOption
+                    | Group(_)
+                    | GroupOfSix(_)
+                    | Waits
+                    | Poll
+                    | Send
+                    | Receive
             )
             || matches!(
                 self,
@@ -676,7 +688,12 @@ impl Sys {
             Sys::SetOption => return net(NetCall::SetOption(option(), o[3] as i32)),
             Sys::Group(what) => {
                 let [group, by, sender] = [o[1], o[2], o[3]].map(|a| a as u32);
+                let (group, sender) = (Ip::Four(group), Ip::Four(sender));
                 return net(NetCall::Group { what, group, by, sender });
+            }
+            Sys::GroupOfSix(what) => {
+                let [group, sender] = [1, 6].map(|i| Ip::of_numbers(&o[i..i + 4]).expect("four numbers"));
+                return net(NetCall::Group { what, group, by: o[5] as u32, sender });
             }
             Sys::Waits => return net(NetCall::Waits(o[1] != 0)),
             Sys::Poll => Request::Poll { fd, events: o[1] as u32, until: until(2) },

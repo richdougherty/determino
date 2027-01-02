@@ -444,6 +444,17 @@ impl Arm {
         ways
     }
 
+    /// How many of the stores to some of these bytes went out after those that a load took its value from.
+    pub fn skips(&self, part: Part, r: &Read) -> usize {
+        let from = part.bytes().map(|b| r.from[b]).max().unwrap_or(0);
+        // One of the thread's own that isn't out.
+        if from & OPEN != 0 {
+            return 0;
+        }
+        let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
+        history.iter().skip(1).filter(|s| s.mask & part.mask != 0 && s.moment > from).count()
+    }
+
     /// Whether each load over some of these bytes that was put off can still be done some time, if the one in this place, or a new
     /// one behind all, takes that. Say a long was put off, the int before it read the new lower half, and the int after it now
     /// takes the old upper half, though memory had the new one first: no moment has what the long would need. A processor

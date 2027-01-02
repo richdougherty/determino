@@ -1,0 +1,27 @@
+sent before: 3
+before: nothing
+the same key: true
+sent: 3
+joined: 3 from fd00:0:0:0:0:0:0:1
+sent to another: 3
+not joined: nothing
+blocked: true
+sent: 3
+from who is blocked: nothing
+unblocked: true
+sent: 3
+heard again: 3 from fd00:0:0:0:0:0:0:1
+sent, not for itself: 3
+heard: nothing
+sent: 3
+dropped: false nothing
+sent: 3
+from that sender: 3 from fd00:0:0:0:0:0:0:1
+by one of IPv4: true
+sent: 3
+heard: 3 from 10.0.0.1
+by the machine's own: java.net.SocketException: Network is unreachable
+its name: true
+joined twice: java.net.SocketException: Already a member of group
+a socket: 4 from fd00:0:0:0:0:0:0:1
+left twice: java.net.SocketException: Not a member of group

@@ -110,9 +110,9 @@ impl Network {
                 Ok(None)
             }
             Request::Net { call: NetCall::Group { what, group, by, sender }, .. } => {
-                self.has_real(machine, os, s).and_then(|n| match what {
-                    Change::Join | Change::Leave if *sender == 0 => {
-                        os.joins(n, *group, *by, *what == Change::Join).map(|()| None)
+                self.has_real(machine, os, s).and_then(|n| match (what, group.four()) {
+                    (Change::Join | Change::Leave, Some(group)) if sender.is_any() => {
+                        os.joins(n, group, *by, *what == Change::Join).map(|()| None)
                     }
                     _ => Err("EOPNOTSUPP"),
                 })

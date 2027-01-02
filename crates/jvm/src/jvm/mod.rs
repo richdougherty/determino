@@ -511,6 +511,12 @@ pub enum Ref {
         /// Its class and constant.
         site: (u32, u16),
     },
+    /// A `switch` over types: what it is on, each label, and its class and constant.
+    Switch {
+        on: String,
+        labels: Vec<Ref>,
+        site: (u32, u16),
+    },
     /// A constant of a class that the JDK's code has to make: a method handle, a method's type, or a dynamic one.
     Constant {
         class: u32,

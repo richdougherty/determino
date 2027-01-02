@@ -389,6 +389,9 @@ fn programs_print_on_a_semeru(version: u32, part: usize, parts: usize) {
         if PREVIEWS.contains(&main) {
             m.add_option("--enable-preview").unwrap();
         }
+        if main == "GroupsOfSix" {
+            m.set_ipv6();
+        }
         if main == "Huge" {
             m.add_option("-Xmx31g").unwrap();
         }

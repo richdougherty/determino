@@ -96,8 +96,10 @@ impl Flow {
         if stack.iter().zip(&there.stack).any(|(now, was)| *now == V::Top && *was != V::Top) {
             return wrong("Mismatched stack types");
         }
-        let now =
-            Frame { locals, count: there.count.min(f.count), stack, unmade: there.unmade || f.unmade, unset: vec![] };
+        // The last ones that are of no use count as never set.
+        let count = there.count.min(f.count);
+        let count = locals[..count.min(locals.len())].iter().rposition(|v| *v != V::Top).map_or(0, |last| last + 1);
+        let now = Frame { locals, count, stack, unmade: there.unmade || f.unmade, unset: vec![] };
         if now != *there {
             *there = now;
             self.changed.insert(to);
@@ -177,12 +179,14 @@ impl Checker<'_> {
                 all.map(|to| (to, within.clone())).collect()
             }
         };
-        // Whoever catches what it throws gets the locals of before it, or of after.
+        // Whoever catches what it throws gets the locals of before it. With HotSpot's verifier also those of after it if it
+        // is a call of a constructor, and with OpenJ9's always.
+        let states = if self.is_openj9 || op == 0xb7 { vec![&before, &f] } else { vec![&before] };
         for &[from, to, handler, class] in &code.handlers {
             if (from as usize..to as usize).contains(&at) {
                 let caught = if class == 0 { self.class(THROWABLE) } else { self.class_at(class)? };
-                for f in [&before, &f] {
-                    let mut f = Frame { stack: vec![], ..f.clone() };
+                for f in &states {
+                    let mut f = Frame { stack: vec![], ..(*f).clone() };
                     self.push(&mut f, caught)?;
                     let found = flow.reaches((handler as usize, within.clone()), &f);
                     if found.is_err() && self.is_openj9 {

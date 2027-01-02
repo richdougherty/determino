@@ -886,7 +886,24 @@ impl Jvm {
                     None => Found::Text(t.clone()),
                 })
             }
-            Ref::Lambda { interface, .. } => interface,
+            Ref::Lambda { interface, method, captured, site: (of, _), .. } => {
+                let (takes, gives) = types(&method[method.find('(').unwrap_or(0)..]);
+                let captured = captured.iter().map(|d| &**d).filter(|d| d.len() > 1).map(class_in);
+                let of_method = takes.into_iter().chain([gives]).filter(|d| d.len() > 1).map(class_in);
+                let named = captured.chain([&**interface]).chain(of_method).collect();
+                if let Some(loads) = self.loads_named(site, *of, named) {
+                    return Ok(Found::Ask(loads));
+                }
+                interface
+            }
+            Ref::Switch { on, labels, site: (of, _) } => {
+                let classes = labels.iter().filter_map(|l| if let Ref::InstanceOf(c) = l { Some(&**c) } else { None });
+                let named = [class_in(on)].into_iter().chain(classes).collect();
+                return Ok(match self.loads_named(site, *of, named) {
+                    Some(loads) => Found::Ask(loads),
+                    None => Found::Keep(Ins::Call(self.type_switch(labels))),
+                });
+            }
             Ref::Main | Ref::Command | Ref::MainMethod | Ref::UncaughtOfMain { .. } | Ref::Arguments => {
                 unreachable!("above")
             }
@@ -1047,6 +1064,12 @@ impl Jvm {
                     Ok(there) => there,
                     Err(missing) => return Ok(Found::Load(missing)),
                 };
+                let descriptor = &target[target.find('(').unwrap_or(0)..];
+                let ((a, x), (b, y)) = (types(descriptor), types(&checked));
+                let named = a.into_iter().chain([x]).chain(b).chain([y]).filter(|d| d.len() > 1).map(class_in);
+                if let Some(loads) = self.loads_named(site, of, named.collect()) {
+                    return Ok(Found::Ask(loads));
+                }
                 // The call's type names what is captured, and refuses a class that isn't for this one.
                 let sees = captured.iter().filter(|d| d.len() > 1).all(|d| {
                     let name = if d.starts_with('[') { d } else { class_in(d) };
@@ -1066,6 +1089,7 @@ impl Jvm {
             | Ref::Arguments
             | Ref::Text(_)
             | Ref::Constant { .. }
+            | Ref::Switch { .. }
             | Ref::Site { .. } => {
                 unreachable!("above")
             }
@@ -1635,7 +1659,7 @@ impl Jvm {
                         _ => return Ok(self.refer(general)),
                     });
                 }
-                Ok(Ins::Call(self.type_switch(labels)))
+                Ok(self.refer(Ref::Switch { on: captured[0].into(), labels, site: (id, i) }))
             }
             _ => Ok(self.refer(general)),
         }
@@ -1748,7 +1772,7 @@ impl Jvm {
     }
 
     /// Which label from a place on fits an object: the number of them all if none, -1 for null.
-    fn type_switch(&mut self, labels: Vec<Ref>) -> u32 {
+    fn type_switch(&mut self, labels: &[Ref]) -> u32 {
         let name = format!("a switch on {labels:?}");
         if let Some(m) = self.method_names.get(name.as_str()) {
             return *m;
@@ -1760,9 +1784,9 @@ impl Jvm {
             code.extend([Ins::Local(1), Ins::Const(i), Ins::IfTwo(If::Gt, next)]);
             if let Ref::Text(_) = l {
                 let equals = self.refer(call(VIRTUAL, "java/lang/String", "equals(Ljava/lang/Object;)Z"));
-                code.extend([self.refer(l), Ins::Local(0), equals]);
+                code.extend([self.refer(l.clone()), Ins::Local(0), equals]);
             } else {
-                code.extend([Ins::Local(0), self.refer(l)]);
+                code.extend([Ins::Local(0), self.refer(l.clone())]);
             }
             code.extend([Ins::If(If::Eq, next), Ins::Const(i), Ins::ReturnValue]);
         }

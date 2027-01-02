@@ -913,6 +913,13 @@ impl Power {
         Some(n)
     }
 
+    /// How many stores to some of these bytes haven't reached the thread. None: one of them went out before another that has.
+    pub fn newer(&self, t: u32, part: Part) -> Option<usize> {
+        let over = self.sent.values().filter(|s| matches!(&s.what, SentKind::Store { part: p, .. } if p.over(part)));
+        let missing: Vec<bool> = over.map(|s| s.missing.contains(&t)).collect();
+        missing.is_sorted().then(|| missing.iter().filter(|m| **m).count())
+    }
+
     /// Nothing that the thread does later is before now.
     pub fn sees_all(&mut self, t: u32) {
         let c = self.core(t);
