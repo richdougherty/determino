@@ -53,6 +53,8 @@ impl Open {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Call {
     pub open: u32,
+    /// The number that it was made with, which may lead elsewhere by now.
+    pub fd: u32,
     /// How many bytes it has taken so far.
     pub done: u32,
     /// A signal has come for the thread.

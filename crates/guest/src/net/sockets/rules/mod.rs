@@ -137,7 +137,7 @@ pub(super) struct Rules {
     /// As it is without being set, if that isn't as on Linux.
     pub option: fn(&Socket, u32) -> Option<i32>,
     /// What it makes of a value. None: it takes no note of it.
-    pub sets: fn(&Socket, u32, i32) -> Option<i32>,
+    pub sets: fn(&Socket, u32, i32) -> Result<Option<i32>, Error>,
     /// `SO_REUSEADDR` of a datagram socket sets `SO_REUSEPORT` too.
     pub reuse_sets_port: bool,
 

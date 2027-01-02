@@ -73,6 +73,73 @@ fn on_a_mac_a_low_port_is_for_all_addresses_only() {
     assert_eq!(binds(System::Linux, 0x7f00_0001), Ok(()));
 }
 
+#[test]
+fn on_linux_a_socket_outside_of_a_group_hears_it_only_if_it_asks_for_all_groups_of_the_machine() {
+    use crate::guest::calls::Change;
+    let mut s = Sockets::default();
+    let at = |ip| Address { ip: Ip::Four(ip), port: 9 };
+    let (inside, outside) = (s.socket(Kind::Datagram), s.socket(Kind::Datagram));
+    for n in [inside, outside] {
+        s.at(n).local = at(0);
+    }
+    let group = 0xe600_0001;
+    s.change_membership(inside, Change::Join, Ip::Four(group), 0, Ip::default()).unwrap();
+    let hears = |s: &Sockets, group| s.receivers_in_group(at(s.ip), at(group), true);
+    assert_eq!(hears(&s, group), [inside]);
+    s.at(outside).set_option(options::GROUPS_ALL, 1, System::Linux).unwrap();
+    assert_eq!(hears(&s, group), [inside, outside]);
+    assert_eq!(hears(&s, group + 1), [] as [u32; 0]);
+}
+
+#[test]
+fn linux_tells_what_a_socket_is() {
+    let mut s = Sockets::default();
+    let all = [Kind::Stream, Kind::Datagram, Kind::Path].map(|k| s.socket(k));
+    let [kind, listens, protocol, domain] = [3, 30, 38, 39].map(|o| 1 << 16 | o);
+    let told = |s: &mut Sockets, n| [kind, protocol, domain, listens].map(|o| s.at(n).option(o, System::Linux));
+    assert_eq!(all.map(|n| told(&mut s, n).map(|o| o.unwrap())), [[1, 6, 2, 0], [2, 17, 2, 0], [1, 0, 1, 0]]);
+    assert_eq!(s.at(all[0]).option(domain, System::Mac), None);
+}
+
+/// As seen on Linux 6.8, and those of IPv4 on 6.18 too.
+#[test]
+fn linux_makes_of_an_options_value_what_it_keeps_or_refuses_it() {
+    let mut s = Sockets { ipv6: true, ..Sockets::default() };
+    let (stream, datagram) = (s.socket_of_ipv6(Kind::Stream).unwrap(), s.socket_of_ipv6(Kind::Datagram).unwrap());
+    let mut sets = |n, level: u32, name, value| {
+        let (option, s) = (level << 16 | name, s.at(n));
+        s.set_option(option, value, System::Linux).map(|_| s.option(option, System::Linux).unwrap())
+    };
+    for (level, name, value, kept) in [
+        (1, 9, 5, Ok(1)),
+        (1, 18, 0, Ok(1)),
+        (1, 19, 1, Err("ENOPROTOOPT")),
+        (6, 1, 3, Ok(1)),
+        (6, 18, -1, Err("EINVAL")),
+        (0, 2, 0, Err("EINVAL")),
+        (0, 2, -1, Ok(64)),
+        (0, 33, 3, Err("EINVAL")),
+        (41, 18, 1, Err("ENOPROTOOPT")),
+        (41, 67, 1, Ok(0)),
+        (41, 67, 300, Err("EINVAL")),
+        (0, 1, -1, Ok(252)),
+    ] {
+        assert_eq!(sets(stream, level, name, value), kept, "{level} {name} {value}");
+    }
+    for (level, name, value, kept) in [
+        (0, 33, 3, Ok(3)),
+        (0, 33, 256, Err("EINVAL")),
+        (0, 49, 2, Err("EINVAL")),
+        (41, 16, 0, Ok(0)),
+        (41, 18, 300, Err("EINVAL")),
+        (41, 19, 2, Err("EINVAL")),
+        (41, 29, 2, Ok(1)),
+        (41, 67, -1, Ok(0)),
+    ] {
+        assert_eq!(sets(datagram, level, name, value), kept, "{level} {name} {value}");
+    }
+}
+
 /// On Linux, as Linux 6.18 does it.
 #[test]
 fn a_socket_whose_connection_failed_asks_for_another() {
@@ -190,9 +257,9 @@ fn a_group_of_ipv6_is_heard_by_who_joined_it_and_never_goes_out_by_the_machines_
     assert_eq!(s.receivers_in_group(from, to, true), [all[0]]);
     // One that is for an interface alone stays there, and so does any without a hop to go.
     assert_eq!(s.reaches(all[1], from, Ip::Six(0xff01 << 48, 5)), (true, false));
-    s.at(all[1]).options.insert(options::GROUPS_HOPS, 0);
+    s.at(all[1]).options.insert(options::GROUPS_HOPS_SIX, 0);
     assert_eq!(s.reaches(all[1], from, group), (true, false));
-    s.at(all[1]).options.insert(options::GROUPS_BY, 0x7f00_0001);
+    s.at(all[1]).options.insert(options::GROUPS_BY_SIX, 1);
     assert_eq!(s.send(all[1], Some(to), 3, 0), Err("ENETUNREACH"));
 }
 
@@ -211,4 +278,23 @@ fn a_port_that_no_longer_rests_is_forgotten_when_another_begins_to() {
     assert_eq!(closes(5_000, 0), [5_000]);
     assert_eq!(closes(5_001, 1_000_000_000), [5_000, 5_001]);
     assert_eq!(closes(5_002, 60_500_000_000), [5_001, 5_002]);
+}
+
+/// As on Linux 6.18: it goes out by the machine's own interface, to whoever joined the group there.
+#[test]
+fn on_linux_a_socket_bound_to_the_machine_itself_can_send_to_a_group() {
+    use crate::guest::calls::Change;
+    let mut s = Sockets { system: System::Linux, ip: 0x0a00_0001, ..Sockets::default() };
+    let (sender, by_own, by_other) = (s.socket(Kind::Datagram), s.socket(Kind::Datagram), s.socket(Kind::Datagram));
+    let (own, group) = (0x7f00_0001, Ip::Four(0xefff_0001));
+    s.at(sender).local = Address { ip: Ip::Four(own), port: 7 };
+    for (n, by) in [(by_own, own), (by_other, 0)] {
+        s.at(n).local.port = 9;
+        s.change_membership(n, Change::Join, group, by, Ip::default()).unwrap();
+        s.at(n).options.insert(options::GROUPS_ALL, 0);
+    }
+    let to = Address { ip: group, port: 9 };
+    let from = Address { ip: Ip::Four(own), port: 7 };
+    assert_eq!(s.send(sender, Some(to), 1, 0), Ok((from, to)));
+    assert_eq!(s.receivers_in_group(from, to, true), [by_own]);
 }

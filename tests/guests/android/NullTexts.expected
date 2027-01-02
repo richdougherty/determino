@@ -1,0 +1,71 @@
+get: java.lang.NullPointerException: Attempt to read from field 'int NullTexts.f' on a null object reference in method 'void NullTexts.lambda$main$0()'
+getL: java.lang.NullPointerException: Attempt to read from field 'long NullTexts.l' on a null object reference in method 'void NullTexts.lambda$main$1()'
+put: java.lang.NullPointerException: Attempt to write to field 'java.lang.Object NullTexts.o' on a null object reference in method 'void NullTexts.lambda$main$2()'
+sub get: java.lang.NullPointerException: Attempt to read from field 'int NullTexts.f' on a null object reference in method 'void NullTexts.lambda$main$3()'
+sub call: java.lang.NullPointerException: Attempt to invoke virtual method 'void NullTexts$Sub.fin()' on a null object reference
+aget: java.lang.NullPointerException: Attempt to read from null array
+aput: java.lang.NullPointerException: Attempt to write to null array
+oaput: java.lang.NullPointerException: Attempt to write to null array
+len: java.lang.NullPointerException: Attempt to get length of null array
+virtual: java.lang.NullPointerException: Attempt to invoke virtual method 'int java.lang.String.length()' on a null object reference
+interface: java.lang.NullPointerException: Attempt to invoke interface method 'java.lang.Object java.util.List.get(int)' on a null object reference
+private: java.lang.NullPointerException: Attempt to invoke direct method 'int NullTexts.own(int, long[], java.lang.String[])' on a null object reference
+final: java.lang.NullPointerException: Attempt to invoke virtual method 'void NullTexts.fin()' on a null object reference
+throw: java.lang.NullPointerException: null
+sync: java.lang.NullPointerException: Null reference used for synchronization (monitor-enter)
+unbox: java.lang.NullPointerException: Attempt to invoke virtual method 'int java.lang.Integer.intValue()' on a null object reference
+switch: java.lang.NullPointerException: Attempt to invoke virtual method 'int java.lang.String.hashCode()' on a null object reference
+switch2: java.lang.NullPointerException: Attempt to invoke virtual method 'int NullTexts$E.ordinal()' on a null object reference
+requireNonNull: java.lang.NullPointerException: null
+getClass: java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.Class java.lang.Object.getClass()' on a null object reference
+hash: java.lang.NullPointerException: Attempt to invoke virtual method 'int java.lang.Object.hashCode()' on a null object reference
+clone: java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.Object int[].clone()' on a null object reference
+copy: java.lang.NullPointerException: src == null
+copy2: java.lang.NullPointerException: dst == null
+equals: java.lang.NullPointerException: Attempt to invoke virtual method 'boolean java.lang.String.equals(java.lang.Object)' on a null object reference
+isEmpty: java.lang.NullPointerException: Attempt to invoke virtual method 'boolean java.lang.String.isEmpty()' on a null object reference
+charAt: java.lang.NullPointerException: Attempt to invoke virtual method 'char java.lang.String.charAt(int)' on a null object reference
+compareTo: java.lang.NullPointerException: rhs == null
+concat: java.lang.NullPointerException: string arg == null
+new String: java.lang.NullPointerException: toCopy == null
+new String2: java.lang.NullPointerException: Attempt to get length of null array
+valueOf: java.lang.NullPointerException: Attempt to get length of null array
+indexOf: java.lang.NullPointerException: Attempt to invoke virtual method 'int java.lang.String.length()' on a null object reference
+sb: java.lang.NullPointerException: Attempt to invoke virtual method 'int java.lang.String.length()' on a null object reference
+sb2: java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.StringBuilder java.lang.StringBuilder.append(int)' on a null object reference
+unbox long: java.lang.NullPointerException: Attempt to invoke virtual method 'long java.lang.Long.longValue()' on a null object reference
+2
+index nothing
+aioobe: java.lang.ArrayIndexOutOfBoundsException: length=1; index=3
+aioobe2: java.lang.ArrayIndexOutOfBoundsException: length=1; index=-3
+store: java.lang.ArrayStoreException: java.lang.Integer cannot be stored in an array of type java.lang.String[]
+store2: java.lang.ArrayStoreException: long[] cannot be stored in an array of type int[][]
+cast: java.lang.ClassCastException: int[] cannot be cast to java.lang.String
+cast2: java.lang.ClassCastException: java.lang.String cannot be cast to java.util.Map
+cast3: java.lang.ClassCastException: java.lang.String cannot be cast to java.lang.Integer[]
+neg: java.lang.NegativeArraySizeException: -2
+neg2: java.lang.NegativeArraySizeException: Dimension 1: -2
+div: java.lang.ArithmeticException: divide by zero
+rem: java.lang.ArithmeticException: divide by zero
+copy3: java.lang.ArrayStoreException: Incompatible types: src=int[], dst=long[]
+copy4: java.lang.ArrayIndexOutOfBoundsException: src.length=1 srcPos=1 dst.length=1 dstPos=0 length=1
+copy5: java.lang.ArrayStoreException: source of type java.lang.String is not an array
+copy6: java.lang.ArrayStoreException: destination of type java.lang.String is not an array
+copy7: java.lang.ArrayIndexOutOfBoundsException: src.length=1 srcPos=0 dst.length=1 dstPos=0 length=-1
+copy8: java.lang.ArrayStoreException: source[0] of type java.lang.Integer cannot be stored in destination array of type java.lang.String[]
+copy9: java.lang.ArrayStoreException: Incompatible types: src=int[], dst=java.lang.Object[]
+copy10: java.lang.ArrayIndexOutOfBoundsException: src.length=1 srcPos=0 dst.length=1 dstPos=-1 length=1
+wait: java.lang.IllegalMonitorStateException: object not locked by thread before wait()
+notify: java.lang.IllegalMonitorStateException: object not locked by thread before notify()
+newInstance: java.lang.InstantiationException: java.lang.Class<java.lang.Number> cannot be instantiated
+newInstance2: java.lang.InstantiationException: java.lang.Class<java.lang.Integer> has no zero argument constructor
+clone2: java.lang.CloneNotSupportedException: Class NullTexts doesn't implement Cloneable
+fill: java.lang.NullPointerException: Attempt to write to null array
+sleep: java.lang.IllegalArgumentException: millis < 0: -1
+charAt2: java.lang.StringIndexOutOfBoundsException: length=3; index=7
+substring: java.lang.StringIndexOutOfBoundsException: begin 2, end 1, length 3
+sbchar: java.lang.StringIndexOutOfBoundsException: index 4,length 1
+parse: java.lang.NumberFormatException: For input string: "x"
+list: java.lang.IndexOutOfBoundsException: Index 1 out of bounds for length 0
+listof: java.lang.IndexOutOfBoundsException: Index: 3 Size: 1
+optional: java.util.NoSuchElementException: No value present

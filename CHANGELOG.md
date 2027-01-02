@@ -1,5 +1,15 @@
 # Changes
 
+## 0.132.0, 2 January 2027
+
+- **Android:** A machine can run Android 17's runtime (ART) with Android's own class library, from the files of a system image that you provide: `World.java("main.jar", "Main", jdk="DIRECTORY", jvm="art")`. Programs are jars with DEX files. The threads, monitors, memory accesses and optimizing compiler are ART's, on x86-64 and 64-bit ARM. See [Android](docs/reference/emulated/android.md).
+- **Datagrams on Linux:** Sending to port 0 fails with `EINVAL`, and `accept` on a datagram socket fails with `EOPNOTSUPP`.
+- **Socket options on Linux:** The options of IPv4, IPv6, TCP and the socket itself are rounded, limited or refused as Linux does.
+- **Multicast on Linux:** A socket that joined no group receives a group's datagrams if another socket of the machine joined it, unless `IP_MULTICAST_ALL` or `IPV6_MULTICAST_ALL` is 0. A socket bound to 127.0.0.1 can send to a group.
+- **Unix domain sockets on Linux:** A socket knows the path of its peer as soon as it has connected.
+- **Urgent data on Linux:** A program can read the urgent byte on its own, apart from the stream.
+- **Race detection in programs that start many threads** no longer takes more and more memory and time. The detector kept a clock entry for every thread that had ever started; a new thread now reuses the entry of an ended one if everything that thread did happened before the new one started.
+
 ## 0.131.0, 2 January 2027
 
 - **Short runs** cost far less: a run that stops at its step limit after fewer than 100,000 steps no longer searches the heap for threads that wait forever. That took about 3 ms after each run, however short. Longer runs and runs that end `idle` still report such threads.

@@ -237,6 +237,8 @@ pub enum Request {
     /// How much there is to be read now.
     Left {
         fd: u32,
+        /// By the bare call, which some devices refuse. Otherwise as a C library with other ways to find out.
+        by_ioctl: bool,
     },
     Resize {
         fd: u32,
@@ -402,6 +404,10 @@ pub enum Request {
     },
     /// If the thread sleeps in a call of the kernel's, that ends.
     Signal(u32),
+    /// The same for each thread of the process that sleeps in a call about this number.
+    SignalAll {
+        fd: u32,
+    },
     /// The addresses of a machine's name, those of IPv6 first as a system gives them. Simple: one step, whoever is asked.
     LookUp(Bytes),
     /// The name of a machine's address.
@@ -467,6 +473,8 @@ pub enum Request {
     Processes,
     /// The machine's name.
     Host,
+    /// Whether what is written to an open file always goes to its end.
+    Appends(u32),
     /// Whether an open file is a terminal.
     IsTerminal(u32),
     /// A number of a terminal's `struct termios`, by the bytes before it, or one of its `struct winsize`, from 60 on; or it
@@ -551,6 +559,8 @@ pub enum CreateKind {
     Pipe {
         waits: bool,
     },
+    /// Two that are connected with each other, without a path. Answers both numbers.
+    SocketPair,
     /// A file without a name, as Linux's `memfd_create` makes it. Simple: it takes its room on the disk.
     Memory,
     /// Linux's `epoll`, and its `eventfd`.
@@ -654,10 +664,15 @@ pub enum NetCall {
         by: u32,
         sender: Ip,
     },
-    /// To an address as Linux has it in memory (`struct sockaddr_in`), or to the one it speaks with.
+    /// To an address as Linux has it in memory (`struct sockaddr_in`), or to the one it speaks with. A stream takes no note
+    /// of an address.
     Send {
         to: Option<Bytes>,
         bytes: Bytes,
+        /// As with [`NetCall::Receive`].
+        at_once: bool,
+        /// Of a stream: the last byte is urgent.
+        urgent: bool,
     },
     /// Answers address and port, and the bytes; of a stream the bytes alone.
     Receive {
@@ -666,7 +681,11 @@ pub enum NetCall {
         peeks: bool,
         /// This call doesn't wait, whatever holds for the others.
         at_once: bool,
+        /// Of a stream: only the byte that was marked as urgent, if it isn't read like the others.
+        urgent: bool,
     },
+    /// The number of the process at the other end when they met, or of the one that listens. Only of one with a path.
+    Partner,
 }
 
 /// Calls that take a path and leave nothing open.
@@ -856,6 +875,9 @@ pub struct MonitorRules {
     pub looks_at_the_time_first: bool,
     /// OpenJ9: a thread that is interrupted doesn't park, but there is no permit for a later time when it isn't any more.
     pub interrupts_leave_no_permit: bool,
+    /// Android: who is notified goes on waiting until the monitor is let go for good. Then one of them wakes, and the next when
+    /// that one lets it go. An interrupt is heard all the same. And a monitor that somebody waited on stays inflated.
+    pub wakes_when_let_go: bool,
     /// HotSpot: a thread that is stopped is interrupted too. And one that is suspended goes on in a native method.
     pub stops_interrupt: bool,
 }

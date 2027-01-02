@@ -1,0 +1,137 @@
+Linux.getpwnam["root"] = android.system.StructPasswd{pw_dir="/" pw_gid=0 pw_name="root" pw_shell="/bin/sh" pw_uid=0 }
+Linux.getpwnam["system"] = android.system.StructPasswd{pw_dir="/" pw_gid=1000 pw_name="system" pw_shell="/bin/sh" pw_uid=1000 }
+Linux.getpwnam["nobody"] = android.system.StructPasswd{pw_dir="/" pw_gid=9999 pw_name="nobody" pw_shell="/bin/sh" pw_uid=9999 }
+Linux.getpwnam["u0_a1"] = android.system.StructPasswd{pw_dir="/data" pw_gid=10001 pw_name="u0_a1" pw_shell="/bin/sh" pw_uid=10001 }
+Linux.getpwnam["nope"] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwnam[null] = threw java.lang.NullPointerException
+Linux.getpwnam[""] = threw android.system.ErrnoException: getpwnam_r failed: ENOENT (No such file or directory)
+Linux.getpwuid[0] = android.system.StructPasswd{pw_dir="/" pw_gid=0 pw_name="root" pw_shell="/bin/sh" pw_uid=0 }
+Linux.getpwuid[1000] = android.system.StructPasswd{pw_dir="/" pw_gid=1000 pw_name="system" pw_shell="/bin/sh" pw_uid=1000 }
+Linux.getpwuid[10001] = android.system.StructPasswd{pw_dir="/data" pw_gid=10001 pw_name="u0_a1" pw_shell="/bin/sh" pw_uid=10001 }
+Linux.getpwuid[77] = threw android.system.ErrnoException: getpwuid_r failed: ENOENT (No such file or directory)
+Linux.android_fdsan_get_owner_tag[java.io.FileDescriptor@] = 0
+Linux.android_fdsan_get_tag_type[0] = "native object of unknown type"
+Linux.android_fdsan_get_tag_type[216172782113783808] = "unique_fd"
+Linux.android_fdsan_get_tag_type[360287970189639680] = "FileInputStream"
+Linux.android_fdsan_get_tag_type[-72057594037927936] = "Java object of unknown type"
+Linux.android_fdsan_get_tag_value[360287970189639689] = 9
+Linux.dladdr[0] = null
+Linux.getpgid[99999] = threw android.system.ErrnoException: getpgid failed: ESRCH (No such process)
+Linux.setpgid[99999, 0] = threw android.system.ErrnoException: setpgid failed: ESRCH (No such process)
+Linux.umask[23] = 18
+Linux.umask[18] = 23
+Linux.umask[1023] = threw java.lang.IllegalArgumentException: Invalid umask: 1023
+Linux.ioctlFlags[java.io.FileDescriptor@, "lo"] = 73
+Linux.ioctlInetAddress[java.io.FileDescriptor@, 35093, "lo"] = /127.0.0.1
+Linux.ioctlMTU[java.io.FileDescriptor@, "lo"] = 65536
+Linux.ioctlFlags[java.io.FileDescriptor@, "no0"] = threw android.system.ErrnoException: ioctl failed: ENODEV (No such device)
+Linux.ioctlInetAddress[java.io.FileDescriptor@, 35093, "no0"] = threw android.system.ErrnoException: ioctl failed: ENODEV (No such device)
+Linux.ioctlMTU[java.io.FileDescriptor@, "no0"] = threw android.system.ErrnoException: ioctl failed: ENODEV (No such device)
+Linux.setsockoptIfreq[java.io.FileDescriptor@, 1, 25, "no0"] = threw android.system.ErrnoException: setsockopt failed: ENODEV (No such device)
+Linux.ioctlRet[java.io.FileDescriptor@, 21505] = threw android.system.ErrnoException: ioctl failed: ENOTTY (Inappropriate ioctl for device)
+Linux.isatty[java.io.FileDescriptor@] = false
+Linux.tcdrain[java.io.FileDescriptor@] = threw android.system.ErrnoException: tcdrain failed: ENOTTY (Inappropriate ioctl for device)
+Linux.tcsendbreak[java.io.FileDescriptor@, 0] = threw android.system.ErrnoException: tcsendbreak failed: ENOTTY (Inappropriate ioctl for device)
+Linux.memfd_create["mine", 1] = java.io.FileDescriptor@
+Linux.writeBytes[java.io.FileDescriptor@, byte[97, 98, 99, 100, 101, 102], 0, 6] = 6
+6
+Linux.lseek[java.io.FileDescriptor@, 0, 0] = 0
+Linux.readBytes[java.io.FileDescriptor@, byte[97, 98, 99, 100, 101, 102, 0, 0, 0, 0, 0, 0, … 20], 0, 20] = 6
+Linux.fstat[java.io.FileDescriptor@] = android.system.StructStat{st_atim=T st_atime=N st_blksize=N st_blocks=N st_ctim=T st_ctime=N st_dev=N st_gid=0 st_ino=N st_mode=33279 st_mtim=T st_mtime=N st_nlink=0 st_rdev=0 st_size=6 st_uid=0 }
+Linux.memfd_create["x", -1] = threw android.system.ErrnoException: memfd_create failed: EINVAL (Invalid argument)
+Linux.posix_fallocate[java.io.FileDescriptor@, 0, 5] = null
+11
+Linux.posix_fallocate[java.io.FileDescriptor@, 8, 12] = null
+20
+Linux.posix_fallocate[java.io.FileDescriptor@, -1, 12] = threw android.system.ErrnoException: posix_fallocate failed: EINVAL (Invalid argument)
+Linux.posix_fallocate[java.io.FileDescriptor@, 0, 0] = threw android.system.ErrnoException: posix_fallocate failed: EINVAL (Invalid argument)
+Linux.posix_fallocate[java.io.FileDescriptor@, 0, 10] = threw android.system.ErrnoException: posix_fallocate failed: EBADF (Bad file descriptor)
+Linux.ftruncate[java.io.FileDescriptor@, 11] = null
+Linux.prctl[3, 0, 0, 0, 0] = 1
+Linux.prctl[4, 1, 0, 0, 0] = 0
+Linux.prctl[16, 0, 0, 0, 0] = threw android.system.ErrnoException: prctl failed: EFAULT (Bad address)
+Linux.prctl[21, 0, 0, 0, 0] = 0
+Linux.prctl[23, 0, 0, 0, 0] = 1
+Linux.prctl[39, 0, 0, 0, 0] = 0
+Linux.prctl[999, 0, 0, 0, 0] = threw android.system.ErrnoException: prctl failed: EINVAL (Invalid argument)
+Linux.prctl[4, 7, 0, 0, 0] = threw android.system.ErrnoException: prctl failed: EINVAL (Invalid argument)
+Linux.readv[java.io.FileDescriptor@, Object[byte[0, 104, 101, 0, 0, 0], java.nio.DirectByteBuffer[pos=0 lim=8 cap=8], byte[32, 119, 111, 114, 108, 100, 0, 0, 0, 0]], int[1, 0, 0], int[2, 3, 10]] = 11
+[0, 104, 101, 0, 0, 0][32, 119, 111, 114, 108, 100, 0, 0, 0, 0]108111
+Linux.readv[java.io.FileDescriptor@, Object[byte[0, 104, 101, 0, 0, 0]], int[0], int[2]] = 0
+Linux.readv[java.io.FileDescriptor@, Object[], int[], int[]] = 0
+Linux.lseek[java.io.FileDescriptor@, 0, 0] = 0
+Linux.writev[java.io.FileDescriptor@, Object[byte[72, 69], java.nio.DirectByteBuffer[pos=0 lim=8 cap=8], byte[120, 121, 122]], int[0, 1, 2], int[2, 2, 1]] = 5
+HEloz world
+Linux.writev[java.io.FileDescriptor@, Object[byte[0, 104, 101, 0, 0, 0]], int[0], int[2]] = threw android.system.ErrnoException: writev failed: EBADF (Bad file descriptor)
+Linux.sendfile[java.io.FileDescriptor@, java.io.FileDescriptor@, android.system.Int64Ref{value=7 }, 4] = 4
+android.system.Int64Ref{value=7 }
+Linux.lseek[java.io.FileDescriptor@, 2, 0] = 2
+Linux.sendfile[java.io.FileDescriptor@, java.io.FileDescriptor@, null, 100] = 9
+Linux.sendfile[java.io.FileDescriptor@, java.io.FileDescriptor@, null, 100] = 0
+oz wloz world
+Linux.sendfile[java.io.FileDescriptor@, java.io.FileDescriptor@, null, 1] = threw android.system.ErrnoException: sendfile failed: EBADF (Bad file descriptor)
+Linux.sendfile[java.io.FileDescriptor@, java.io.FileDescriptor@, android.system.Int64Ref{value=-1 }, 1] = threw android.system.ErrnoException: sendfile failed: EINVAL (Invalid argument)
+Linux.setuid[0] = null
+Linux.seteuid[0] = null
+Linux.setgid[0] = null
+Linux.setegid[0] = null
+Linux.setreuid[-1, -1] = null
+Linux.setregid[0, 0] = null
+Linux.setuid[-1] = threw android.system.ErrnoException: setuid failed: EINVAL (Invalid argument)
+Linux.getenv["GRIND"] = null
+Linux.setenv["GRIND", "one", true] = null
+Linux.getenv["GRIND"] = "one"
+Linux.setenv["GRIND", "two", false] = null
+Linux.getenv["GRIND"] = "one"
+one one
+Linux.setenv["GRIND", "two", true] = null
+two
+Linux.unsetenv["GRIND"] = null
+Linux.getenv["GRIND"] = null
+Linux.setenv["", "x", true] = threw android.system.ErrnoException: setenv failed: EINVAL (Invalid argument)
+Linux.setenv["a=b", "x", true] = threw android.system.ErrnoException: setenv failed: EINVAL (Invalid argument)
+Linux.setenv[null, "x", true] = threw java.lang.NullPointerException
+Linux.setenv["q", null, true] = threw java.lang.NullPointerException
+Linux.unsetenv["a=b"] = threw android.system.ErrnoException: unsetenv failed: EINVAL (Invalid argument)
+Linux.unsetenv["nothere"] = null
+Linux.unsetenv[""] = threw android.system.ErrnoException: unsetenv failed: EINVAL (Invalid argument)
+Linux.socketpair[1, 1, 0, java.io.FileDescriptor@, java.io.FileDescriptor@] = null
+Linux.writeBytes[java.io.FileDescriptor@, byte[111, 118, 101, 114], 0, 4] = 4
+Linux.readBytes[java.io.FileDescriptor@, byte[111, 118, 101, 114, 0, 0, 0, 0, 0], 0, 9] = 4
+Linux.writeBytes[java.io.FileDescriptor@, byte[98, 97, 99, 107], 0, 4] = 4
+Linux.recvfromBytes[java.io.FileDescriptor@, byte[98, 97, 99, 107, 0, 0, 0, 0, 0], 0, 9, 0, null] = 4
+Linux.getsockname[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[] }
+Linux.getpeername[java.io.FileDescriptor@] = android.system.UnixSocketAddress{sun_path=byte[] }
+Linux.getsockoptUcred[java.io.FileDescriptor@, 1, 17] = android.system.StructUcred{gid=0 pid=N uid=0 }
+Linux.recvfromNoThrow[java.io.FileDescriptor@, byte[98, 97, 99, 107, 0, 0, 0, 0, 0], 0, 9, 64, null] = -11
+Linux.readNoThrow[java.io.FileDescriptor@, byte[], 0, 0] = 0
+Linux.close[java.io.FileDescriptor@] = null
+Linux.readBytes[java.io.FileDescriptor@, byte[98, 97, 99, 107, 0, 0, 0, 0, 0], 0, 9] = 0
+Linux.writeBytes[java.io.FileDescriptor@, byte[98, 97, 99, 107, 0, 0, 0, 0, 0], 0, 1] = threw android.system.ErrnoException: write failed: EPIPE (Broken pipe)
+Linux.socketpair[2, 1, 0, java.io.FileDescriptor@, java.io.FileDescriptor@] = threw android.system.ErrnoException: socketpair failed: EOPNOTSUPP (Operation not supported on transport endpoint)
+Linux.socketpair[1, 77, 0, java.io.FileDescriptor@, java.io.FileDescriptor@] = threw android.system.ErrnoException: socketpair failed: EINVAL (Invalid argument)
+Linux.socketpair[1, 1, 0, null, java.io.FileDescriptor@] = threw java.lang.NullPointerException: null fd1
+Linux.waitpid[99999, android.system.Int32Ref{value=0 }, 0] = threw android.system.ErrnoException: waitpid failed: ECHILD (No child processes)
+Linux.waitpid[-1, null, 1] = threw android.system.ErrnoException: waitpid failed: ECHILD (No child processes)
+Linux.waitpid[-1, null, 1048576] = threw android.system.ErrnoException: waitpid failed: EINVAL (Invalid argument)
+Linux.mkfifo["/data/calls/f", 420] = threw android.system.ErrnoException: mkfifo failed: EEXIST (File exists)
+Linux.mkfifo["/no/fifo", 420] = threw android.system.ErrnoException: mkfifo failed: ENOENT (No such file or directory)
+Linux.execv["/no", String["no"]] = threw android.system.ErrnoException: execv failed: ENOENT (No such file or directory)
+Linux.execve["/data/calls", String["no"], String[]] = threw android.system.ErrnoException: execve failed: EACCES (Permission denied)
+Linux.execv[null, null] = threw java.lang.NullPointerException
+Linux.madvise[AT, 8192, 3] = null
+Linux.madvise[AT, 8192, 999] = threw android.system.ErrnoException: madvise failed: EINVAL (Invalid argument)
+Linux.madvise[AT, 10, 4] = threw android.system.ErrnoException: madvise failed: EINVAL (Invalid argument)
+Linux.munmap[AT, 8192] = null
+Linux.splice[java.io.FileDescriptor@, null, java.io.FileDescriptor@, null, 5, 0] = threw android.system.ErrnoException: splice failed: EINVAL (Invalid argument)
+Linux.setxattr["/data/calls/f", "user.a", byte[111, 110, 101], 0] = null
+Linux.getxattr["/data/calls/f", "user.a"] = byte[111, 110, 101]
+Linux.setxattr["/data/calls/f", "user.a", byte[116, 119, 111], 1] = threw android.system.ErrnoException: setxattr failed: EEXIST (File exists)
+Linux.setxattr["/data/calls/f", "user.b", byte[116, 119, 111], 2] = threw android.system.ErrnoException: setxattr failed: ENODATA (No data available)
+Linux.setxattr["/data/calls/f", "bad", byte[120], 0] = threw android.system.ErrnoException: setxattr failed: EOPNOTSUPP (Operation not supported on transport endpoint)
+Linux.listxattr["/data/calls/f"] = String["user.a"]
+Linux.getxattr["/data/calls/f", "user.b"] = threw android.system.ErrnoException: getxattr failed: ENODATA (No data available)
+Linux.getxattr["/no", "user.b"] = threw android.system.ErrnoException: getxattr failed: ENOENT (No such file or directory)
+Linux.removexattr["/data/calls/f", "user.a"] = null
+Linux.removexattr["/data/calls/f", "user.a"] = threw android.system.ErrnoException: removexattr failed: ENODATA (No data available)
+Linux.listxattr["/data/calls/f"] = String[""]

@@ -1,0 +1,993 @@
+-- interfaces
+getifaddrs() [StructIfaddrs{hwaddr=null ifa_addr=/fd00::1 ifa_broadaddr=null ifa_flags=69699 ifa_name=eth0 ifa_netmask=/ffff:ffff:ffff:ffff:: }, StructIfaddrs{hwaddr=null ifa_addr=/::1 ifa_broadaddr=null ifa_flags=PORT ifa_name=lo ifa_netmask=/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff }, StructIfaddrs{hwaddr=null ifa_addr=/10.0.0.1 ifa_broadaddr=/10.0.0.255 ifa_flags=69699 ifa_name=eth0 ifa_netmask=/255.255.255.0 }, StructIfaddrs{hwaddr=null ifa_addr=/127.0.0.1 ifa_broadaddr=null ifa_flags=PORT ifa_name=lo ifa_netmask=/255.0.0.0 }, StructIfaddrs{hwaddr=[2, 0, 10, 0, 0, 1] ifa_addr=null ifa_broadaddr=null ifa_flags=69699 ifa_name=eth0 ifa_netmask=null }, StructIfaddrs{hwaddr=null ifa_addr=null ifa_broadaddr=null ifa_flags=PORT ifa_name=lo ifa_netmask=null }]
+name:eth0 (eth0) 2 1500 truefalse
+false falsetruenull
+[2, 0, 10, 0, 0, 1] [/fd00::1/64 [null], /10.0.0.1/24 [/10.0.0.255]]
+[/fd00::1, /10.0.0.1] []
+name:lo (lo) 1 65536 truetrue
+false falsefalsenull
+null [/::1/128 [null], /127.0.0.1/8 [null]]
+[/::1, /127.0.0.1] []
+name:lo (lo) name:lo (lo)
+name:lo (lo) null
+null
+if_indextoname(-1 ) null
+if_indextoname(0 ) null
+if_indextoname(1 ) lo
+if_indextoname(2 ) eth0
+if_indextoname(3 ) null
+if_nametoindex(lo ) 1
+if_nametoindex(eth0 ) 2
+if_nametoindex(nope ) 0
+if_nametoindex( ) 0
+if_nametoindex(averyveryverylongnameindeed ) 0
+-- kinds
+socket(2 1 0 ) fd
+socket(2 1 6 ) fd
+socket(2 1 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(2 2 0 ) fd
+socket(2 2 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(2 2 17 ) fd
+socket(2 0 0 ) android.system.ErrnoException: socket failed: errno 94 (Socket type not supported)
+socket(2 0 6 ) android.system.ErrnoException: socket failed: errno 94 (Socket type not supported)
+socket(2 0 17 ) android.system.ErrnoException: socket failed: errno 94 (Socket type not supported)
+socket(2 99 0 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(2 99 6 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(2 99 17 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(2 2049 0 ) fd
+socket(2 2049 6 ) fd
+socket(2 2049 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(2 524290 0 ) fd
+socket(2 524290 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(2 524290 17 ) fd
+socket(10 1 0 ) fd
+socket(10 1 6 ) fd
+socket(10 1 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(10 2 0 ) fd
+socket(10 2 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(10 2 17 ) fd
+socket(10 0 0 ) android.system.ErrnoException: socket failed: errno 94 (Socket type not supported)
+socket(10 0 6 ) android.system.ErrnoException: socket failed: errno 94 (Socket type not supported)
+socket(10 0 17 ) android.system.ErrnoException: socket failed: errno 94 (Socket type not supported)
+socket(10 99 0 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(10 99 6 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(10 99 17 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(10 2049 0 ) fd
+socket(10 2049 6 ) fd
+socket(10 2049 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(10 524290 0 ) fd
+socket(10 524290 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(10 524290 17 ) fd
+socket(1 1 0 ) fd
+socket(1 1 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 1 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 2 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 2 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 0 0 ) android.system.ErrnoException: socket failed: errno 94 (Socket type not supported)
+socket(1 0 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 0 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 99 0 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(1 99 6 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(1 99 17 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(1 2049 0 ) fd
+socket(1 2049 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 2049 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 524290 6 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(1 524290 17 ) android.system.ErrnoException: socket failed: EPROTONOSUPPORT (Protocol not supported)
+socket(0 1 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 1 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 1 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 2 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 2 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 2 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 0 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 0 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 0 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 99 0 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(0 99 6 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(0 99 17 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(0 2049 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 2049 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 2049 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 524290 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 524290 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(0 524290 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 1 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 1 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 1 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 2 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 2 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 2 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 0 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 0 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 0 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 99 0 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(99 99 6 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(99 99 17 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(99 2049 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 2049 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 2049 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 524290 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 524290 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(99 524290 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 1 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 1 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 1 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 2 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 2 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 2 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 0 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 0 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 0 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 99 0 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(-1 99 6 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(-1 99 17 ) android.system.ErrnoException: socket failed: EINVAL (Invalid argument)
+socket(-1 2049 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 2049 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 2049 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 524290 0 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 524290 6 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+socket(-1 524290 17 ) android.system.ErrnoException: socket failed: EAFNOSUPPORT (Address family not supported by protocol)
+-- options
+socket(10 1 0 ) fd
+SO_TYPE getsockoptInt(1 3 ) 1
+setsockoptInt(1 3 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 3 ) 1
+SO_DOMAIN getsockoptInt(1 39 ) 10
+setsockoptInt(1 39 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 39 ) 10
+SO_PROTOCOL getsockoptInt(1 38 ) 6
+setsockoptInt(1 38 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 38 ) 6
+SO_ERROR getsockoptInt(1 4 ) 0
+setsockoptInt(1 4 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 4 ) 0
+SO_BROADCAST getsockoptInt(1 6 ) 0
+setsockoptInt(1 6 1 ) null
+getsockoptInt(1 6 ) 1
+SO_KEEPALIVE getsockoptInt(1 9 ) 0
+setsockoptInt(1 9 1 ) null
+getsockoptInt(1 9 ) 1
+SO_REUSEADDR getsockoptInt(1 2 ) 0
+setsockoptInt(1 2 1 ) null
+getsockoptInt(1 2 ) 1
+SO_OOBINLINE getsockoptInt(1 10 ) 0
+setsockoptInt(1 10 1 ) null
+getsockoptInt(1 10 ) 1
+SO_RCVLOWAT getsockoptInt(1 18 ) 1
+setsockoptInt(1 18 1 ) null
+getsockoptInt(1 18 ) 1
+SO_SNDLOWAT getsockoptInt(1 19 ) 1
+setsockoptInt(1 19 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 19 ) 1
+SO_DONTROUTE getsockoptInt(1 5 ) 0
+setsockoptInt(1 5 1 ) null
+getsockoptInt(1 5 ) 1
+SO_DEBUG getsockoptInt(1 1 ) 0
+setsockoptInt(1 1 1 ) null
+getsockoptInt(1 1 ) 1
+SO_PASSCRED getsockoptInt(1 16 ) 0
+setsockoptInt(1 16 1 ) null
+getsockoptInt(1 16 ) 1
+IPV6_V6ONLY getsockoptInt(41 26 ) 0
+setsockoptInt(41 26 1 ) null
+getsockoptInt(41 26 ) 1
+IPV6_UNICAST_HOPS getsockoptInt(41 16 ) 64
+setsockoptInt(41 16 1 ) null
+getsockoptInt(41 16 ) 1
+IPV6_MULTICAST_HOPS getsockoptInt(41 18 ) 1
+setsockoptInt(41 18 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(41 18 ) 1
+IPV6_MULTICAST_LOOP getsockoptInt(41 19 ) 1
+setsockoptInt(41 19 1 ) null
+getsockoptInt(41 19 ) 1
+IPV6_TCLASS getsockoptInt(41 67 ) 0
+setsockoptInt(41 67 1 ) null
+getsockoptInt(41 67 ) 0
+IPV6_RECVTCLASS getsockoptInt(41 66 ) 0
+setsockoptInt(41 66 1 ) null
+getsockoptInt(41 66 ) 1
+IPV6_RECVPKTINFO getsockoptInt(41 49 ) 0
+setsockoptInt(41 49 1 ) null
+getsockoptInt(41 49 ) 1
+IP_TOS getsockoptInt(0 1 ) 0
+setsockoptInt(0 1 1 ) null
+getsockoptInt(0 1 ) 0
+IP_TTL getsockoptInt(0 2 ) 64
+setsockoptInt(0 2 1 ) null
+getsockoptInt(0 2 ) 1
+IP_MULTICAST_TTL getsockoptInt(0 33 ) 1
+setsockoptInt(0 33 1 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 33 ) 1
+IP_MULTICAST_LOOP getsockoptInt(0 34 ) 1
+setsockoptInt(0 34 1 ) null
+getsockoptInt(0 34 ) 1
+IP_MULTICAST_ALL getsockoptInt(0 49 ) 0
+setsockoptInt(0 49 1 ) null
+getsockoptInt(0 49 ) 1
+IP_RECVTOS getsockoptInt(0 13 ) 0
+setsockoptInt(0 13 1 ) null
+getsockoptInt(0 13 ) 1
+IPV6_V6ONLY getsockoptInt(41 26 ) 1
+setsockoptInt(41 26 -1 ) null
+getsockoptInt(41 26 ) 1
+IPV6_UNICAST_HOPS getsockoptInt(41 16 ) 1
+setsockoptInt(41 16 -1 ) null
+getsockoptInt(41 16 ) 64
+IPV6_MULTICAST_HOPS getsockoptInt(41 18 ) 1
+setsockoptInt(41 18 -1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(41 18 ) 1
+IPV6_MULTICAST_LOOP getsockoptInt(41 19 ) 1
+setsockoptInt(41 19 -1 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 19 ) 1
+IPV6_TCLASS getsockoptInt(41 67 ) 0
+setsockoptInt(41 67 -1 ) null
+getsockoptInt(41 67 ) 0
+IPV6_RECVTCLASS getsockoptInt(41 66 ) 1
+setsockoptInt(41 66 -1 ) null
+getsockoptInt(41 66 ) 1
+IPV6_RECVPKTINFO getsockoptInt(41 49 ) 1
+setsockoptInt(41 49 -1 ) null
+getsockoptInt(41 49 ) 1
+IP_TOS getsockoptInt(0 1 ) 0
+setsockoptInt(0 1 -1 ) null
+getsockoptInt(0 1 ) 252
+IP_TTL getsockoptInt(0 2 ) 1
+setsockoptInt(0 2 -1 ) null
+getsockoptInt(0 2 ) 64
+IP_MULTICAST_TTL getsockoptInt(0 33 ) 1
+setsockoptInt(0 33 -1 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 33 ) 1
+IP_MULTICAST_LOOP getsockoptInt(0 34 ) 1
+setsockoptInt(0 34 -1 ) null
+getsockoptInt(0 34 ) 1
+IP_MULTICAST_ALL getsockoptInt(0 49 ) 1
+setsockoptInt(0 49 -1 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 49 ) 1
+IP_RECVTOS getsockoptInt(0 13 ) 1
+setsockoptInt(0 13 -1 ) null
+getsockoptInt(0 13 ) 1
+IPV6_V6ONLY getsockoptInt(41 26 ) 1
+setsockoptInt(41 26 300 ) null
+getsockoptInt(41 26 ) 1
+IPV6_UNICAST_HOPS getsockoptInt(41 16 ) 64
+setsockoptInt(41 16 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 16 ) 64
+IPV6_MULTICAST_HOPS getsockoptInt(41 18 ) 1
+setsockoptInt(41 18 300 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(41 18 ) 1
+IPV6_MULTICAST_LOOP getsockoptInt(41 19 ) 1
+setsockoptInt(41 19 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 19 ) 1
+IPV6_TCLASS getsockoptInt(41 67 ) 0
+setsockoptInt(41 67 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 67 ) 0
+IPV6_RECVTCLASS getsockoptInt(41 66 ) 1
+setsockoptInt(41 66 300 ) null
+getsockoptInt(41 66 ) 1
+IPV6_RECVPKTINFO getsockoptInt(41 49 ) 1
+setsockoptInt(41 49 300 ) null
+getsockoptInt(41 49 ) 1
+IP_TOS getsockoptInt(0 1 ) 252
+setsockoptInt(0 1 300 ) null
+getsockoptInt(0 1 ) 44
+IP_TTL getsockoptInt(0 2 ) 64
+setsockoptInt(0 2 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 2 ) 64
+IP_MULTICAST_TTL getsockoptInt(0 33 ) 1
+setsockoptInt(0 33 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 33 ) 1
+IP_MULTICAST_LOOP getsockoptInt(0 34 ) 1
+setsockoptInt(0 34 300 ) null
+getsockoptInt(0 34 ) 1
+IP_MULTICAST_ALL getsockoptInt(0 49 ) 1
+setsockoptInt(0 49 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 49 ) 1
+IP_RECVTOS getsockoptInt(0 13 ) 1
+setsockoptInt(0 13 300 ) null
+getsockoptInt(0 13 ) 1
+TCP_NODELAY getsockoptInt(6 1 ) 0
+setsockoptInt(6 1 3 ) null
+getsockoptInt(6 1 ) 1
+TCP_USER_TIMEOUT getsockoptInt(6 18 ) 0
+setsockoptInt(6 18 3 ) null
+getsockoptInt(6 18 ) 3
+TCP_NODELAY getsockoptInt(6 1 ) 1
+setsockoptInt(6 1 -1 ) null
+getsockoptInt(6 1 ) 1
+TCP_USER_TIMEOUT getsockoptInt(6 18 ) 3
+setsockoptInt(6 18 -1 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(6 18 ) 3
+getsockoptInt(1 9999 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(77 1 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+socket(10 2 0 ) fd
+SO_TYPE getsockoptInt(1 3 ) 2
+setsockoptInt(1 3 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 3 ) 2
+SO_DOMAIN getsockoptInt(1 39 ) 10
+setsockoptInt(1 39 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 39 ) 10
+SO_PROTOCOL getsockoptInt(1 38 ) 17
+setsockoptInt(1 38 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 38 ) 17
+SO_ERROR getsockoptInt(1 4 ) 0
+setsockoptInt(1 4 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 4 ) 0
+SO_BROADCAST getsockoptInt(1 6 ) 0
+setsockoptInt(1 6 1 ) null
+getsockoptInt(1 6 ) 1
+SO_KEEPALIVE getsockoptInt(1 9 ) 0
+setsockoptInt(1 9 1 ) null
+getsockoptInt(1 9 ) 1
+SO_REUSEADDR getsockoptInt(1 2 ) 0
+setsockoptInt(1 2 1 ) null
+getsockoptInt(1 2 ) 1
+SO_OOBINLINE getsockoptInt(1 10 ) 0
+setsockoptInt(1 10 1 ) null
+getsockoptInt(1 10 ) 1
+SO_RCVLOWAT getsockoptInt(1 18 ) 1
+setsockoptInt(1 18 1 ) null
+getsockoptInt(1 18 ) 1
+SO_SNDLOWAT getsockoptInt(1 19 ) 1
+setsockoptInt(1 19 1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 19 ) 1
+SO_DONTROUTE getsockoptInt(1 5 ) 0
+setsockoptInt(1 5 1 ) null
+getsockoptInt(1 5 ) 1
+SO_DEBUG getsockoptInt(1 1 ) 0
+setsockoptInt(1 1 1 ) null
+getsockoptInt(1 1 ) 1
+SO_PASSCRED getsockoptInt(1 16 ) 0
+setsockoptInt(1 16 1 ) null
+getsockoptInt(1 16 ) 1
+IPV6_V6ONLY getsockoptInt(41 26 ) 0
+setsockoptInt(41 26 1 ) null
+getsockoptInt(41 26 ) 1
+IPV6_UNICAST_HOPS getsockoptInt(41 16 ) 64
+setsockoptInt(41 16 1 ) null
+getsockoptInt(41 16 ) 1
+IPV6_MULTICAST_HOPS getsockoptInt(41 18 ) 1
+setsockoptInt(41 18 1 ) null
+getsockoptInt(41 18 ) 1
+IPV6_MULTICAST_LOOP getsockoptInt(41 19 ) 1
+setsockoptInt(41 19 1 ) null
+getsockoptInt(41 19 ) 1
+IPV6_TCLASS getsockoptInt(41 67 ) 0
+setsockoptInt(41 67 1 ) null
+getsockoptInt(41 67 ) 1
+IPV6_RECVTCLASS getsockoptInt(41 66 ) 0
+setsockoptInt(41 66 1 ) null
+getsockoptInt(41 66 ) 1
+IPV6_RECVPKTINFO getsockoptInt(41 49 ) 0
+setsockoptInt(41 49 1 ) null
+getsockoptInt(41 49 ) 1
+IP_TOS getsockoptInt(0 1 ) 0
+setsockoptInt(0 1 1 ) null
+getsockoptInt(0 1 ) 1
+IP_TTL getsockoptInt(0 2 ) 64
+setsockoptInt(0 2 1 ) null
+getsockoptInt(0 2 ) 1
+IP_MULTICAST_TTL getsockoptInt(0 33 ) 1
+setsockoptInt(0 33 1 ) null
+getsockoptInt(0 33 ) 1
+IP_MULTICAST_LOOP getsockoptInt(0 34 ) 1
+setsockoptInt(0 34 1 ) null
+getsockoptInt(0 34 ) 1
+IP_MULTICAST_ALL getsockoptInt(0 49 ) 0
+setsockoptInt(0 49 1 ) null
+getsockoptInt(0 49 ) 1
+IP_RECVTOS getsockoptInt(0 13 ) 0
+setsockoptInt(0 13 1 ) null
+getsockoptInt(0 13 ) 1
+IPV6_V6ONLY getsockoptInt(41 26 ) 1
+setsockoptInt(41 26 -1 ) null
+getsockoptInt(41 26 ) 1
+IPV6_UNICAST_HOPS getsockoptInt(41 16 ) 1
+setsockoptInt(41 16 -1 ) null
+getsockoptInt(41 16 ) 64
+IPV6_MULTICAST_HOPS getsockoptInt(41 18 ) 1
+setsockoptInt(41 18 -1 ) null
+getsockoptInt(41 18 ) 1
+IPV6_MULTICAST_LOOP getsockoptInt(41 19 ) 1
+setsockoptInt(41 19 -1 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 19 ) 1
+IPV6_TCLASS getsockoptInt(41 67 ) 1
+setsockoptInt(41 67 -1 ) null
+getsockoptInt(41 67 ) 0
+IPV6_RECVTCLASS getsockoptInt(41 66 ) 1
+setsockoptInt(41 66 -1 ) null
+getsockoptInt(41 66 ) 1
+IPV6_RECVPKTINFO getsockoptInt(41 49 ) 1
+setsockoptInt(41 49 -1 ) null
+getsockoptInt(41 49 ) 1
+IP_TOS getsockoptInt(0 1 ) 1
+setsockoptInt(0 1 -1 ) null
+getsockoptInt(0 1 ) 255
+IP_TTL getsockoptInt(0 2 ) 1
+setsockoptInt(0 2 -1 ) null
+getsockoptInt(0 2 ) 64
+IP_MULTICAST_TTL getsockoptInt(0 33 ) 1
+setsockoptInt(0 33 -1 ) null
+getsockoptInt(0 33 ) 1
+IP_MULTICAST_LOOP getsockoptInt(0 34 ) 1
+setsockoptInt(0 34 -1 ) null
+getsockoptInt(0 34 ) 1
+IP_MULTICAST_ALL getsockoptInt(0 49 ) 1
+setsockoptInt(0 49 -1 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 49 ) 1
+IP_RECVTOS getsockoptInt(0 13 ) 1
+setsockoptInt(0 13 -1 ) null
+getsockoptInt(0 13 ) 1
+IPV6_V6ONLY getsockoptInt(41 26 ) 1
+setsockoptInt(41 26 300 ) null
+getsockoptInt(41 26 ) 1
+IPV6_UNICAST_HOPS getsockoptInt(41 16 ) 64
+setsockoptInt(41 16 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 16 ) 64
+IPV6_MULTICAST_HOPS getsockoptInt(41 18 ) 1
+setsockoptInt(41 18 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 18 ) 1
+IPV6_MULTICAST_LOOP getsockoptInt(41 19 ) 1
+setsockoptInt(41 19 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 19 ) 1
+IPV6_TCLASS getsockoptInt(41 67 ) 0
+setsockoptInt(41 67 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(41 67 ) 0
+IPV6_RECVTCLASS getsockoptInt(41 66 ) 1
+setsockoptInt(41 66 300 ) null
+getsockoptInt(41 66 ) 1
+IPV6_RECVPKTINFO getsockoptInt(41 49 ) 1
+setsockoptInt(41 49 300 ) null
+getsockoptInt(41 49 ) 1
+IP_TOS getsockoptInt(0 1 ) 255
+setsockoptInt(0 1 300 ) null
+getsockoptInt(0 1 ) 44
+IP_TTL getsockoptInt(0 2 ) 64
+setsockoptInt(0 2 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 2 ) 64
+IP_MULTICAST_TTL getsockoptInt(0 33 ) 1
+setsockoptInt(0 33 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 33 ) 1
+IP_MULTICAST_LOOP getsockoptInt(0 34 ) 1
+setsockoptInt(0 34 300 ) null
+getsockoptInt(0 34 ) 1
+IP_MULTICAST_ALL getsockoptInt(0 49 ) 1
+setsockoptInt(0 49 300 ) android.system.ErrnoException: setsockopt failed: EINVAL (Invalid argument)
+getsockoptInt(0 49 ) 1
+IP_RECVTOS getsockoptInt(0 13 ) 1
+setsockoptInt(0 13 300 ) null
+getsockoptInt(0 13 ) 1
+TCP_NODELAY getsockoptInt(6 1 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+setsockoptInt(6 1 3 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(6 1 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+TCP_USER_TIMEOUT getsockoptInt(6 18 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+setsockoptInt(6 18 3 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(6 18 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+TCP_NODELAY getsockoptInt(6 1 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+setsockoptInt(6 1 -1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(6 1 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+TCP_USER_TIMEOUT getsockoptInt(6 18 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+setsockoptInt(6 18 -1 ) android.system.ErrnoException: setsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(6 18 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(1 9999 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+getsockoptInt(77 1 ) android.system.ErrnoException: getsockopt failed: ENOPROTOOPT (Protocol not available)
+-- addresses
+socket(2 1 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/127.0.0.1 0 ) null
+getsockname() /127.0.0.1:PORT
+bind(/127.0.0.1 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /127.0.0.1:PORT
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /127.0.0.1:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /127.0.0.1:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(2 1 0 ) fd
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /0.0.0.0:PORT
+socket(2 1 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/::1 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+bind(/::1 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+connect(/::1 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/::1 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(2 1 0 ) fd
+connect(/::1 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+socket(2 1 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/0.0.0.0 0 ) null
+getsockname() /0.0.0.0:PORT
+bind(/0.0.0.0 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /0.0.0.0:PORT
+connect(/0.0.0.0 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /0.0.0.0:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/0.0.0.0 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /0.0.0.0:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(2 1 0 ) fd
+connect(/0.0.0.0 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /0.0.0.0:PORT
+socket(2 1 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/:: 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+bind(/:: 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+connect(/:: 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/:: 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(2 1 0 ) fd
+connect(/:: 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+socket(2 1 0 ) fd
+accept(null ) android.system.ErrnoException: accept failed: EINVAL (Invalid argument)
+shutdown(9 ) android.system.ErrnoException: shutdown failed: EINVAL (Invalid argument)
+shutdown(0 ) android.system.ErrnoException: shutdown failed: ENOTCONN (Transport endpoint is not connected)
+listen(1 ) null
+getsockname() /0.0.0.0:PORT
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: EISCONN (Transport endpoint is already connected)
+shutdown(2 ) null
+socket(2 2 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/127.0.0.1 0 ) null
+getsockname() /127.0.0.1:PORT
+bind(/127.0.0.1 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /127.0.0.1:PORT
+connect(/127.0.0.1 1 ) null
+getsockname() /127.0.0.1:PORT
+getpeername() /127.0.0.1:1
+connect(/127.0.0.1 1 ) null
+getsockname() /127.0.0.1:PORT
+getpeername() /127.0.0.1:1
+socket(2 2 0 ) fd
+connect(/127.0.0.1 1 ) null
+getsockname() /127.0.0.1:PORT
+socket(2 2 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/::1 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+bind(/::1 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+connect(/::1 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/::1 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(2 2 0 ) fd
+connect(/::1 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:PORT
+socket(2 2 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/0.0.0.0 0 ) null
+getsockname() /0.0.0.0:PORT
+bind(/0.0.0.0 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /0.0.0.0:PORT
+connect(/0.0.0.0 1 ) null
+getsockname() /127.0.0.1:PORT
+getpeername() /127.0.0.1:1
+connect(/0.0.0.0 1 ) null
+getsockname() /127.0.0.1:PORT
+getpeername() /127.0.0.1:1
+socket(2 2 0 ) fd
+connect(/0.0.0.0 1 ) null
+getsockname() /127.0.0.1:PORT
+socket(2 2 0 ) fd
+getsockname() /0.0.0.0:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/:: 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+bind(/:: 0 ) android.system.ErrnoException: bind failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:0
+connect(/:: 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/:: 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(2 2 0 ) fd
+connect(/:: 1 ) android.system.ErrnoException: connect failed: EAFNOSUPPORT (Address family not supported by protocol)
+getsockname() /0.0.0.0:PORT
+socket(2 2 0 ) fd
+accept(null ) android.system.ErrnoException: accept failed: EOPNOTSUPP (Operation not supported on transport endpoint)
+shutdown(9 ) android.system.ErrnoException: shutdown failed: EINVAL (Invalid argument)
+shutdown(0 ) android.system.ErrnoException: shutdown failed: ENOTCONN (Transport endpoint is not connected)
+listen(1 ) android.system.ErrnoException: listen failed: EOPNOTSUPP (Operation not supported on transport endpoint)
+getsockname() /0.0.0.0:0
+connect(/127.0.0.1 1 ) null
+shutdown(2 ) null
+socket(10 1 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/127.0.0.1 0 ) null
+getsockname() /127.0.0.1:PORT
+bind(/127.0.0.1 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /127.0.0.1:PORT
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /127.0.0.1:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /127.0.0.1:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(10 1 0 ) fd
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+socket(10 1 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/::1 0 ) null
+getsockname() /[::1]:PORT
+bind(/::1 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /[::1]:PORT
+connect(/::1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::1]:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/::1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::1]:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(10 1 0 ) fd
+connect(/::1 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+socket(10 1 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/0.0.0.0 0 ) null
+getsockname() /[::]:PORT
+bind(/0.0.0.0 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /[::]:PORT
+connect(/0.0.0.0 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/0.0.0.0 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(10 1 0 ) fd
+connect(/0.0.0.0 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+socket(10 1 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/:: 0 ) null
+getsockname() /[::]:PORT
+bind(/:: 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /[::]:PORT
+connect(/:: 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+connect(/:: 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+socket(10 1 0 ) fd
+connect(/:: 1 ) android.system.ErrnoException: connect failed: ECONNREFUSED (Connection refused)
+getsockname() /[::]:PORT
+socket(10 1 0 ) fd
+accept(null ) android.system.ErrnoException: accept failed: EINVAL (Invalid argument)
+shutdown(9 ) android.system.ErrnoException: shutdown failed: EINVAL (Invalid argument)
+shutdown(0 ) android.system.ErrnoException: shutdown failed: ENOTCONN (Transport endpoint is not connected)
+listen(1 ) null
+getsockname() /[::]:PORT
+connect(/127.0.0.1 1 ) android.system.ErrnoException: connect failed: EISCONN (Transport endpoint is already connected)
+shutdown(2 ) null
+socket(10 2 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/127.0.0.1 0 ) null
+getsockname() /127.0.0.1:PORT
+bind(/127.0.0.1 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /127.0.0.1:PORT
+connect(/127.0.0.1 1 ) null
+getsockname() /127.0.0.1:PORT
+getpeername() /127.0.0.1:1
+connect(/127.0.0.1 1 ) null
+getsockname() /127.0.0.1:PORT
+getpeername() /127.0.0.1:1
+socket(10 2 0 ) fd
+connect(/127.0.0.1 1 ) null
+getsockname() /127.0.0.1:PORT
+socket(10 2 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/::1 0 ) null
+getsockname() /[::1]:PORT
+bind(/::1 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /[::1]:PORT
+connect(/::1 1 ) null
+getsockname() /[::1]:PORT
+getpeername() /[::1]:1
+connect(/::1 1 ) null
+getsockname() /[::1]:PORT
+getpeername() /[::1]:1
+socket(10 2 0 ) fd
+connect(/::1 1 ) null
+getsockname() /[::1]:PORT
+socket(10 2 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/0.0.0.0 0 ) null
+getsockname() /[::]:PORT
+bind(/0.0.0.0 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /[::]:PORT
+connect(/0.0.0.0 1 ) null
+getsockname() /[::1]:PORT
+getpeername() /[::1]:1
+connect(/0.0.0.0 1 ) null
+getsockname() /[::1]:PORT
+getpeername() /[::1]:1
+socket(10 2 0 ) fd
+connect(/0.0.0.0 1 ) null
+getsockname() /[::1]:PORT
+socket(10 2 0 ) fd
+getsockname() /[::]:0
+getpeername() android.system.ErrnoException: getpeername failed: ENOTCONN (Transport endpoint is not connected)
+bind(/:: 0 ) null
+getsockname() /[::]:PORT
+bind(/:: 0 ) android.system.ErrnoException: bind failed: EINVAL (Invalid argument)
+getsockname() /[::]:PORT
+connect(/:: 1 ) null
+getsockname() /[::1]:PORT
+getpeername() /[::1]:1
+connect(/:: 1 ) null
+getsockname() /[::1]:PORT
+getpeername() /[::1]:1
+socket(10 2 0 ) fd
+connect(/:: 1 ) null
+getsockname() /[::1]:PORT
+socket(10 2 0 ) fd
+accept(null ) android.system.ErrnoException: accept failed: EOPNOTSUPP (Operation not supported on transport endpoint)
+shutdown(9 ) android.system.ErrnoException: shutdown failed: EINVAL (Invalid argument)
+shutdown(0 ) android.system.ErrnoException: shutdown failed: ENOTCONN (Transport endpoint is not connected)
+listen(1 ) android.system.ErrnoException: listen failed: EOPNOTSUPP (Operation not supported on transport endpoint)
+getsockname() /[::]:0
+connect(/127.0.0.1 1 ) null
+shutdown(2 ) null
+-- streams
+socket(10 1 0 ) fd
+socket(10 1 0 ) fd
+bind(/::1 0 ) null
+listen(5 ) null
+connect(/::1 PORT ) null
+accept(/[::1]:PORT ) fd
+/[::1]:PORT
+sendto(3 bytes 0 3 1 null 0 ) 3
+recvfrom(9 bytes 0 9 2 ::/[::]:0 ) 2
+  ab from ::/[::]:0
+recvfrom(9 bytes 0 9 0 ::/[::]:0 ) 2
+  ab from ::/[::]:0
+recvfrom(9 bytes 0 9 3 ::/[::]:0 ) 1
+  c from ::/[::]:0
+recvfrom(9 bytes 0 9 1 ::/[::]:0 ) 1
+  c from ::/[::]:0
+recvfrom(9 bytes 0 9 1 ::/[::]:0 ) android.system.ErrnoException: recvfrom failed: EINVAL (Invalid argument)
+   from ::/[::]:0
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) android.system.ErrnoException: recvfrom failed: EAGAIN (Try again)
+   from ::/[::]:0
+sendto(3 bytes 0 3 16448 null 0 ) 3
+recvfrom(2 bytes 0 2 2 ::/[::]:0 ) 2
+  de from ::/[::]:0
+recvfrom(2 bytes 0 2 64 ::/[::]:0 ) 2
+  de from ::/[::]:0
+recvfrom(0 bytes 0 0 0 ::/[::]:0 ) 0
+   from ::/[::]:0
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) 1
+  f from ::/[::]:0
+recvfrom(0 bytes 0 0 64 ::/[::]:0 ) android.system.ErrnoException: recvfrom failed: EAGAIN (Try again)
+   from ::/[::]:0
+sendto(2 bytes 0 2 1 null 0 ) 2
+sendto(3 bytes 0 3 0 null 0 ) 3
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) 1
+  d from ::/[::]:0
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) 3
+  fgh from ::/[::]:0
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) android.system.ErrnoException: recvfrom failed: EAGAIN (Try again)
+   from ::/[::]:0
+setsockoptInt(1 10 1 ) null
+sendto(2 bytes 0 2 1 null 0 ) 2
+sendto(3 bytes 0 3 0 null 0 ) 3
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) 1
+  d from ::/[::]:0
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) 4
+  efgh from ::/[::]:0
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) android.system.ErrnoException: recvfrom failed: EAGAIN (Try again)
+   from ::/[::]:0
+setsockoptInt(1 10 1 ) null
+recvfrom(9 bytes 0 9 1 ::/[::]:0 ) android.system.ErrnoException: recvfrom failed: EINVAL (Invalid argument)
+   from ::/[::]:0
+sendto(3 bytes 0 3 0 /::1 9 ) 3
+sendto(0 bytes 0 0 1 null 0 ) 0
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) 3
+  xyz from ::/[::]:0
+shutdown(1 ) null
+sendto(2 bytes 0 2 16384 null 0 ) android.system.ErrnoException: sendto failed: EPIPE (Broken pipe)
+recvfrom(4 bytes 0 4 64 ::/[::]:0 ) 0
+   from ::/[::]:0
+recvfrom(0 bytes 0 0 64 ::/[::]:0 ) 0
+   from ::/[::]:0
+-- datagrams
+socket(10 2 0 ) fd
+socket(10 2 0 ) fd
+bind(/::1 0 ) null
+sendto(5 bytes 0 5 0 /::1 PORT ) 5
+sendto(5 bytes 0 5 1 /::1 PORT ) 5
+sendto(5 bytes 0 5 64 /::1 PORT ) 5
+sendto(5 bytes 0 5 16384 /::1 PORT ) 5
+recvfrom(3 bytes 0 3 66 /[::1]:PORT ) 3
+  hel from /[::1]:PORT
+recvfrom(3 bytes 0 3 98 /[::1]:PORT ) 5
+  hel from /[::1]:PORT
+recvfrom(3 bytes 0 3 96 /[::1]:PORT ) 5
+  hel from /[::1]:PORT
+recvfrom(9 bytes 0 9 65 /[::1]:PORT ) 5
+  hello from /[::1]:PORT
+recvfrom(9 bytes 0 9 64 /[::1]:PORT ) 5
+  hello from /[::1]:PORT
+recvfrom(9 bytes 0 9 64 /[::1]:PORT ) 5
+  hello from /[::1]:PORT
+recvfrom(9 bytes 0 9 64 ::/[::]:0 ) android.system.ErrnoException: recvfrom failed: EAGAIN (Try again)
+   from ::/[::]:0
+sendto(1 bytes 0 1 0 null 0 ) android.system.ErrnoException: sendto failed: EDESTADDRREQ (Destination address required)
+sendto(1 bytes 0 1 0 /::1 0 ) android.system.ErrnoException: sendto failed: EINVAL (Invalid argument)
+sendto(1 bytes 0 1 0 /127.0.0.1 9 ) 1
+sendto(70000 bytes 0 70000 0 /::1 9 ) android.system.ErrnoException: sendto failed: EMSGSIZE (Message too long)
+sendto(null 0 1 0 /::1 9 ) java.lang.NullPointerException
+sendto(java.nio.DirectByteBuffer[pos=4 lim=4 cap=4] 0 /::1 PORT ) 4
+recvfrom(java.nio.HeapByteBuffer[pos=6 lim=9 cap=9] 0 /[::1]:PORT ) 4
+java.nio.DirectByteBuffer[pos=4 lim=4 cap=4] java.nio.HeapByteBuffer[pos=6 lim=9 cap=9]/[::1]:PORT
+socket(2 2 0 ) fd
+sendto(1 bytes 0 1 0 /::1 9 ) android.system.ErrnoException: sendto failed: EAFNOSUPPORT (Address family not supported by protocol)
+sendto(1 bytes 0 1 0 /0.0.0.0 9 ) 1
+getsockname() /0.0.0.0:PORT
+-- names
+'localhost' [localhost/127.0.0.1]
+inet_pton(2 localhost ) null
+inet_pton(10 localhost ) null
+'LOCALHOST' [LOCALHOST/127.0.0.1]
+inet_pton(2 LOCALHOST ) null
+inet_pton(10 LOCALHOST ) null
+java.net.UnknownHostException: Unable to resolve host "localhost.": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 localhost. ) null
+inet_pton(10 localhost. ) null
+'ip6-localhost' [ip6-localhost/::1]
+inet_pton(2 ip6-localhost ) null
+inet_pton(10 ip6-localhost ) null
+'127.0.0.1' [/127.0.0.1]
+inet_pton(2 127.0.0.1 ) /127.0.0.1
+inet_pton(10 127.0.0.1 ) null
+'::1' [/::1]
+inet_pton(2 ::1 ) null
+inet_pton(10 ::1 ) /::1
+'[::1]' [/::1]
+inet_pton(2 [::1] ) null
+inet_pton(10 [::1] ) null
+'::ffff:1.2.3.4' [/1.2.3.4]
+inet_pton(2 ::ffff:1.2.3.4 ) null
+inet_pton(10 ::ffff:1.2.3.4 ) /1.2.3.4
+java.net.UnknownHostException: Unable to resolve host "1.2.3": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 1.2.3 ) null
+inet_pton(10 1.2.3 ) null
+java.net.UnknownHostException: Unable to resolve host "256.1.1.1": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 256.1.1.1 ) null
+inet_pton(10 256.1.1.1 ) null
+java.net.UnknownHostException: Unable to resolve host "0x7f.1": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 0x7f.1 ) null
+inet_pton(10 0x7f.1 ) null
+java.net.UnknownHostException: Unable to resolve host "1": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 1 ) null
+inet_pton(10 1 ) null
+java.net.UnknownHostException: Unable to resolve host " 1.2.3.4": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2  1.2.3.4 ) null
+inet_pton(10  1.2.3.4 ) null
+java.net.UnknownHostException: Unable to resolve host "a b": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 a b ) null
+inet_pton(10 a b ) null
+java.net.UnknownHostException: Unable to resolve host "nobody.invalid": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 nobody.invalid ) null
+inet_pton(10 nobody.invalid ) null
+'' [ip6-localhost/::1, localhost/127.0.0.1]
+inet_pton(2  ) null
+inet_pton(10  ) null
+'fe80::1%lo' [/fe80::1%lo]
+inet_pton(2 fe80::1%lo ) null
+inet_pton(10 fe80::1%lo ) null
+'fe80::1%1' [/fe80::1%lo]
+inet_pton(2 fe80::1%1 ) null
+inet_pton(10 fe80::1%1 ) null
+'fe80::1%eth0' [/fe80::1%eth0]
+inet_pton(2 fe80::1%eth0 ) null
+inet_pton(10 fe80::1%eth0 ) null
+java.net.UnknownHostException: Unable to resolve host "fe80::1%nope": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 fe80::1%nope ) null
+inet_pton(10 fe80::1%nope ) null
+java.net.UnknownHostException: Unable to resolve host "fe80::1%": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 fe80::1% ) null
+inet_pton(10 fe80::1% ) null
+'fe80::1%7' [/fe80::1%7]
+inet_pton(2 fe80::1%7 ) null
+inet_pton(10 fe80::1%7 ) null
+java.net.UnknownHostException: Unable to resolve host "::1%lo": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 ::1%lo ) null
+inet_pton(10 ::1%lo ) null
+'::1%1' [/::1%1]
+inet_pton(2 ::1%1 ) null
+inet_pton(10 ::1%1 ) null
+'ff02::1%2' [/ff02::1%eth0]
+inet_pton(2 ff02::1%2 ) null
+inet_pton(10 ff02::1%2 ) null
+java.net.UnknownHostException: Unable to resolve host "ff05::1%lo": No address associated with hostname / android.system.GaiException: android_getaddrinfo failed: EAI_NODATA (No address associated with hostname)
+inet_pton(2 ff05::1%lo ) null
+inet_pton(10 ff05::1%lo ) null
+getnameinfo(/127.0.0.1 0 ) localhost
+getnameinfo(/127.0.0.1 2 ) 127.0.0.1
+getnameinfo(/127.0.0.1 4 ) localhost
+getnameinfo(/::1 0 ) ip6-localhost
+getnameinfo(/::1 2 ) ::1
+getnameinfo(/::1 4 ) ip6-localhost
+getnameinfo(/0.0.0.0 0 ) 0.0.0.0
+getnameinfo(/0.0.0.0 2 ) 0.0.0.0
+getnameinfo(/0.0.0.0 4 ) android.system.GaiException: getnameinfo failed: EAI_NONAME (hostname nor servname provided, or not known)
+getnameinfo(/:: 0 ) ::
+getnameinfo(/:: 2 ) ::
+getnameinfo(/:: 4 ) android.system.GaiException: getnameinfo failed: EAI_NONAME (hostname nor servname provided, or not known)
+getnameinfo(/fe80::5 0 ) fe80::5
+getnameinfo(/fe80::5 2 ) fe80::5
+getnameinfo(/fe80::5 4 ) android.system.GaiException: getnameinfo failed: EAI_NONAME (hostname nor servname provided, or not known)
+getnameinfo(/fe80::5%eth0 0 ) fe80::5%eth0
+getnameinfo(/fe80::5%eth0 2 ) fe80::5%eth0
+getnameinfo(/fe80::5%eth0 4 ) android.system.GaiException: getnameinfo failed: EAI_NONAME (hostname nor servname provided, or not known)
+localhost ip6-localhost 10.9.8.7
+localhost/127.0.0.1
+-- a group of IPv4
+name::: ::/::
+1 false
+eth0 /fd00::1
+-- joins
+-- joins again
+java.net.SocketException: setsockopt failed: EADDRINUSE (Address already in use)
+-- speaks
+3 from /10.0.0.1:PORT
+-- leaves
+-- leaves again
+java.net.SocketException: setsockopt failed: EADDRNOTAVAIL (Cannot assign requested address)
+-- a group of IPv6
+name::: ::/::
+1 false
+eth0 /fd00::1
+-- joins
+-- joins again
+java.net.SocketException: setsockopt failed: EADDRINUSE (Address already in use)
+-- speaks
+3 from /[fd00::1]:PORT
+-- leaves
+-- leaves again
+java.net.SocketException: setsockopt failed: EADDRNOTAVAIL (Cannot assign requested address)
+-- a group by the machine's own interface
+name::: ::/::
+1 false
+lo /::1
+-- joins
+-- joins again
+java.net.SocketException: setsockopt failed: EADDRINUSE (Address already in use)
+-- speaks
+java.io.IOException: sendto failed: ENETUNREACH (Network is unreachable)
+-- leaves
+-- leaves again
+java.net.SocketException: setsockopt failed: EADDRNOTAVAIL (Cannot assign requested address)

@@ -17,6 +17,7 @@ use crate::jvm::loaders::shown;
 use crate::jvm::native::invoke::type_shown;
 use crate::jvm::{Flavour, Jvm};
 
+mod art;
 mod openj9;
 
 /// How far it goes back from what was null: `a.b.c.d.e`.
@@ -407,7 +408,7 @@ impl Jvm {
         let m = &self.methods[m as usize];
         let file = self.classes[m.class as usize].file.as_ref()?;
         let member = &file.methods[m.member? as usize];
-        let code = member.code.as_ref().filter(|_| m.flags & NATIVE == 0)?;
+        let code = member.code.as_ref().filter(|c| m.flags & NATIVE == 0 && c.dalvik.is_none())?;
         let at = *m.bytecode.get(at as usize)? as usize;
         let is_static = m.flags & STATIC != 0;
         let mut r = Reader {

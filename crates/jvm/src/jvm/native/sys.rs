@@ -20,6 +20,9 @@ use serde::{Deserialize, Serialize};
 /// What each needs on the stack, the last on top; and what it leaves, if that isn't just 0 or what is said here. A
 /// path is an array of bytes or an address of bytes that end in a nought; a place in memory is an array and an index,
 /// or 0 and an address.
+/// Linux's `MSG_TRUNC`: a receive says how long the datagram was.
+const TELLS_LENGTH: i64 = 0x20;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Sys {
     /// Path, flags, mode: a number.
@@ -193,6 +196,8 @@ pub enum Sys {
     Processes,
     /// The machine's name as bytes.
     Host,
+    /// A number: whether what is written there always goes to the end of the file.
+    Appends,
     /// A number: whether it is a terminal.
     IsTerminal,
     /// Number, which of its modes: that, or -1 if it is no terminal.
@@ -262,6 +267,26 @@ pub enum Sys {
     /// Number, address, how many: from whom, as what the system has of it in memory from the 16th byte on, from the 8th, and
     /// from the first, and above them how many.
     Receive,
+    /// Number, place in memory, how many, address in four numbers, its port or -1 if none is given, Linux's flags: how many.
+    SendTo,
+    /// Number, place in memory, how many: port, address in four numbers, whether it has one, and above them how many.
+    ReceiveFrom,
+    /// The same, and Linux's flags of `recvfrom`.
+    ReceiveAs,
+    /// Number: of the process at its other end.
+    Partner,
+    /// A mode.
+    Umask,
+    /// Path, name: bytes, and 0.
+    AttributeAt,
+    /// Path, name, value, and Linux's flags of `setxattr`.
+    SetAttributeAt,
+    /// Path, name.
+    RemoveAttributeAt,
+    /// Path: bytes, and 0.
+    AttributeNamesAt,
+    /// Number: each thread that sleeps in a call of it wakes.
+    SignalAll,
     /// Number, address of a list of places, how many places.
     ReadParts,
     WriteParts,
@@ -314,6 +339,9 @@ pub enum What {
     Counter,
     Port,
     Changes,
+    /// Two sockets.
+    Pair,
+    Memory,
 }
 
 impl What {
@@ -331,6 +359,8 @@ impl What {
             What::Counter => CreateKind::Counter,
             What::Port => CreateKind::Port,
             What::Changes => CreateKind::Changes,
+            What::Pair => CreateKind::SocketPair,
+            What::Memory => CreateKind::Memory,
         }
     }
 }
@@ -428,15 +458,20 @@ impl Sys {
             Sys::Awaits => 3,
             Sys::WaitFor | Sys::Signals | Sys::Heeds => 2,
             Sys::Me | Sys::Processes | Sys::Host | Sys::Make(_) => 0,
+            Sys::SendTo | Sys::GroupOfSix(_) => 10,
+            Sys::ReceiveFrom | Sys::SetAttributeAt => 4,
+            Sys::ReceiveAs => 5,
+            Sys::AttributeAt | Sys::RemoveAttributeAt => 2,
+            Sys::Partner | Sys::Umask | Sys::AttributeNamesAt => 1,
+            Sys::SignalAll => 1,
             Sys::Disconnect | Sys::Accept | Sys::Name { .. } | Sys::PathName { .. } | Sys::Signal => 1,
-            Sys::IsTerminal | Sys::Echo => 1,
+            Sys::Appends | Sys::IsTerminal | Sys::Echo => 1,
             Sys::TerminalMode => 2,
             Sys::SetTerminalMode => 3,
             Sys::Kill | Sys::Joined => 1,
             Sys::LookUp => 2,
             Sys::NameOf => 4,
             Sys::Same | Sys::BindPath | Sys::ConnectPath | Sys::Listen | Sys::Shutdown | Sys::Waits => 2,
-            Sys::GroupOfSix(_) => 10,
             Sys::Option | Sys::Receive | Sys::ReadParts | Sys::WriteParts => 3,
             Sys::Bind | Sys::Connect => 6,
             Sys::SetOption | Sys::Group(_) | Sys::Poll | Sys::Watch | Sys::Change | Sys::Send => 4,
@@ -487,7 +522,12 @@ impl Sys {
             || matches!(self, JoinPort | Post | TakeDone | Cancel | Begin(_))
             || matches!(
                 self,
-                Name { .. }
+                SendTo
+                    | ReceiveFrom
+                    | ReceiveAs
+                    | Partner
+                    | SignalAll
+                    | Name { .. }
                     | PathName { .. }
                     | Option
                     | SetOption
@@ -530,14 +570,17 @@ impl Sys {
         let at = |yes: bool| yes.then(|| o[4] as u64);
         let of = |call| -> Result<Request, Trouble> { Ok(Request::Path { path: path(0)?, call }) };
         let fd = o.first().map_or(0, |n| *n as u32);
+        let by = IoTarget::Number(fd);
         let whose = |i: usize| (o[i] as i32 != -1).then_some(o[i] as u32);
         let net = |call| Ok(Request::Net { fd, call });
         let address = |i: usize| {
             let ip = Ip::of_numbers(&o[i..i + 4]).expect("four numbers");
             Address { ip, port: o[i + 4] as u16 }
         };
+        let is_art = jvm.flavour == crate::jvm::Flavour::Art;
         let option = || {
-            let (level, name) = jvm.system.option(o[1], o[2]);
+            // Android's library names what it means for IPv4 and IPv6 apart.
+            let (level, name) = if is_art { (o[1], o[2]) } else { jvm.system.option(o[1], o[2]) };
             (level as u32) << 16 | name as u32
         };
         let until = |i: usize| (o[i] != 0).then_some(Deadline { clock: Clock::Monotonic, at: o[i + 1] });
@@ -589,31 +632,48 @@ impl Sys {
             Sys::WriteUrgent => Request::Write { fd, bytes: Bytes::Urgent(o[1] as u8), at: None },
             Sys::WriteOne => Request::Write { fd, bytes: Bytes::Own(vec![o[1] as u8]), at: None },
             Sys::Seek => Request::Seek { fd, to: o[1], from: o[2] as u32 },
-            Sys::Left => Request::Left { fd },
+            Sys::Left => Request::Left { fd, by_ioctl: jvm.flavour == crate::jvm::Flavour::Art },
             Sys::Resize => Request::Resize { fd, size: o[1] as u64 },
             Sys::TimeOf => Request::Changed { fd, at: o[1] },
             Sys::ModeOf => Request::Mode { fd, mode: o[1] as u32 },
             Sys::OwnerOf => Request::Owner { fd, user: whose(1), group: whose(2) },
             Sys::Owner { itself } => return of(PathCall::Owner { user: whose(1), group: whose(2), itself }),
-            Sys::Attribute => Request::Attribute {
-                of: IoTarget::Number(fd),
-                call: AttributeCall::Get { name: path(1)?, most: o[3] as u32 },
-            },
+            Sys::Attribute => {
+                Request::Attribute { of: by, call: AttributeCall::Get { name: path(1)?, most: o[3] as u32 } }
+            }
             Sys::SetAttribute => {
                 let value = Bytes::At { from: o[2] as u64, count: o[3] as u32 };
-                Request::Attribute {
-                    of: IoTarget::Number(fd),
-                    call: AttributeCall::Set { name: path(1)?, value, new: None },
-                }
+                Request::Attribute { of: by, call: AttributeCall::Set { name: path(1)?, value, new: None } }
             }
-            Sys::RemoveAttribute => {
-                Request::Attribute { of: IoTarget::Number(fd), call: AttributeCall::Remove { name: path(1)? } }
+            Sys::RemoveAttribute => Request::Attribute { of: by, call: AttributeCall::Remove { name: path(1)? } },
+            Sys::AttributeNames => Request::Attribute { of: by, call: AttributeCall::Names { most: o[2] as u32 } },
+            Sys::AttributeAt => {
+                let call = AttributeCall::Get { name: path(1)?, most: u32::MAX };
+                Request::Attribute { of: IoTarget::Path(path(0)?), call }
             }
-            Sys::AttributeNames => {
-                Request::Attribute { of: IoTarget::Number(fd), call: AttributeCall::Names { most: o[2] as u32 } }
+            Sys::SetAttributeAt => {
+                let new = [None, Some(true), Some(false)].get(o[3] as usize).copied().unwrap_or(Some(true));
+                let call = AttributeCall::Set { name: path(1)?, value: path(2)?, new };
+                Request::Attribute { of: IoTarget::Path(path(0)?), call }
             }
+            Sys::RemoveAttributeAt => {
+                let call = AttributeCall::Remove { name: path(1)? };
+                Request::Attribute { of: IoTarget::Path(path(0)?), call }
+            }
+            Sys::AttributeNamesAt => {
+                Request::Attribute { of: IoTarget::Path(path(0)?), call: AttributeCall::Names { most: u32::MAX } }
+            }
+            Sys::Umask => Request::Umask(o[0] as u32),
+            Sys::Partner => return net(NetCall::Partner),
             Sys::Sync => Request::Sync { fd, contents_only: o[1] == 1, full: o[1] == 2 },
-            Sys::Close => Request::Close { fd },
+            Sys::Close => {
+                // On Android whoever closes says first that the number is theirs.
+                if jvm.owners_of_files.contains_key(&o[0]) {
+                    let what = format!("the end of Android's process: somebody else closes file {} (fdsan)", o[0]);
+                    return Err(Stop(what).into());
+                }
+                Request::Close { fd }
+            }
             Sys::Map => {
                 let (from, count) = (o[1] as u64, o[3] as u64);
                 Request::Map { of: IoTarget::Number(fd), from, count, writes: o[5] != 0, private: o[6] != 0 }
@@ -675,6 +735,7 @@ impl Sys {
             }
             Sys::Parent => Request::Parent(o[0]),
             Sys::Host => Request::Host,
+            Sys::Appends => Request::Appends(fd),
             Sys::IsTerminal => Request::IsTerminal(fd),
             Sys::TerminalMode => Request::TerminalMode { fd, at: o[1] as u8, to: None },
             Sys::SetTerminalMode => Request::TerminalMode { fd, at: o[1] as u8, to: Some(o[2] as u32) },
@@ -691,6 +752,7 @@ impl Sys {
             // Below nought it is as if it were very many.
             Sys::Listen => return net(NetCall::Listen(o[1] as u32)),
             Sys::Accept => return net(NetCall::Accept),
+            Sys::Shutdown if !(0..=2).contains(&o[1]) => stop(format!("shutdown of side {}", o[1]))?,
             Sys::Shutdown => return net(NetCall::Shutdown { receiving: o[1] != 1, sending: o[1] != 0 }),
             Sys::Name { other } => return net(NetCall::Name { other }),
             Sys::PathName { other } => return net(NetCall::Path { other }),
@@ -730,11 +792,50 @@ impl Sys {
                 // An address of IPv4 is shorter, but there is always room for one of IPv6.
                 let count = if jvm.ipv6 { 28 } else { 16 };
                 let to = (o[3] != 0).then_some(Bytes::At { from: o[3] as u64, count });
-                return net(NetCall::Send { to, bytes });
+                return net(NetCall::Send { to, bytes, at_once: false, urgent: false });
             }
+            Sys::SendTo => {
+                let bytes = Bytes::At { from: jvm.bytes_at(o[1], o[2], o[3])?, count: o[3] as u32 };
+                const AT_ONCE: i64 = 0x40;
+                const URGENT: i64 = 1;
+                // No signal comes of it in any case.
+                const NO_SIGNAL: i64 = 0x4000;
+                if o[9] & !(AT_ONCE | URGENT | NO_SIGNAL) != 0 {
+                    stop(format!("sendto with the flags {:#x}", o[9]))?;
+                }
+                let [at_once, urgent] = [AT_ONCE, URGENT].map(|f| o[9] & f != 0);
+                // To the one it speaks with.
+                if o[8] < 0 {
+                    return net(NetCall::Send { to: None, bytes, at_once, urgent });
+                }
+                let (to, family) = (address(4), jvm.system.family_of_ipv6() as i64);
+                // As the system has an address of IPv6 in memory.
+                let mut name = jvm.byte_order().bytes(family, 2);
+                name.extend(to.port.to_be_bytes());
+                name.extend([&[0; 4][..], &to.ip.bytes()[..], &[0; 4]].concat());
+                return net(NetCall::Send { to: Some(Bytes::Own(name)), bytes, at_once, urgent });
+            }
+            Sys::ReceiveFrom => {
+                jvm.bytes_at(o[1], o[2], o[3])?;
+                return net(NetCall::Receive { max: o[3] as u32, peeks: false, at_once: false, urgent: false });
+            }
+            Sys::ReceiveAs => {
+                const PEEK: i64 = 2;
+                const AT_ONCE: i64 = 0x40;
+                const URGENT: i64 = 1;
+                if o[4] & !(PEEK | AT_ONCE | URGENT | TELLS_LENGTH) != 0 {
+                    stop(format!("recvfrom with the flags {:#x}", o[4]))?;
+                }
+                jvm.bytes_at(o[1], o[2], o[3])?;
+                let [peeks, at_once, urgent] = [PEEK, AT_ONCE, URGENT].map(|f| o[4] & f != 0);
+                // Of a longer datagram all is asked for, and no more kept than there is room for.
+                let max = if o[4] & TELLS_LENGTH != 0 { u16::MAX as u32 } else { o[3] as u32 };
+                return net(NetCall::Receive { max, peeks, at_once, urgent });
+            }
+            Sys::SignalAll => Request::SignalAll { fd },
             Sys::Receive => {
                 jvm.bytes_at(0, o[1], o[2])?;
-                return net(NetCall::Receive { max: o[2] as u32, peeks: false, at_once: false });
+                return net(NetCall::Receive { max: o[2] as u32, peeks: false, at_once: false, urgent: false });
             }
             Sys::WriteParts => {
                 jvm.bytes_at(0, o[1], 2 * jvm.width.address() * o[2])?;
@@ -861,6 +962,27 @@ impl Sys {
                     return Ok(Left::Store(o[1] as u64, b));
                 }
             }
+            // One with an end has no sender to tell of.
+            (Sys::ReceiveAs, Answer::Bytes(_)) if o[4] & TELLS_LENGTH != 0 => {
+                return Err(Stop("recvfrom of a stream with MSG_TRUNC isn't modelled".into()))
+            }
+            (Sys::ReceiveFrom | Sys::ReceiveAs, Answer::Bytes(b)) => {
+                slots.extend([0, 0, 0, 0, 0, 0, b.len() as i64]);
+                if !b.is_empty() {
+                    let from = jvm.bytes_at(o[1], o[2], b.len() as i64);
+                    return Ok(Left::Store(from.map_err(|_| Stop("a place that was there before".into()))?, b));
+                }
+            }
+            (Sys::ReceiveFrom | Sys::ReceiveAs, Answer::From(a, _, mut b)) => {
+                slots.push(a.port as i64);
+                slots.extend(a.ip.numbers());
+                slots.extend([1, b.len() as i64]);
+                b.truncate(o[3] as usize);
+                if !b.is_empty() {
+                    let from = jvm.bytes_at(o[1], o[2], b.len() as i64);
+                    return Ok(Left::Store(from.map_err(|_| Stop("a place that was there before".into()))?, b));
+                }
+            }
             (Sys::LookUp, Answer::Addresses(all)) => {
                 let is_wanted = |ip: &&Ip| o[1] & if ip.is_four() { 1 } else { 2 } != 0;
                 let mut wanted: Vec<_> = all.iter().filter(is_wanted).collect();
@@ -939,7 +1061,16 @@ impl Sys {
                     return Ok(left);
                 }
             },
-            (Sys::Real { .. } | Sys::LinkTo | Sys::PathName { .. } | Sys::NameOf | Sys::PathOf, Answer::Bytes(b)) => {
+            (
+                Sys::AttributeAt
+                | Sys::AttributeNamesAt
+                | Sys::Real { .. }
+                | Sys::LinkTo
+                | Sys::PathName { .. }
+                | Sys::NameOf
+                | Sys::PathOf,
+                Answer::Bytes(b),
+            ) => {
                 let (at, left) = fill(jvm, b);
                 slots.extend([at, 0]);
                 return Ok(left);

@@ -427,8 +427,8 @@ impl Jvm {
         let (all, usual): (&'static [Collector], _) = match self.flavour {
             Flavour::OpenJ9 => (&OPENJ9S, "gencon"),
             // HotSpot takes the simplest one if there is one processor. It doesn't look at how much memory is set.
-            Flavour::HotSpot if self.counted_processors() < 2 => (&HOTSPOTS, "UseSerialGC"),
-            Flavour::HotSpot => (&HOTSPOTS, "UseG1GC"),
+            Flavour::HotSpot | Flavour::Art if self.counted_processors() < 2 => (&HOTSPOTS, "UseSerialGC"),
+            Flavour::HotSpot | Flavour::Art => (&HOTSPOTS, "UseG1GC"),
         };
         let mut name = self.chosen_collector.as_deref().unwrap_or(usual);
         if name == "UseZGC" && (self.zgc_has_generations || self.version.zgc_always_has_generations) {
@@ -589,7 +589,7 @@ impl Jvm {
             let used = self.used_of(pools, *pool, *is_after);
             let turns = match self.flavour {
                 Flavour::OpenJ9 => limit.sees(used).then_some(true),
-                Flavour::HotSpot => limit.turns(used, after),
+                Flavour::HotSpot | Flavour::Art => limit.turns(used, after),
             };
             if let Some(is) = turns {
                 let kind = if is { notice.kind } else { Kind::below(after) };
@@ -604,7 +604,7 @@ impl Jvm {
         let c = &mut self.collected;
         let is_wanted = match self.flavour {
             Flavour::OpenJ9 => c.tells,
-            Flavour::HotSpot => notice.kind != Kind::Collected || c.told_of.contains(&notice.subject),
+            Flavour::HotSpot | Flavour::Art => notice.kind != Kind::Collected || c.told_of.contains(&notice.subject),
         };
         if is_wanted {
             c.notices.push_back(Notice { order: c.order, ..notice });
@@ -652,8 +652,8 @@ impl Jvm {
         match (self.flavour, cause) {
             (Flavour::OpenJ9, Cause::Asked) => "Java code has requested a System.gc()",
             (Flavour::OpenJ9, Cause::NoRoom) => "collect due to normal GC activity",
-            (Flavour::HotSpot, Cause::Asked) => "System.gc()",
-            (Flavour::HotSpot, Cause::NoRoom) => match self.collector().option {
+            (Flavour::HotSpot | Flavour::Art, Cause::Asked) => "System.gc()",
+            (Flavour::HotSpot | Flavour::Art, Cause::NoRoom) => match self.collector().option {
                 "UseG1GC" => "G1 Compaction Pause",
                 "UseZGC" | "ZGenerational" => "Allocation Stall",
                 _ => "Allocation Failure",

@@ -150,7 +150,7 @@ impl Jvm {
     /// The error for the first name or descriptor among the constants of a program's class that can't be one.
     pub(crate) fn has_legal_constants(&self, file: &ClassFile) -> Result<(), Trouble> {
         match self.flavour {
-            Flavour::HotSpot => self.hotspots(file).constants(),
+            Flavour::HotSpot | Flavour::Art => self.hotspots(file).constants(),
             Flavour::OpenJ9 => Ok(()),
         }
     }
@@ -158,7 +158,7 @@ impl Jvm {
     /// And among its fields and methods.
     pub(crate) fn has_legal_members(&self, file: &ClassFile) -> Result<(), Trouble> {
         match self.flavour {
-            Flavour::HotSpot => self.hotspots(file).members(),
+            Flavour::HotSpot | Flavour::Art => self.hotspots(file).members(),
             Flavour::OpenJ9 => self.openj9s(file).all(),
         }
     }

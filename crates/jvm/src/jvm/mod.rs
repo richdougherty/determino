@@ -6,6 +6,7 @@
 //! (`jvm/native/mod.rs`). The garbage collector is `jvm/collect.rs`; the heap only grows.
 
 pub(crate) mod agents;
+pub mod android;
 pub(crate) mod arithmetic;
 pub(crate) mod asks;
 mod assertions;
@@ -87,6 +88,11 @@ pub struct Waited {
     pub since: Option<i64>,
 }
 
+/// What a JVM without it need not say of itself.
+fn is_as_new<T: Default + PartialEq>(it: &T) -> bool {
+    *it == T::default()
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Jvm {
     pub main: String,
@@ -96,6 +102,9 @@ pub struct Jvm {
     /// The JDK has OpenJ9's own class library, as IBM's Semeru has, and no other JVM can run it. See `native/semeru.rs`.
     #[serde(default)]
     pub is_semeru: bool,
+    /// Android's own class library, whose classes are in DEX files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    library: Option<image::Image>,
     /// How many lambdas have a class.
     #[serde(default)]
     pub lambdas: u32,
@@ -158,6 +167,9 @@ pub struct Jvm {
     pub arguments: Vec<String>,
     /// `NAME=value` each. Before the first step, too.
     pub environment: Vec<String>,
+    /// On Android who has a file by its number, for who watches over that (fdsan).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) owners_of_files: BTreeMap<i64, i64>,
     /// Where it was started.
     pub directory: String,
     /// What the options switch on and off.
@@ -223,6 +235,36 @@ pub struct Jvm {
     pub(crate) changes: BTreeMap<u32, Vec<agents::Change>>,
     /// If there are agents: of each class the bytes that those are given who are asked again.
     pub(crate) originals: BTreeMap<u32, Arc<Vec<u8>>>,
+    /// Android's: the DEX files that are open, and the loader of the program's class path.
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) opened: Vec<android::dex_files::Opened>,
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) programs_loader: i64,
+    /// What was allocated, for whoever has Android's runtime count it.
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) counted: native::art::debug::Counted,
+    /// And its zip files.
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) zips: native::zip_files::Zips,
+    /// Android's regular expressions.
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) patterns: native::art::regex::Patterns,
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) expat: native::art::expat::Readings,
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) shapes: native::art::method_handles::Shapes,
+    /// What its BoringSSL has made: digests that are under way, and large numbers.
+    #[serde(default, skip_serializing_if = "is_as_new")]
+    pub(crate) crypto: native::art::crypto::Objects,
+    /// What its ICU says of characters, once one has been asked for.
+    #[serde(skip)]
+    pub(crate) characters: Option<Arc<determino_base::icu::Characters>>,
+    /// The same of charsets.
+    #[serde(skip)]
+    pub(crate) charsets: Option<Arc<determino_base::converters::Library>>,
+    /// Classes that Android's runtime made for `java.lang.reflect.Proxy`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) proxies: Vec<native::art::proxies::Proxy>,
     /// Classes of jars that an agent gave to the boot loader.
     pub(crate) for_boot: BTreeMap<String, Arc<Vec<u8>>>,
     /// The bytes of classes that are being defined, by their names.
@@ -281,6 +323,9 @@ pub struct Jvm {
     pub(crate) listed: i64,
     /// What zlib keeps, by the number that a Deflater or Inflater has for it.
     pub(crate) streams: BTreeMap<i64, crate::jvm::native::zip::Stream>,
+    /// Those of Android's ICU.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) converters: BTreeMap<i64, determino_base::converters::Converter>,
     /// Where an exception was made: methods and places in them, the innermost first.
     pub(crate) traces: BTreeMap<i64, Vec<(u32, u32)>>,
     /// What is told of threads and hasn't been read yet, by the object that it is asked with: see `os/thread_info.rs`.
@@ -543,11 +588,11 @@ impl Jvm {
     }
 
     /// Whether its interpreter, on a processor where that matters, has a barrier of stores before this `return`: HotSpot's
-    /// before each, OpenJ9's before a constructor's. One that stands there for a final field is that one.
+    /// and Android's before each, OpenJ9's before a constructor's. One that stands there for a final field is that one.
     pub(crate) fn ends_behind_stores(&self, method: u32, at: u32) -> bool {
         let m = &self.methods[method as usize];
         let before = at.checked_sub(1).map(|n| m.code[n as usize]);
-        self.flavour == Flavour::HotSpot
+        self.flavour != Flavour::OpenJ9
             || m.name.contains(".<init>(")
                 && !matches!(before, Some(Ins::StoreFence(crate::memory::hotspot::Stays::Final)))
     }
@@ -583,6 +628,7 @@ impl Jvm {
             version,
             flavour,
             is_semeru,
+            library: None,
             lambdas: 0,
             knows_of_wide_texts: false,
             finalizing: Default::default(),
@@ -610,6 +656,7 @@ impl Jvm {
             nursery: [0; 2],
             arguments: Vec::new(),
             environment: Vec::new(),
+            owners_of_files: BTreeMap::new(),
             directory: "/".into(),
             here: BTreeMap::new(),
             processors: 4,
@@ -647,6 +694,17 @@ impl Jvm {
             agents: Vec::new(),
             changes: BTreeMap::new(),
             originals: BTreeMap::new(),
+            opened: vec![],
+            zips: Default::default(),
+            proxies: vec![],
+            characters: None,
+            charsets: None,
+            patterns: Default::default(),
+            expat: Default::default(),
+            shapes: vec![],
+            crypto: Default::default(),
+            programs_loader: 0,
+            counted: Default::default(),
             for_boot: BTreeMap::new(),
             unread: BTreeMap::new(),
             answered: BTreeMap::new(),
@@ -675,6 +733,7 @@ impl Jvm {
             listings: BTreeMap::new(),
             listed: 0,
             streams: BTreeMap::new(),
+            converters: BTreeMap::new(),
             traces: BTreeMap::new(),
             reports: BTreeMap::new(),
             waits: BTreeMap::new(),
@@ -741,6 +800,20 @@ impl Jvm {
         let was = self.clone();
         self.is_an(flavour, was.is_semeru);
         self.on_the_machine_of(&Jvm { flavour, ..was });
+    }
+
+    pub fn has_androids_library(&self) -> bool {
+        self.library.is_some()
+    }
+
+    /// Before it begins: it is Android's runtime, and this its class library. Its programs are DEX files as well.
+    pub fn runs_android(&mut self, library: image::Image) {
+        self.becomes(Flavour::Art);
+        self.library = Some(library);
+        self.has_environment(&self.environment.clone());
+        // The runtime knows its way in the loader of the class path, and doesn't call it.
+        self.java_loads = false;
+        self.choices.reads_dex = true;
     }
 
     /// See the fields `stack` and `heap`.

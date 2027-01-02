@@ -245,6 +245,11 @@ impl Thread {
     /// For another thread that asks: what it is in, from the inside out, without the virtual thread that it carries;
     /// or that one's part, if this is its continuation and it still carries it.
     pub fn looked_at(&self, jvm: &Jvm, about: i64) -> Vec<i64> {
+        // Android doesn't stop the heap's own thread for a trace: it might be what makes the room for that.
+        let is_heaps = |f: &Frame| &*jvm.methods[f.method as usize].name == "dalvik/system/VMRuntime.runHeapTasks()V";
+        if jvm.flavour == crate::jvm::Flavour::Art && self.frames.iter().any(is_heaps) {
+            return vec![];
+        }
         let (from, to) = match about {
             0 => (0, self.entries.iter().find(|e| e.is_virtual).map_or(self.frames.len(), |e| e.frame as usize + 1)),
             _ => match self.entries.iter().find(|e| e.continuation == about) {
@@ -593,20 +598,24 @@ impl Jvm {
         let told =
             if self.version.fills_traces_from_the_exception { "Ljava/lang/Throwable;" } else { "Ljava/lang/Object;I" };
         let fill = format!("initStackTraceElements([L{ELEMENT};{told})V");
-        let fill = match self.is_semeru {
+        let by_jvm = self.is_semeru || self.flavour == crate::jvm::Flavour::Art;
+        let fill = match by_jvm {
             true => vec![TraceElements],
             false => vec![self.refer(call(STATICALLY, ELEMENT, &fill))],
         };
         let (new, init) = (self.refer(Ref::New(ELEMENT.into())), self.refer(call(SPECIAL, ELEMENT, "<init>()V")));
+        let begun = [Dup(1, 0), init];
         let mut code = Code::new(&[self.refer(Ref::New("java/lang/Object".into())), SetLocal(3)]);
         // Its trace is what is told of a thread, or it is kept by the first already, and so long.
         code.add(&[Local(2), If(Is::Ge, label(3)), Local(0), SetLocal(3), Local(1), Goto(label(4))]).mark(3);
         code.add(&[Local(3), Local(0), Local(1), Local(2), Look]).mark(4);
         code.add(&[SetLocal(4), Local(4), If(Is::Eq, label(2))]);
         code.add(&[Local(4), self.refer(Ref::NewArray(format!("[L{ELEMENT};"))), SetLocal(5), Local(4), SetLocal(6)]);
-        code.mark(0).add(&[Local(6), If(Is::Le, label(1)), Inc(6, -1), Local(5), Local(6), new, Dup(1, 0), init]);
+        code.mark(0).add(&[Local(6), If(Is::Le, label(1)), Inc(6, -1), Local(5), Local(6), new]);
+        // Android's has no such constructor.
+        code.add(if self.flavour == crate::jvm::Flavour::Art { &[] } else { &begun });
         code.add(&[PutElement(Element::Reference), Goto(label(0))]).mark(1);
-        code.add(&[Local(5), Local(3)]).add(if self.version.fills_traces_from_the_exception || self.is_semeru {
+        code.add(&[Local(5), Local(3)]).add(if self.version.fills_traces_from_the_exception || by_jvm {
             &[]
         } else {
             &[Local(4)]

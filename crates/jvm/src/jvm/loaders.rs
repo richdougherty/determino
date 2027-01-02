@@ -536,6 +536,10 @@ impl Jvm {
 
     /// Is it one of the JDK's own loaders?
     pub(crate) fn is_builtin(&self, loader: i64) -> bool {
+        if self.flavour == Flavour::Art {
+            let boot = self.class_names.get("java/lang/BootClassLoader").copied();
+            return self.is_app(loader) || self.object(loader).is_ok_and(|o| Some(o.class) == boot);
+        }
         let own = self.class_names.get("jdk/internal/loader/BuiltinClassLoader").copied();
         own.is_some_and(|own| self.object(loader).is_ok_and(|o| self.is_a(o.class, own)))
     }
@@ -546,6 +550,9 @@ impl Jvm {
 
     pub(crate) fn is_app(&self, loader: i64) -> bool {
         const APP: &str = "jdk/internal/loader/ClassLoaders$AppClassLoader";
+        if self.flavour == Flavour::Art {
+            return loader != 0 && loader == self.programs_loader;
+        }
         self.object(loader).is_ok_and(|o| &*self.classes[o.class as usize].name == APP)
     }
 
@@ -614,8 +621,8 @@ impl Jvm {
         if let Some(m) = self.method_names.get(name) {
             return *m;
         }
-        if self.is_semeru {
-            // OpenJ9 has locks of its own for that.
+        if self.is_semeru || self.flavour == Flavour::Art {
+            // OpenJ9 has locks of its own for that, and Android takes none.
             return self.made(name, arguments, arguments, [does, &[ReturnValue]].concat());
         }
         let several = self.get(LOADER, "parallelLockMap", "Ljava/util/concurrent/ConcurrentHashMap;");
@@ -663,6 +670,13 @@ impl Jvm {
             For::Reflection => (ABSENT, dotted),
             _ => (NONE, self.refer(Ref::Text(plain(told)))),
         };
+        let (error, says) = match self.flavour {
+            Flavour::Art => {
+                let says = format!("ClassLoader.loadClass returned null for {}", shown(name));
+                ("java/lang/NullPointerException", self.refer(Ref::Text(says)))
+            }
+            _ => (error, says),
+        };
         let mut code = Code::new(&[Const(loader), dotted, load, Initiated(text)]);
         code.add(&[If(crate::jvm::If::Ne, label(0)), self.refer(Ref::New(error.into())), Dup(1, 0), says]);
         code.add(&[self.refer(call(SPECIAL, error, &format!("<init>({TEXT})V"))), Throw]).mark(0).add(&[Return]);
@@ -670,7 +684,7 @@ impl Jvm {
         if asks != For::Reflection {
             code.add(&[SetLocal(0)]);
             // The JVM's own methods work for others: each asks anew.
-            if let For::Class(c @ 1..) = asks {
+            if let (For::Class(c @ 1..), true) = (asks, self.flavour != Flavour::Art) {
                 self.texts.push(kept.into());
                 let text = self.texts.len() as u32 - 1;
                 code.add(&[Local(0), self.refer(Ref::InstanceOf(ABSENT.into())), If(crate::jvm::If::Ne, label(1))]);
@@ -690,8 +704,24 @@ impl Jvm {
     }
 
     /// Throws that there is no file of such a class. The JDK's loader of the program says so itself, with its methods in
-    /// the trace of the cause. `told`: what the error calls it.
-    pub(crate) fn not_there(&mut self, name: &str, told: &str) -> u32 {
+    /// the trace of the cause. `told`: what the error calls it. `asks`: the class that asks for it, and what
+    /// its instruction is about.
+    pub(crate) fn not_there(&mut self, name: &str, told: &str, asks: (u32, Option<u32>)) -> u32 {
+        if self.flavour == Flavour::Art {
+            let (caller, asked) = asks;
+            if self.classes[caller as usize].file.as_ref().is_some_and(|f| !f.program) {
+                return self.not_of_boot();
+            }
+            // The runtime knows it without asking the loader.
+            let new = [self.refer(Ref::New(ABSENT.into())), Dup(1, 0), self.refer(Ref::Text(shown(name)))];
+            let init = self.refer(call(SPECIAL, ABSENT, &format!("<init>({TEXT})V")));
+            let asked = match asked.map(|r| &self.refs[r as usize]) {
+                Some(Ref::NewArray(c)) => c.clone(),
+                _ => name.to_string(),
+            };
+            let code = [&new[..], &[init, Call(self.absent(&asked)), Return]].concat();
+            return self.made(&format!("throw that there is no class {asked}"), 0, 0, code);
+        }
         let key = format!("throw that there is no file of {name} for {told}");
         if let Some(m) = self.method_names.get(key.as_str()) {
             return *m;
@@ -717,6 +747,13 @@ impl Jvm {
         let method = format!("throw that there is no {name}");
         if let Some(m) = self.method_names.get(method.as_str()) {
             return *m;
+        }
+        if self.flavour == Flavour::Art {
+            let says = Ref::Text(format!("Failed resolution of: {}", descriptor_of(name)));
+            let init = self.refer(call(SPECIAL, NONE, &format!("<init>({TEXT})V")));
+            let cause = self.put(THROWS, "cause", &format!("L{THROWS};"));
+            let code = [self.refer(Ref::New(NONE.into())), Dup(1, 0), self.refer(says), init, Dup(1, 0), Local(0)];
+            return self.made(&method, 1, 1, [&code[..], &[cause, Throw]].concat());
         }
         let text = self.refer(Ref::Text(plain(name)));
         let init = self.refer(call(SPECIAL, NONE, &format!("<init>({TEXT}L{THROWS};)V")));
@@ -748,7 +785,7 @@ impl Jvm {
     /// asked for, which may be an array of it.
     pub(crate) fn told_as<'a>(&self, name: &'a str, kept: &'a str) -> &'a str {
         match self.flavour {
-            Flavour::HotSpot => kept,
+            Flavour::HotSpot | Flavour::Art => kept,
             Flavour::OpenJ9 => name,
         }
     }
@@ -1008,6 +1045,9 @@ impl Jvm {
         let public = to.flags & 1 != 0;
         if near || to.file.is_none() {
             return Ok(());
+        }
+        if self.flavour == Flavour::Art {
+            return if public { Ok(()) } else { self.class_refused_by_art(caller, c) };
         }
         let name = format!("throw that {caller} may not name {c}");
         if public {

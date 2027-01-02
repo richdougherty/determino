@@ -191,7 +191,7 @@ impl Jvm {
     /// What is before an object's fields.
     pub fn header(&self) -> u32 {
         match self.flavour {
-            Flavour::HotSpot => self.own_width().header(),
+            Flavour::HotSpot | Flavour::Art => self.own_width().header(),
             Flavour::OpenJ9 => layout_openj9::HEADER,
         }
     }
@@ -207,7 +207,7 @@ impl Jvm {
 
     /// Compact headers are as long as those of 32 bits.
     fn own_width(&self) -> Width {
-        if self.choices.compact_headers {
+        if self.choices.compact_headers || self.flavour == Flavour::Art {
             Width::Bits32
         } else {
             self.width
@@ -277,9 +277,10 @@ impl Jvm {
 
     pub(super) fn room_for_array(&self, class: u32, count: i64) -> Result<(), Trouble> {
         // The most that HotSpot's sizes allow; it doesn't look for room then. OpenJ9 says no more of it than of a full heap.
-        if count > i32::MAX as i64 - 2 {
+        // Android's knows no such limit, only that of its heap.
+        if count > i32::MAX as i64 - 2 && self.flavour != Flavour::Art {
             return Err(Trouble::Exhausted(match self.flavour {
-                Flavour::HotSpot => crate::jvm::limits::ARRAY,
+                Flavour::HotSpot | Flavour::Art => crate::jvm::limits::ARRAY,
                 Flavour::OpenJ9 => crate::jvm::limits::HEAP,
             }));
         }
@@ -489,6 +490,9 @@ impl Jvm {
         if self.system.is_mac() && a == crate::jvm::collect::TIME {
             return Some("the JVM's last time".into());
         }
+        if self.flavour == Flavour::Art && a == crate::jvm::collect::ASKED {
+            return Some("what the heap's own thread is asked for".into());
+        }
         if a == crate::jvm::collect::TOLD {
             return Some("the JVM's list of virtual threads to tell".into());
         }
@@ -597,6 +601,9 @@ impl Jvm {
 
     /// HotSpot's checks before a copy, with its words.
     pub(super) fn copy_checks(&self, from: i64, at: i64, to: i64, to_at: i64, n: i64) -> Result<(), Trouble> {
+        if self.flavour == Flavour::Art {
+            return self.android_copy_checks(from, at, to, to_at, n);
+        }
         let (a, b) = (self.class_of(from)?, self.class_of(to)?);
         let no_store = |what: String| Err(self.flavour.no_store(format!("arraycopy: {what}")));
         let no_index = |at, size, what: String| Err(self.flavour.no_copy(format!("arraycopy: {what}"), at, size));
@@ -666,6 +673,9 @@ impl Jvm {
         let Ok(o) = self.object(object) else {
             return Err(Stop(format!("Unsafe with {count} bytes at {offset} of {object}")).into());
         };
+        if let Some(at) = self.static_by_offset(o, offset, count) {
+            return Ok(at);
+        }
         let header = self.header();
         let at = match &o.kind {
             Kind::Array(_) => {
@@ -680,6 +690,8 @@ impl Jvm {
                 (self.first(each), *n as u64 * each.size() as u64)
             }
             Kind::Statics => (header as u64, u64::MAX / 2),
+            // Its characters are behind its fields.
+            Kind::Instance if self.is_android_text(o.class) => (header as u64, 8 * o.words as u64 - header as u64),
             _ => (header as u64, (self.classes[o.class as usize].size.max(header) - header) as u64),
         };
         if at < 0 || (at as u64) < o.at + from || at as u64 + count as u64 > o.at + from + size {

@@ -23,6 +23,16 @@ impl Deref for Note {
 }
 
 impl Note {
+    /// Of two loads, whether a store that races with this one races in the same way with the later one. A thread's own next load
+    /// stands for its last, wherever it is; that of one that has its place in the clocks, only if all else is the same.
+    pub fn is_covered_by(&self, later: &Note) -> bool {
+        let places = |a: &Access| (a.origin.place, a.own, a.stores, a.is_plain, a.initializes);
+        let locks = |a: &Access| a.held.iter().map(|h| h.at).collect::<Vec<_>>();
+        self.thread == later.thread
+            && (self.origin.who == later.origin.who
+                || self.initializes.is_none() && places(self) == places(later) && locks(self) == locks(later))
+    }
+
     pub fn access(&self) -> Access {
         let mut a = (*self.of).clone();
         a.origin.step = self.step;

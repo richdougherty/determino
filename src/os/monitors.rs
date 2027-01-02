@@ -44,12 +44,16 @@ pub struct Monitors {
     pub locks: BTreeMap<u64, (Owner, u32)>,
     /// Who waits to be notified on each mutex, the first the longest.
     pub waiting: BTreeMap<u64, Vec<Waiter>>,
+    /// Who was notified and still waits, until the mutex is let go, where the JVM has that: in the order in which they wake.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub to_wake: BTreeMap<u64, Vec<Waiter>>,
     /// No longer among those, and without the mutex yet: how often each held it.
     pub woken: BTreeMap<Owner, u32>,
     /// Who waits for each mutex, where the JVM is one that keeps account of that.
     pub queues: BTreeMap<u64, Queue>,
     /// Mutexes that were let go while another thread stood before them. That thread may have tried by then, and HotSpot
-    /// then keeps the monitor as more than a mark in its object for a while (inflated), or it may not.
+    /// then keeps the monitor as more than a mark in its object for a while (inflated), or it may not. On Android also those
+    /// that somebody waited on, and on x86 those of objects whose hash was asked for: they stay so until a collection.
     #[serde(default)]
     pub contended: BTreeSet<u64>,
     /// Which are kept for one thread, where the JVM does that.
@@ -75,6 +79,7 @@ impl Monitors {
     pub(super) fn forgets(&mut self, was_collected: impl Fn(u64) -> bool) {
         self.locks.retain(|at, _| !was_collected(*at));
         self.waiting.retain(|at, _| !was_collected(*at));
+        self.to_wake.retain(|at, _| !was_collected(*at));
         self.queues.retain(|at, _| !was_collected(*at));
         self.contended.retain(|at| !was_collected(*at));
         self.reservations.forgets(was_collected);
@@ -99,7 +104,7 @@ impl Monitors {
 
     /// All that wait for a mutex or on one, as far as there is an account of them.
     pub fn all_waiters(&self) -> impl Iterator<Item = &Waiter> {
-        self.waiting.values().flatten().chain(self.queues.values().flat_map(|q| &q.all))
+        self.waiting.values().chain(self.to_wake.values()).flatten().chain(self.queues.values().flat_map(|q| &q.all))
     }
 
     /// Nobody is told, and all go on: who waits on what the JVM has for itself.
@@ -127,6 +132,49 @@ impl Monitors {
         }
         self.woken.extend(told.iter().map(|w| (w.who, w.times)));
         told
+    }
+
+    /// The same where who is notified waits on: one goes before all who were told earlier, and all of them go behind those.
+    fn is_to_wake_once_free(&mut self, a: u64, all: bool) {
+        let Some(mut w) = self.waiting.remove(&a) else { return };
+        let told = self.to_wake.entry(a).or_default();
+        if all {
+            return told.append(&mut w);
+        }
+        told.insert(0, w.remove(0));
+        if !w.is_empty() {
+            self.waiting.insert(a, w);
+        }
+    }
+
+    /// The mutex was let go for good: the first who was notified and still waits wakes. Who wakes by itself meanwhile, and so
+    /// looks no more whether it was notified, is passed over.
+    fn wakes_one(&mut self, a: u64) {
+        let Some(told) = self.to_wake.get_mut(&a) else { return };
+        let still = told.iter().position(|w| !self.woken.contains_key(&w.who));
+        let first = told.drain(..still.map_or(told.len(), |n| n + 1)).next_back().filter(|_| still.is_some());
+        self.woken.extend(first.map(|w| (w.who, w.times)));
+        if told.is_empty() {
+            self.to_wake.remove(&a);
+        }
+    }
+
+    /// It has woken by itself, and stands among those that wait until it has the mutex again.
+    fn wakes_by_itself(&mut self, a: u64, who: Owner) {
+        let all = [&self.waiting, &self.to_wake].into_iter().filter_map(|all| all.get(&a)).flatten();
+        let times = all.into_iter().find(|w| w.who == who).expect("a thread waits until it wakes").times;
+        self.woken.insert(who, times);
+    }
+
+    /// It has waited, and has the mutex again.
+    fn has_waited(&mut self, a: u64, who: Owner) {
+        for all in [&mut self.waiting, &mut self.to_wake] {
+            let Some(w) = all.get_mut(&a) else { continue };
+            w.retain(|w| w.who != who);
+            if w.is_empty() {
+                all.remove(&a);
+            }
+        }
     }
 
     /// It has the mutex now, and waits for it no more.
@@ -256,7 +304,8 @@ impl Process {
             }
             // It is still kept for the thread, and no other has to hear of it.
             Request::Unlock(a, MonitorActor::Code)
-                if self.lock_word(*a) == (Word::Reserved { by: Some(t) }) && !self.leaves_a_kept_one_by_a_swap(t) =>
+                if self.lock_word(*a) == (Word::Reserved { by: Some(t) })
+                    && !self.leaves_a_kept_one_by_a_swap(t, *a) =>
             {
                 true
             }
@@ -266,11 +315,14 @@ impl Process {
             // It lets it go once more, and still has it.
             Request::Unlock(a, MonitorActor::Code)
                 if memory.reentrant_unlock_unordered()
-                    && !(memory.has_store_buffers() && self.leaves_a_kept_one_by_a_swap(t))
+                    && !(memory.has_store_buffers() && self.leaves_a_kept_one_by_a_swap(t, *a))
                     && m.locks.get(a).is_some_and(|l| l.1 > 1) =>
             {
                 true
             }
+
+            // The hash is in the object already.
+            Request::Unbias(at) if self.is_android() && m.contended.contains(at) => true,
 
             // The rest are calls of the system: see [`Machine::ready`].
             _ if !memory.at_rest(t) => false,
@@ -303,6 +355,7 @@ impl Process {
         let Program::Jvm(j) = &self.program else { return false };
         match j.flavour {
             Flavour::OpenJ9 => !inflated,
+            Flavour::Art => false,
             Flavour::HotSpot => {
                 let compiled =
                     self.jvm_thread(t).is_some_and(|(j, t)| t.runs(j) == crate::memory::hotspot::Runs::Compiled);
@@ -321,11 +374,14 @@ impl Process {
         if self.is_biased() && self.lock_word(a) == (Word::Reserved { by: Some(t) }) {
             return true;
         }
-        !self.monitors.waiting.contains_key(&a)
-            && match j.flavour {
-                Flavour::HotSpot => j.version.lists_held_monitors,
-                Flavour::OpenJ9 => self.memory.has_store_buffers() && self.runs(t) == Runs::Compiled,
-            }
+        let is_marked = !self.monitors.waiting.contains_key(&a);
+        match j.flavour {
+            // On Android only an inflated one: there it is a count, and of a mark in the object each change is a
+            // compare-and-swap. One that may be inflated counts as such: with no barrier a run can do all that it can with one.
+            Flavour::Art => !self.memory.has_store_buffers() || self.monitors.contended.contains(&a),
+            Flavour::HotSpot => is_marked && j.version.lists_held_monitors,
+            Flavour::OpenJ9 => is_marked && self.memory.has_store_buffers() && self.runs(t) == Runs::Compiled,
+        }
     }
 
     /// What runs the thread's method, as far as the memory's instructions hang on it.
@@ -335,8 +391,12 @@ impl Process {
     }
 
     /// Whether the thread lets a monitor go that stays its own, or is kept for it, by a compare-and-swap: OpenJ9's
-    /// interpreter from JDK 24 on, on x86 and POWER. Otherwise a plain store does it, with no barrier.
-    fn leaves_a_kept_one_by_a_swap(&self, t: u32) -> bool {
+    /// interpreter from JDK 24 on, on x86 and POWER, and Android's runtime on x86 unless it is inflated. Otherwise a plain
+    /// store does it, with no barrier.
+    fn leaves_a_kept_one_by_a_swap(&self, t: u32, a: u64) -> bool {
+        if self.is_android() {
+            return !self.enters_again_without_a_lock(t, a);
+        }
         let is_openj9_24 = matches!(&self.program, Program::Jvm(j)
             if j.version.leaves_kept_monitors_by_a_swap && reservations::has(j, &self.memory).is_some());
         is_openj9_24 && self.runs(t) == Runs::Interpreter
@@ -417,7 +477,7 @@ impl Process {
                     }
                     Some((o, n)) if *o == who => {
                         *n -= 1;
-                        if by == MonitorActor::Code && self.leaves_a_kept_one_by_a_swap(t) {
+                        if by == MonitorActor::Code && self.leaves_a_kept_one_by_a_swap(t, a) {
                             self.memory.fence_of(t, Fences::Full, 0);
                         }
                         0
@@ -436,6 +496,9 @@ impl Process {
                     return stop("waiting on what the thread doesn't hold");
                 };
                 self.is_inflated(a);
+                if self.rules().wakes_when_let_go {
+                    self.monitors.contended.insert(a);
+                }
                 self.is_to_wake(t, self.wait_for(a));
                 let thread = (!leaves).then_some(t);
                 self.monitors.waiting.entry(a).or_default().push(Waiter { who, times, thread, looks: false });
@@ -448,13 +511,16 @@ impl Process {
                     self.hear(t);
                 }
                 let was_notified = self.monitors.woken.contains_key(&who);
-                if !was_notified {
-                    self.monitors.no_longer_waits(a, who);
+                match was_notified {
+                    true => {}
+                    false if self.rules().wakes_when_let_go => self.monitors.wakes_by_itself(a, who),
+                    false => self.monitors.no_longer_waits(a, who),
                 }
                 (was_notified && !is_unaware) as i64
             }
             Request::Again(a) => {
                 let times = self.monitors.woken.remove(&who).expect("it has been woken");
+                self.monitors.has_waited(a, who);
                 self.takes(t, a, times);
                 return Ok(Answer::Done);
             }
@@ -467,12 +533,17 @@ impl Process {
             }
             Request::TryAgain { at: a, .. } => {
                 let times = self.monitors.woken.remove(&who).unwrap_or(1);
+                self.monitors.has_waited(a, who);
                 self.takes(t, a, times);
                 1
             }
             Request::Notify { at, all } => {
                 if !self.monitors.is_held_by(at, who) {
                     return stop("notifying on what the thread doesn't hold");
+                }
+                if self.rules().wakes_when_let_go {
+                    self.monitors.is_to_wake_once_free(at, all);
+                    return Ok(Answer::Words(vec![]));
                 }
                 let is_apart = self.rules().virtual_apart;
                 let (at_all, memory) = (self.interrupted_at(), &self.memory);
@@ -521,6 +592,9 @@ impl Process {
             }
             Request::Unbias(a) => {
                 self.is_cancelled(a);
+                if self.is_android() && self.memory.has_store_buffers() {
+                    self.monitors.contended.insert(a);
+                }
                 return Ok(Answer::Done);
             }
             Request::Interrupt(o) => {
@@ -558,13 +632,15 @@ impl Process {
         }
         self.is_moved(t, a);
         match self.lock_word(a) {
-            Word::Reserved { .. } if self.leaves_a_kept_one_by_a_swap(t) => self.memory.fence_of(t, Fences::Full, 0),
+            Word::Reserved { .. } if self.leaves_a_kept_one_by_a_swap(t, a) => self.memory.fence_of(t, Fences::Full, 0),
             // Nobody else hears of it: see [`crate::memory::Memory::hands_over`].
             Word::Reserved { .. } => {}
             // By a compare-and-swap in the JVM, as one that is inflated.
             word => self.memory.leave(t, a, way, inflated || word != Word::Flat),
         }
-        self.monitors.is_free(a, self.rules())
+        let told = self.monitors.is_free(a, self.rules());
+        self.monitors.wakes_one(a);
+        told
     }
 
     /// Whether there is an account of a thread that waits for a mutex. `leaves`: a virtual one that leaves its carrier.

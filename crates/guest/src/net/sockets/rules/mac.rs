@@ -95,11 +95,11 @@ pub(super) const RULES: Rules = Rules {
 
     option,
     sets: |s, option, value| {
-        Some(match (option, s.kind) {
+        Ok(Some(match (option, s.kind) {
             (options::RECEIVES, Kind::Stream) => value.clamp(1_024, MOST),
             (options::SENDS | options::RECEIVES, _) => value.min(MOST),
             _ => value,
-        })
+        }))
     },
     // The JDK asks for both, so that several sockets can have a group's port.
     reuse_sets_port: true,

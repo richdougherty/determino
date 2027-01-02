@@ -1,0 +1,60 @@
+196
+good: 04050403aabbcc
+rest: 04050403aabbcc
+1.2.3.4: 04020500
+1.2.3: null
+: null
+x: null
+scts: null
+1.3.6.1.4.1.11129.2.4: null
+CN: null
+null: java.lang.NullPointerException
+null: java.lang.NullPointerException
+empty: null
+no certificate and no answer: null
+null and no name: java.lang.NullPointerException
+no extensions, no name: null
+SHA-1 as 06052b0e03021a: 04050403aabbcc
+SHA-224 as 0609608648016503040204: 04050403aabbcc
+SHA-256 as 0609608648016503040201: 04050403aabbcc
+SHA-384 as 0609608648016503040202: 04050403aabbcc
+SHA-512 as 0609608648016503040203: 04050403aabbcc
+MD5 as 06082a864886f70d0205: 04050403aabbcc
+MD5 as 06082a864886f70d0204: null
+SHA-256 as 06052b0e03021a: null
+serial with zeros: null
+another serial: null
+no serial: null
+negative serial: null
+more in the id: 04050403aabbcc
+second: 04050403aabbcc
+second after an odd one: 04050403aabbcc
+after no answer: null
+after an empty one: 04050403aabbcc
+two: 04030401aa
+first without: null
+with next: 04050403aabbcc
+revoked: 04050403aabbcc
+rest in it: 04050403aabbcc
+rest in extensions: 04050403aabbcc
+bad extension after: null
+empty extensions: null
+twice: 04030401aa
+critical: 04050403aabbcc
+not critical: 04050403aabbcc
+no value: null
+value not DER: 0401ff
+version: 04050403aabbcc
+version is odd: 04050403aabbcc
+more data: 04050403aabbcc
+none: null
+not well: null
+not well, but: 04050403aabbcc
+another kind: null
+1 .....=......................=...=.====.===============...............==..................................................................=.=.===============....................[04050503aabbcc][04050402aabbcc][04050403abbbcc][04050403aabacc][04050403aabbcd]===============
+32 .....=..........................=.====.===============...............==..................................................................=.=.===============....................[04052403aabbcc][04050423aabbcc][040504038abbcc][04050403aa9bcc][04050403aabbec]===============
+128 .....=..........................=.====.===============...............==....................................................................=.===============....................[04058403aabbcc][04050483aabbcc][040504032abbcc][04050403aa3bcc][04050403aabb4c]===============
+255 .....=..........................=.====.===============...............==....................................................................=.===============....................[0405fb03aabbcc][040504fcaabbcc][0405040355bbcc][04050403aa44cc][04050403aabb33]===============
+cut ....................................................................................................................................................................................................
+another issuer: null
+another certificate: null

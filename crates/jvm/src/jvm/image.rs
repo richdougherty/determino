@@ -30,6 +30,9 @@ pub trait Jdk {
 
 impl Jdk for Image {
     fn version(&self) -> Option<Version> {
+        if self.is_androids() {
+            return Some(Version::ANDROIDS);
+        }
         let major = self.file("java/lang/Object.class")?.get(6..8)?;
         Some(Version(u16::from_be_bytes([major[0], major[1]]).checked_sub(44)?))
     }

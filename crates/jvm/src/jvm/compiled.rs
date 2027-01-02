@@ -120,6 +120,10 @@ pub struct Compiled {
     /// The call sites whose target it takes for a constant: it is thrown away when one of them is set.
     #[serde(default)]
     pub(crate) sites: BTreeSet<i64>,
+    /// The instructions that make an object without a barrier behind it, as another barrier comes before anybody can find
+    /// the object. Of Android's compiler.
+    #[serde(default)]
+    pub(crate) bare: BTreeSet<u32>,
 }
 
 /// An instruction that the compiler has made no code for: whoever comes to it goes on in the interpreter, or looks up first

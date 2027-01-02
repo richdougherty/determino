@@ -1,0 +1,28 @@
+  java.lang.ClassNotFoundException: no.Such 3
+    java.lang.Class.classForName(Native Method)
+    java.lang.Class.forName(Class.java:597)
+    NotInLibrary.main(NotInLibrary.java:5)
+  java.lang.ClassNotFoundException: no.Such 3
+    java.lang.Class.classForName(Native Method)
+    java.lang.Class.forName(Class.java:597)
+    NotInLibrary.main(NotInLibrary.java:5)
+  java.lang.ClassNotFoundException: no.Such 4
+    java.lang.Class.classForName(Native Method)
+    java.lang.Class.forName(Class.java:597)
+    java.lang.Class.forName(Class.java:502)
+    NotInLibrary.main(NotInLibrary.java:6)
+  java.lang.ClassNotFoundException: no.Such 4
+    java.lang.Class.classForName(Native Method)
+    java.lang.Class.forName(Class.java:597)
+    java.lang.Class.forName(Class.java:502)
+    NotInLibrary.main(NotInLibrary.java:6)
+  java.lang.reflect.InvocationTargetException 2
+    java.lang.reflect.Method.invoke(Native Method)
+    NotInLibrary.main(NotInLibrary.java:11)
+  java.lang.NoClassDefFoundError: Class not found using the boot class loader; no stack trace available 0
+  java.lang.reflect.InvocationTargetException 2
+    java.lang.reflect.Method.invoke(Native Method)
+    NotInLibrary.main(NotInLibrary.java:11)
+  java.lang.NoClassDefFoundError: Class not found using the boot class loader; no stack trace available 0
+true
+0

@@ -223,7 +223,8 @@ impl Jvm {
 
     /// `NAME`, `value` and so on, as bytes.
     pub(super) fn environment_words(&mut self) -> Vec<Ins> {
-        let pairs = self.environment.iter().filter_map(|e| e.split_once('='));
+        let all = self.environment.clone();
+        let pairs = all.iter().filter_map(|e| e.split_once('='));
         let all: Vec<_> = pairs.flat_map(|(name, value)| [name.to_string(), value.to_string()]).collect();
         self.texts_in_bytes(all)
     }

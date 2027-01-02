@@ -1,0 +1,26 @@
+interface ClassFlags$Mine 608 600
+class ClassFlags$S 8 0
+class ClassFlags$P a 0
+class ClassFlags$Q 4 1
+class ClassFlags$E 4008 4000
+class ClassFlags$E$1 4010 4010
+class ClassFlags$E 4008 4000
+interface ClassFlags$N 2609 2601
+class ClassFlags$Pub 9 1
+int 411 411
+void 411 411
+class [I 411 411
+class [LClassFlags$S; 418 410
+class [[LClassFlags$P; 41a 410
+class [LClassFlags$Mine; 410 410
+class [LClassFlags$N; 2411 2411
+interface java.util.Map$Entry 609 601
+class [Ljava.util.Map$Entry; 411 411
+class java.lang.String 11 11
+class [Ljava.lang.String; 411 411
+class $Proxy0 11 11
+class ClassFlags$$ExternalSyntheticLambda1 1011 1011
+class ClassFlags$1 0 0
+public static final java.lang.Class[] $Proxy0.interfaces interfaces
+public static final java.lang.Class[][] $Proxy0.throws throws
+public void ClassFlags$Pub.b() 1041

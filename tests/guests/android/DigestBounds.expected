@@ -1,0 +1,16 @@
+digest -1 64: java.lang.ArrayIndexOutOfBoundsException: inBytes
+digest 237 64: java.lang.IllegalArgumentException: Input buffer too short
+digest 301 0: java.lang.IllegalArgumentException: Input buffer too short
+digest 0 -1: java.lang.ArrayIndexOutOfBoundsException: inBytes
+digest 300 0: taken
+digest 2147483647 128: java.lang.IllegalArgumentException: Input buffer too short
+digest 0 300: taken
+-1266152226
+mac -1 64: java.lang.IllegalArgumentException: Bad arguments
+mac 237 64: java.lang.IllegalArgumentException: Bad arguments
+mac 301 0: java.lang.IllegalArgumentException: Bad arguments
+mac 0 -1: java.lang.IllegalArgumentException: Bad arguments
+mac 300 0: taken
+mac 2147483647 128: java.lang.IllegalArgumentException: Bad arguments
+mac 0 300: taken
+1759612728

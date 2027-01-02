@@ -32,7 +32,16 @@ pub mod options {
     pub const GROUPS_HOPS: u32 = 33;
     /// Whether the machine that sends them gets them, too.
     pub const GROUPS_BACK: u32 = 34;
+    /// Whether it hears the groups, too, that other sockets of the machine are in.
+    pub const GROUPS_ALL: u32 = 49;
+    /// The same of groups of IPv6, where Linux knows them apart: an interface by its number, and the others.
+    pub const GROUPS_BY_SIX: u32 = 41 << 16 | 17;
+    pub const GROUPS_HOPS_SIX: u32 = 41 << 16 | 18;
+    pub const GROUPS_BACK_SIX: u32 = 41 << 16 | 19;
+    pub const GROUPS_ALL_SIX: u32 = 41 << 16 | 29;
     pub const REUSE_PORT: u32 = 1 << 16 | 15;
+    /// Linux's number of the kind of its addresses.
+    pub const FAMILY: u32 = 1 << 16 | 39;
     /// IPv6's kind of service, as Windows has its number. There it can be set, and is 0 all the same.
     pub const WINDOWS_CLASS: u32 = 41 << 16 | 39;
     /// How often it asks whether the other end is there.
@@ -129,6 +138,9 @@ pub struct Socket {
     pub arrived: VecDeque<u8>,
     /// Where in it the last urgent byte is, or on macOS was. No read goes across that.
     pub mark: Option<usize>,
+    /// A program has asked for that byte alone and has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gave_urgent: bool,
     /// All of the other end's has arrived.
     pub end: bool,
     pub way: Way,
@@ -151,6 +163,8 @@ pub struct Socket {
     pub backlog: u32,
     /// It is being closed: see [`Sockets::begins_to_close`].
     pub closing: bool,
+    /// Of one with a path: the process that had the other end when they met; of a listener the one that made it that.
+    pub partner: Option<u32>,
     /// The listener that it came to and that hasn't given it out.
     pub came_to: Option<u32>,
     /// Since when nothing has got through, on the monotonic clock.
@@ -206,6 +220,7 @@ impl Socket {
             options: BTreeMap::new(),
             arrived: VecDeque::new(),
             mark: None,
+            gave_urgent: false,
             end: false,
             way: Way::default(),
             refused: false,
@@ -220,6 +235,7 @@ impl Socket {
             backlog: 0,
             closing: false,
             came_to: None,
+            partner: None,
             since: 0,
             datagrams: VecDeque::new(),
             damaged: vec![],
@@ -271,7 +287,7 @@ impl Socket {
         }
     }
 
-    pub(super) fn has(&self, option: u32) -> bool {
+    pub(in crate::net) fn has(&self, option: u32) -> bool {
         self.options.get(&option).is_some_and(|v| *v != 0)
     }
 
@@ -289,6 +305,29 @@ impl Socket {
         self.state == State::Listening
     }
 
+    /// What it is by its making, as Linux tells it (SO_TYPE, SO_ACCEPTCONN, SO_PROTOCOL, SO_DOMAIN): nobody sets that.
+    pub fn nature(&self, option: u32) -> Option<i32> {
+        let (kind, protocol) = match self.kind {
+            Kind::Stream => (1, 6),
+            Kind::Datagram => (2, 17),
+            Kind::Path => (1, 0),
+        };
+        Some(match (option >> 16, option & 0xffff) {
+            (1, 3) => kind,
+            (1, 30) => self.is_listening() as i32,
+            (1, 38) => protocol,
+            (1, 39) if self.kind == Kind::Path => 1,
+            (1, 39) => {
+                if self.six {
+                    10
+                } else {
+                    2
+                }
+            }
+            _ => return None,
+        })
+    }
+
     /// What an option is: as it was set, or as Linux 6.18 or macOS 26 has it. None: there is none of this number.
     pub fn option(&self, option: u32, system: System) -> Option<i32> {
         if let Some(v) = self.options.get(&option) {
@@ -300,6 +339,9 @@ impl Socket {
             return Some(own);
         }
         let is_stream = self.kind == Kind::Stream;
+        if let Some(v) = self.nature(option).filter(|_| system == System::Linux) {
+            return Some(v);
+        }
         Some(match (option >> 16, option & 0xffff) {
             (1, 7) if is_stream && self.state != State::New => 3_939_840,
             (1, 7) if is_stream => 16_384,
@@ -310,10 +352,26 @@ impl Socket {
             (1, 2 | 6 | 9 | 10 | 15 | 56) => 0,
             // How long a receive and a send wait, in milliseconds.
             (1, 20 | 21) if system == System::Linux => 0,
+            // Whether it is looked into, goes past routers, and tells who wrote; and how many bytes make it ready.
+            (1, 1 | 5 | 16) if system == System::Linux => 0,
+            (1, 18 | 19) if system == System::Linux => 1,
             // Of IP: the kind of service, hops and loops of a group, whether it may be cut.
             (0, 1) => 0,
             (0, 33 | 34) => 1,
             (0, 10 | 32) => 0,
+            // On Linux itself it is 1, and the JDK makes it 0 at once.
+            (0, 49) if system == System::Linux => 0,
+            // Of IPv6, on Linux: hops; the way out, the hops and the loops of a group; whether it is for that alone; the kind of
+            // service.
+            (0, 2) if system == System::Linux => 64,
+            (41, 16) if self.six && system == System::Linux => 64,
+            (41, 17 | 26 | 29 | 67) if self.six && system == System::Linux => 0,
+            // Whether who reads is told the kind of service, and which address a datagram went to.
+            (41, 49 | 66) if self.six && system == System::Linux => 0,
+            (0, 13) if system == System::Linux => 0,
+            // How long what is sent may wait for its answer.
+            (6, 18) if is_stream && system == System::Linux => 0,
+            (41, 18 | 19) if self.six && system == System::Linux => 1,
             // Of TCP: small writes at once, when and how often it asks whether the other is there, quick answers.
             (6, 1) if is_stream => 0,
             (6, 4) if is_stream => 7_200,
@@ -338,12 +396,20 @@ impl Socket {
     }
 
     /// An option is set, to what the system makes of it.
-    pub fn set_option(&mut self, option: u32, value: i32, system: System) {
-        let Some(value) = (rules(system).sets)(self, option, value) else { return };
+    pub fn set_option(&mut self, option: u32, value: i32, system: System) -> Result<(), Error> {
+        let Some(value) = (rules(system).sets)(self, option, value)? else { return Ok(()) };
         self.options.insert(option, value);
         if rules(system).reuse_sets_port && self.kind == Kind::Datagram && option == options::REUSE {
             self.options.insert(options::REUSE_PORT, value);
         }
+        Ok(())
+    }
+
+    /// The urgent byte alone, which stays in its place: only Linux has it there, and gives it once.
+    pub fn takes_urgent(&mut self, peeks: bool) -> Outcome<u8> {
+        let found = self.mark.filter(|_| !self.reads_urgent() && !self.gave_urgent).ok_or("EINVAL")?;
+        self.gave_urgent = !peeks;
+        Ok(Ok(self.arrived[found]))
     }
 
     pub(super) fn asked(&self, option: u32) -> Option<usize> {

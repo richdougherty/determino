@@ -24,6 +24,8 @@ pub(crate) struct Choices {
     /// `-XX:+UseBiasedLocking` and `-XX:+UseHeavyMonitors`, of HotSpot up to 17.
     pub(crate) biases_monitors: bool,
     pub(crate) has_heavy_monitors: bool,
+    /// A class may come as a DEX file with that class alone. No JVM does this: it tries what `jvm/android/dalvik.rs` makes of one.
+    pub(crate) reads_dex: bool,
 }
 
 impl Choices {
@@ -38,6 +40,7 @@ impl Choices {
             compact_headers: flavour == Flavour::HotSpot && version.compact_headers == Some(true),
             biases_monitors: false,
             has_heavy_monitors: false,
+            reads_dex: false,
         }
     }
 }

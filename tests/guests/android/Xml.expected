@@ -1,0 +1,755 @@
+plain {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+no namespaces {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 start {} a true [{}xmlns xmlns CDATA=u]00truetrue [{}xmlns:p xmlns:p CDATA=v]11truetrue [{}p:x p:x CDATA= 1 <]22truetrue [{}x x CDATA=\e9]33truetrue -1-1nullnullnullnull-1nullnullCDATA null null null4u
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {} p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {} p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {} a true
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+one by one {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+sevens {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+dtd {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {}a a true [{}t t CDATA=o p]00truetrue [{}d d CDATA=def]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2o p
+ 1:360 text 0 1true v
+ 1:360 start {}b b true
+ 1:360 end {}b b true
+ 1:363 resolve null http://a.b/c/there
+ 1:363 start {}in in true [{}a a CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 1:363 text 0 5true deep 
+ 1:363 text 0 1true v
+ 1:363 start {}b b true
+ 1:363 end {}b b true
+ 1:363 end {}in in true
+ 1:363 text 0 4true tail
+ 1:366 resolve pp http://a.b/c/bytes
+ 1:366 start {}in in true
+ 1:366 text 0 1true b
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 21: not well-formed (invalid token) 1:21 bytes-id bytes-p null 1:366 Attributes can only be used within the scope of startElement().
+fails {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {}a a true [{}d d CDATA=def]00truetrue [{}t t CDATA=m n]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2def
+ 1:347 resolve null http://a.b/c/fails
+} java.io.IOException: no such entity null 1:347 Attributes can only be used within the scope of startElement().
+bad {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {}a a true [{}d d CDATA=def]00truetrue [{}t t CDATA=m n]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2def
+ 1:347 resolve null http://a.b/c/bad
+ 1:347 start {}in in true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 22: mismatched tag 1:22 null null null 1:347 Attributes can only be used within the scope of startElement().
+in value {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 350: reference to external entity in attribute 1:350 http://a.b/c/d.xml null null 1:350
+unparsed {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {}a a true [{}d d CDATA=def]00truetrue [{}t t CDATA=m n]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2def
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 347: reference to binary entity 1:347 http://a.b/c/d.xml null null 1:347 Attributes can only be used within the scope of startElement().
+skipped {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {}a a true [{}d d CDATA=def]00truetrue [{}t t CDATA=m n]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2def
+ 1:353 start {}b b true [{}c c CDATA=]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null1
+ 1:368 end {}b b true
+ 1:368 end {}a a true
+ 1:372 endDocument
+} done 1:372 Attributes can only be used within the scope of startElement().
+dtd plain {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {} a true [{}d d CDATA=def]00truetrue [{}t t CDATA=m n]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2def
+ 1:347 resolve null http://a.b/c/there
+ 1:347 start {} in true [{}a a CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 1:347 text 0 5true deep 
+ 1:347 text 0 1true v
+ 1:347 start {} b true
+ 1:347 end {} b true
+ 1:347 end {} in true
+ 1:347 text 0 4true tail
+ 1:350 end {} a true
+ 1:354 endDocument
+} done 1:354 Attributes can only be used within the scope of startElement().
+<> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: no element found 1:0 http://a.b/c/d.xml null null 1:0
+<x> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: syntax error 1:0 http://a.b/c/d.xml null null 1:0
+<<a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 3: no element found 1:3 http://a.b/c/d.xml null null 1:3
+<<a></b>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 5: mismatched tag 1:5 http://a.b/c/d.xml null null 1:5
+<<a b='1' b='2'/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 9: duplicate attribute 1:9 http://a.b/c/d.xml null null 1:9
+<<a b=1/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 5: not well-formed (invalid token) 1:5 http://a.b/c/d.xml null null 1:5
+<<a>&nope;</a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 3: undefined entity 1:3 http://a.b/c/d.xml null null 1:3
+<<a><</a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 4: not well-formed (invalid token) 1:4 http://a.b/c/d.xml null null 1:4
+<<a>]]></a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 5: not well-formed (invalid token) 1:5 http://a.b/c/d.xml null null 1:5
+<<p:a/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: unbound prefix 1:0 http://a.b/c/d.xml null null 1:0
+<<a xmlns:p=''/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: must not undeclare prefix 1:0 http://a.b/c/d.xml null null 1:0
+<<a xmlns:xml='x'/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: reserved prefix (xml) must not be undeclared or bound to another namespace name 1:0 http://a.b/c/d.xml null null 1:0
+<<a xmlns:xmlns='x'/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: reserved prefix (xmlns) must not be declared or undeclared 1:0 http://a.b/c/d.xml null null 1:0
+<<a/><b/>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:4 end {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 4: junk after document element 1:4 http://a.b/c/d.xml null null 1:4
+<<a/>x> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:4 end {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 4: junk after document element 1:4 http://a.b/c/d.xml null null 1:4
+< <?xml version='1.0'?><a/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 1: XML or text declaration not at start of entity 1:1 http://a.b/c/d.xml null null 1:1
+<<?xml?><a/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 5: XML declaration not well-formed 1:5 http://a.b/c/d.xml null null 1:5
+<<?xml version='1.0' encoding='KOI8-R'?><a/>> {
+ 1:0 startDocument
+ 1:39 start {}a a true
+ 1:43 end {}a a true
+ 1:43 endDocument
+} done 1:43
+<<?xml version='1.0' standalone='maybe'?><a/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 32: XML declaration not well-formed 1:32 http://a.b/c/d.xml null null 1:32
+<<a>&#0;</a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 3: reference to invalid character number 1:3 http://a.b/c/d.xml null null 1:3
+<<a>\1</a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 3: not well-formed (invalid token) 1:3 http://a.b/c/d.xml null null 1:3
+<<a>\d83d</a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:3 text 0 5true \d83d\dc3c/a>
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 7: no element found 1:7 http://a.b/c/d.xml null null 1:7
+<<!DOCTYPE a [<!ENTITY e '&e;'>]><a>&e;</a>> {
+ 1:0 startDocument
+ 1:12 startDTD a null null
+ 1:31 endDTD
+ 1:32 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 35: recursive entity reference 1:35 http://a.b/c/d.xml null null 1:35
+<<!DOCTYPE a [<!ENTITY e '<b>'>]><a>&e;</b></a>> {
+ 1:0 startDocument
+ 1:12 startDTD a null null
+ 1:31 endDTD
+ 1:32 start {}a a true
+ 1:35 start {}b b true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 35: asynchronous entity 1:35 http://a.b/c/d.xml null null 1:35
+<<!DOCTYPE a [<!ELEMENT a (b,c|d)>]><a/>> {
+ 1:0 startDocument
+ 1:12 startDTD a null null
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 29: syntax error 1:29 http://a.b/c/d.xml null null 1:29
+<<!DOCTYPE a [<!ENTITY e '%p;'>]><a/>> {
+ 1:0 startDocument
+ 1:12 startDTD a null null
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 25: illegal parameter entity reference 1:25 http://a.b/c/d.xml null null 1:25
+<<!DOCTYPE a PUBLIC '{' 'x'><a/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 20: illegal character(s) in public id 1:20 http://a.b/c/d.xml null null 1:20
+<<a><![CDATA[x</a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:3 startCDATA
+ 1:12 text 0 5true x</a>
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 17: unclosed CDATA section 1:17 http://a.b/c/d.xml null null 1:17
+<<a><!-- -- --></a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 10: not well-formed (invalid token) 1:10 http://a.b/c/d.xml null null 1:10
+<<a p:b='1'/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: unbound prefix 1:0 http://a.b/c/d.xml null null 1:0
+<<a xmlns:p='u' xmlns:q='u' p:b='1' q:b='2'/>> {
+ 1:0 startDocument
+ 1:0 startPrefix p=utrue
+ 1:0 startPrefix q=utrue
+ 1:0 endPrefix q
+ 1:0 endPrefix p
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: duplicate attribute 1:0 http://a.b/c/d.xml null null 1:0
+<<a\a\a b='<'/>> {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 3, column 4: not well-formed (invalid token) 3:4 http://a.b/c/d.xml null null 3:4
+<<a>\a  <b>\a</a>> {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:3 text 0 1true \a
+ 2:0 text 0 2true   
+ 2:2 start {}b b true
+ 2:5 text 0 1true \a
+} org.apache.harmony.xml.ExpatParser$ParseException At line 3, column 2: mismatched tag 3:2 http://a.b/c/d.xml null null 3:2
+throws startDocument {
+ 1:0 startDocument
+} org.xml.sax.SAXException: at startDocument null 1:0
+throws startPrefix {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+} org.xml.sax.SAXException: at startPrefix =utrue null 5:12
+throws start { {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+} org.xml.sax.SAXException: at start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 < null 5:12 Attributes can only be used within the scope of startElement().
+throws text {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+} org.xml.sax.SAXException: at text 0 1true t null 5:12 Attributes can only be used within the scope of startElement().
+throws pi {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+} org.xml.sax.SAXException: at pi go|now  null 5:12
+throws comment {
+ 1:0 startDocument
+ 2:0 comment  first 
+} org.xml.sax.SAXException: at comment  first  null 5:12
+throws startCDATA {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+} org.xml.sax.SAXException: at startCDATA null 5:12 Attributes can only be used within the scope of startElement().
+throws end { {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+} org.xml.sax.SAXException: at end {v}b p:b true null 5:12 Attributes can only be used within the scope of startElement().
+throws end {! {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+throws endPrefix {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+} org.xml.sax.SAXException: at endPrefix p null 5:12 Attributes can only be used within the scope of startElement().
+throws endDocument {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} org.xml.sax.SAXException: at endDocument null 5:12 Attributes can only be used within the scope of startElement().
+throws startDTD {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+} org.xml.sax.SAXException: at startDTD a -//x y sys null 1:347
+throws notation {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+} org.xml.sax.SAXException: at notation n np null null 1:347
+throws unparsed {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+} org.xml.sax.SAXException: at unparsed u null us n null 1:347
+throws resolve {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {}a a true [{}d d CDATA=def]00truetrue [{}t t CDATA=m n]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2def
+ 1:347 resolve null http://a.b/c/there
+} org.xml.sax.SAXException: at resolve null http://a.b/c/there null 1:347 Attributes can only be used within the scope of startElement().
+throws text deep {
+ 1:0 startDocument
+ 1:37 startDTD a -//x y sys
+ 1:239 notation n np null
+ 1:260 notation m null ms
+ 1:294 unparsed u null us n
+ 1:343 endDTD
+ 1:344 start {}a a true [{}d d CDATA=def]00truetrue [{}t t CDATA=m n]11truetrue -1-1nullnullnullnull-1nullnullCDATA null null null2def
+ 1:347 resolve null http://a.b/c/there
+ 1:347 start {}in in true [{}a a CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 1:347 text 0 5true deep 
+ 1:347 text 0 1true v
+ 1:347 start {}b b true
+ 1:347 end {}b b true
+ 1:347 end {}in in true
+ 1:347 text 0 4true tail
+ 1:350 end {}a a true
+ 2:0 endDocument
+} done 2:0 Attributes can only be used within the scope of startElement().
+utf-8 {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+utf-16 {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+utf-16le {
+ 1:0 startDocument
+ 2:0 comment  first 
+ 3:0 pi go|now 
+ 3:11 startPrefix =utrue
+ 3:11 startPrefix p=vtrue
+ 3:11 start {u}a a true [{v}x p:x CDATA= 1 <]00truetrue [{}x x CDATA=\e9]01falsetrue -1-1nullnullnullnull-1nullnullCDATA null null null2 1 <
+ 3:56 text 0 1true t
+ 3:57 text 0 1true &
+ 3:62 text 0 1true \a
+ 4:0 text 0 1true u
+ 4:1 start {v}b p:b true [{}q q CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 4:13 end {v}b p:b true
+ 4:13 startCDATA
+ 4:22 text 0 1true <
+ 4:23 text 0 1true ]
+ 4:24 endCDATA
+ 4:27 text 0 2true \d83d\de00
+ 4:28 end {u}a a true
+ 4:28 endPrefix p
+ 4:28 endPrefix 
+ 5:0 comment last
+ 5:12 endDocument
+} done 5:12 Attributes can only be used within the scope of startElement().
+latin {
+ 1:0 startDocument
+ 1:0 start {}a a true [{}b b CDATA=\e9]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null1\e9
+ 1:9 text 0 2true \b5\ff
+ 1:11 end {}a a true
+ 1:15 endDocument
+} done 1:15 Attributes can only be used within the scope of startElement().
+ascii {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 3: not well-formed (invalid token) 1:3 http://a.b/c/d.xml null null 1:3
+other {
+ 1:0 startDocument
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 0: unknown encoding 1:0 http://a.b/c/d.xml null null 1:0
+wrong utf-8 {
+ 1:0 startDocument
+ 1:0 start {}a a true
+} org.apache.harmony.xml.ExpatParser$ParseException At line 1, column 3: not well-formed (invalid token) 1:3 http://a.b/c/d.xml null null 1:3
+long {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:3 text 0 5true word0
+ 1:8 text 0 1true \a
+ 2:0 text 0 389true 389 of them 1017212212
+ 2:389 text 0 1true \a
+ 3:0 text 0 399true 399 of them 1167811569
+ 3:399 text 0 1true \a
+ 4:0 text 0 448true 448 of them -382259938
+ 4:448 text 0 1true \a
+ 5:0 text 0 448true 448 of them -2077923575
+ 5:448 text 0 1true \a
+ 6:0 text 0 448true 448 of them 271536446
+ 6:448 text 0 1true \a
+ 7:0 text 0 448true 448 of them -1424127191
+ 7:448 text 0 1true \a
+ 8:0 text 0 448true 448 of them 925332830
+ 8:448 text 0 1true \a
+ 9:0 text 0 448true 448 of them -770330807
+ 9:448 text 0 1true \a
+ 10:0 text 0 448true 448 of them 1579129214
+ 10:448 text 0 1true \a
+ 11:0 text 0 106true 106 of them 394787927
+ 11:106 text 0 342true 342 of them 229956178
+ 11:448 text 0 1true \a
+ 12:0 text 0 448true 448 of them -2062041698
+ 12:448 text 0 1true \a
+ 13:0 text 0 448true 448 of them 537261961
+ 13:448 text 0 1true \a
+ 14:0 text 0 448true 448 of them -1408245314
+ 14:448 text 0 1true \a
+ 15:0 text 0 448true 448 of them 1191058345
+ 15:448 text 0 1true \a
+ 16:0 text 0 448true 448 of them -754448930
+ 16:448 text 0 1true \a
+ 17:0 text 0 448true 448 of them 1844854729
+ 17:448 text 0 1true \a
+ 18:0 text 0 448true 448 of them -100652546
+ 18:448 text 0 1true \a
+ 19:0 text 0 441true 441 of them 350857734
+ 19:441 start {}b b true [{}x x CDATA=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null1yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+ 19:3450 end {}b b true
+ 19:3450 comment zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+ 19:5457 end {}a a true
+ 19:5461 endDocument
+} done 19:5461 Attributes can only be used within the scope of startElement().
+long bytes {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:3 text 0 5true word0
+ 1:8 text 0 1true \a
+ 2:0 text 0 389true 389 of them 1017212212
+ 2:389 text 0 1true \a
+ 3:0 text 0 399true 399 of them 1167811569
+ 3:399 text 0 1true \a
+ 4:0 text 0 448true 448 of them -382259938
+ 4:448 text 0 1true \a
+ 5:0 text 0 448true 448 of them -2077923575
+ 5:448 text 0 1true \a
+ 6:0 text 0 448true 448 of them 271536446
+ 6:448 text 0 1true \a
+ 7:0 text 0 448true 448 of them -1424127191
+ 7:448 text 0 1true \a
+ 8:0 text 0 448true 448 of them 925332830
+ 8:448 text 0 1true \a
+ 9:0 text 0 448true 448 of them -770330807
+ 9:448 text 0 1true \a
+ 10:0 text 0 448true 448 of them 1579129214
+ 10:448 text 0 1true \a
+ 11:0 text 0 448true 448 of them -116534423
+ 11:448 text 0 1true \a
+ 12:0 text 0 448true 448 of them -2062041698
+ 12:448 text 0 1true \a
+ 13:0 text 0 448true 448 of them 537261961
+ 13:448 text 0 1true \a
+ 14:0 text 0 448true 448 of them -1408245314
+ 14:448 text 0 1true \a
+ 15:0 text 0 448true 448 of them 1191058345
+ 15:448 text 0 1true \a
+ 16:0 text 0 448true 448 of them -754448930
+ 16:448 text 0 1true \a
+ 17:0 text 0 448true 448 of them 1844854729
+ 17:448 text 0 1true \a
+ 18:0 text 0 205true 205 of them -461491494
+ 18:205 text 0 243true 243 of them 1665316632
+ 18:448 text 0 1true \a
+ 19:0 text 0 441true 441 of them 350857734
+ 19:441 start {}b b true [{}x x CDATA=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null1yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+ 19:3450 end {}b b true
+ 19:3450 comment zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+ 19:5457 end {}a a true
+ 19:5461 endDocument
+} done 19:5461 Attributes can only be used within the scope of startElement().
+long pieces {
+ 1:0 startDocument
+ 1:0 start {}a a true
+ 1:3 text 0 5true word0
+ 1:8 text 0 1true \a
+ 2:0 text 0 389true 389 of them 1017212212
+ 2:389 text 0 1true \a
+ 3:0 text 0 399true 399 of them 1167811569
+ 3:399 text 0 1true \a
+ 4:0 text 0 448true 448 of them -382259938
+ 4:448 text 0 1true \a
+ 5:0 text 0 252true 252 of them 282121560
+ 5:252 text 0 196true 196 of them -1529659983
+ 5:448 text 0 1true \a
+ 6:0 text 0 448true 448 of them 271536446
+ 6:448 text 0 1true \a
+ 7:0 text 0 448true 448 of them -1424127191
+ 7:448 text 0 1true \a
+ 8:0 text 0 405true 405 of them 1365130084
+ 8:405 text 0 43true word346\fc word347\fc word348\fc word349\fc word350
+ 8:448 text 0 1true \a
+ 9:0 text 0 448true 448 of them -770330807
+ 9:448 text 0 1true \a
+ 10:0 text 0 448true 448 of them 1579129214
+ 10:448 text 0 1true \a
+ 11:0 text 0 448true 448 of them -116534423
+ 11:448 text 0 1true \a
+ 12:0 text 0 109true 109 of them -2049522148
+ 12:109 text 0 339true 339 of them 1679192378
+ 12:448 text 0 1true \a
+ 13:0 text 0 448true 448 of them 537261961
+ 13:448 text 0 1true \a
+ 14:0 text 0 448true 448 of them -1408245314
+ 14:448 text 0 1true \a
+ 15:0 text 0 262true 262 of them 1064117085
+ 15:262 text 0 186true 186 of them 1366697612
+ 15:448 text 0 1true \a
+ 16:0 text 0 448true 448 of them -754448930
+ 16:448 text 0 1true \a
+ 17:0 text 0 448true 448 of them 1844854729
+ 17:448 text 0 1true \a
+ 18:0 text 0 415true 415 of them 505145548
+ 18:415 text 0 33true ord847\fc word848\fc word849\fc word850
+ 18:448 text 0 1true \a
+ 19:0 text 0 441true 441 of them 350857734
+ 19:441 start {}b b true [{}x x CDATA=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null1yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+ 19:3450 end {}b b true
+ 19:3450 comment zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+ 19:5457 end {}a a true
+ 19:5461 endDocument
+} done 19:5461 Attributes can only be used within the scope of startElement().
+ 1:0 startDocument
+ 1:0 start {}a a true [{}x x CDATA=1]00truetrue -1-1nullnullnullnull-1nullnullCDATA null null null11
+ 1:9 start {}b b true
+ 1:13 end {}b b true
+ 1:13 end {}a a true
+ 1:17 endDocument
+ 1:0 startDocument
+ 1:0 start {}again again true
+ 1:8 end {}again again true
+ 1:8 endDocument
+namespaces true
+set namespaces true
+namespace-prefixes false
+set namespace-prefixes true
+validation false
+validation org.xml.sax.SAXNotSupportedException: Cannot enable http://xml.org/sax/features/validation
+external-general-entities false
+external-general-entities org.xml.sax.SAXNotSupportedException: Cannot enable http://xml.org/sax/features/external-general-entities
+nope org.xml.sax.SAXNotRecognizedException: http://xml.org/sax/features/nope
+nope org.xml.sax.SAXNotRecognizedException: http://xml.org/sax/features/nope

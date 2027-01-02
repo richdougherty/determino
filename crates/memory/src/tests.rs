@@ -906,7 +906,7 @@ fn on_32_bit_arm_only_jdk_25_has_a_barrier_at_entering_a_monitor_again() {
 }
 
 fn openj9s(runs: Runs, cpu: Cpu) -> Code {
-    Code { runs, jdk: 21, cpu, openj9: true, ..Code::default() }
+    Code { runs, jdk: 21, cpu, maker: Maker::OpenJ9, ..Code::default() }
 }
 
 /// Once the JVM is OpenJ9 the memory asks OpenJ9's table, and HotSpot's again when it is that again.
@@ -918,13 +918,13 @@ fn a_memory_whose_jvm_is_openj9_has_openj9s_volatile_store() {
     m.leave_open(1, Y, 4, Known::default());
     let ways = |m: &Memory| m.ways_to_store(1, X, 4, Volatile, Known::default(), Known::default());
     assert_eq!(ways(&m), 0);
-    assert!(m.has_openj9s_instructions());
-    m.set_openj9(true);
+    assert!(m.has_instructions_of(Maker::OpenJ9));
+    m.set_maker(Maker::OpenJ9);
     assert_eq!(ways(&m), 1);
-    m.set_openj9(false);
+    m.set_maker(Maker::HotSpot);
     assert_eq!(ways(&m), 0);
-    assert!(Memory::named("power").unwrap().has_openj9s_instructions());
-    assert!(!Memory::named("armv7").unwrap().has_openj9s_instructions());
+    assert!(Memory::named("power").unwrap().has_instructions_of(Maker::OpenJ9));
+    assert!(!Memory::named("armv7").unwrap().has_instructions_of(Maker::OpenJ9));
 }
 
 /// What differs between OpenJ9's compiled code and its interpreter on ARM: a store that releases, and the fences of
@@ -963,7 +963,7 @@ fn on_arm_openj9s_interpreter_has_a_release_store_as_a_volatile_one_and_weaker_f
 fn on_arm_openj9s_interpreter_lets_a_monitor_go_while_a_load_is_open_and_its_compiled_code_doesnt() {
     for (memory, ways) in [("arm-interpreted", 1), ("arm", 0)] {
         let mut m = Memory::named(memory).unwrap();
-        m.set_openj9(true);
+        m.set_maker(Maker::OpenJ9);
         (1..3).for_each(|t| m.begin(0, t));
         m.enter(1, 100);
         m.leave_open(1, Y, 4, Known::default());
@@ -1026,7 +1026,7 @@ fn on_power_openj9s_loads_are_all_plain_and_its_volatile_store_has_a_sync_behind
 fn on_power_openj9s_interpreter_enters_a_monitor_behind_a_sync_and_its_compiled_code_behind_nothing() {
     for (memory, there) in [("power-interpreted", 1), ("power", 0)] {
         let mut m = Memory::named(memory).unwrap();
-        m.set_openj9(true);
+        m.set_maker(Maker::OpenJ9);
         (1..3).for_each(|t| m.begin(0, t));
         // Its own thread alone has it.
         m.write(1, X, 4, 1, Plain, Known::default(), Known::default(), 1);
@@ -1043,7 +1043,7 @@ fn openj9_leaves_an_inflated_monitor_with_a_full_barrier() {
     for name in ["arm", "arm-interpreted", "arm-8.0", "power", "power-interpreted"] {
         for inflated in [false, true] {
             let mut m = Memory::named(name).unwrap();
-            m.set_openj9(true);
+            m.set_maker(Maker::OpenJ9);
             (1..3).for_each(|t| m.begin(0, t));
             m.enter(1, 100);
             // On POWER only its own thread has it at first.
@@ -1229,6 +1229,69 @@ fn a_compare_and_swap_tells_what_it_found_and_whether_it_stored() {
         }
     }
     assert_eq!(fail_for_no_reason, ["jam", "riscv", "power"]);
+}
+
+fn androids(runs: Runs, cpu: Cpu) -> Code {
+    Code { runs, jdk: 17, cpu, maker: Maker::Art, ..Code::default() }
+}
+
+/// Android's runtime on ARM: loads that acquire and stores that release, and no barrier next to either.
+#[test]
+fn on_arm_androids_accesses_order_by_themselves_and_only_its_compiled_code_has_weaker_swaps() {
+    use crate::hotspot::Made;
+    use Barrier::{Full, Stores};
+    for cpu in [Cpu::Atomics, Cpu::Pairs] {
+        let (compiled, interpreter) = (androids(Runs::Compiled, cpu), androids(Runs::Interpreter, cpu));
+        for code in [compiled, interpreter] {
+            assert_eq!(code.load(Plain), Made { before: &[], how: Loads::Plain, after: None });
+            assert_eq!(code.store(Plain), Made { before: &[], how: false, after: None });
+            for order in [Volatile, AcquireRelease] {
+                assert_eq!(code.load(order), Made { before: &[], how: Loads::Acquires, after: None });
+                assert_eq!(code.store(order), Made { before: &[], how: true, after: None });
+            }
+            for stays in [Stays::Made, Stays::Final] {
+                assert_eq!(code.store_fence(stays), &[Stores]);
+            }
+            assert_eq!(code.store_fence(Stays::All), &[Full]);
+            let (enter, leave, both) = (code.enter(), code.leave(), code.swap(Swaps::Volatile, false));
+            assert!(enter.acquires && !enter.releases && leave.releases && !leave.acquires);
+            assert!(both.how.acquires && both.how.releases && both.before.is_empty() && both.after.is_none());
+            assert!(!code.has_barriers_at_monitors());
+        }
+        let swaps = |code: Code, order| (code.swap(order, false).how.acquires, code.swap(order, false).how.releases);
+        for (order, how) in
+            [(Swaps::Acquire, (true, false)), (Swaps::Release, (false, true)), (Swaps::Plain, (false, false))]
+        {
+            assert_eq!((swaps(compiled, order), swaps(interpreter, order)), (how, (true, true)));
+        }
+        assert_eq!(
+            (compiled.store_fence(Stays::Return), interpreter.store_fence(Stays::Return)),
+            (&[][..], &[Stores][..])
+        );
+        assert_eq!(
+            (compiled.store_fence(Stays::Stores), interpreter.store_fence(Stays::Stores)),
+            (&[Stores][..], &[Full][..])
+        );
+    }
+}
+
+/// Nothing stands behind leaving a monitor, inflated or not: a later load can take what was there before.
+#[test]
+fn on_arm_androids_runtime_has_no_barrier_behind_leaving_a_monitor() {
+    for name in ["arm", "arm-interpreted", "arm-8.0"] {
+        for inflated in [false, true] {
+            let mut m = Memory::named(name).unwrap();
+            m.set_maker(Maker::Art);
+            (1..3).for_each(|t| m.begin(0, t));
+            m.enter(1, 100);
+            m.write(2, Y, 4, 1, Plain, Known::default(), Known::default(), 0);
+            m.leave(1, 100, 0, inflated);
+            assert_eq!(m.ways_to_load(1, Y, 4, Plain, 0, Known::default()), 2, "{name} {inflated}");
+        }
+    }
+    for name in ["power", "s390x", "riscv", "armv7"] {
+        assert!(!Memory::named(name).unwrap().has_instructions_of(Maker::Art), "{name}");
+    }
 }
 
 /// A field that is loaded beside one that is stored to all the time: each load finds its last store at once, however many went

@@ -178,6 +178,11 @@ impl Disk {
         self.entry(d, name).map_or(name, |e| e.0).into()
     }
 
+    /// The path of a file of the JDK's.
+    pub fn library_path(&self, name: &str) -> String {
+        self.jdk.as_ref().map_or(name.into(), |j| j.path_of(name))
+    }
+
     /// What is in it, if it is a directory.
     pub fn names(&self, p: &Place) -> Option<Vec<String>> {
         match p {
@@ -293,7 +298,7 @@ impl Disk {
 
     /// The directory and the name in it, for who makes a name or takes one away. What it is a link to doesn't matter.
     pub fn name<'a>(&self, path: &'a str) -> Result<(Node, &'a str), Error> {
-        if self.jdk.is_some() && (path == "/jdk" || path.starts_with("/jdk/")) {
+        if self.jdk.as_ref().is_some_and(|j| j.is_at(path)) {
             return Err("EROFS");
         }
         if let Some(Ok(d)) = self.device(path) {
@@ -371,10 +376,9 @@ impl Disk {
 
     /// There is no link in the path, but perhaps at its end.
     pub(super) fn place(&self, path: &str) -> Result<Place, Error> {
-        if let Some(jdk) = self.jdk.as_ref().filter(|_| path == "/jdk" || path.starts_with("/jdk/")) {
+        if let Some(jdk) = self.jdk.as_ref().filter(|j| j.is_at(path)) {
             let path = plain(path);
-            let Some(below) = path.strip_prefix("/jdk") else { return self.place(&path) };
-            let below = below.trim_matches('/');
+            let Some(below) = jdk.name_at(&path) else { return self.place(&path) };
             return if jdk.file(below).is_some() || jdk.has_package(below) {
                 Ok(Place::Jdk(below.into()))
             } else {

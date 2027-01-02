@@ -72,7 +72,7 @@ impl Graph<'_> {
     }
 
     /// Every use of `a` as this kind of thing is one of `b`.
-    fn replace(&mut self, by: &BTreeMap<N, N>) {
+    pub(super) fn replace(&mut self, by: &BTreeMap<N, N>) {
         let to = |n: &mut N| {
             // One that is replaced may be replaced by one that is, too.
             while let Some(m) = by.get(n) {
@@ -437,6 +437,9 @@ impl Graph<'_> {
 
     /// Everything that C2 may leave out or move out of a loop, until there is nothing more.
     pub fn rewrite(&mut self, jvm: &Jvm, draw: &mut Draw) -> Result<(), Stop> {
+        if self.is_art {
+            return self.rewrite_for_android(jvm);
+        }
         let mut refused = BTreeSet::new();
         self.tidy(jvm)?;
         if self.by_statements {
@@ -1019,7 +1022,7 @@ impl Graph<'_> {
     }
 
     /// Whether a value is the same in all turns.
-    fn is_fixed(&self, n: N, all: &BTreeSet<B>) -> bool {
+    pub(super) fn is_fixed(&self, n: N, all: &BTreeSet<B>) -> bool {
         let node = &self.nodes[n];
         match node.op {
             Op::Const(_) | Op::Param(_) | Op::Start => true,

@@ -8,6 +8,7 @@
 
 mod access;
 mod anywhere;
+mod art;
 mod directly;
 pub(crate) mod flow;
 pub mod graph;
@@ -112,7 +113,7 @@ impl Placed {
         let users = self.users.get(&n).cloned().unwrap_or_default();
         // Those that write what a load reads.
         let writes: Vec<User> = match node.op {
-            Op::Load(_, s) => {
+            Op::Load(_, s) if !g.is_art => {
                 let all = self.users.get(&node.states[0]).into_iter().flatten().copied();
                 all.filter(|u| match *u {
                     User::Node(w) => match g.nodes[w].op {
@@ -145,6 +146,7 @@ impl Placed {
         let last = users.iter().map(|u| block(self, u)).reduce(|a, b| self.tree.common(a, b));
         let to = match node.op {
             Op::Pure(_) => last.expect("somebody takes it"),
+            Op::Load(..) | Op::Store(..) if g.is_art => node.block,
             Op::Load(..) | Op::Store(..) => {
                 let is_load = matches!(node.op, Op::Load(..));
                 let first = if is_load { self.first(g, n) } else { node.block };
@@ -232,6 +234,8 @@ struct Writer<'a> {
     /// Of those, the ones that need monitors first: behind which instruction, where the program has it, and what it needs.
     waiting: Vec<(u32, (usize, u32), Exit)>,
     uncompiled: BTreeSet<Uncompiled>,
+    /// See [`Compiled::bare`].
+    bare: BTreeSet<u32>,
 }
 
 /// The barrier behind an allocation, among what a block does.
@@ -299,6 +303,9 @@ impl Writer<'_> {
     /// The loads, stores and fences of a block in the order that is drawn, each with what it needs calculated before it.
     fn body(&mut self, jvm: &Jvm, draw: &mut Draw, b: B) {
         let g = self.g;
+        if g.is_art {
+            return self.body_for_android(jvm, draw, b);
+        }
         let here: BTreeSet<N> = self.placed.block.iter().filter(|p| *p.1 == b).map(|p| *p.0).collect();
         let acts = |n: &N| matches!(g.nodes[*n].op, Op::Load(..) | Op::Store(..) | Op::Wide(_) | Op::Free | Op::Own(_));
         let left: Vec<N> = here.iter().copied().filter(|n| acts(n)).collect();
@@ -736,6 +743,9 @@ impl Writer<'_> {
                     }
                     _ => None,
                 };
+                if g.bare.contains(&b) {
+                    self.bare.insert(self.code.len() as u32);
+                }
                 self.write(jvm, at, unused.map_or(*ins, Ins::Call));
                 let exit = self.exit(e);
                 self.thrown.insert(self.code.len() as u32, exit);
@@ -925,6 +935,9 @@ impl Jvm {
         if self.methods[method as usize].code.is_empty() {
             self.translate(method)?;
         }
+        if self.methods[method as usize].bytecode.is_empty() {
+            return stop(format!("{} has no bytecode to compile", self.methods[method as usize].name));
+        }
         if entry as usize >= self.methods[method as usize].code.len() {
             return stop("a compile from an instruction that isn't there");
         }
@@ -963,6 +976,7 @@ impl Jvm {
             thrown,
             waiting: vec![],
             uncompiled: BTreeSet::new(),
+            bare: BTreeSet::new(),
         };
         let first_switch = self.switches.len();
         for (i, &b) in order.iter().enumerate() {
@@ -971,7 +985,7 @@ impl Jvm {
             w.end(self, b, order.get(i + 1).copied());
         }
         let (takes, rethrows) = w.takes_monitors(self);
-        let Writer { mut code, bytecode, count, begins, exits, thrown, uncompiled, .. } = w;
+        let Writer { mut code, bytecode, count, begins, exits, thrown, uncompiled, bare, .. } = w;
         let place = |to: &mut u32| *to = begins[&(*to as usize)];
         for i in &mut code {
             if let Ins::If(_, to) | Ins::IfTwo(_, to) | Ins::Goto(to) | Ins::Unless(_, to) = i {
@@ -1008,6 +1022,7 @@ impl Jvm {
             gone: false,
             is_scoped,
             sites: g.sites,
+            bare,
         };
         Ok(self.is_compiled(new, how))
     }
@@ -1098,6 +1113,7 @@ impl Jvm {
         self.compiled.iter().map(|(id, c)| {
             let by = match (self.flavour, c.is_quick) {
                 (crate::jvm::flavour::Flavour::OpenJ9, _) => "the JIT",
+                (crate::jvm::flavour::Flavour::Art, _) => "ART's compiler",
                 (_, true) => "C1",
                 (_, false) => "C2",
             };
@@ -1119,7 +1135,10 @@ impl Jvm {
             Ins::Switch(s) => format!("{:?}", self.switches[s as usize]),
             i => self.named(i),
         };
-        self.methods[method as usize].code.iter().map(shown).collect()
+        let bare = self.compiled.get(&method).map(|c| &c.bare);
+        let is_bare = |at: usize| bare.is_some_and(|b| b.contains(&(at as u32)));
+        let all = self.methods[method as usize].code.iter().enumerate();
+        all.map(|(at, i)| shown(i) + if is_bare(at) { " without a barrier" } else { "" }).collect()
     }
 
     /// The number that takes these ways: `way` is asked at each choice, in their order; what it gives past the last way

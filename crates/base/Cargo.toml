@@ -14,6 +14,7 @@ readme = "README.md"
 include = ["/src", "/tests", "/README.md", "/LICENSE", "/NOTICE", "/licenses"]
 
 [dependencies]
+determino-dex.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

@@ -129,8 +129,11 @@ impl Jvm {
         }
         code.push(self.mirror_of(gives));
         code.extend(self.mirrors(takes.iter().copied()));
-        let find = "findMethodHandleType(Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/invoke/MethodType;";
-        code.push(self.refer(call(STATICALLY, NATIVES, find)));
+        let takes = "(Ljava/lang/Class;[Ljava/lang/Class;)Ljava/lang/invoke/MethodType;";
+        code.push(self.refer(match self.flavour == Flavour::Art {
+            true => call(STATICALLY, "java/lang/invoke/MethodType", &format!("methodType{takes}")),
+            false => call(STATICALLY, NATIVES, &format!("findMethodHandleType{takes}")),
+        }));
         code
     }
 
@@ -138,6 +141,11 @@ impl Jvm {
     pub(crate) fn link_call(&mut self, site: u32, caller: u32, class: &str, name: &str) -> u32 {
         let (short, descriptor) = name.split_at(name.find('(').unwrap_or(0));
         let by = caller;
+        if self.flavour == Flavour::Art {
+            let m = self.call_by_handle(name);
+            let code = [vec![Const(m as i64)], self.method_type(by, descriptor), vec![Links(site), Return]].concat();
+            return self.made_linking(&format!("the linking of the call {site}"), None, 1, code);
+        }
         let caller = Const(self.mirror(caller));
         let mut ask = vec![caller, Const(CALL_VIRTUAL), self.refer(Ref::Mirror(class.into()))];
         ask.push(self.refer(Ref::Text(short.into())));
@@ -710,6 +718,15 @@ impl Jvm {
     /// Its bytes read, or the error of this JVM if they are no class file, or none that it takes. If it isn't a program's, all is
     /// taken to be right but the version.
     pub(crate) fn parsed(&self, bytes: &[u8], name: Option<&str>, is_programs: bool) -> Result<ClassFile, Trouble> {
+        if let Some((dex, class)) = self.library.as_ref().and_then(|l| l.in_dex(bytes)) {
+            return Ok(ClassFile::of_dex(dex, class)?);
+        }
+        if let Some(file) = self.at_place_in_dex(bytes).or_else(|| self.proxy_at(bytes)) {
+            return Ok(file?);
+        }
+        if self.choices.reads_dex && bytes.starts_with(b"dex\n") {
+            return Ok(ClassFile::in_dex(bytes)?);
+        }
         self.has_form(bytes, name, is_programs)?;
         let file = ClassFile::read(bytes)?;
         let is_looked_at = is_programs && self.choices.verifies;
@@ -728,7 +745,7 @@ impl Jvm {
         self.has_all_that_is_used(file, name.unwrap_or(&file.name))?;
         if let Some(name) = name.filter(|n| *n != file.name) {
             let (first, second) = match self.flavour {
-                Flavour::HotSpot => (name, &*file.name),
+                Flavour::HotSpot | Flavour::Art => (name, &*file.name),
                 Flavour::OpenJ9 => (&*file.name, name),
             };
             let what = format!("{first} (wrong name: {second})");
@@ -781,7 +798,7 @@ impl Jvm {
             let name = shown(&file.name);
             let what = match self.flavour {
                 Flavour::OpenJ9 => format!("A duplicate class definition for {} is found", plain(&file.name)),
-                Flavour::HotSpot => {
+                Flavour::HotSpot | Flavour::Art => {
                     let loader = if file.program { "'app'" } else { "'bootstrap'" };
                     let module = if file.program {
                         format!(" ({name} is in unnamed module of loader 'app')")

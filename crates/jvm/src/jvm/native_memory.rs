@@ -189,6 +189,15 @@ impl Jvm {
             {
                 at
             }
+            // Android's buffers have theirs in an array that stays where it is.
+            (None, Ok((Kind::Array(n), from)))
+                if self.flavour == crate::jvm::Flavour::Art && {
+                    let first = self.bytes_of(from as i64);
+                    at >= first && at + count <= first + *n as u64
+                } =>
+            {
+                at
+            }
             (None, Ok((Kind::Raw, from))) if at == from + OUTSIDE as u64 && count <= 8 => at,
             _ => at | SUSPECT,
         }

@@ -1,0 +1,116 @@
+plain
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 localhost null true
+  client hears yes
+  client sees 1 CN=localhost by GENERIC
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 HOST null true
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears hello
+  client fine
+  server fine
+again
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 localhost null true
+  client hears yes
+  client sees 1 CN=localhost by GENERIC
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 HOST null true
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears hello
+  client fine
+  server fine
+1.2
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 localhost null true
+  client hears yes
+  client sees 1 CN=localhost by ECDHE_ECDSA
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 HOST null true
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears hello
+  client fine
+  server fine
+1.2 again
+  client TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 localhost null true
+  client hears yes
+  server TLSv1.2 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 HOST null true
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears hello
+  client fine
+  server fine
+need
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 localhost null true
+  client asked for a key of [EC, RSA]
+  client hears yes
+  client sees 1 CN=localhost by GENERIC
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 HOST null true
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears hello
+  server sees 1 CN=localhost by EC
+  client fine
+  server fine
+listener
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 localhost null true
+  client hears yes
+  client sees 1 CN=localhost by GENERIC
+  completed TLS_AES_128_GCM_SHA256
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 HOST null true
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears hello
+  client fine
+  server fine
+no trust
+  client sees 1 CN=localhost by GENERIC
+  server asked for a key of EC
+  server asked for a key of RSA
+  client javax.net.ssl.SSLHandshakeException: not this one by java.security.cert.CertificateException: not this one
+  server javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:10000416:SSL routines:OPENSSL_internal:SSLV3_ALERT_CERTIFICATE_UNKNOWN (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:10000416:SSL routines:OPENSSL_internal:SSLV3_ALERT_CERTIFICATE_UNKNOWN (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+no key
+  server asked for a key of EC
+  server asked for a key of RSA
+  client javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:10000438:SSL routines:OPENSSL_internal:TLSV1_ALERT_INTERNAL_ERROR (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:10000438:SSL routines:OPENSSL_internal:TLSV1_ALERT_INTERNAL_ERROR (external/boringssl/src/ssl/tls_record.cc:491 P:0x00000003)
+  server javax.net.ssl.SSLHandshakeException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000ae:SSL routines:OPENSSL_internal:NO_CERTIFICATE_SET (external/boringssl/src/ssl/tls13_server.cc:407 P:0x00000000) by javax.net.ssl.SSLProtocolException: Read error: ssl=X: Failure in SSL library, usually a protocol error
+error:100000ae:SSL routines:OPENSSL_internal:NO_CERTIFICATE_SET (external/boringssl/src/ssl/tls13_server.cc:407 P:0x00000000)
+alpn
+  client TLSv1.3 TLS_AES_128_GCM_SHA256 localhost a true
+  client hears yes
+  client sees 1 CN=localhost by GENERIC
+  server TLSv1.3 TLS_AES_128_GCM_SHA256 HOST a true
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears hello
+  client fine
+  server fine
+much
+  client hears got
+  client sees 1 CN=localhost by GENERIC
+  server asked for a key of EC
+  server asked for a key of RSA
+  server read 300000 -482260194
+  client fine
+  server fine
+server closes
+  client hears bye
+  client hears |end
+  client sees 1 CN=localhost by GENERIC
+  server asked for a key of EC
+  server asked for a key of RSA
+  client java.net.SocketException: Broken pipe
+  server fine
+timeout
+  client java.net.SocketTimeoutException: Read timed out
+  client sees 1 CN=localhost by GENERIC
+  server asked for a key of EC
+  server asked for a key of RSA
+  server hears now
+  client fine
+  server fine
+not tls
+  client java.io.IOException: none
+  server javax.net.ssl.SSLHandshakeException: connection closed by java.io.EOFException: connection closed

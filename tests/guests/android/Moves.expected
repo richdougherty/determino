@@ -1,0 +1,44 @@
+false false 012CDEFG89abcdef 8-16 ABCDEFGHIJ 7-7
+012CDEFGDEFGHIJf 15-16 DEFGHIJ 7-7
+012CDwxyDEFGHIJf 0-16
+java.lang.IllegalArgumentException: The source buffer is this buffer
+java.nio.BufferOverflowException 14
+java.nio.ReadOnlyBufferException
+readonlyDEFGHIJf 8-16
+false true 012CDEFG89abcdef 8-16 ABCDEFGHIJ 7-7
+012CDEFGDEFGHIJf 15-16 DEFGHIJ 7-7
+012CDwxyDEFGHIJf 0-16
+java.lang.IllegalArgumentException: The source buffer is this buffer
+java.nio.BufferOverflowException 14
+java.nio.ReadOnlyBufferException
+readonlyDEFGHIJf 8-16
+true false 012CDEFG89abcdef 8-16 ABCDEFGHIJ 7-7
+012CDEFGDEFGHIJf 15-16 DEFGHIJ 7-7
+012CDwxyDEFGHIJf 0-16
+java.lang.IllegalArgumentException: The source buffer is this buffer
+java.nio.BufferOverflowException 14
+java.nio.ReadOnlyBufferException
+readonlyDEFGHIJf 8-16
+true true 012CDEFG89abcdef 8-16 ABCDEFGHIJ 7-7
+012CDEFGDEFGHIJf 15-16 DEFGHIJ 7-7
+012CDwxyDEFGHIJf 0-16
+java.lang.IllegalArgumentException: The source buffer is this buffer
+java.nio.BufferOverflowException 14
+java.nio.ReadOnlyBufferException
+readonlyDEFGHIJf 8-16
+0120123459 9-10
+1234593459 6-10
+4594593459 3-10
+0120123459 9-10
+1234593459 6-10
+4594593459 3-10
+ababcdeh
+.bcde... 0-8
+bcde.... 0-8
+java.lang.NullPointerException
+java.lang.NullPointerException
+java.lang.NullPointerException: Attempt to invoke interface method 'java.util.List java.nio.file.attribute.UserDefinedFileAttributeView.list()' on a null object reference
+java.lang.NullPointerException: Attempt to invoke interface method 'int java.nio.file.attribute.UserDefinedFileAttributeView.size(java.lang.String)' on a null object reference
+java.lang.NullPointerException: Attempt to invoke interface method 'void java.nio.file.attribute.UserDefinedFileAttributeView.delete(java.lang.String)' on a null object reference
+java.lang.NullPointerException: Attempt to invoke interface method 'int java.nio.file.attribute.UserDefinedFileAttributeView.read(java.lang.String, java.nio.ByteBuffer)' on a null object reference
+java.lang.NullPointerException: Attempt to invoke interface method 'int java.nio.file.attribute.UserDefinedFileAttributeView.read(java.lang.String, java.nio.ByteBuffer)' on a null object reference

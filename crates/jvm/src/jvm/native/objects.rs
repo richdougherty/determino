@@ -3,7 +3,7 @@
 use crate::jvm::link::{call, types, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::native::*;
-use crate::jvm::{Do, Element, If, Ins, Jvm, Swapping, Ty, Until};
+use crate::jvm::{Do, Element, Flavour, If, Ins, Jvm, Swapping, Ty, Until};
 use crate::memory::hotspot::Stays;
 use crate::memory::{Order, Swaps};
 use determino_base::strict_math::Function;
@@ -21,7 +21,9 @@ impl Jvm {
                 code.add(&[If(self::If::Eq, label(0)), Local(0), Const(0), Local(1), Const(0), Local(0), Length, copy]);
                 // Field by field, as C2 does it for a small object.
                 code.add(&[Goto(label(2))]).mark(0).add(&[Local(0), FieldCount, SetLocal(2)]).mark(1);
-                code.add(&[Local(2), If(self::If::Eq, label(2)), Local(1), Local(1), Local(2), FieldAt]);
+                // The header is two fields of Object's on Android.
+                let header = Const(if self.flavour == Flavour::Art { 2 } else { 0 });
+                code.add(&[Local(2), header, IfTwo(self::If::Eq, label(2)), Local(1), Local(1), Local(2), FieldAt]);
                 code.add(&[Local(0), Local(0), Local(2), FieldAt, GetAt(Element::Any, Order::Plain)]);
                 code.add(&[PutAt(Element::Any, Order::Plain), Inc(2, -1), Goto(label(1))]);
                 code.mark(2);
@@ -37,7 +39,7 @@ impl Jvm {
                 let negative = Some("timeout value is negative".into());
                 let negative = Call(self.thrower("java/lang/IllegalArgumentException", negative));
                 let mut code = Code::new(&[Local(1), If(self::If::Ge, label(10)), negative]);
-                code.mark(10).add(&self.owner(label(11))).mark(11);
+                code.mark(10).add(&self.owner("wait", label(11))).mark(11);
                 let interrupted = self.get(THREAD, "interrupted", "Z");
                 if self.version.threads_own_monitors {
                     code.add(&[CurrentCarrier, interrupted, If(self::If::Ne, label(1))]);

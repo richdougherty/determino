@@ -193,7 +193,7 @@ pub const MAC_TEMPORARY: &str = "/var/folders/us/er/T/";
 pub const CLOSED: i64 = 10_000;
 
 /// Linux's numbers, and the C library's words.
-pub const ERRORS: [(&str, i64, &str); 63] = [
+pub const ERRORS: [(&str, i64, &str); 64] = [
     ("EPERM", 1, "Operation not permitted"),
     ("ENOENT", 2, "No such file or directory"),
     ("EIO", 5, "Input/output error"),
@@ -207,6 +207,7 @@ pub const ERRORS: [(&str, i64, &str); 63] = [
     ("EISDIR", 21, "Is a directory"),
     ("EINVAL", 22, "Invalid argument"),
     ("ENODEV", 19, "No such device"),
+    ("ENOTTY", 25, "Inappropriate ioctl for device"),
     ("ENOMEM", 12, "Cannot allocate memory"),
     ("EMFILE", 24, "Too many open files"),
     ("EFBIG", 27, "File too large"),

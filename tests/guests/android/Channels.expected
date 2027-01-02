@@ -1,0 +1,49 @@
+-- streams
+unbound: null true
+accept unbound ! java.nio.channels.NotYetBoundException
+bound: /127.0.0.1:7001
+bound again ! java.nio.channels.AlreadyBoundException
+taken ! java.net.BindException: Address already in use
+not connected ! java.nio.channels.NotYetConnectedException
+connects: true true /127.0.0.1:7001
+accepted: /127.0.0.1:7001 true
+read: ab!cd00
+the end: -1
+write after ! java.nio.channels.ClosedChannelException
+options: false true -1
+back: back
+closed ! java.nio.channels.ClosedChannelException
+refused ! java.net.ConnectException: Connection refused
+-- waits
+failed: java.nio.channels.AsynchronousCloseException
+-- without waiting
+nothing: 0
+nothing in parts: 0
+nothing in a pipe: 0
+a full pipe: 65536 0
+interrupted ! java.nio.channels.ClosedByInterruptException
+open still: false true
+-- selector
+nothing: 0 null
+[client 1 yo, client 8, peer 1 hi, server 16]
+woken: 0
+closed ! java.nio.channels.ClosedSelectorException
+-- datagrams
+from: /127.0.0.1:7005 dgr
+connected: 4 /127.0.0.1:7005
+the other: /127.0.0.1:7004 mor
+nobody there ! java.net.PortUnreachableException
+in the group: 3
+not in it ! java.net.SocketTimeoutException: Poll timed out
+hops: 1 false
+-- sockets
+socket: /127.0.0.1 7030
+-- waits
+failed: java.net.SocketException: Socket closed
+read after a reset ! java.net.SocketException: Connection reset
+write after a reset ! java.net.SocketException: Broken pipe
+-- waits
+failed: java.net.SocketException: Socket closed
+-- addresses
+/[::]:7007 /127.0.0.1:7007
+/[::1]:7008 /[::1]:7008

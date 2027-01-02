@@ -1,0 +1,643 @@
+-- 
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: true rest true
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 00
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 30
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 3000
+sequence: an object rest true true
+tagged: an object rest true true
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 300101
+sequence: an object rest true false
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 30020101
+sequence: an object rest true false
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 3081020101
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 308180
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 3080
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 02
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0200
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true true
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 020100
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: 0 rest true
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 020180
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 02020080
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: 128 rest true
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 02020001
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 02087fffffffffffffff
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: 9223372036854775807 rest true
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 020900ffffffffffffffff
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: -1 rest true
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0209010000000000000000
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0500
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true true
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: null rest true
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 050100
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: null rest true
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0400
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true true
+octetstring:  rest true
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0403010203
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: 010203 rest true
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0600
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true true
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding: OID not found
+oid_raw: java.io.IOException: Error reading ASN.1 encoding: OID not valid
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 06092a864886f70d010101
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: 1.2.840.113549.1.1.1 rest true
+oid_raw: 1.2.840.113549.1.1.1 rest true
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0603550403
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: 2.5.4.3 rest true
+oid_raw: 2.5.4.3 rest true
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 06028001
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding: OID not found
+oid_raw: java.io.IOException: Error reading ASN.1 encoding: OID not valid
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 06018a
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding: OID not found
+oid_raw: java.io.IOException: Error reading ASN.1 encoding: OID not valid
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0300
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true true
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding: empty bitstring
+bits 7: java.io.IOException: Error reading ASN.1 encoding: empty bitstring
+tag 0: false
+tag 1: false
+tag 2: false
+-- 030100
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: 
+bits 7: java.io.IOException: Error reading ASN.1 encoding: unexpected padding byte
+tag 0: false
+tag 1: false
+tag 2: false
+-- 030200ff
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: ff
+bits 7: java.io.IOException: Error reading ASN.1 encoding: unexpected padding byte
+tag 0: false
+tag 1: false
+tag 2: false
+-- 030207ff
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding: unexpected padding byte
+bits 7: ff
+tag 0: false
+tag 1: false
+tag 2: false
+-- a0030201ff
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: true
+tag 1: false
+tag 2: false
+-- a1020500
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: true
+tag 2: false
+-- 1f8100
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0000
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 2000
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 1f1f00
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true true
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 1f1e00
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 5f83ffffff7f00
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 5f8480808000
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 5f83ffffff7f
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: java.io.IOException: Error reading ASN.1 encoding
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 9f200100
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- bf200100
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+-- 0c0161
+sequence: java.io.IOException: Error reading ASN.1 encoding
+tagged: an object rest true false
+octetstring: java.io.IOException: Error reading ASN.1 encoding
+uint64: java.io.IOException: Error reading ASN.1 encoding
+null: java.io.IOException: Error reading ASN.1 encoding
+oid: java.io.IOException: Error reading ASN.1 encoding
+oid_raw: java.io.IOException: Error reading ASN.1 encoding
+is_empty: false rest false
+bits 0: java.io.IOException: Error reading ASN.1 encoding
+bits 7: java.io.IOException: Error reading ASN.1 encoding
+tag 0: false
+tag 1: false
+tag 2: false
+asn1_read_free: null
+asn1_write_free: null
+the one before: java.io.IOException: Error writing ASN.1 encoding
+the one before: java.io.IOException: Error writing ASN.1 encoding
+whole: 3082012ea38201243082012002010002010102017f02020080020200ff02020100020300ffff020900ffffffffffffffff0209008000000000000000020601000000000005000481c8030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d74030400030a1106092a864886f70d01010a06088837a3f78fec894b30020400a000
+nothing: 
+null: java.lang.NullPointerException
+null: java.lang.NullPointerException
+null: java.lang.NullPointerException
+oid : java.io.IOException: Error writing ASN.1 encoding
+oid 1: java.io.IOException: Error writing ASN.1 encoding
+oid 1.2: 06012a
+oid 1.40: java.io.IOException: Error writing ASN.1 encoding
+oid 0.39: 060127
+oid 2.40: 060178
+oid 2.999: 06028837
+oid 3.1: java.io.IOException: Error writing ASN.1 encoding
+oid 1.2.: java.io.IOException: Error writing ASN.1 encoding
+oid .1.2: java.io.IOException: Error writing ASN.1 encoding
+oid 1.02: java.io.IOException: Error writing ASN.1 encoding
+oid 1..2: java.io.IOException: Error writing ASN.1 encoding
+oid 1.2.a: java.io.IOException: Error writing ASN.1 encoding
+oid 1.2.18446744073709551615: 060b2a81ffffffffffffffff7f
+oid 1.2.18446744073709551616: java.io.IOException: Error writing ASN.1 encoding
+oid 2.18446744073709551615: java.io.IOException: Error writing ASN.1 encoding
+oid 1.2 : java.io.IOException: Error writing ASN.1 encoding
+end

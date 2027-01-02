@@ -2,9 +2,11 @@
 //! What those do is the processor's: `memory/arm.rs`, and for POWER, at the end, `memory/power.rs`. The facts are from HotSpot's sources
 //! and from code that JDK 21 and 25 made.
 //!
-//! Where the JVM is OpenJ9, each question here is answered by `memory/openj9.rs` instead.
+//! Where the JVM is OpenJ9, each question here is answered by `memory/openj9.rs` instead, and where it is Android's by
+//! `memory/art.rs`.
 
 use crate::arm::{Atomic, Barrier, Loads};
+use crate::art::Art;
 use crate::openj9::OpenJ9;
 use crate::{Order, Swaps};
 use serde::{Deserialize, Serialize};
@@ -53,6 +55,23 @@ pub enum FullBarriers {
     BeforeLoads,
 }
 
+/// The JVM whose instructions they are.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Maker {
+    #[default]
+    HotSpot,
+    /// Its are in `memory/openj9.rs`.
+    OpenJ9,
+    /// Android's runtime, whose are in `memory/art.rs`.
+    Art,
+}
+
+impl Maker {
+    fn is_hotspot(&self) -> bool {
+        *self == Maker::HotSpot
+    }
+}
+
 /// Which JVM makes the code, for what.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Code {
@@ -69,9 +88,8 @@ pub struct Code {
     /// The thread is in C1's code, in whatever JDK.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub c1: bool,
-    /// The JVM is OpenJ9, whose instructions are in `memory/openj9.rs`. If not, HotSpot.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub openj9: bool,
+    #[serde(default, skip_serializing_if = "Maker::is_hotspot")]
+    pub maker: Maker,
     /// On RISC-V, C2's full fence is one of stores before loads: a quirk.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub weak_fence: bool,
@@ -107,7 +125,7 @@ impl Code {
     /// That of a thread that runs this.
     pub(crate) fn when(self, runs: Runs) -> Code {
         let quick = runs == Runs::Quick;
-        let has_its_own = self.jdk >= 28 && !self.is_narrow() && !self.openj9;
+        let has_its_own = self.jdk >= 28 && !self.is_narrow() && self.maker.is_hotspot();
         Code { runs: if quick { Runs::Interpreter } else { runs }, quick: quick && has_its_own, c1: quick, ..self }
     }
 
@@ -129,12 +147,20 @@ impl Code {
 
     /// OpenJ9's table, if that is the JVM.
     fn openj9(self) -> Option<OpenJ9> {
-        self.openj9.then_some(OpenJ9 { runs: self.runs, pairs: self.has_pairs() })
+        (self.maker == Maker::OpenJ9).then_some(OpenJ9 { runs: self.runs, pairs: self.has_pairs() })
+    }
+
+    /// Android's table, if that is the JVM.
+    fn art(self) -> Option<Art> {
+        (self.maker == Maker::Art).then_some(Art { runs: self.runs, pairs: self.has_pairs() })
     }
 
     pub fn load(self, order: Order) -> Made<Loads> {
         if let Some(openj9) = self.openj9() {
             return openj9.load(order);
+        }
+        if let Some(art) = self.art() {
+            return art.load(order);
         }
         match (self.runs, order) {
             (_, Order::Plain) => Made { before: &[], how: Loads::Plain, after: None },
@@ -154,6 +180,9 @@ impl Code {
     pub fn store(self, order: Order) -> Made<bool> {
         if let Some(openj9) = self.openj9() {
             return openj9.store(order);
+        }
+        if let Some(art) = self.art() {
+            return art.store(order);
         }
         match (self.runs, order) {
             (_, Order::Plain) => Made { before: &[], how: false, after: None },
@@ -193,6 +222,9 @@ impl Code {
         if let Some(openj9) = self.openj9() {
             return openj9.store_fence(stays);
         }
+        if let Some(art) = self.art() {
+            return art.store_fence(stays);
+        }
         match stays {
             Stays::Return if self.runs == Runs::Interpreter && !self.is_narrow() => &[Barrier::Stores],
             Stays::Made if self.runs == Runs::Interpreter => &[Barrier::Stores],
@@ -220,6 +252,9 @@ impl Code {
     pub fn swap(self, order: Swaps, weak: bool) -> Made<Atomic> {
         if let Some(openj9) = self.openj9() {
             return openj9.swap();
+        }
+        if let Some(art) = self.art() {
+            return art.swap(order, weak);
         }
         if self.is_narrow() {
             // All are the strong volatile one, in compiled code too: C2 has no instruction for others there.
@@ -275,13 +310,13 @@ impl Code {
     /// the last time, inflated or not. The one of stores before entering makes no difference beside that behind it, as
     /// nobody sees that a monitor is taken but who then waits for it.
     pub fn has_barriers_at_monitors(self) -> bool {
-        !self.openj9 && self.is_narrow()
+        self.maker.is_hotspot() && self.is_narrow()
     }
 
     /// Entering one that the thread has already is such a barrier too: JDK 25 has no quick way for that on 32-bit ARM, and
     /// goes into the JVM after a compare-and-swap that failed.
     pub fn entering_again_has_a_barrier(self) -> bool {
-        !self.openj9 && self.is_narrow() && self.jdk >= 25
+        self.maker.is_hotspot() && self.is_narrow() && self.jdk >= 25
     }
 
     pub fn entering_again_has_a_barrier_on_power(self) -> bool {
@@ -294,6 +329,9 @@ impl Code {
         if let Some(openj9) = self.openj9() {
             return openj9.enter();
         }
+        if let Some(art) = self.art() {
+            return art.enter();
+        }
         self.atomic(true, self.jdk < 25 && !self.is_narrow())
     }
 
@@ -302,13 +340,17 @@ impl Code {
         if let Some(openj9) = self.openj9() {
             return openj9.leave();
         }
+        if let Some(art) = self.art() {
+            return art.leave();
+        }
         self.atomic(self.jdk < 25 && self.runs == Runs::Interpreter && !self.is_narrow(), true)
     }
 
     /// The same for one that is inflated, as when a thread waits on it: only C2's code of JDK 21 leaves it by a mere store
-    /// that releases. All others go into the JVM or have a full barrier behind it.
+    /// that releases, and Android's runtime any. All others go into the JVM or have a full barrier behind it.
     pub fn leaves_inflated_by_a_store(self) -> bool {
-        !self.openj9 && self.jdk < 25 && self.runs == Runs::Compiled && !self.is_narrow()
+        self.maker == Maker::Art
+            || self.maker.is_hotspot() && self.jdk < 25 && self.runs == Runs::Compiled && !self.is_narrow()
     }
 
     /// What stands behind the store that lets an inflated one go, if anything does: on RISC-V one of stores before loads.
@@ -321,13 +363,13 @@ impl Code {
     /// all come to but C2's code of JDK 21, and in C2's of JDK 25. OpenJ9's compare-and-swap orders as much on ARM. On
     /// POWER it has its barrier before the store.
     pub fn fences_an_inflated_exit(self) -> bool {
-        !self.openj9 && !self.leaves_inflated_by_a_store()
+        self.maker.is_hotspot() && !self.leaves_inflated_by_a_store()
     }
 
     /// Leaving one that is inflated: OpenJ9's compiled code and its interpreter both do it in the JVM's own code, by a
     /// compare-and-swap that orders all on both sides.
     pub fn leave_inflated(self) -> Atomic {
-        if self.openj9 {
+        if self.maker == Maker::OpenJ9 {
             Atomic { acquires: true, releases: true, single: true, weak: false }
         } else {
             self.leave()
@@ -339,7 +381,7 @@ impl Code {
     pub fn entering_again_acquires(self) -> bool {
         match self.openj9() {
             Some(openj9) => openj9.entering_again_acquires(),
-            None => self.jdk < 25 && !self.is_narrow(),
+            None => self.maker != Maker::Art && self.jdk < 25 && !self.is_narrow(),
         }
     }
 
@@ -402,7 +444,7 @@ impl Code {
     /// Whether a weak compare-and-swap isn't tried again when its store fails for no reason.
     pub fn has_weak_swaps_on_power(self) -> bool {
         // OpenJ9's code tries each again.
-        !self.openj9 && self.runs == Runs::Compiled && !self.is_narrow()
+        self.maker.is_hotspot() && self.runs == Runs::Compiled && !self.is_narrow()
     }
 
     pub fn swap_on_power(self, order: Swaps) -> OnPower {
@@ -441,7 +483,7 @@ impl Code {
 
     /// The one of loads on ARM.
     pub fn load_fence(self) -> Barrier {
-        if !self.openj9 && self.is_narrow() {
+        if self.maker.is_hotspot() && self.is_narrow() {
             Barrier::Full
         } else {
             Barrier::Loads
@@ -450,7 +492,7 @@ impl Code {
 
     /// Whether there is an `lwsync` before a monitor is taken.
     pub fn enters_behind_a_barrier_on_power(self) -> bool {
-        !self.openj9 && self.jdk < 25 && !self.is_narrow()
+        self.maker.is_hotspot() && self.jdk < 25 && !self.is_narrow()
     }
 
     /// Whether there is a `sync` before one: see [`OpenJ9::enters_behind_a_sync_on_power`].

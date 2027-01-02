@@ -46,6 +46,9 @@ pub(crate) const TOLD: u64 = 12;
 /// On macOS: the latest that `System.nanoTime` has said, a long that all threads share.
 pub(crate) const TIME: u64 = 16;
 
+/// On Android: what the thread for the heap's own work is asked for. Under the lock of the list.
+pub(crate) const ASKED: u64 = 24;
+
 /// How the next collection is to go.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct GcPlan {
@@ -77,12 +80,18 @@ pub struct DeadLocal {
 
 const REFERENCE: &str = "java/lang/ref/Reference";
 const OBJECT: &str = "Ljava/lang/Object;";
+const SOFT: &str = "java/lang/ref/SoftReference";
+const WEAK: &str = "java/lang/ref/WeakReference";
+const PHANTOM: &str = "java/lang/ref/PhantomReference";
+const FINAL_ON_ANDROID: &str = "java/lang/ref/FinalizerReference";
 
 /// The fields of a Reference that the collector knows.
 struct Fields {
     referent: u64,
     next: u64,
     discovered: u64,
+    /// Where Android's collector puts the object of a reference for a finalizer.
+    zombie: Option<u64>,
 }
 
 /// With whom classes go: a loader of the program's, or, of a hidden class that isn't strong, its own Class object. They are
@@ -249,10 +258,11 @@ impl Found<'_> {
         held.iter().for_each(|v| self.mark(*v, How::Jvm));
         self.jvm.kept_for_debugger.keys().for_each(|v| self.mark(*v, How::Jvm));
         self.jvm.stub_targets().for_each(|v| self.mark(v, How::Jvm));
+        self.jvm.crypto.held().for_each(|v| self.mark(v, How::Jvm));
         for (n, t) in threads {
             // OpenJ9's interpreter knows what is read again as well as its compiled code does.
             let dead: Vec<DeadLocal> = match self.jvm.flavour {
-                Flavour::HotSpot => t.left_behind(self.jvm),
+                Flavour::HotSpot | Flavour::Art => t.left_behind(self.jvm),
                 Flavour::OpenJ9 => t.idle(self.jvm).into_iter().filter(|i| i.safepoint.is_some()).collect(),
             };
             let dead: BTreeSet<u32> = dead.iter().map(|i| t.frames[i.frame as usize].base + i.local).collect();
@@ -352,6 +362,16 @@ impl Found<'_> {
         self.references.iter().filter(is).copied().collect()
     }
 
+    /// The classes whose home wasn't found.
+    fn unloaded(&self) -> BTreeSet<u32> {
+        let homes = &self.homes;
+        let is_gone = |c: &u32| {
+            let home = homes.of[*c as usize] as usize;
+            home > 0 && !self.has(homes.objects[home])
+        };
+        (0..self.jvm.classes.len() as u32).filter(is_gone).collect()
+    }
+
     fn referent(&self, n: u32) -> i64 {
         self.fields.as_ref().map_or(0, |f| self.load(self.jvm.object_of(n).at + f.referent))
     }
@@ -367,6 +387,8 @@ fn was_let_go(owners: &Numbers, at: i64) -> bool {
 pub struct Collection {
     /// What it stores: where, and what, each a reference.
     pub stores: Vec<(u64, i64)>,
+    /// On Android: one of the ring of those that were cleared, or null. On the others they are at [`LIST`].
+    pub ring: i64,
     /// How many bytes the objects have that stay.
     pub used: u64,
     /// In the order of the list.
@@ -405,9 +427,15 @@ impl Jvm {
         let fields = reference.map(|r| {
             let at = |name: &str| {
                 let f = self.classes[r as usize].fields.iter().find(|f| f.name == name);
-                f.expect("each JDK's Reference has it").at as u64
+                f.expect("each class library's Reference has it").at as u64
             };
-            Fields { referent: at("referent"), next: at("next"), discovered: at("discovered") }
+            // Android's has one field for both.
+            let (next, discovered) =
+                if self.choices.reads_dex { ("pendingNext", "pendingNext") } else { ("next", "discovered") };
+            let finalizer = self.class_names.get(FINAL_ON_ANDROID).map(|c| &self.classes[*c as usize]);
+            let zombie = finalizer.and_then(|c| c.fields.iter().find(|f| f.name == "zombie"));
+            let zombie = zombie.filter(|_| self.choices.reads_dex).map(|f| f.at as u64);
+            Fields { referent: at("referent"), next: at(next), discovered: at(discovered), zombie }
         });
         Found {
             jvm: self,
@@ -503,6 +531,9 @@ impl Jvm {
     ) -> Collection {
         let mut found = self.found(memory, soft);
         found.follow_roots(threads, held, &wishes.kept);
+        if self.flavour == Flavour::Art {
+            return self.determine_on_android(found, threads, wishes);
+        }
 
         // From here on a reference that is only now found holds what it refers to in HotSpot.
         found.looks = false;
@@ -517,18 +548,21 @@ impl Jvm {
         let used = stays.map(|(_, o)| 8 * o.words as u64).sum();
         let Some(f) = found.fields.as_ref().filter(|_| self.collects != Collects::Never) else {
             found.follow_leftovers(threads, false);
-            return Collection { stores: vec![], used, goes: vec![], unloaded: BTreeSet::new(), stays: found.seen };
+            return Collection {
+                stores: vec![],
+                used,
+                goes: vec![],
+                ring: 0,
+                unloaded: BTreeSet::new(),
+                stays: found.seen,
+            };
         };
         let at = |n: u32| self.object_of(n).at;
         let mut stores: Vec<_> = cleared.iter().chain(&found.late).map(|n| (at(*n) + f.referent, 0)).collect();
         // One for a finalizer keeps its object, and its next is itself: it has been dealt with.
         stores.extend(finals.iter().map(|n| (at(*n) + f.next, at(*n) as i64)));
-        // The order on the list isn't promised: that in which they were made, or another by the seed.
         let mut all = [cleared, finals].concat();
-        all.sort_by_key(|n| {
-            let wished = wishes.first.iter().position(|f| f == n).unwrap_or(usize::MAX);
-            (wished, if self.salt == 0 { *n as u64 } else { crate::random::mixed(self.salt, *n as u64) })
-        });
+        self.orders(&mut all, wishes);
         let mut first = found.load(LIST);
         for n in all.iter().rev() {
             stores.push((at(*n) + f.discovered, first));
@@ -539,14 +573,86 @@ impl Jvm {
         }
         let object = |n: u32| self.object_number(found.referent(n));
         let goes = all.iter().filter_map(|n| Some(GcAction { object: object(*n)?, reference: *n })).collect();
-        let homes = &found.homes;
-        let is_gone = |c: &u32| {
-            let home = homes.of[*c as usize] as usize;
-            home > 0 && !found.has(homes.objects[home])
-        };
-        let unloaded = (0..self.classes.len() as u32).filter(is_gone).collect();
+        let unloaded = found.unloaded();
         found.follow_leftovers(threads, true);
-        Collection { stores, used, goes, unloaded, stays: found.seen }
+        Collection { stores, ring: 0, used, goes, unloaded, stays: found.seen }
+    }
+
+    /// The order on the list isn't promised: that in which they were made, or another by the seed.
+    fn orders(&self, references: &mut [u32], wishes: &GcPlan) {
+        references.sort_by_key(|n| {
+            let wished = wishes.first.iter().position(|f| f == n).unwrap_or(usize::MAX);
+            let usual = match self.flavour {
+                // Android puts each that it finds before the others, and finds older ones first.
+                Flavour::Art => u64::MAX - *n as u64,
+                _ => *n as u64,
+            };
+            (wished, if self.salt == 0 { usual } else { crate::random::mixed(self.salt, *n as u64) })
+        });
+    }
+
+    /// Android's collector goes on looking for references while it follows the objects that finalizers still need. Those that it
+    /// finds only then are cleared and told of like any other, the soft ones too.
+    fn determine_on_android(&self, mut found: Found, threads: &[(u32, &Thread)], wishes: &GcPlan) -> Collection {
+        let is_off = self.collects == Collects::Never;
+        found.looks = !is_off;
+        found.soft_hold = false;
+        let mut cleared: BTreeSet<u32> = [SOFT, WEAK].iter().flat_map(|c| found.lost(c)).collect();
+        let finals = found.lost(FINAL_ON_ANDROID);
+        // All of these first: one that leads to another doesn't keep that from its finalizer.
+        finals.iter().for_each(|n| found.mark(found.referent(*n), How::Jvm));
+        found.follow_all();
+        cleared.extend([SOFT, WEAK, PHANTOM].iter().flat_map(|c| found.lost(c)));
+
+        let all = self.objects.range(0, self.objects.len());
+        let stays = all.filter(|(n, o)| found.seen[*n] && o.kind.is_in_heap());
+        let used = stays.map(|(_, o)| 8 * o.words as u64).sum();
+        let Some(f) = found.fields.as_ref().filter(|_| !is_off) else {
+            found.follow_leftovers(threads, false);
+            return Collection {
+                stores: vec![],
+                ring: 0,
+                used,
+                goes: vec![],
+                unloaded: BTreeSet::new(),
+                stays: found.seen,
+            };
+        };
+        let at = |n: u32| self.object_of(n).at;
+        let mut stores = vec![];
+        for n in &finals {
+            stores.extend(f.zombie.map(|zombie| (at(*n) + zombie, found.referent(*n))));
+        }
+        let mut all: Vec<u32> = cleared.into_iter().chain(finals).collect();
+        self.orders(&mut all, wishes);
+        for (i, n) in all.iter().enumerate() {
+            stores.push((at(*n) + f.referent, 0));
+            stores.push((at(*n) + f.next, at(all[(i + 1) % all.len()]) as i64));
+        }
+        let ring = all.first().map_or(0, |n| at(*n) as i64);
+        let object = |n: u32| self.object_number(found.referent(n));
+        let goes = all.iter().filter_map(|n| Some(GcAction { object: object(*n)?, reference: *n })).collect();
+        let unloaded = found.unloaded();
+        found.follow_leftovers(threads, true);
+        Collection { stores, ring, used, goes, unloaded, stays: found.seen }
+    }
+
+    /// Two such rings as one, the first's before the second's: what has to be stored for it. `load` gives a reference in memory.
+    pub fn joins_rings(&self, one: i64, other: i64, load: impl Fn(u64) -> i64) -> (i64, Vec<(u64, i64)>) {
+        if one == 0 || other == 0 {
+            return (one | other, vec![]);
+        }
+        let class = self.class_names.get(REFERENCE).map(|c| &self.classes[*c as usize]);
+        let next = class.and_then(|c| c.fields.iter().find(|f| f.name == "pendingNext"));
+        let next = next.expect("Android's Reference has it").at as u64;
+        let last = |ring: i64| {
+            let mut last = ring;
+            while load(last as u64 + next) != ring {
+                last = load(last as u64 + next);
+            }
+            last as u64 + next
+        };
+        (one, vec![(last(one), other), (last(other), one)])
     }
 
     /// Forgets what doesn't stay. What the JVM keeps by the address of such an object goes with it. Class objects stay, as their
@@ -575,6 +681,11 @@ impl Jvm {
         // Those of its loaders that went, with all their classes.
         let loaders: Vec<i64> = self.loaders.iter().map(|l| if self.was_collected(*l) { 0 } else { *l }).collect();
         self.loaders = loaders;
+        for i in 0..self.opened.len() {
+            if self.was_collected(self.opened[i].loader) {
+                self.opened[i].loader = 0;
+            }
+        }
         let owners = &self.owners;
         let is_there = |at: &i64| !was_let_go(owners, *at);
         self.frozen.retain(|at, _| is_there(at));
@@ -609,6 +720,7 @@ impl Jvm {
         let all = self.interned.values().chain(self.last_errors.values()).chain(self.reports.values().flatten());
         let mut out: Vec<_> = all.map(|v| (0, *v)).collect();
         out.extend(self.finalizing.objects().map(|v| (0, v)));
+        out.extend(self.expat.buffers().map(|v| (0, v)));
         out.push((0, self.class_paths_domain));
         out.extend(self.resolved.iter().map(|(k, v)| (home((k >> 16) as u32), *v)));
         out.extend(self.unresolved.iter().map(|((c, _), v)| (home(*c), v.0)));
@@ -654,7 +766,10 @@ impl Jvm {
         }
         let mut code = Code::new(&[CollectorBegins, If(self::If::Ne, label(0)), Return]);
         code.mark(0);
-        if self.is_semeru {
+        if self.flavour == Flavour::Art {
+            let starts = self.refer(call(STATICALLY, "java/lang/Daemons", "start()V"));
+            code.add(&[starts, Return]);
+        } else if self.is_semeru {
             let starts = self.starts_finalizer();
             code.add(&[starts, Return]);
         } else if !self.version.starts_reference_threads {
@@ -737,7 +852,11 @@ impl Jvm {
                 [&[UnlessFinalized][..], &self.keeps_finalizer(), &[Return]].concat()
             }
             ("java/lang/Object", "<init>()V") if when != Collects::Never => {
-                let register = call(STATICALLY, "java/lang/ref/Finalizer", "register(Ljava/lang/Object;)V");
+                let register = match self.flavour {
+                    // Simple: it does this where it makes the object, ahead of the constructor.
+                    Flavour::Art => call(STATICALLY, "java/lang/ref/FinalizerReference", "add(Ljava/lang/Object;)V"),
+                    _ => call(STATICALLY, "java/lang/ref/Finalizer", "register(Ljava/lang/Object;)V"),
+                };
                 vec![UnlessFinalized, Local(0), self.refer(register), Return]
             }
 

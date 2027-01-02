@@ -1,0 +1,147 @@
+names=class $Proxy0 class $Proxy1 class java.lang.reflect.Proxypublic finalpublic final[interface Proxied$Q, interface java.lang.Comparable]truetruefalsenulltrue
+same=true
+  call public java.lang.String java.lang.Object.toString() null class java.lang.Object
+  call public int java.lang.Object.hashCode() null class java.lang.Object
+  call public java.lang.String java.lang.Object.toString() null class java.lang.Object
+  call public boolean java.lang.Object.equals(java.lang.Object) [me] class java.lang.Object
+  call public boolean java.lang.Object.equals(java.lang.Object) [x] class java.lang.Object
+obj=me 5truefalse
+  call public abstract int Proxied$P.i(int,long,double,java.lang.String) [1, 2, 3.5, d] interface Proxied$P
+i=7
+  call public abstract java.lang.String Proxied$P.s(java.lang.Object[]) [[a, 1]] interface Proxied$P
+s bad! java.lang.ClassCastException: Couldn't convert result of type java.lang.Integer to java.lang.String
+   at $Proxy0.s(Unknown Source)
+   at Proxied.lambda$main$5(Proxied.java:13)
+   at Proxied$$ExternalSyntheticLambda33.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract long Proxied$P.j() null interface Proxied$P
+j wide=7
+  call public abstract boolean Proxied$P.z() null interface Proxied$P
+z bad! java.lang.ClassCastException: Couldn't convert result of type int to boolean
+   at $Proxy0.z(Unknown Source)
+   at Proxied.lambda$main$7(Proxied.java:13)
+   at Proxied$$ExternalSyntheticLambda35.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract char Proxied$P.c() null interface Proxied$P
+c bad! java.lang.ClassCastException: Couldn't convert result of type int to char
+   at $Proxy0.c(Unknown Source)
+   at Proxied.lambda$main$8(Proxied.java:13)
+   at Proxied$$ExternalSyntheticLambda36.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract java.lang.Integer Proxied$Q.boxed() null interface Proxied$Q
+boxed=7
+  call public abstract java.util.List Proxied$Q.l() null interface Proxied$Q
+l bad! java.lang.ClassCastException: Couldn't convert result of type java.lang.Integer to java.util.List
+   at $Proxy1.l(Unknown Source)
+   at Proxied.lambda$main$10(Proxied.java:13)
+   at Proxied$$ExternalSyntheticLambda1.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public default java.lang.String Proxied$P.dflt() null interface Proxied$P default
+dflt bad! java.lang.ClassCastException: Couldn't convert result of type java.lang.Integer to java.lang.String
+   at $Proxy0.dflt(Unknown Source)
+   at Proxied.lambda$main$11(Proxied.java:13)
+   at Proxied$$ExternalSyntheticLambda2.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract int Proxied$P.i(int,long,double,java.lang.String) [1, 2, 3.5, d] interface Proxied$P
+i null! java.lang.NullPointerException: Expected to unbox a 'int' primitive type but was returned null
+   at $Proxy0.i(Unknown Source)
+   at Proxied.lambda$main$12(Proxied.java:14)
+   at Proxied$$ExternalSyntheticLambda3.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract java.lang.String Proxied$P.s(java.lang.Object[]) [[]] interface Proxied$P
+s null=null
+  call public abstract void Proxied$P.v() throws java.io.IOException null interface Proxied$P
+v=0
+  call public abstract java.lang.Integer Proxied$Q.boxed() null interface Proxied$Q
+boxed null=null
+  call public abstract int Proxied$P.i(int,long,double,java.lang.String) [1, 2, 3.5, d] interface Proxied$P
+i str! java.lang.IllegalArgumentException: result has type int, got java.lang.String
+   at $Proxy0.i(Unknown Source)
+   at Proxied.lambda$main$16(Proxied.java:14)
+   at Proxied$$ExternalSyntheticLambda7.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract java.lang.String Proxied$P.s(java.lang.Object[]) [[]] interface Proxied$P
+s str=str
+  call public abstract void Proxied$P.v() throws java.io.IOException null interface Proxied$P
+v str=0
+  call public abstract int java.lang.Comparable.compareTo(java.lang.Object) [5] interface java.lang.Comparable
+cmp! java.lang.IllegalArgumentException: result has type int, got java.lang.String
+   at $Proxy1.compareTo(Unknown Source)
+   at Proxied.lambda$main$19(Proxied.java:14)
+   at Proxied$$ExternalSyntheticLambda10.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract char Proxied$P.c() null interface Proxied$P
+c=x
+  call public abstract int Proxied$P.i(int,long,double,java.lang.String) [0, 0, 0.0, null] interface Proxied$P
+i c=120
+  call public abstract void Proxied$P.v() throws java.io.IOException null interface Proxied$P
+v io! java.io.IOException: io
+   at Proxied.main(Proxied.java:15)
+  call public abstract java.lang.String Proxied$P.s(java.lang.Object[]) [[]] interface Proxied$P
+s io! java.lang.reflect.UndeclaredThrowableException
+  by java.io.IOException: io
+   at $Proxy0.s(Unknown Source)
+   at Proxied.lambda$main$23(Proxied.java:15)
+   at Proxied$$ExternalSyntheticLambda15.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+  call public abstract void Proxied$P.v() throws java.io.IOException null interface Proxied$P
+v fnf! java.io.FileNotFoundException: fnf
+   at Proxied.main(Proxied.java:15)
+  call public abstract java.lang.String Proxied$P.s(java.lang.Object[]) [[]] interface Proxied$P
+s ise! java.lang.IllegalStateException: ise
+   at Proxied.main(Proxied.java:15)
+  call public abstract java.lang.String Proxied$P.s(java.lang.Object[]) [[]] interface Proxied$P
+s err! java.lang.StackOverflowError: err
+   at Proxied.main(Proxied.java:15)
+  call public abstract void Proxied$P.v() throws java.io.IOException null interface Proxied$P
+v ex! java.lang.reflect.UndeclaredThrowableException
+  by java.lang.Exception: ex
+   at $Proxy0.v(Unknown Source)
+   at Proxied.lambda$main$27(Proxied.java:15)
+   at Proxied$$ExternalSyntheticLambda19.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+public final boolean $Proxy0.equals(java.lang.Object) []11
+public final boolean $Proxy0.z() []11
+public final char $Proxy0.c() []11
+public final int $Proxy0.hashCode() []11
+public final int $Proxy0.i(int,long,double,java.lang.String) []11
+public final java.lang.String $Proxy0.dflt() []11
+public final java.lang.String $Proxy0.s(java.lang.Object[]) []91
+public final java.lang.String $Proxy0.toString() []11
+public final long $Proxy0.j() []11
+public final void $Proxy0.v() throws java.io.IOException [class java.io.IOException]11
+public $Proxy0(java.lang.reflect.InvocationHandler)
+public static final java.lang.Class[] $Proxy0.interfaces 1
+public static final java.lang.Class[][] $Proxy0.throws 10
+  call public abstract int Proxied$P.i(int,long,double,java.lang.String) [1, 2, 3.0, r] interface Proxied$P
+reflect=3
+  call public abstract long Proxied$P.j() null interface Proxied$P
+reflect P=3
+ann=00
+no iface! java.lang.IllegalArgumentException: java.lang.String is not an interface
+   at java.lang.reflect.Proxy$ProxyClassFactory.apply(Proxy.java:636)
+   at java.lang.reflect.Proxy$ProxyClassFactory.apply(Proxy.java:603)
+   at java.lang.reflect.WeakCache$Factory.get(WeakCache.java:230)
+   at java.lang.reflect.WeakCache.get(WeakCache.java:127)
+twice! java.lang.IllegalArgumentException: repeated interface: Proxied$P
+   at java.lang.reflect.Proxy$ProxyClassFactory.apply(Proxy.java:643)
+   at java.lang.reflect.Proxy$ProxyClassFactory.apply(Proxy.java:603)
+   at java.lang.reflect.WeakCache$Factory.get(WeakCache.java:230)
+   at java.lang.reflect.WeakCache.get(WeakCache.java:127)
+null h! java.lang.NullPointerException
+   at java.util.Objects.throwNullPointerException(Objects.java:504)
+   at java.util.Objects.requireNonNull(Objects.java:222)
+   at java.lang.reflect.Proxy.newProxyInstance(Proxy.java:862)
+   at Proxied.lambda$main$33(Proxied.java:19)
+boot=class java.lang.BootClassLoader
+boot P! java.lang.IllegalArgumentException: interface Proxied$P is not visible from class loader
+   at java.lang.reflect.Proxy$ProxyClassFactory.apply(Proxy.java:627)
+   at java.lang.reflect.Proxy$ProxyClassFactory.apply(Proxy.java:603)
+   at java.lang.reflect.WeakCache$Factory.get(WeakCache.java:230)
+   at java.lang.reflect.WeakCache.get(WeakCache.java:127)
+no handler! java.lang.IllegalArgumentException: not a proxy instance
+   at java.lang.reflect.Proxy.getInvocationHandler(Proxy.java:985)
+   at Proxied.lambda$main$36(Proxied.java:19)
+   at Proxied$$ExternalSyntheticLambda29.go(D8$$SyntheticClass:0)
+   at Proxied.t(Proxied.java:4)
+none=class $Proxy3

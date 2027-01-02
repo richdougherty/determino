@@ -474,8 +474,18 @@ impl Sockets {
         self.listener_by_path(file).is_none_or(|l| !self.is_full(l))
     }
 
+    /// Two of this process that are connected with each other.
+    pub fn pair(&mut self, process: u32) -> (u32, u32) {
+        let (a, b) = (self.socket(Kind::Path), self.socket(Kind::Path));
+        for (n, other) in [(a, b), (b, a)] {
+            let s = self.at(n);
+            (s.state, s.peer, s.partner) = (State::Connected, Some((HERE, other)), Some(process));
+        }
+        (a, b)
+    }
+
     /// The file that has this path is known. Both ends are connected at once, before anybody accepts.
-    pub fn connect_by_path(&mut self, n: u32, file: u32) -> Outcome<()> {
+    pub fn connect_by_path(&mut self, n: u32, file: u32, process: u32) -> Outcome<()> {
         match self.at(n).state {
             State::New => {}
             _ => return Err("EISCONN"),
@@ -493,17 +503,22 @@ impl Sockets {
         let other = self.socket(Kind::Path);
         let theirs = self.at(n).path.clone();
         let s = self.at(other);
-        (s.state, s.path, s.peer, s.came_to) = (State::Connected, path, Some((HERE, n)), Some(l));
+        (s.state, s.path, s.peer, s.came_to) = (State::Connected, path.clone(), Some((HERE, n)), Some(l));
         s.remote_path = theirs;
+        s.partner = Some(process);
+        let partner = self.at(l).partner;
         let s = self.at(n);
-        (s.state, s.peer) = (State::Connected, Some((HERE, other)));
+        (s.state, s.peer, s.partner) = (State::Connected, Some((HERE, other)), partner);
+        s.remote_path = path;
         self.at(l).ready.push_back(other);
         Ok(Ok(()))
     }
 
     pub fn accept(&mut self, n: u32) -> Outcome<u32> {
         let s = self.at(n);
-        if s.state != State::Listening {
+        if s.kind == Kind::Datagram {
+            return Err("EOPNOTSUPP");
+        } else if s.state != State::Listening {
             return Err("EINVAL");
         }
         let Some(new) = s.ready.pop_front() else { return Ok(Err(Waits(0))) };
@@ -822,6 +837,9 @@ impl Sockets {
         if to.ip.is_any() {
             to.ip = to.ip.loopback();
         }
+        if to.port == 0 && self.system == System::Linux {
+            return Err("EINVAL");
+        }
         self.has_port(n, now)?;
         self.at(n).knows(to.ip)?;
         let own = self.sockets[&n].local;
@@ -837,6 +855,8 @@ impl Sockets {
                     ip
                 }
             }
+            // By the machine's own interface, as only that one has the address.
+            ip if to.ip.is_group() && ip.is_loopback() && ip.is_four() && self.system == System::Linux => ip,
             ip if ip.is_group() => self.speaks_as(Kind::Datagram, Ip::default(), to.ip)?,
             ip => self.speaks_as(Kind::Datagram, ip, to.ip)?,
         };
@@ -1051,7 +1071,7 @@ impl Sockets {
                     // Who reads had come to it.
                     s.arrived.pop_front();
                 }
-                s.mark = Some(s.arrived.len());
+                (s.mark, s.gave_urgent) = (Some(s.arrived.len()), false);
             }
             if !(is_urgent && is_out) {
                 s.arrived.push_back(b);

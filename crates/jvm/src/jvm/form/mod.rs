@@ -225,26 +225,26 @@ impl Jvm {
                     "JVMCFRE201E version {is} of class {of} is a preview version but preview is not enabled, please \
                      enable it with --enable-preview; offset=6"
                 ),
-                Flavour::HotSpot if major < OLDEST => {
+                Flavour::HotSpot | Flavour::Art if major < OLDEST => {
                     format!("{of} (class file version {is}) was compiled with an invalid major version")
                 }
-                Flavour::HotSpot if !is_known && self.version.says_which_java_is_too_old => format!(
+                Flavour::HotSpot | Flavour::Art if !is_known && self.version.says_which_java_is_too_old => format!(
                     "{of} requires a newer Java runtime. The runtime in use, Java {}, supports class file versions up \
                      to {newest}.0, but the class file version of {of} is {is}.",
                     self.version.0
                 ),
-                Flavour::HotSpot if !is_known => format!(
+                Flavour::HotSpot | Flavour::Art if !is_known => format!(
                     "{of} has been compiled by a more recent version of the Java Runtime (class file version {is}), \
                      this version of the Java Runtime only recognizes class file versions up to {newest}.0"
                 ),
-                Flavour::HotSpot if !has_previews => {
+                Flavour::HotSpot | Flavour::Art if !has_previews => {
                     format!("{of} (class file version {is}) was compiled with an invalid non-zero minor version")
                 }
-                Flavour::HotSpot if major < newest => format!(
+                Flavour::HotSpot | Flavour::Art if major < newest => format!(
                     "{of} (class file version {is}) was compiled with preview features that are unsupported. This \
                      version of the Java Runtime only recognizes preview features for class file version {newest}.65535"
                 ),
-                Flavour::HotSpot => format!(
+                Flavour::HotSpot | Flavour::Art => format!(
                     "Preview features are not enabled for {of} (class file version {is}). Try running with \
                      '--enable-preview'"
                 ),

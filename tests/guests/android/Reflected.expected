@@ -1,0 +1,712 @@
+get z=true
+  Z=true
+  B! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to byte
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to char
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to short
+   at java.lang.reflect.Field.getShort(Native Method)
+   at Reflected.lambda$main$4(Reflected.java:14)
+  I! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to int
+   at java.lang.reflect.Field.getInt(Native Method)
+   at Reflected.lambda$main$5(Reflected.java:14)
+  J! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to long
+   at java.lang.reflect.Field.getLong(Native Method)
+   at Reflected.lambda$main$6(Reflected.java:14)
+  F! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to float
+   at java.lang.reflect.Field.getFloat(Native Method)
+   at Reflected.lambda$main$7(Reflected.java:14)
+  D! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to double
+   at java.lang.reflect.Field.getDouble(Native Method)
+   at Reflected.lambda$main$8(Reflected.java:14)
+ setZ=false
+ setB! java.lang.IllegalArgumentException: Invalid primitive conversion from byte to boolean
+   at java.lang.reflect.Field.setByte(Native Method)
+   at Reflected.lambda$main$10(Reflected.java:15)
+ setC! java.lang.IllegalArgumentException: Invalid primitive conversion from char to boolean
+   at java.lang.reflect.Field.setChar(Native Method)
+   at Reflected.lambda$main$11(Reflected.java:15)
+ setS! java.lang.IllegalArgumentException: Invalid primitive conversion from short to boolean
+   at java.lang.reflect.Field.setShort(Native Method)
+   at Reflected.lambda$main$12(Reflected.java:15)
+ setI! java.lang.IllegalArgumentException: Invalid primitive conversion from int to boolean
+   at java.lang.reflect.Field.setInt(Native Method)
+   at Reflected.lambda$main$13(Reflected.java:15)
+ setJ! java.lang.IllegalArgumentException: Invalid primitive conversion from long to boolean
+   at java.lang.reflect.Field.setLong(Native Method)
+   at Reflected.lambda$main$14(Reflected.java:15)
+ setF! java.lang.IllegalArgumentException: Invalid primitive conversion from float to boolean
+   at java.lang.reflect.Field.setFloat(Native Method)
+   at Reflected.lambda$main$15(Reflected.java:15)
+ setD! java.lang.IllegalArgumentException: Invalid primitive conversion from double to boolean
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true=true
+ set 1! java.lang.IllegalArgumentException: Invalid primitive conversion from byte to boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set d! java.lang.IllegalArgumentException: Invalid primitive conversion from char to boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 2! java.lang.IllegalArgumentException: Invalid primitive conversion from short to boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 3! java.lang.IllegalArgumentException: Invalid primitive conversion from int to boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 4! java.lang.IllegalArgumentException: Invalid primitive conversion from long to boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 5.0! java.lang.IllegalArgumentException: Invalid primitive conversion from float to boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 6.0! java.lang.IllegalArgumentException: Invalid primitive conversion from double to boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s! java.lang.IllegalArgumentException: field Reflected.z has type boolean, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.z has type boolean, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.z has type boolean, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.z has type boolean, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get b=1
+  Z! java.lang.IllegalArgumentException: Invalid primitive conversion from byte to boolean
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B=1
+  C! java.lang.IllegalArgumentException: Invalid primitive conversion from byte to char
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S=1
+  I=1
+  J=1
+  F=1.0
+  D=1.0
+ setZ! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to byte
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB=65
+ setC! java.lang.IllegalArgumentException: Invalid primitive conversion from char to byte
+   at java.lang.reflect.Field.setChar(Native Method)
+   at Reflected.lambda$main$11(Reflected.java:15)
+ setS! java.lang.IllegalArgumentException: Invalid primitive conversion from short to byte
+   at java.lang.reflect.Field.setShort(Native Method)
+   at Reflected.lambda$main$12(Reflected.java:15)
+ setI! java.lang.IllegalArgumentException: Invalid primitive conversion from int to byte
+   at java.lang.reflect.Field.setInt(Native Method)
+   at Reflected.lambda$main$13(Reflected.java:15)
+ setJ! java.lang.IllegalArgumentException: Invalid primitive conversion from long to byte
+   at java.lang.reflect.Field.setLong(Native Method)
+   at Reflected.lambda$main$14(Reflected.java:15)
+ setF! java.lang.IllegalArgumentException: Invalid primitive conversion from float to byte
+   at java.lang.reflect.Field.setFloat(Native Method)
+   at Reflected.lambda$main$15(Reflected.java:15)
+ setD! java.lang.IllegalArgumentException: Invalid primitive conversion from double to byte
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1=1
+ set d! java.lang.IllegalArgumentException: Invalid primitive conversion from char to byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 2! java.lang.IllegalArgumentException: Invalid primitive conversion from short to byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 3! java.lang.IllegalArgumentException: Invalid primitive conversion from int to byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 4! java.lang.IllegalArgumentException: Invalid primitive conversion from long to byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 5.0! java.lang.IllegalArgumentException: Invalid primitive conversion from float to byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 6.0! java.lang.IllegalArgumentException: Invalid primitive conversion from double to byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s! java.lang.IllegalArgumentException: field Reflected.b has type byte, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.b has type byte, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.b has type byte, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.b has type byte, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get c=c
+  Z! java.lang.IllegalArgumentException: Invalid primitive conversion from char to boolean
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B! java.lang.IllegalArgumentException: Invalid primitive conversion from char to byte
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C=c
+  S! java.lang.IllegalArgumentException: Invalid primitive conversion from char to short
+   at java.lang.reflect.Field.getShort(Native Method)
+   at Reflected.lambda$main$4(Reflected.java:14)
+  I=99
+  J=99
+  F=99.0
+  D=99.0
+ setZ! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to char
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB! java.lang.IllegalArgumentException: Invalid primitive conversion from byte to char
+   at java.lang.reflect.Field.setByte(Native Method)
+   at Reflected.lambda$main$10(Reflected.java:15)
+ setC=x
+ setS! java.lang.IllegalArgumentException: Invalid primitive conversion from short to char
+   at java.lang.reflect.Field.setShort(Native Method)
+   at Reflected.lambda$main$12(Reflected.java:15)
+ setI! java.lang.IllegalArgumentException: Invalid primitive conversion from int to char
+   at java.lang.reflect.Field.setInt(Native Method)
+   at Reflected.lambda$main$13(Reflected.java:15)
+ setJ! java.lang.IllegalArgumentException: Invalid primitive conversion from long to char
+   at java.lang.reflect.Field.setLong(Native Method)
+   at Reflected.lambda$main$14(Reflected.java:15)
+ setF! java.lang.IllegalArgumentException: Invalid primitive conversion from float to char
+   at java.lang.reflect.Field.setFloat(Native Method)
+   at Reflected.lambda$main$15(Reflected.java:15)
+ setD! java.lang.IllegalArgumentException: Invalid primitive conversion from double to char
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to char
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1! java.lang.IllegalArgumentException: Invalid primitive conversion from byte to char
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set d=d
+ set 2! java.lang.IllegalArgumentException: Invalid primitive conversion from short to char
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 3! java.lang.IllegalArgumentException: Invalid primitive conversion from int to char
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 4! java.lang.IllegalArgumentException: Invalid primitive conversion from long to char
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 5.0! java.lang.IllegalArgumentException: Invalid primitive conversion from float to char
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 6.0! java.lang.IllegalArgumentException: Invalid primitive conversion from double to char
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s! java.lang.IllegalArgumentException: field Reflected.c has type char, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.c has type char, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.c has type char, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.c has type char, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get s=3
+  Z! java.lang.IllegalArgumentException: Invalid primitive conversion from short to boolean
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B! java.lang.IllegalArgumentException: Invalid primitive conversion from short to byte
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C! java.lang.IllegalArgumentException: Invalid primitive conversion from short to char
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S=3
+  I=3
+  J=3
+  F=3.0
+  D=3.0
+ setZ! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to short
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB=65
+ setC! java.lang.IllegalArgumentException: Invalid primitive conversion from char to short
+   at java.lang.reflect.Field.setChar(Native Method)
+   at Reflected.lambda$main$11(Reflected.java:15)
+ setS=66
+ setI! java.lang.IllegalArgumentException: Invalid primitive conversion from int to short
+   at java.lang.reflect.Field.setInt(Native Method)
+   at Reflected.lambda$main$13(Reflected.java:15)
+ setJ! java.lang.IllegalArgumentException: Invalid primitive conversion from long to short
+   at java.lang.reflect.Field.setLong(Native Method)
+   at Reflected.lambda$main$14(Reflected.java:15)
+ setF! java.lang.IllegalArgumentException: Invalid primitive conversion from float to short
+   at java.lang.reflect.Field.setFloat(Native Method)
+   at Reflected.lambda$main$15(Reflected.java:15)
+ setD! java.lang.IllegalArgumentException: Invalid primitive conversion from double to short
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to short
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1=1
+ set d! java.lang.IllegalArgumentException: Invalid primitive conversion from char to short
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 2=2
+ set 3! java.lang.IllegalArgumentException: Invalid primitive conversion from int to short
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 4! java.lang.IllegalArgumentException: Invalid primitive conversion from long to short
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 5.0! java.lang.IllegalArgumentException: Invalid primitive conversion from float to short
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 6.0! java.lang.IllegalArgumentException: Invalid primitive conversion from double to short
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s! java.lang.IllegalArgumentException: field Reflected.s has type short, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.s has type short, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.s has type short, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.s has type short, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get i=4
+  Z! java.lang.IllegalArgumentException: Invalid primitive conversion from int to boolean
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B! java.lang.IllegalArgumentException: Invalid primitive conversion from int to byte
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C! java.lang.IllegalArgumentException: Invalid primitive conversion from int to char
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S! java.lang.IllegalArgumentException: Invalid primitive conversion from int to short
+   at java.lang.reflect.Field.getShort(Native Method)
+   at Reflected.lambda$main$4(Reflected.java:14)
+  I=4
+  J=4
+  F=4.0
+  D=4.0
+ setZ! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to int
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB=65
+ setC=120
+ setS=66
+ setI=67
+ setJ! java.lang.IllegalArgumentException: Invalid primitive conversion from long to int
+   at java.lang.reflect.Field.setLong(Native Method)
+   at Reflected.lambda$main$14(Reflected.java:15)
+ setF! java.lang.IllegalArgumentException: Invalid primitive conversion from float to int
+   at java.lang.reflect.Field.setFloat(Native Method)
+   at Reflected.lambda$main$15(Reflected.java:15)
+ setD! java.lang.IllegalArgumentException: Invalid primitive conversion from double to int
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to int
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1=1
+ set d=100
+ set 2=2
+ set 3=3
+ set 4! java.lang.IllegalArgumentException: Invalid primitive conversion from long to int
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 5.0! java.lang.IllegalArgumentException: Invalid primitive conversion from float to int
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 6.0! java.lang.IllegalArgumentException: Invalid primitive conversion from double to int
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s! java.lang.IllegalArgumentException: field Reflected.i has type int, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.i has type int, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.i has type int, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.i has type int, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get j=5
+  Z! java.lang.IllegalArgumentException: Invalid primitive conversion from long to boolean
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B! java.lang.IllegalArgumentException: Invalid primitive conversion from long to byte
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C! java.lang.IllegalArgumentException: Invalid primitive conversion from long to char
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S! java.lang.IllegalArgumentException: Invalid primitive conversion from long to short
+   at java.lang.reflect.Field.getShort(Native Method)
+   at Reflected.lambda$main$4(Reflected.java:14)
+  I! java.lang.IllegalArgumentException: Invalid primitive conversion from long to int
+   at java.lang.reflect.Field.getInt(Native Method)
+   at Reflected.lambda$main$5(Reflected.java:14)
+  J=5
+  F=5.0
+  D=5.0
+ setZ! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to long
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB=65
+ setC=120
+ setS=66
+ setI=67
+ setJ=68
+ setF! java.lang.IllegalArgumentException: Invalid primitive conversion from float to long
+   at java.lang.reflect.Field.setFloat(Native Method)
+   at Reflected.lambda$main$15(Reflected.java:15)
+ setD! java.lang.IllegalArgumentException: Invalid primitive conversion from double to long
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to long
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1=1
+ set d=100
+ set 2=2
+ set 3=3
+ set 4=4
+ set 5.0! java.lang.IllegalArgumentException: Invalid primitive conversion from float to long
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 6.0! java.lang.IllegalArgumentException: Invalid primitive conversion from double to long
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s! java.lang.IllegalArgumentException: field Reflected.j has type long, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.j has type long, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.j has type long, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.j has type long, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get f=6.5
+  Z! java.lang.IllegalArgumentException: Invalid primitive conversion from float to boolean
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B! java.lang.IllegalArgumentException: Invalid primitive conversion from float to byte
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C! java.lang.IllegalArgumentException: Invalid primitive conversion from float to char
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S! java.lang.IllegalArgumentException: Invalid primitive conversion from float to short
+   at java.lang.reflect.Field.getShort(Native Method)
+   at Reflected.lambda$main$4(Reflected.java:14)
+  I! java.lang.IllegalArgumentException: Invalid primitive conversion from float to int
+   at java.lang.reflect.Field.getInt(Native Method)
+   at Reflected.lambda$main$5(Reflected.java:14)
+  J! java.lang.IllegalArgumentException: Invalid primitive conversion from float to long
+   at java.lang.reflect.Field.getLong(Native Method)
+   at Reflected.lambda$main$6(Reflected.java:14)
+  F=6.5
+  D=6.5
+ setZ! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to float
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB=65.0
+ setC=120.0
+ setS=66.0
+ setI=67.0
+ setJ=68.0
+ setF=69.0
+ setD! java.lang.IllegalArgumentException: Invalid primitive conversion from double to float
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to float
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1=1.0
+ set d=100.0
+ set 2=2.0
+ set 3=3.0
+ set 4=4.0
+ set 5.0=5.0
+ set 6.0! java.lang.IllegalArgumentException: Invalid primitive conversion from double to float
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s! java.lang.IllegalArgumentException: field Reflected.f has type float, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.f has type float, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.f has type float, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.f has type float, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get d=7.25
+  Z! java.lang.IllegalArgumentException: Invalid primitive conversion from double to boolean
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B! java.lang.IllegalArgumentException: Invalid primitive conversion from double to byte
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C! java.lang.IllegalArgumentException: Invalid primitive conversion from double to char
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S! java.lang.IllegalArgumentException: Invalid primitive conversion from double to short
+   at java.lang.reflect.Field.getShort(Native Method)
+   at Reflected.lambda$main$4(Reflected.java:14)
+  I! java.lang.IllegalArgumentException: Invalid primitive conversion from double to int
+   at java.lang.reflect.Field.getInt(Native Method)
+   at Reflected.lambda$main$5(Reflected.java:14)
+  J! java.lang.IllegalArgumentException: Invalid primitive conversion from double to long
+   at java.lang.reflect.Field.getLong(Native Method)
+   at Reflected.lambda$main$6(Reflected.java:14)
+  F! java.lang.IllegalArgumentException: Invalid primitive conversion from double to float
+   at java.lang.reflect.Field.getFloat(Native Method)
+   at Reflected.lambda$main$7(Reflected.java:14)
+  D=7.25
+ setZ! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to double
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB=65.0
+ setC=120.0
+ setS=66.0
+ setI=67.0
+ setJ=68.0
+ setF=69.0
+ setD=70.0
+ set true! java.lang.IllegalArgumentException: Invalid primitive conversion from boolean to double
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1=1.0
+ set d=100.0
+ set 2=2.0
+ set 3=3.0
+ set 4=4.0
+ set 5.0=5.0
+ set 6.0=6.0
+ set s! java.lang.IllegalArgumentException: field Reflected.d has type double, got java.lang.String
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set null! java.lang.IllegalArgumentException: field Reflected.d has type double, got null
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set ints! java.lang.IllegalArgumentException: field Reflected.d has type double, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.d has type double, got java.lang.Class
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+get t=t
+  Z! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getBoolean(Native Method)
+   at Reflected.lambda$main$1(Reflected.java:14)
+  B! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getByte(Native Method)
+   at Reflected.lambda$main$2(Reflected.java:14)
+  C! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getChar(Native Method)
+   at Reflected.lambda$main$3(Reflected.java:14)
+  S! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getShort(Native Method)
+   at Reflected.lambda$main$4(Reflected.java:14)
+  I! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getInt(Native Method)
+   at Reflected.lambda$main$5(Reflected.java:14)
+  J! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getLong(Native Method)
+   at Reflected.lambda$main$6(Reflected.java:14)
+  F! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getFloat(Native Method)
+   at Reflected.lambda$main$7(Reflected.java:14)
+  D! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.getDouble(Native Method)
+   at Reflected.lambda$main$8(Reflected.java:14)
+ setZ! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setBoolean(Native Method)
+   at Reflected.lambda$main$9(Reflected.java:15)
+ setB! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setByte(Native Method)
+   at Reflected.lambda$main$10(Reflected.java:15)
+ setC! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setChar(Native Method)
+   at Reflected.lambda$main$11(Reflected.java:15)
+ setS! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setShort(Native Method)
+   at Reflected.lambda$main$12(Reflected.java:15)
+ setI! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setInt(Native Method)
+   at Reflected.lambda$main$13(Reflected.java:15)
+ setJ! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setLong(Native Method)
+   at Reflected.lambda$main$14(Reflected.java:15)
+ setF! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setFloat(Native Method)
+   at Reflected.lambda$main$15(Reflected.java:15)
+ setD! java.lang.IllegalArgumentException: Not a primitive field: java.lang.String Reflected.t
+   at java.lang.reflect.Field.setDouble(Native Method)
+   at Reflected.lambda$main$16(Reflected.java:15)
+ set true! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Boolean
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 1! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Byte
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set d! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Character
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 2! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Short
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 3! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Integer
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 4! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Long
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 5.0! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Float
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set 6.0! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Double
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set s=s
+ set null=null
+ set ints! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got int[]
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+ set class java.lang.String! java.lang.IllegalArgumentException: field Reflected.t has type java.lang.String, got java.lang.Class<java.lang.String>
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$17(Reflected.java:16)
+own=9
+null! java.lang.NullPointerException: null receiver
+   at java.lang.reflect.Field.get(Native Method)
+   at Reflected.lambda$main$19(Reflected.java:17)
+other! java.lang.IllegalArgumentException: Expected receiver of type Reflected, but got java.lang.String
+   at java.lang.reflect.Field.get(Native Method)
+   at Reflected.lambda$main$20(Reflected.java:17)
+class! java.lang.IllegalArgumentException: Expected receiver of type Reflected, but got java.lang.Class<java.lang.String>
+   at java.lang.reflect.Field.get(Native Method)
+   at Reflected.lambda$main$21(Reflected.java:17)
+vj=12
+fin! java.lang.IllegalAccessException: Cannot set final field int Reflected.fin of class java.lang.Class<Reflected>
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$23(Reflected.java:19)
+fin2=1
+con! java.lang.IllegalAccessException: Cannot set static final field java.lang.Integer Reflected.CON of class java.lang.Class<Reflected>
+   at java.lang.reflect.Field.set(Native Method)
+   at Reflected.lambda$main$25(Reflected.java:20)
+String.hash! java.lang.IllegalAccessException: Class java.lang.Class<Reflected> cannot access private field int java.lang.String.hash of class java.lang.Class<java.lang.String>
+   at java.lang.reflect.Field.get(Native Method)
+   at Reflected.lambda$main$26(Reflected.java:21)
+String.hash set! java.lang.IllegalAccessException: Class java.lang.Class<Reflected> cannot access private field int java.lang.String.hash of class java.lang.Class<java.lang.String>
+   at java.lang.reflect.Field.setInt(Native Method)
+   at Reflected.lambda$main$27(Reflected.java:21)
+ArrayList.size! java.lang.IllegalAccessException: Class java.lang.Class<Reflected> cannot access private field int java.util.ArrayList.size of class java.lang.Class<java.util.ArrayList>
+   at java.lang.reflect.Field.get(Native Method)
+   at Reflected.lambda$main$28(Reflected.java:22)
+AbstractList.modCount! java.lang.IllegalAccessException: Class java.lang.Class<Reflected> cannot access protected transient field int java.util.AbstractList.modCount of class java.lang.Class<java.util.AbstractList>
+   at java.lang.reflect.Field.getInt(Native Method)
+   at Reflected.lambda$main$29(Reflected.java:22)
+add=3
+add virt=-1
+few! java.lang.IllegalArgumentException: Wrong number of arguments; expected 2, got 1
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$32(Reflected.java:25)
+nulls! java.lang.IllegalArgumentException: Wrong number of arguments; expected 2, got 0
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$33(Reflected.java:25)
+bad! java.lang.IllegalArgumentException: method Reflected.add argument 2 has type long, got java.lang.String
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$34(Reflected.java:25)
+bad2! java.lang.IllegalArgumentException: method Reflected.add argument 1 has type int, got java.lang.Long
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$35(Reflected.java:25)
+bad3! java.lang.IllegalArgumentException: method Reflected.add argument 1 has type int, got null
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$36(Reflected.java:25)
+no one! java.lang.NullPointerException: null receiver
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$37(Reflected.java:25)
+wrong one! java.lang.IllegalArgumentException: Expected receiver of type Reflected, but got java.lang.String
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$38(Reflected.java:25)
+say=say 5
+no=null
+bang! java.lang.reflect.InvocationTargetException
+  by java.lang.IllegalStateException: bang
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$41(Reflected.java:26)
+hidden! java.lang.IllegalAccessException: Class java.lang.Class<Reflected> cannot access protected method void java.util.ArrayList.removeRange(int, int) of class java.lang.Class<java.util.ArrayList>
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$42(Reflected.java:27)
+private! java.lang.NoSuchMethodException: java.util.ArrayList.checkForComodification []
+   at java.lang.Class.getMethod(Class.java:2947)
+   at java.lang.Class.getDeclaredMethod(Class.java:2926)
+private2! java.lang.IllegalAccessException: Class java.lang.Class<Reflected> cannot access static final method int java.util.HashMap.hash(java.lang.Object) of class java.lang.Class<java.util.HashMap>
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$44(Reflected.java:28)
+str! java.lang.IllegalArgumentException: method java.lang.String.equalsIgnoreCase argument 1 has type java.lang.String, got java.lang.Integer
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$45(Reflected.java:28)
+iface=-1
+list! java.lang.IllegalArgumentException: method java.util.ArrayList.addAll argument 1 has type java.util.Collection, got java.lang.String
+   at java.lang.reflect.Method.invoke(Native Method)
+   at Reflected.lambda$main$47(Reflected.java:29)
+new=9
+new priv=5
+new 2=a5.0
+new few! java.lang.IllegalArgumentException: Wrong number of arguments; expected 1, got 0
+   at java.lang.reflect.Constructor.newInstance0(Native Method)
+   at java.lang.reflect.Constructor.newInstance(Constructor.java:341)
+new bad! java.lang.IllegalArgumentException: method Reflected.<init> argument 1 has type int, got java.lang.String
+   at java.lang.reflect.Constructor.newInstance0(Native Method)
+   at java.lang.reflect.Constructor.newInstance(Constructor.java:341)
+abs! java.lang.InstantiationException: Can't instantiate abstract class Reflected$Abs
+   at java.lang.reflect.Constructor.newInstance0(Native Method)
+   at java.lang.reflect.Constructor.newInstance(Constructor.java:341)
+new str=q
+new hidden! java.lang.IllegalAccessException: java.lang.Class<java.util.Collections$EmptyList> is not accessible from java.lang.Class<Reflected>
+   at java.lang.reflect.Constructor.newInstance0(Native Method)
+   at java.lang.reflect.Constructor.newInstance(Constructor.java:341)
+new List! java.lang.reflect.InvocationTargetException
+  by java.lang.IllegalArgumentException: Illegal Capacity: -1
+   at java.lang.reflect.Constructor.newInstance0(Native Method)
+   at java.lang.reflect.Constructor.newInstance(Constructor.java:341)
+newInstance=9
+ni iface! java.lang.InstantiationException: java.lang.Class<Reflected$In> cannot be instantiated
+   at java.lang.Class.newInstance(Native Method)
+   at Reflected.lambda$main$58(Reflected.java:32)
+ni int! java.lang.InstantiationException: java.lang.Class<int> cannot be instantiated
+   at java.lang.Class.newInstance(Native Method)
+   at Reflected.lambda$main$59(Reflected.java:32)
+ni arr! java.lang.InstantiationException: java.lang.Class<int[]> cannot be instantiated
+   at java.lang.Class.newInstance(Native Method)
+   at Reflected.lambda$main$60(Reflected.java:32)
+ni none! java.lang.InstantiationException: java.lang.Class<java.lang.Integer> has no zero argument constructor
+   at java.lang.Class.newInstance(Native Method)
+   at Reflected.lambda$main$61(Reflected.java:32)
+ni hidden! java.lang.IllegalAccessException: java.lang.Class<java.util.Collections$EmptyList> is not accessible from java.lang.Class<Reflected>
+   at java.lang.Class.newInstance(Native Method)
+   at Reflected.lambda$main$62(Reflected.java:32)
+ni str=0
+toString=static final java.lang.Integer Reflected.CON public int Reflected.add(int,long) private Reflected(int) true

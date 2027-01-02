@@ -1,0 +1,272 @@
+size 769 ECDHE-RSA-AES128-SHA 0 0 118
+0 1 javax.net.ssl.SSLProtocolException: ..
+error:100003f2:SSL routines:SSLV3_ALERT_UNEXPECTED_MESSAGE (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:100000e1:SSL routines:UNEXPECTED_RECORD (ssl/s3_both.cc:518 0)
+99 128 javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:10000083:SSL routines:CLIENTHELLO_PARSE_FAILED (ssl/extensions.cc:177 0)
+size 769 ECDHE-RSA-AES128-SHA 0 1 113
+80 255 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 769 ECDHE-RSA-AES128-SHA 1 0 1218
+66 0 null | null
+166 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+265 128 javax.net.ssl.SSLProtocolException: ..
+error:0400006b:RSA routines:BLOCK_TYPE_IS_NOT_01 (crypto/fipsmodule/rsa/padding.cc.inc:67 0)
+error:04000088:RSA routines:PADDING_CHECK_FAILED (crypto/fipsmodule/rsa/rsa_impl.cc.inc:371 0)
+error:10000072:SSL routines:BAD_SIGNATURE (ssl/handshake_client.cc:1144 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041b:SSL routines:TLSV1_ALERT_DECRYPT_ERROR (ssl/tls_record.cc:491 3)
+size 769 ECDHE-RSA-AES128-SHA 1 1 234
+43 0 null | true
+143 1 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+size 769 AES128-SHA 0 0 118
+8 128 null | null
+107 255 javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:10000083:SSL routines:CLIENTHELLO_PARSE_FAILED (ssl/extensions.cc:177 0)
+size 769 AES128-SHA 0 1 338
+88 0 null | null
+188 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+287 128 javax.net.ssl.SSLProtocolException: ..
+error:1000042e:SSL routines:TLSV1_ALERT_PROTOCOL_VERSION (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:100000f7:SSL routines:WRONG_VERSION_NUMBER (ssl/tls_record.cc:127 0)
+size 769 AES128-SHA 1 0 909
+48 255 javax.net.ssl.SSLProtocolException: ..
+error:10000089:SSL routines:DECODE_ERROR (ssl/handshake_client.cc:575 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+147 0 null | null
+247 1 javax.net.ssl.SSLProtocolException: ..
+error:03000075:bignum routines:BAD_ENCODING (crypto/bn/bn_asn1.cc:26 0)
+error:04000064:RSA routines:BAD_ENCODING (crypto/rsa/rsa_asn1.cc:66 0)
+error:04000064:RSA routines:BAD_ENCODING (crypto/rsa/rsa_asn1.cc:85 0)
+error:06000066:public key routines:DECODE_ERROR (crypto/evp/p_rsa.cc:84 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+346 128 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 769 AES128-SHA 1 1 234
+25 255 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+124 0 null | true
+224 1 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | true
+size 769 ECDHE-ECDSA-AES128-SHA 0 0 0
+89 128 javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:10000083:SSL routines:CLIENTHELLO_PARSE_FAILED (ssl/extensions.cc:177 0)
+size 769 ECDHE-ECDSA-AES128-SHA 1 0 0
+70 255 javax.net.ssl.SSLProtocolException: ..
+error:100000be:SSL routines:PARSE_TLSEXT (ssl/handshake_client.cc:802 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+169 0 null | null
+269 1 javax.net.ssl.SSLProtocolException: ..
+error:0f000078:elliptic curve routines:POINT_IS_NOT_ON_CURVE (crypto/fipsmodule/ec/ec.cc.inc:562 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+368 128 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 769 ECDHE-ECDSA-AES128-SHA 1 1 0
+86 0 null | true
+186 1 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | true
+size 770 ECDHE-RSA-AES128-SHA 0 0 118
+51 128 javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:10000083:SSL routines:CLIENTHELLO_PARSE_FAILED (ssl/extensions.cc:177 0)
+size 770 ECDHE-RSA-AES128-SHA 0 1 129
+32 255 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 770 ECDHE-RSA-AES128-SHA 1 0 1218
+2 0 null | null
+102 1 javax.net.ssl.SSLProtocolException: ..
+error:10000110:SSL routines:CANNOT_PARSE_LEAF_CERT (ssl/ssl_cert.cc:305 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+300 255 javax.net.ssl.SSLProtocolException: ..
+error:0400006b:RSA routines:BLOCK_TYPE_IS_NOT_01 (crypto/fipsmodule/rsa/padding.cc.inc:67 0)
+error:04000088:RSA routines:PADDING_CHECK_FAILED (crypto/fipsmodule/rsa/rsa_impl.cc.inc:371 0)
+error:10000072:SSL routines:BAD_SIGNATURE (ssl/handshake_client.cc:1144 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041b:SSL routines:TLSV1_ALERT_DECRYPT_ERROR (ssl/tls_record.cc:491 3)
+399 0 null | null
+size 770 ECDHE-RSA-AES128-SHA 1 1 250
+79 1 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+178 128 javax.net.ssl.SSLProtocolException: ..
+error:10000092:SSL routines:ENCRYPTED_LENGTH_TOO_LONG (ssl/tls_record.cc:134 0) | true
+size 770 AES128-SHA 0 0 118
+27 255 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 770 AES128-SHA 0 1 354
+8 0 null | null
+108 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 770 AES128-SHA 1 0 909
+51 0 null | null
+151 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 770 AES128-SHA 1 1 250
+28 0 null | true
+128 1 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+227 128 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | true
+size 770 ECDHE-ECDSA-AES128-SHA 0 0 0
+76 255 javax.net.ssl.SSLProtocolException: ..
+error:10000410:SSL routines:SSLV3_ALERT_HANDSHAKE_FAILURE (ssl/tls_record.cc:491 3)
+error:1000009a:SSL routines:HANDSHAKE_FAILURE_ON_CLIENT_HELLO (ssl/handshake.cc:591 0) | javax.net.ssl.SSLProtocolException: ..
+error:100000f3:SSL routines:WRONG_CURVE (ssl/handshake_server.cc:269 0)
+size 770 ECDHE-ECDSA-AES128-SHA 1 0 0
+57 0 null | null
+157 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+256 128 javax.net.ssl.SSLProtocolException: ..
+error:0f000078:elliptic curve routines:POINT_IS_NOT_ON_CURVE (crypto/fipsmodule/ec/ec.cc.inc:562 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+355 255 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+454 0 null | null
+size 770 ECDHE-ECDSA-AES128-SHA 1 1 0
+74 1 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+size 771 ECDHE-RSA-AES128-SHA 0 0 142
+22 255 javax.net.ssl.SSLProtocolException: ..
+error:04000069:RSA routines:BAD_SIGNATURE (crypto/fipsmodule/rsa/padding.cc.inc:255 0)
+error:10000072:SSL routines:BAD_SIGNATURE (ssl/handshake_client.cc:1144 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041b:SSL routines:TLSV1_ALERT_DECRYPT_ERROR (ssl/tls_record.cc:491 3)
+121 0 null | null
+size 771 ECDHE-RSA-AES128-SHA 0 1 129
+79 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 771 ECDHE-RSA-AES128-SHA 1 0 1240
+49 128 javax.net.ssl.SSLProtocolException: ..
+error:100000de:SSL routines:UNEXPECTED_EXTENSION (ssl/extensions.cc:4771 3)
+error:100000be:SSL routines:PARSE_TLSEXT (ssl/handshake_client.cc:802 0) | javax.net.ssl.SSLProtocolException: ..
+error:10000456:SSL routines:TLSV1_ALERT_UNSUPPORTED_EXTENSION (ssl/tls_record.cc:491 3)
+148 255 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+247 0 null | null
+347 1 javax.net.ssl.SSLProtocolException: ..
+error:one of PSS 0)
+error:10000072:SSL routines:BAD_SIGNATURE (ssl/handshake_client.cc:1144 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041b:SSL routines:TLSV1_ALERT_DECRYPT_ERROR (ssl/tls_record.cc:491 3)
+size 771 ECDHE-RSA-AES128-SHA 1 1 250
+26 128 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+224 0 null | true
+size 771 AES128-SHA 0 0 142
+74 1 javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:10000083:SSL routines:CLIENTHELLO_PARSE_FAILED (ssl/extensions.cc:177 0)
+size 771 AES128-SHA 0 1 354
+31 128 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+229 0 null | null
+329 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 771 AES128-SHA 1 0 929
+74 128 javax.net.ssl.SSLProtocolException: ..
+error:100000be:SSL routines:PARSE_TLSEXT (ssl/handshake.cc:194 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+173 255 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+272 0 null | null
+372 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 771 AES128-SHA 1 1 250
+51 128 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+249 0 null | true
+size 771 ECDHE-ECDSA-AES128-SHA 0 0 0
+99 1 javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:10000083:SSL routines:CLIENTHELLO_PARSE_FAILED (ssl/extensions.cc:177 0)
+size 771 ECDHE-ECDSA-AES128-SHA 1 0 0
+56 128 javax.net.ssl.SSLProtocolException: ..
+error:100000be:SSL routines:PARSE_TLSEXT (ssl/handshake.cc:194 0) | javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3)
+155 255 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+254 0 null | null
+354 1 javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/cipher/e_tls.cc:395 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 771 ECDHE-ECDSA-AES128-SHA 1 1 0
+72 255 javax.net.ssl.SSLProtocolException: ..
+error:1000008e:SSL routines:DIGEST_CHECK_FAILED (ssl/handshake.cc:420 0) | true
+171 0 null | true
+size 772 ALL 0 0 517
+21 1 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+120 128 javax.net.ssl.SSLProtocolException: ..
+error:1000041a:SSL routines:TLSV1_ALERT_DECODE_ERROR (ssl/tls_record.cc:491 3) | javax.net.ssl.SSLProtocolException: ..
+error:10000095:SSL routines:ERROR_PARSING_EXTENSION (ssl/handshake_server.cc:510 0)
+219 255 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+318 0 null | null
+418 1 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+size 772 ALL 0 1 72
+size 772 ALL 1 0 1305
+25 128 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0)
+124 255 javax.net.ssl.SSLProtocolException: ..
+error:100000be:SSL routines:PARSE_TLSEXT (ssl/handshake.cc:194 0) | javax.net.ssl.SSLProtocolException: ..
+error:100000f7:SSL routines:WRONG_VERSION_NUMBER (ssl/tls_record.cc:127 0)
+223 0 null | null
+323 1 javax.net.ssl.SSLProtocolException: ..
+error:1e000065:Cipher functions:BAD_DECRYPT (crypto/fipsmodule/cipher/e_aes.cc.inc:862 0)
+error:1000008b:SSL routines:DECRYPTION_FAILED_OR_BAD_RECORD_MAC (ssl/tls_record.cc:190 0) | javax.net.ssl.SSLProtocolException: ..
+error:100003fc:SSL routines:SSLV3_ALERT_BAD_RECORD_MAC (ssl/tls_record.cc:491 3)
+size 772 ALL 1 1 0

@@ -35,7 +35,7 @@ pub(crate) fn box_of(d: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// Which primitives' values can be given for one (JLS 5.1.2).
-fn widens_to(d: &str) -> &'static [&'static str] {
+pub(super) fn widens_to(d: &str) -> &'static [&'static str] {
     match d {
         "Z" => &["Z"],
         "B" => &["B"],
@@ -48,7 +48,7 @@ fn widens_to(d: &str) -> &'static [&'static str] {
     }
 }
 
-fn type_of(d: &str) -> Ty {
+pub(super) fn type_of(d: &str) -> Ty {
     match d {
         "J" => Ty::Long,
         "F" => Ty::Float,
@@ -143,6 +143,9 @@ impl Jvm {
     }
 
     fn some_methods_of(&mut self, c: u32, constructors: bool, public: bool, named: Option<&(String, String)>) -> u32 {
+        if self.flavour == Flavour::Art && named.is_none() {
+            return self.art_methods(c, constructors, public);
+        }
         let what = if constructors { "constructors" } else { "methods" };
         let of = if constructors { "java/lang/reflect/Constructor" } else { "java/lang/reflect/Method" };
         let which = if public { "public " } else { "" };
@@ -402,14 +405,30 @@ impl Jvm {
             nothing = vec![Local(1), If(self::If::Ne, 3), throw];
         }
         // Whether any length is negative is asked before an array is made, by making none of that length.
+        let art = self.flavour == Flavour::Art;
+        let of_wrong = if art { self.negative_dimension() } else { vec![] };
         let mut code = Code::new(&nothing);
         code.add(&[Local(1), Length, If(self::If::Ne, label(0)), empty]);
         code.mark(0).add(&[Const(0), SetLocal(2)]).mark(1);
         code.add(&[Local(2), Local(1), Length, IfTwo(self::If::Ge, label(3))]);
         code.add(&[Local(1), Local(2), GetElement(Element::Int), If(self::If::Ge, label(2))]);
+        code.add(&of_wrong);
         code.add(&[Local(0), Local(1), Local(2), GetElement(Element::Int), ArrayOfClass, Pop(1)]).mark(2);
         code.add(&[Inc(2, 1), Goto(label(1))]).mark(3);
         code.add(&[Local(0), Local(1), Const(0), Call(nest), ReturnValue]).end()
+    }
+
+    /// Throws of the lengths in local 1 that the one with the number in local 2 is below zero, as ART does.
+    fn negative_dimension(&mut self) -> Vec<Ins> {
+        const WRONG: &str = "java/lang/NegativeArraySizeException";
+        const TEXT: &str = "Ljava/lang/String;";
+        let show = self.refer(call(STATICALLY, "java/lang/String", &format!("valueOf(I){TEXT}")));
+        let concat = self.refer(call(VIRTUAL, "java/lang/String", &format!("concat({TEXT}){TEXT}")));
+        let init = self.refer(call(SPECIAL, WRONG, &format!("<init>({TEXT})V")));
+        let [dimension, colon] = ["Dimension ", ": "].map(|t| self.refer(Ref::Text(t.into())));
+        let number = [Local(1), Local(2), GetElement(Element::Int), show, concat, init, Throw];
+        let begins = [self.refer(Ref::New(WRONG.into())), Dup(1, 0), dimension, Local(2), show, concat, colon, concat];
+        [&begins[..], &number].concat()
     }
 
     /// The primitive on the stack in an object of its own, and not in one that the JDK keeps. It needs this local, and the next.
@@ -473,7 +492,7 @@ impl Jvm {
                     code.add(&element);
                     match self.flavour {
                         Flavour::HotSpot => code.add(&self.new_box(of, boxes, 2)),
-                        Flavour::OpenJ9 => {
+                        Flavour::OpenJ9 | Flavour::Art => {
                             let put_in = format!("valueOf({of})L{boxes};");
                             code.add(&[self.refer(call(STATICALLY, boxes, &put_in))])
                         }
@@ -538,6 +557,16 @@ impl Jvm {
                 let all: Vec<_> = all.iter().map(|n| format!("L{n};")).collect();
                 self.mirrors(all.iter().map(|n| n.as_str()))
             }
+            (About::InterfaceTable, _) => {
+                let mut all = vec![];
+                self.interface_table(c, &mut all);
+                let mut code =
+                    vec![Const(2 * all.len() as i64), self.refer(Ref::NewArray("[Ljava/lang/Object;".into()))];
+                for (n, i) in (0..).zip(all) {
+                    code.extend([Dup(1, 0), Const(2 * n), Const(self.mirror(i)), PutElement(Element::Reference)]);
+                }
+                code
+            }
             (About::Program, Some(f)) => vec![Const(f.program as i64)],
             (About::Program, None) => vec![Const(self.is_programs(&class) as i64)],
             (About::Asserts, f) => {
@@ -551,7 +580,7 @@ impl Jvm {
                 // A hidden class has a number in its name, which both tell after a slash.
                 let name = if self.classes[inner as usize].is_hidden() { hidden_told(&name) } else { name };
                 let says = match self.flavour {
-                    Flavour::HotSpot => format!("{outer} and {name} disagree on InnerClasses attribute"),
+                    Flavour::HotSpot | Flavour::Art => format!("{outer} and {name} disagree on InnerClasses attribute"),
                     Flavour::OpenJ9 => {
                         let [outer, name] = [c, inner].map(|c| {
                             let (c, name) = (&self.classes[c as usize], plain(&self.classes[c as usize].name));
@@ -582,7 +611,8 @@ impl Jvm {
             (About::Flags, f) => {
                 // Only `int` and its like have none here. They are public, final and abstract.
                 let flags = f.as_ref().map_or(flags, |f| f.flags);
-                vec![Const(if f.is_none() && flags == 0 { 0x411 } else { flags as i64 })]
+                let of_array = self.art_flags_of_array(&self.classes[c as usize].name);
+                vec![Const(of_array.unwrap_or(if f.is_none() && flags == 0 { 0x411 } else { flags as i64 }))]
             }
             // What a class within another says of itself stands with that one, without this flag.
             (About::Super, f) => {
@@ -638,7 +668,9 @@ impl Jvm {
                 let members = f.iter().flat_map(|f| &f.nest_members).map(|n| descriptor_of(&self.seen(c, n)));
                 let all: Vec<_> = [descriptor_of(&class)].into_iter().chain(members).collect();
                 match self.flavour {
-                    Flavour::HotSpot => vec![self.mirrors_there(&format!("the nest of {class}"), c, &all)],
+                    Flavour::HotSpot | Flavour::Art => {
+                        vec![self.mirrors_there(&format!("the nest of {class}"), c, &all)]
+                    }
                     Flavour::OpenJ9 => self.mirrors(all.iter().map(|n| n.as_str())),
                 }
             }
@@ -690,6 +722,23 @@ impl Jvm {
                 Some((_, Some(simple))) => vec![self.refer(Ref::Text(simple.clone()))],
                 _ => vec![Const(0)],
             },
+            (About::EnclosingMember { constructor }, Some(f)) => {
+                match &f.enclosing {
+                    Some((of, Some((name, descriptor)))) if (name == "<init>") == constructor => {
+                        let mut code = vec![mirror(self, of)];
+                        code.extend((!constructor).then(|| self.refer(Ref::Text(name.clone()))));
+                        let descriptor = self.types_seen(c, descriptor);
+                        code.extend(self.mirrors(types(&descriptor).0.iter().copied()));
+                        let finds = match constructor {
+                        true => "getDeclaredConstructorInternal([Ljava/lang/Class;)Ljava/lang/reflect/Constructor;",
+                        false => "getDeclaredMethodInternal(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;",
+                    };
+                        code.push(self.refer(call(SPECIAL, "java/lang/Class", finds)));
+                        code
+                    }
+                    _ => vec![Const(0)],
+                }
+            }
             (About::Enclosing, Some(f)) => match &f.enclosing {
                 None => vec![Const(0)],
                 Some((of, method)) => {

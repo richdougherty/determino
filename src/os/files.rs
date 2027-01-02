@@ -47,12 +47,15 @@ impl Machine {
                 o.at = to.filter(|n| *n <= self.disk.longest()).ok_or("EINVAL")?;
                 Ok(Answer::Word(o.at as i64))
             }
-            Request::Left { fd } => {
+            Request::Left { fd, by_ioctl } => {
                 let o = &self.open[&self.number(p, fd)?];
                 let Some(place) = o.place() else {
                     let typed = self.typed.len();
                     return Ok(Answer::Word(self.terminal.as_ref().map_or(typed, |t| t.available(typed)) as i64));
                 };
+                if by_ioctl && matches!(place, Place::Device(Device::Random | Device::Urandom)) {
+                    return Err("EINVAL");
+                }
                 Ok(Answer::Word((self.disk.bytes(place)?.len() as i64 - o.at as i64).max(0)))
             }
             Request::Resize { fd, size } => {
@@ -163,7 +166,9 @@ impl Machine {
                     let path = self.disk.path_of(*n).ok_or("ENOENT")?;
                     Ok(Answer::Bytes(self.disk.absolute(&path).into_bytes()))
                 }
-                Some(Place::Jdk(path)) => Ok(Answer::Bytes(self.disk.absolute(&format!("/jdk/{path}")).into_bytes())),
+                Some(Place::Jdk(path)) => {
+                    Ok(Answer::Bytes(self.disk.absolute(&self.disk.library_path(path)).into_bytes()))
+                }
                 _ => Err("EINVAL"),
             },
             Request::Stat(of) => Ok(match of {
@@ -239,7 +244,7 @@ impl Machine {
         let open = fd.parse().ok().and_then(|fd| process.number(fd)).ok_or("ENOENT")?;
         let above = match self.open[&open].place() {
             Some(Place::Node(n)) => self.disk.path_of(*n).ok_or("ENOENT")?,
-            Some(Place::Jdk(path)) => format!("/jdk/{path}"),
+            Some(Place::Jdk(path)) => self.disk.library_path(path),
             Some(Place::Device(Device::Folder)) => "/dev".into(),
             _ => return Err("ENOTDIR"),
         };

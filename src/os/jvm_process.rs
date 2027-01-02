@@ -98,7 +98,13 @@ impl Process {
     pub(super) fn collect_garbage(&mut self, soft: bool, now: i64) -> bool {
         let may = matches!(&self.program, Program::Jvm(j) if j.collects == Collects::Always) && self.stands_still();
         if may {
-            self.collect_as_wished(soft, now);
+            let ring = self.collect_as_wished(soft, now);
+            // On Android the thread for the heap's own work hands it on.
+            if ring != 0 {
+                let ring = self.joins_rings(self.reference_at(LIST), ring);
+                self.stores_reference(LIST, ring);
+                self.monitors.all_go_on(LIST);
+            }
         }
         may
     }
@@ -189,6 +195,9 @@ impl Process {
     /// The same by C1.
     pub fn compile_quickly(&mut self, method: u32, entry: u32) -> Result<u32, Stop> {
         match &mut self.program {
+            Program::Jvm(j) if j.flavour == crate::jvm::flavour::Flavour::Art => {
+                stop("Android's baseline compile isn't modelled")
+            }
             Program::Jvm(j) if !j.flavour.has_a_quick_compiler => stop("C1 is HotSpot's: OpenJ9 has one compiler"),
             Program::Jvm(j) => j.compile_quickly(method, entry),
             _ => stop("a compile, and no JVM"),
@@ -225,21 +234,44 @@ impl Process {
 
     /// Looks for room for so many bytes in the heap, as HotSpot does: what nobody can reach goes first, and if that isn't
     /// enough, what only soft references lead to. With `gc:off` nothing is cleared, but what can't be reached is room too.
-    pub(super) fn looks_for(&mut self, size: u64, now: i64) -> Result<bool, Stop> {
+    /// Beside whether there is room: as `collect` gives it.
+    pub(super) fn looks_for(&mut self, size: u64, now: i64) -> Result<(bool, i64), Stop> {
+        let mut ring = 0;
         for soft in [false, true] {
             if let Program::Jvm(j) = &mut self.program {
                 j.addresses.are_used_again |= !j.has_addresses(size);
             }
-            self.collect(soft, &GcPlan::default(), Cause::NoRoom, now);
-            if matches!(&self.program, Program::Jvm(j) if j.fits(size) && j.has_addresses(size)) {
-                return Ok(true);
+            let freed = |p: &Process| if let Program::Jvm(j) = &p.program { j.freed() } else { 0 };
+            let before = freed(self);
+            let more = self.collect(soft, &GcPlan::default(), Cause::NoRoom, now);
+            ring = self.joins_rings(ring, more);
+            let freed = freed(self) - before;
+            let has_room = |j: &Jvm| j.fits(size) && j.has_addresses(size) && j.is_worth_it(freed);
+            if matches!(&self.program, Program::Jvm(j) if has_room(j)) {
+                return Ok((true, ring));
             }
         }
         match &self.program {
             // The heap would have the room.
-            Program::Jvm(j) if j.fits(size) => Err(Stop(j.no_addresses(size))),
-            _ => Ok(false),
+            Program::Jvm(j) if j.fits(size) && !j.has_addresses(size) => Err(Stop(j.no_addresses(size))),
+            _ => Ok((false, ring)),
         }
+    }
+
+    fn reference_at(&self, at: u64) -> i64 {
+        Element::Reference.loaded(self.memory.at(at, 4))
+    }
+
+    fn stores_reference(&mut self, at: u64, value: i64) {
+        self.memory.fill(at, &self.memory.byte_order().bytes(Element::Reference.stored(value), 4));
+    }
+
+    /// See [`Jvm::joins_rings`].
+    fn joins_rings(&mut self, one: i64, other: i64) -> i64 {
+        let Program::Jvm(j) = &self.program else { return 0 };
+        let (ring, stores) = j.joins_rings(one, other, |at| self.reference_at(at));
+        stores.into_iter().for_each(|(at, value)| self.stores_reference(at, value));
+        ring
     }
 
     /// What the thread stands before that can fail for want of something.
@@ -268,10 +300,14 @@ impl Process {
         thread.throw(j, class, message)
     }
 
-    pub(super) fn collect_as_wished(&mut self, soft: bool, now: i64) {
-        let Program::Jvm(j) = &mut self.program else { return };
+    pub(super) fn is_android(&self) -> bool {
+        matches!(&self.program, Program::Jvm(j) if j.flavour == crate::jvm::flavour::Flavour::Art)
+    }
+
+    pub(super) fn collect_as_wished(&mut self, soft: bool, now: i64) -> i64 {
+        let Program::Jvm(j) = &mut self.program else { return 0 };
         let wishes = std::mem::take(&mut j.wishes);
-        self.collect(soft, &wishes, Cause::Asked, now);
+        self.collect(soft, &wishes, Cause::Asked, now)
     }
 
     fn collection(&self, j: &Jvm, soft: bool, wishes: &GcPlan) -> Collection {
@@ -306,12 +342,12 @@ impl Process {
         Some(p.jvm()?.reachable(&p.held_by_threads(), &p.away(), &p.memory))
     }
 
-    /// `now`: by the clock on the wall, in nanoseconds.
-    fn collect(&mut self, soft: bool, wishes: &GcPlan, cause: Cause, now: i64) {
+    /// `now`: by the clock on the wall, in nanoseconds. Gives the ring of cleared references on Android, and else null.
+    fn collect(&mut self, soft: bool, wishes: &GcPlan, cause: Cause, now: i64) -> i64 {
         // What was stored before the threads stood still, all of them see after it.
         self.settle();
-        let Program::Jvm(j) = &self.program else { return };
-        let Collection { stores, used, unloaded, stays, .. } = self.collection(j, soft, wishes);
+        let Program::Jvm(j) = &self.program else { return 0 };
+        let Collection { stores, ring, used, unloaded, stays, .. } = self.collection(j, soft, wishes);
         // Whoever has a debugger call something may have objects that the program hasn't.
         let is_a_debuggers = |t: &Thread| matches!(&t.body, Body::Jvm(t) if t.is_in_a_debuggers_call(j));
         let gives_back = !self.threads.iter().any(|t| !t.gone && is_a_debuggers(t));
@@ -325,7 +361,7 @@ impl Process {
             has_notices = j.has_notices();
         }
         for (at, value) in stores {
-            self.memory.fill(at, &self.memory.byte_order().bytes(Element::Reference.stored(value), 4));
+            self.stores_reference(at, value);
         }
         if gives_back {
             self.gives_back(&stays);
@@ -334,6 +370,7 @@ impl Process {
         if has_notices || self.memory.at(LIST, 4) != 0 {
             self.monitors.all_go_on(LIST);
         }
+        ring
     }
 
     /// Forgets the objects that don't stay, with their memory, and what was kept by their addresses.

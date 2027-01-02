@@ -1,0 +1,274 @@
+no key: java.lang.NullPointerException
+no curve: java.lang.NullPointerException: contextObject == null
+cmp rsa: 0
+print: Public-Key: (P-256)
+
+verify: java.lang.RuntimeException: error:1a000065:ECDSA routines:OPENSSL_internal:MISSING_PARAMETERS
+agree: java.security.InvalidKeyException: Unknown BoringSSL error
+signs: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs: java.lang.RuntimeException: Unknown BoringSSL error
+type: 6
+params: Parameters algorithm unsupported
+
+private: java.lang.RuntimeException: error:04000090:RSA routines:OPENSSL_internal:VALUE_MISSING
+raw: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+RSA size: 128
+EC size: java.lang.RuntimeException: ECDSA_size failed
+public numbers: java.lang.NullPointerException: e
+private numbers: [129 bytes 1177195294, null, null, null, null, null, null, null, ]
+group: java.lang.RuntimeException: not EC key
+private number: java.lang.RuntimeException: error:0600006a:public key routines:OPENSSL_internal:EXPECTING_A_EC_KEY
+point: java.lang.RuntimeException: error:0600006a:public key routines:OPENSSL_internal:EXPECTING_A_EC_KEY
+type: 408
+params: ECDSA-Parameters: (P-256)
+
+private: java.lang.RuntimeException: error:0f000043:elliptic curve routines:OPENSSL_internal:passed a null parameter
+raw: java.lang.RuntimeException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE
+RSA size: java.lang.RuntimeException: RSA_size failed
+EC size: 72
+public numbers: java.lang.RuntimeException: error:0600006b:public key routines:OPENSSL_internal:EXPECTING_AN_RSA_KEY
+private numbers: java.lang.RuntimeException: error:0600006b:public key routines:OPENSSL_internal:EXPECTING_AN_RSA_KEY
+group: prime256v1
+private number: java.lang.NullPointerException: privkey
+point: java.lang.RuntimeException: EC_POINT_dup
+marshal: java.lang.RuntimeException: error:04000090:RSA routines:OPENSSL_internal:VALUE_MISSING
+print: Public-Key: (1024 bit)
+Modulus:
+    00:b4:ed:db:97:0d:43:5e:c6:cb:28:a3:72:93:bb:
+    0f:a7:2e:86:3b:b3:01:2b:78:26:92:a9:2e:4f:85:
+    86:ed:12:64:0d:39:ff:fe:ac:a7:02:5b:3c:2f:9b:
+    7d:6b:62:2b:5d:07:9e:dd:c5:f9:4c:f4:e4:ec:4e:
+    59:53:43:bc:89:5b:d4:50:00:0d:4f:86:e1:3d:25:
+    9d:a7:e2:c0:92:0e:90:0a:27:db:ac:3c:79:ae:89:
+    a1:88:eb:9d:1c:2f:07:0b:8b:ba:25:f8:de:90:bc:
+    0a:e4:d8:8d:a2:1d:bc:f1:18:19:08:94:68:38:a7:
+    85:f5:57:5d:be:ac:5b:96:9f
+
+cmp: 0
+cmp to itself: 1
+enciphers: javax.crypto.BadPaddingException: error:04000090:RSA routines:OPENSSL_internal:VALUE_MISSING
+== 0
+  enciphers PKCS1Padding 0102030405
+signs raw 1: 128 256 bytes -1896919035
+  deciphers PKCS1Padding 128 bytes -474025980
+deciphers raw 1: 128 256 bytes 688578995
+  enciphers NoPadding 0102030405
+signs raw 3: 128 256 bytes -477910445
+  deciphers NoPadding 128 bytes -474025980
+deciphers raw 3: 128 256 bytes 688578995
+signs raw 4: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 6: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 6: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 9: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 9: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 0102
+ecdsa: 8 256 bytes 1369643033
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: 128 bytes 1789504347
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: 128 bytes 1789504347
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true false: 128 bytes -708074687
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true true: 128 bytes -708074687
+  enciphers PKCS1Padding 3021300906052b0e03021a050004147037807198c22a7d2b0807371d763779a84fdfcf
+digest sha1 false false: 128 bytes 1340244103
+  enciphers PKCS1Padding 3021300906052b0e03021a050004147037807198c22a7d2b0807371d763779a84fdfcf
+digest sha1 false true: 128 bytes 1340244103
+  enciphers NoPadding 128 bytes 22081632
+digest sha1 true false: 128 bytes -1016497634
+  enciphers NoPadding 128 bytes 22081632
+digest sha1 true true: 128 bytes -1016497634
+  enciphers PKCS1Padding 83 bytes -1063573275
+digest sha512 false false: 128 bytes 368140610
+  enciphers PKCS1Padding 83 bytes -1063573275
+digest sha512 false true: 128 bytes 368140610
+  enciphers NoPadding 128 bytes 2105581134
+digest sha512 true false: 128 bytes 522960159
+  enciphers NoPadding 128 bytes 2105581134
+digest sha512 true true: 128 bytes 522960159
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: 3006020105020107
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: 3006020105020107
+  signs 7037807198c22a7d2b0807371d763779a84fdfcf
+digest sha1 false false: 3006020105020107
+  signs 7037807198c22a7d2b0807371d763779a84fdfcf
+digest sha1 false true: 3006020105020107
+  signs 27864cc5219a951a7a6e52b8c8dddf6981d098da1658d96258c870b2c88dfbcb51841aea172a28bafa6a79731165584677066045c959ed0f9929688d04defc29
+digest sha512 false false: 3006020105020107
+  signs 27864cc5219a951a7a6e52b8c8dddf6981d098da1658d96258c870b2c88dfbcb51841aea172a28bafa6a79731165584677066045c959ed0f9929688d04defc29
+digest sha512 false true: 3006020105020107
+ctx deciphers 1: 127 2
+ctx deciphers 3: 1 300 bytes -1921186422
+ctx deciphers 4: javax.crypto.BadPaddingException: error:04000085:RSA routines:OPENSSL_internal:OAEP_DECODING_ERROR
+short room: java.lang.IllegalArgumentException: error:06000064:public key routines:OPENSSL_internal:BUFFER_TOO_SMALL
+== 1
+  enciphers PKCS1Padding 0102030405
+signs raw 1: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  deciphers PKCS1Padding 128 bytes -474025980
+deciphers raw 1: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 0102030405
+signs raw 3: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  deciphers NoPadding 128 bytes -474025980
+deciphers raw 3: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 4: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 6: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 6: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 9: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 9: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 0102
+ecdsa: java.lang.RuntimeException: Unknown BoringSSL error
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true false: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true true: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: java.lang.RuntimeException: Unknown BoringSSL error
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: java.lang.RuntimeException: Unknown BoringSSL error
+ctx deciphers 1: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+ctx deciphers 3: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+ctx deciphers 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+short room: java.lang.IllegalArgumentException: error:06000064:public key routines:OPENSSL_internal:BUFFER_TOO_SMALL
+== 2
+  enciphers PKCS1Padding 0102030405
+signs raw 1: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  deciphers PKCS1Padding 128 bytes -474025980
+deciphers raw 1: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 0102030405
+signs raw 3: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  deciphers NoPadding 128 bytes -474025980
+deciphers raw 3: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 4: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 6: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 6: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 9: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 9: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 0102
+ecdsa: java.lang.RuntimeException: Unknown BoringSSL error
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true false: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true true: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: java.lang.RuntimeException: Unknown BoringSSL error
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: java.lang.RuntimeException: Unknown BoringSSL error
+ctx deciphers 1: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+ctx deciphers 3: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+ctx deciphers 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+short room: java.lang.IllegalArgumentException: error:06000064:public key routines:OPENSSL_internal:BUFFER_TOO_SMALL
+== 3
+  enciphers PKCS1Padding 0102030405
+signs raw 1: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  deciphers PKCS1Padding 128 bytes -474025980
+deciphers raw 1: javax.crypto.IllegalBlockSizeException: error:04000071:RSA routines:OPENSSL_internal:DATA_TOO_LARGE
+  enciphers NoPadding 0102030405
+signs raw 3: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  deciphers NoPadding 128 bytes -474025980
+deciphers raw 3: javax.crypto.IllegalBlockSizeException: error:04000071:RSA routines:OPENSSL_internal:DATA_TOO_LARGE
+signs raw 4: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 6: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 6: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 9: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 9: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 0102
+ecdsa: java.lang.RuntimeException: Unknown BoringSSL error
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true false: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true true: java.lang.RuntimeException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: java.lang.RuntimeException: Unknown BoringSSL error
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: java.lang.RuntimeException: Unknown BoringSSL error
+ctx deciphers 1: javax.crypto.IllegalBlockSizeException: error:04000071:RSA routines:OPENSSL_internal:DATA_TOO_LARGE
+ctx deciphers 3: javax.crypto.IllegalBlockSizeException: error:04000071:RSA routines:OPENSSL_internal:DATA_TOO_LARGE
+ctx deciphers 4: javax.crypto.IllegalBlockSizeException: error:04000071:RSA routines:OPENSSL_internal:DATA_TOO_LARGE
+short room: java.lang.IllegalArgumentException: error:06000064:public key routines:OPENSSL_internal:BUFFER_TOO_SMALL
+== 4
+  enciphers PKCS1Padding 0102030405
+signs raw 1: 128 256 bytes 336788483
+  deciphers PKCS1Padding 128 bytes -474025980
+deciphers raw 1: 3 256 bytes 824110342
+  enciphers NoPadding 0102030405
+signs raw 3: 128 256 bytes 336788483
+  deciphers NoPadding 128 bytes -474025980
+deciphers raw 3: 3 256 bytes 824110342
+signs raw 4: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 6: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 6: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 9: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 9: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 0102
+ecdsa: 3 256 bytes 824110342
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: 128 bytes -474024957
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: 128 bytes -474024957
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true false: 128 bytes -474024957
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true true: 128 bytes -474024957
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: 010203
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: 010203
+ctx deciphers 1: 3 1
+ctx deciphers 3: 3 300 bytes 156849411
+ctx deciphers 4: javax.crypto.BadPaddingException: error:04000085:RSA routines:OPENSSL_internal:OAEP_DECODING_ERROR
+short room: java.lang.IllegalArgumentException: error:06000064:public key routines:OPENSSL_internal:BUFFER_TOO_SMALL
+== 5
+  enciphers PKCS1Padding 0102030405
+signs raw 1: 128 256 bytes 1356142593
+  deciphers PKCS1Padding 128 bytes -474025980
+deciphers raw 1: 0 256 bytes 229396481
+  enciphers NoPadding 0102030405
+signs raw 3: 128 256 bytes 1356142593
+  deciphers NoPadding 128 bytes -474025980
+deciphers raw 3: 0 256 bytes 229396481
+signs raw 4: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 4: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 6: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 6: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+signs raw 9: javax.crypto.BadPaddingException: error:0400008f:RSA routines:OPENSSL_internal:UNKNOWN_PADDING_TYPE
+deciphers raw 9: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+  signs 0102
+ecdsa: 0 256 bytes 229396481
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: 128 bytes -474025983
+  enciphers PKCS1Padding 3031300d060960864801650304020105000420039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: 128 bytes -474025983
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true false: 128 bytes -474025983
+  enciphers NoPadding 128 bytes 35688540
+digest sha256 true true: 128 bytes -474025983
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false false: 
+  signs 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81
+digest sha256 false true: 
+ctx deciphers 1: 0 0
+ctx deciphers 3: 0 300 bytes 634299009
+ctx deciphers 4: javax.crypto.BadPaddingException: error:04000085:RSA routines:OPENSSL_internal:OAEP_DECODING_ERROR
+short room: java.lang.IllegalArgumentException: error:06000064:public key routines:OPENSSL_internal:BUFFER_TOO_SMALL
+another's algorithm: javax.crypto.BadPaddingException: error:04000044:RSA routines:OPENSSL_internal:internal error
+raw encrypt with ctx: javax.crypto.BadPaddingException: error:04000090:RSA routines:OPENSSL_internal:VALUE_MISSING
+encrypt with ec: java.security.InvalidKeyException: error:0600007d:public key routines:OPENSSL_internal:OPERATION_NOT_SUPPORTED_FOR_THIS_KEYTYPE

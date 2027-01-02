@@ -56,7 +56,7 @@ impl Jvm {
     }
 
     /// Does `what` where nobody else is at the list, and wakes who waits there.
-    fn tells(&mut self, what: &[Ins]) -> Vec<Ins> {
+    pub(super) fn tells(&mut self, what: &[Ins]) -> Vec<Ins> {
         let at = Const(LIST as i64);
         let mut code = Code::new(&[ListLock(true)]);
         code.add(what).mark(0).add(&[at, Notify(false), If(self::If::Eq, label(1)), Pop(1), Goto(label(0))]);

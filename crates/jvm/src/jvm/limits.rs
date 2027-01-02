@@ -25,6 +25,12 @@ pub(crate) const HEAP: &str = "Java heap space";
 pub(crate) const ARRAY: &str = "Requested array size exceeds VM limit";
 pub(crate) const THREADS: &str =
     "unable to create native thread: possibly out of memory or process/resource limits reached";
+/// Android's for a class that its library asks for and doesn't have.
+const NOT_FOUND: &str = "java/lang/NoClassDefFoundError";
+const NOT_OF_BOOT: &str = "Class not found using the boot class loader; no stack trace available";
+/// Android's for an error that there was no room for. Any other error of a full heap is made as the program would make it.
+const IN_ITSELF: &str = "OutOfMemoryError thrown while trying to throw OutOfMemoryError; no stack trace available";
+const IN_ANOTHER: &str = "OutOfMemoryError thrown while trying to throw an exception; no stack trace available";
 const DELAYED: &str = "Delayed StackOverflowError due to ReservedStackAccess annotated method";
 
 const WARNING: &str =
@@ -71,6 +77,9 @@ pub(crate) struct Stack {
     /// Of each monitor that the thread holds, and of a synchronized method, whether or not it holds its own yet.
     monitor: u8,
     synchronized: u8,
+    /// On Android, what its error says of it: all of it, in KB.
+    #[serde(default)]
+    says: u32,
 }
 
 /// What a JVM has for each platform.
@@ -143,11 +152,17 @@ pub(crate) fn is_of_memory(option: &str) -> bool {
 
 impl Jvm {
     fn stacks(&self) -> Stacks {
-        let of = |call, word, rounds, monitor| Stack { room: 0, call, word, rounds, monitor, synchronized: 0 };
+        let of = |call, word, rounds, monitor| Stack { call, word, rounds, monitor, ..Stack::default() };
         let (intel, arm) = (of(88, 8, 8, 16), of(96, 8, 16, 16));
         if self.flavour == Flavour::OpenJ9 {
             let each = Stack { synchronized: 8, ..of(24, 8, 8, 0) };
             return Stacks { size: K * K, least: 0, kept: 328, each, page: 4 * K };
+        }
+        if self.flavour == Flavour::Art {
+            // What its fast interpreter takes: the registers that a call keeps, and each of DEX's twice, as number and as reference.
+            // Simple: other processors as those.
+            let each = if &*self.architecture == "amd64" { of(112, 8, 16, 0) } else { of(184, 8, 16, 0) };
+            return Stacks { size: 1039 * K, least: 0, kept: 8600, each, page: 4 * K };
         }
         let (size, least, kept, each, page) = match (self.system, &*self.architecture) {
             // Simple: other processors of 32 bits as ARM's, and POWER and RISC-V as the 64 bits of ARM.
@@ -174,8 +189,17 @@ impl Jvm {
     }
 
     /// That of a thread that begins now, by what it was made with.
-    pub(crate) fn stack_of(&self, asked: Stack) -> Stack {
+    pub(crate) fn stack_of(&self, asked: Stack, is_first: bool) -> Stack {
         let s = self.stacks();
+        if self.flavour == Flavour::Art {
+            // The first has what the system gives a program, whatever was asked for. The others get what they ask for on top.
+            let asks = if asked.room > 0 { asked.room } else { self.stack_size };
+            let (size, kept) = match is_first {
+                true => (8188 * K, 14_100),
+                false => (s.size + asks.next_multiple_of(s.page), s.kept),
+            };
+            return Stack { room: size - kept, says: size / K, ..s.each };
+        }
         let usual = self.usual_stack();
         let size = match asked.room {
             0 => usual,
@@ -209,6 +233,29 @@ impl Jvm {
     pub fn fits(&self, size: u64) -> bool {
         // There is never room for the most: it is how whoever drives lets it fail.
         size != u64::MAX && self.used.saturating_add(size) <= self.heap_limit() && self.is_in_time(size)
+    }
+
+    /// The bytes that all collections together made free.
+    pub fn freed(&self) -> u64 {
+        self.collected.freed
+    }
+
+    /// On Android: whether a collection that left so much, and made so much free, was worth it. Else there is no room, even if a
+    /// small object would fit.
+    pub fn is_worth_it(&self, freed: u64) -> bool {
+        let (limit, free) = (self.heap_limit() as f64, self.heap_limit().saturating_sub(self.used));
+        self.flavour != Flavour::Art || free as f64 / limit >= 0.01 || freed as f64 / limit >= 0.05
+    }
+
+    /// On Android: how large its heap is to become before it is collected again. That is of what the last one left: two thirds more,
+    /// but from 8 to 32 MB, and three times that as somebody is waiting for the program. It begins with 2 MB.
+    pub(crate) fn footprint(&self) -> u64 {
+        if self.collected.times == 0 {
+            return 2 << 20;
+        }
+        let old = self.collected.old;
+        let more = (old as f64 * (1.0 / 0.6 - 1.0)) as u64;
+        (old + 3 * more.clamp(8 << 20, 32 << 20)).min(self.heap_limit())
     }
 
     /// So many new bytes still go before the next collection. The first object after one always does.
@@ -248,6 +295,9 @@ impl Jvm {
     pub(crate) fn heap_limit(&self) -> u64 {
         if self.heap > 0 {
             return self.heap;
+        }
+        if self.flavour == Flavour::Art {
+            return 256 << 20;
         }
         let ram = if self.width == Width::Bits32 { RAM.min(4 << 30) } else { RAM };
         // OpenJ9 takes no notice of it.
@@ -334,15 +384,37 @@ impl Jvm {
     /// The classes and the texts of these errors are there before the first of them. Simple: the texts are interned.
     pub(crate) fn prepares_errors(&mut self) -> Vec<Ins> {
         let classes = [NO_MEMORY, NO_STACK].map(|c| [self.refer(Ref::Mirror(c.into())), InitClass]);
+        if self.flavour == Flavour::Art {
+            let absent = [self.refer(Ref::Mirror(NOT_FOUND.into())), InitClass];
+            let texts = [IN_ITSELF, IN_ANOTHER, NOT_OF_BOOT].map(|t| [self.refer(Ref::Text(t.into())), Pop(1)]);
+            // What the error of a full stack takes from others: there is no room for them to begin then.
+            let others = ["java/util/Collections", "libcore/util/EmptyArray"];
+            let others = others.map(|c| [self.refer(Ref::Mirror(c.into())), InitClass]);
+            return classes.into_iter().chain(others).chain([absent]).chain(texts).flatten().collect();
+        }
         let texts = [HEAP, ARRAY, DELAYED].map(|t| [self.refer(Ref::Text(t.into())), Pop(1)]);
         classes.into_iter().chain(texts).flatten().collect()
+    }
+
+    /// The method that throws Android's one error for what its library doesn't have.
+    pub(crate) fn not_of_boot(&mut self) -> u32 {
+        let name = format!("throw {NOT_FOUND}: {NOT_OF_BOOT}");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let mut code = Code::new(&[self.refer(Ref::Text(NOT_OF_BOOT.into())), Exhausted, SetLocal(1), SetLocal(0)]);
+        self.throws_what_is_made(&mut code, Some(NOT_OF_BOOT));
+        self.made(&name, 0, 2, code.end())
     }
 
     /// The OutOfMemoryError for this message, of those that have been kept ready: no room is asked for. True if it has no
     /// trace yet.
     pub(crate) fn error(&mut self, message: i64) -> Result<(i64, bool), Trouble> {
         let text = self.literal(message)?.to_string();
-        if self.errors > 0 {
+        if text == NOT_OF_BOOT {
+            return Ok((self.shared(&text, NOT_FOUND), false));
+        }
+        if self.errors > 0 && self.flavour != Flavour::Art {
             self.errors = self.errors.saturating_sub(self.version.errors_for_one);
             return Ok((self.unmade(NO_MEMORY), true));
         }
@@ -433,13 +505,28 @@ impl Jvm {
         self.made(&name, 0, 2, code.end())
     }
 
-    /// The method that throws a StackOverflowError. It is given the method that there was no room for, or 0.
-    pub(crate) fn overflowed(&mut self, delayed: bool) -> u32 {
-        let name = format!("throw {NO_STACK}{}", if delayed { ", delayed" } else { "" });
+    /// The method that throws a StackOverflowError. It is given the method that there was no room for, or 0. `says`: on Android.
+    pub(crate) fn overflowed(&mut self, delayed: bool, says: &str) -> u32 {
+        let name = format!("throw {NO_STACK}{}{says}", if delayed { ", delayed" } else { "" });
         if let Some(m) = self.method_names.get(name.as_str()) {
             return *m;
         }
         let new = self.refer(Ref::New(NO_STACK.into()));
+        if self.flavour == Flavour::Art {
+            // No constructor runs, but what it would have done is done.
+            let text = "Ljava/lang/String;";
+            let (of_error, list) = (self.refer(Ref::Text(says.into())), "Ljava/util/List;");
+            let elements = "[Ljava/lang/StackTraceElement;";
+            let none = self.field_of(0xb2, "libcore/util/EmptyArray", "STACK_TRACE_ELEMENT", elements);
+            let no_others = self.field_of(0xb2, "java/util/Collections", "EMPTY_LIST", list);
+            let mut code = Code::new(&[new, Dup(1, 0), Local(0), Overflowed, SetLocal(1), SetLocal(0)]);
+            code.add(&[Local(0), of_error, self.put(THROWABLE, "detailMessage", text)]);
+            code.add(&[Local(0), Local(0), self.put(THROWABLE, "cause", "Ljava/lang/Throwable;")]);
+            code.add(&[Local(0), no_others, self.put(THROWABLE, "suppressedExceptions", list)]);
+            code.add(&[Local(0), none, self.put(THROWABLE, "stackTrace", elements)]);
+            code.add(&[Local(0), Local(0), self.put(THROWABLE, "backtrace", OBJECT), Local(0), Throw]);
+            return self.made(&name, 1, 2, code.end());
+        }
         let mut code = Code::new(&[new, Dup(1, 0), Local(0), Overflowed, SetLocal(1), SetLocal(0)]);
         self.throws_what_is_made(&mut code, delayed.then_some(DELAYED));
         self.made(&name, 1, 2, code.end())
@@ -453,10 +540,22 @@ impl Stack {
     }
 
     /// What a call takes with so many slots.
-    fn takes(&self, m: &Method, slots: usize) -> u32 {
+    fn takes(&self, jvm: &Jvm, m: &Method, slots: usize) -> u32 {
+        if self.says > 0 {
+            // The registers of a method are its locals, and what it gives to others has a place of its own.
+            let out = jvm.member_of(m).and_then(|m| m.code.as_ref()).map_or(0, |c| c.stack as u32);
+            let all = self.call as u32 + m.locals * self.word as u32 + 4 * out;
+            return all.next_multiple_of(self.rounds as u32);
+        }
         let of_synchronized = if m.flags & 0x20 != 0 { self.synchronized as u32 } else { 0 };
         self.call as u32 + of_synchronized + (slots as u32 * self.word as u32).next_multiple_of(self.rounds as u32)
     }
+}
+
+/// As Android writes so many bytes: in larger units from ten of them on.
+fn of_bytes(n: u64) -> String {
+    let (by, unit) = [(30, "GB"), (20, "MB"), (10, "KB")].into_iter().find(|(by, _)| n >= 10 << by).unwrap_or((0, "B"));
+    format!("{}{unit}", n >> by)
 }
 
 /// The type that a method returns, as its descriptor has it. Empty: it has none, and is the JVM's own.
@@ -465,11 +564,20 @@ fn returns_of(m: &Method) -> std::sync::Arc<str> {
 }
 
 impl Thread {
+    /// The text of a StackOverflowError on Android. Empty: it has none.
+    pub(crate) fn overflow_says(&self) -> String {
+        match self.stack.says {
+            0 => String::new(),
+            // As `of_bytes` writes it.
+            kb => format!("stack size {}", of_bytes(kb as u64 * K as u64)),
+        }
+    }
+
     /// What the frames take below one that begins at this slot, on a real JVM's stack.
     pub(crate) fn below(&self, jvm: &Jvm, base: usize) -> u32 {
         let Some(f) = self.frames.last() else { return 0 };
         let own = if jvm.is_real(f.method) {
-            self.stack.takes(&jvm.methods[f.method as usize], base - f.base as usize)
+            self.stack.takes(jvm, &jvm.methods[f.method as usize], base - f.base as usize)
         } else {
             0
         };
@@ -489,7 +597,7 @@ impl Thread {
         } else {
             let s = &self.stack;
             let room = s.room + if self.reserved.is_some() { RESERVED_BYTES } else { 0 };
-            s.room > 0 && below + s.takes(m, m.locals as usize) + self.held * s.monitor as u32 > room
+            s.room > 0 && below + s.takes(jvm, m, m.locals as usize) + self.held * s.monitor as u32 > room
         };
         (below, full)
     }
@@ -523,6 +631,42 @@ impl Thread {
             }
         }
         Err(Trouble::Overflow(method))
+    }
+
+    /// The error of Android's for so many bytes that there is no room for. It is made as the program would make it, so there may be
+    /// no room for that either.
+    pub(crate) fn no_room_on_android(&self, jvm: &Jvm, size: u64) -> Trouble {
+        let is_in = |f: &Frame, what: &str| jvm.methods[f.method as usize].name.starts_with(what);
+        if self.frames.iter().any(|f| is_in(f, "throw java/lang/OutOfMemoryError")) {
+            return Trouble::Exhausted(IN_ITSELF);
+        }
+        if self.frames.last().is_some_and(|f| is_in(f, "throw ")) {
+            return Trouble::Exhausted(IN_ANOTHER);
+        }
+        // Whoever drives lets it fail, and didn't say of what size it is.
+        let size = if size == u64::MAX { self.size_wanted(jvm) } else { size };
+        let (limit, footprint) = (jvm.heap_limit(), jvm.footprint());
+        let free = footprint.max(jvm.used) - jvm.used;
+        let mut says = format!(
+            "Failed to allocate a {} byte allocation with {free} free bytes and {} until OOM, target footprint {footprint}, \
+             growth limit {limit}",
+            size.next_multiple_of(8),
+            of_bytes(limit.saturating_sub(jvm.used)),
+        );
+        if free >= size {
+            says += "; giving up on allocation because <1% of heap free after GC.";
+        }
+        Trouble::Throw(NO_MEMORY, Some(says))
+    }
+
+    /// How large it is what the instruction before which it stood makes.
+    fn size_wanted(&self, jvm: &Jvm) -> u64 {
+        let Some(f) = self.frames.last() else { return 16 };
+        match jvm.methods[f.method as usize].code.get(f.at.saturating_sub(1) as usize) {
+            Some(New(c)) => jvm.classes[*c as usize].size as u64,
+            Some(NewArray(c)) => jvm.size_of_array(*c, self.slots.last().map_or(0, |n| *n as u32)),
+            _ => 16,
+        }
     }
 
     /// Whether the innermost frame, which is through, is the one that the end of the stack had to wait for.
@@ -566,10 +710,15 @@ impl Thread {
         let in_no_library = own.flavour == Flavour::OpenJ9 && without.into_iter().any(of_them);
         const NULL: &str = "java/lang/NullPointerException";
         let is_null = &*jvm.class_of(e)?.name == NULL;
+        let throwable = own.class_names.get("java/lang/Throwable").filter(|_| own.flavour == Flavour::Art);
         let made = |m: &Method| {
+            // ART leaves out the methods of any exception that come first, whatever they do.
+            if throwable.is_some_and(|t| own.is_a(m.class, *t)) {
+                return true;
+            }
             let of = |n| m.name.contains(n) && above.contains(&m.class);
             let fills = match own.flavour {
-                Flavour::HotSpot => true,
+                Flavour::HotSpot | Flavour::Art => true,
                 // It leaves out no Java method that fills it in but Throwable's, and that of the class itself.
                 Flavour::OpenJ9 => {
                     let own = m.name.starts_with("java/lang/Throwable.");
@@ -579,6 +728,8 @@ impl Thread {
             fills && of(".fillInStackTrace(") || of(".<init>(") || in_no_library && m.flags & NATIVE != 0
         };
         let is_real = |f: &(u32, u32)| jvm.is_told(f.0, true) || jvm.is_lambdas(f.0);
+        // Android's tells only of methods that have a frame.
+        let first = first.filter(|_| own.flavour != Flavour::Art);
         let real = first.map(|m| (m, 0)).into_iter().chain(all).filter(is_real);
         let mut trace = real.skip_while(|f| made(&jvm.methods[f.0 as usize])).peekable();
         let is_hidden = trace.peek().is_some_and(|f| !jvm.is_told(f.0, false));

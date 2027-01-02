@@ -1,0 +1,22 @@
+0 native object of unknown type
+1 FILE*
+2 DIR*
+3 unique_fd
+4 sqlite
+5 FileInputStream
+6 FileOutputStream
+7 RandomAccessFile
+8 ParcelFileDescriptor
+9 ART FdFile
+10 DatagramSocketImpl
+11 SocketImpl
+12 ZipArchive
+13 native_handle_t
+14 Parcel
+15 native object of unknown type
+255 Java object of unknown type
+true
+true
+0
+0
+closed

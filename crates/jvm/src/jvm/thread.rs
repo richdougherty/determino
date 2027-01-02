@@ -3,6 +3,7 @@
 use crate::guest::calls::Report;
 use crate::guest::{stop, Answer, Bytes, MonitorActor, Request, Stop};
 use crate::jvm::agents::About as AgentAbout;
+use crate::jvm::android::Next;
 use crate::jvm::classfile::{text_of, ClassFile, Const};
 use crate::jvm::continuations::Entry;
 use crate::jvm::flavour::{Flavour, INDEX};
@@ -298,6 +299,10 @@ pub(super) fn null<T>() -> Result<T, Trouble> {
 /// An access past the end of a mapped file.
 fn fault(jvm: &Jvm, stores: bool) -> Trouble {
     let text = match jvm.flavour {
+        // The signal ends the process there, with no exception.
+        Flavour::Art => {
+            return Stop("the end of Android's process by SIGBUS, past the end of a mapped file".into()).into()
+        }
         Flavour::HotSpot => Some(jvm.version.fault),
         Flavour::OpenJ9 => (!stores).then_some("SIGBUS"),
     };
@@ -500,6 +505,12 @@ impl Thread {
     }
 
     #[inline]
+    /// The class of the method that runs, and what its instruction looks for.
+    fn asks(&self, jvm: &Jvm) -> (u32, Option<u32>) {
+        let caller = jvm.methods[self.frames.last().expect("a frame").method as usize].class;
+        (caller, if let Ins::Find(r) = self.instruction(jvm) { Some(r) } else { None })
+    }
+
     pub(crate) fn instruction(&self, jvm: &Jvm) -> Ins {
         let f = self.frames.last().expect("a frame");
         self.found.unwrap_or_else(|| jvm.methods[f.method as usize].code[f.at as usize])
@@ -535,6 +546,8 @@ impl Thread {
             }
             Some(First::Load { classes, stage }) => {
                 return Ok(match stage {
+                    // Android's runtime has mapped all DEX files that it looks into.
+                    Stage::Open if jvm.flavour == Flavour::Art => Request::Own,
                     Stage::Open => {
                         let l = classes.last().expect("one to load");
                         let path = format!("{}{}.class", PLACES[l.place(jvm)], l.name);
@@ -543,7 +556,7 @@ impl Thread {
                     Stage::Read(fd) => Request::Read { fd: *fd, max: 1 << 24, at: None },
                     Stage::Close(fd) => Request::Close { fd: *fd },
                     Stage::Define => Request::Own,
-                })
+                });
             }
             Some(First::Halves(h)) => {
                 let (at, size, order, address) = (h.at + 4 * h.high as u64, 4, Order::Plain, h.address);
@@ -633,6 +646,12 @@ impl Thread {
                     Element::Reference | Element::Any if !jvm.takes(top(2), v)? => {
                         let what = match e {
                             // Only `arraycopy` has it so. Its first local is where it copies from.
+                            Element::Any if jvm.flavour == Flavour::Art => {
+                                let base = self.frames.last().map_or(0, |f| f.base as usize);
+                                let at = self.slots[base + 1] + top(1) - self.slots[base + 3];
+                                jvm.not_copied(at, v, top(2))?
+                            }
+                            _ if jvm.flavour == Flavour::Art => jvm.not_stored(v, top(2))?,
                             Element::Any => {
                                 let base = self.frames.last().map_or(0, |f| f.base as usize);
                                 jvm.no_copy(self.slots[base], top(2))?
@@ -669,6 +688,8 @@ impl Thread {
                 let Kind::Array(count) = jvm.object(top(1))?.kind else { return stop("a String without its bytes")? };
                 Request::Peek(Bytes::At { from: jvm.bytes_of(top(1)), count })
             }
+            // A class of a DEX file that is open.
+            Ins::Define if top(3) == 0 && jvm.flavour == Flavour::Art => Request::Own,
             Ins::Define => {
                 if top(3) == 0 {
                     return null();
@@ -715,7 +736,11 @@ impl Thread {
                 }
                 _ => Request::Own,
             },
-            Ins::New(_) | Ins::NewArray(_) if self.fences_returns(jvm) => {
+            // Android's compiled code has one there as well.
+            Ins::New(_) | Ins::NewArray(_)
+                if self.fences_returns(jvm)
+                    || jvm.returns_behind_stores && jvm.flavour == Flavour::Art && !self.makes_bare(jvm) =>
+            {
                 Request::StoreFence(crate::memory::hotspot::Stays::Made)
             }
             Ins::Wait(leaves) => Request::Wait { at: top(0) as u64, leaves },
@@ -761,7 +786,9 @@ impl Thread {
                 Some(t) => Request::Interrupt(*t),
             },
             Ins::ClearInterrupt => Request::ClearInterrupt,
-            Ins::IdentityHash if jvm.biases_monitors() && top(0) != 0 => Request::Unbias(jvm.object(top(0))?.at),
+            Ins::IdentityHash if (jvm.biases_monitors() || jvm.flavour == Flavour::Art) && top(0) != 0 => {
+                Request::Unbias(jvm.object(top(0))?.at)
+            }
             Ins::ThrowInto | Ins::Suspend(_) => match (jvm.threads.get(&top((ins == Ins::ThrowInto) as usize)), ins) {
                 (None, _) => Request::Own,
                 (Some(t), Ins::Suspend(on)) => Request::Suspend { thread: *t, on },
@@ -793,6 +820,16 @@ impl Thread {
             Ins::Spawn => Request::Spawn(top(0)),
             Ins::Sys(s) => return s.request(jvm, &self.slots),
             Ins::Zip(z) => return z.request(jvm, &self.slots),
+            Ins::Letters(l) => return l.request(jvm, &self.slots),
+            Ins::Charsets(c) => return c.request(jvm, &self.slots),
+            Ins::Bionic(b) => return b.request(jvm, &self.slots),
+            Ins::Expat(e) => return e.request(jvm, &self.slots),
+            Ins::ShapeOf => return jvm.asks_shape(&self.slots),
+            Ins::Regex(r) => return r.request(jvm, &self.slots),
+            Ins::Crypto(c) => return c.request(jvm, &self.slots),
+            Ins::Dexes(d) => return d.request(jvm, &self.slots),
+            Ins::Debugs(d) => return Ok(d.request()),
+            Ins::ZipFiles(z) => return z.request(jvm, &self.slots),
             Ins::Sum(s) => return s.request(jvm, &self.slots),
             Ins::Row(r) => {
                 return r.request(jvm, &self.slots, self.frames.last().is_some_and(|f| jvm.takes_whole(f.method)))
@@ -1016,6 +1053,12 @@ impl Thread {
         jvm.class_of(self.top(operand)).map_or(true, |c| &*c.name == "[Z")
     }
 
+    /// Whether the thread is in compiled code that makes an object here without a barrier of its own.
+    fn makes_bare(&self, jvm: &Jvm) -> bool {
+        let here = self.frames.last().and_then(|f| Some((jvm.compiled.get(&f.method)?, f.at)));
+        here.is_some_and(|(c, at)| c.bare.contains(&at))
+    }
+
     fn fences_returns(&self, jvm: &Jvm) -> bool {
         jvm.returns_behind_stores && self.runs(jvm) != crate::memory::hotspot::Runs::Compiled
     }
@@ -1083,15 +1126,20 @@ impl Thread {
                     self.first = Some(First::Room(size));
                     return Ok(());
                 }
+                Trouble::Throw(class, None) if class == "java/lang/NullPointerException" => {
+                    let at = stood.filter(|s| s.0 == self.frames.len()).map(|s| s.1);
+                    let says = self.frames.last().and_then(|f| jvm.null_on_android(f.method, at.unwrap_or(f.at)));
+                    jvm.thrower(class, says)
+                }
                 Trouble::Throw(class, message) => jvm.thrower(class, message),
                 Trouble::Exhausted(message) => jvm.exhausted(message),
                 Trouble::Overflow(m) => {
                     self.slots.push(m as i64);
-                    jvm.overflowed(false)
+                    jvm.overflowed(false, &self.overflow_says())
                 }
                 Trouble::Delayed => {
                     self.slots.push(0);
-                    jvm.overflowed(true)
+                    jvm.overflowed(true, &self.overflow_says())
                 }
                 Trouble::First(m) => {
                     self.frame().again = true;
@@ -1929,7 +1977,7 @@ impl Thread {
     fn execute(&mut self, jvm: &mut Jvm, t: u32, answer: Answer) -> Result<(), Trouble> {
         if self.begins {
             self.begins = false;
-            self.stack = jvm.stack_of(self.stack);
+            self.stack = jvm.stack_of(self.stack, self.object == 0 && t == 0);
             if self.object != 0 {
                 self.slots.push(self.object);
             }
@@ -1953,14 +2001,27 @@ impl Thread {
         match self.first.take() {
             None => {}
             Some(First::Volatile | First::Say(..)) => return Ok(()),
-            Some(First::Room(_)) => {
-                if answer.word()? != 0 {
+            Some(First::Room(size)) => {
+                // On Android the references that were cleared for it come with the answer. They are handed on first, and if there
+                // is no room even so, it looks once more.
+                let (room, ring) = match (answer.word()?, jvm.flavour) {
+                    (word, Flavour::Art) => (word & 1, word >> 1),
+                    (word, _) => (word, 0),
+                };
+                if ring != 0 {
+                    self.slots.push(ring);
+                    return Err(Trouble::First(jvm.hands_over()));
+                }
+                if room != 0 {
                     return Ok(());
                 }
                 // What the instruction was found to be is no longer asked for: the next is another's.
                 self.found = None;
                 self.frame().at += 1;
-                return Err(Trouble::Exhausted(crate::jvm::limits::HEAP));
+                return Err(match jvm.flavour {
+                    Flavour::Art => self.no_room_on_android(jvm, size),
+                    _ => Trouble::Exhausted(crate::jvm::limits::HEAP),
+                });
             }
             Some(First::Fill { at, text, .. }) => {
                 // Another thread may have been quicker: then its String is the one.
@@ -2279,7 +2340,11 @@ impl Thread {
                 let (flags, nest, loader, name) = (self.top(0), self.top(4), self.top(5), self.top(6));
                 let nest = if nest == 0 { 0 } else { jvm.mirrored(nest)? };
                 let name = if name == 0 { None } else { Some(jvm.literal(name)?.replace('.', "/")) };
-                let bytes = answer.bytes()?;
+                let bytes = match self.top(3) {
+                    0 if jvm.flavour == Flavour::Art && self.top(2) < 0 => Jvm::place_of_proxy(self.top(1)),
+                    0 if jvm.flavour == Flavour::Art => Jvm::place_in_dex(self.top(2), self.top(1)),
+                    _ => answer.bytes()?,
+                };
                 let file = jvm.read_class(&bytes, name.as_deref(), loader, nest, flags)?;
                 jvm.keeps_original(&file.name, self.top(3), bytes);
                 self.drop(7);
@@ -2661,7 +2726,12 @@ impl Thread {
                 self.slots.push(depth);
             }
             Ins::Modifiers => {
-                let c = &jvm.classes[jvm.mirrored(self.pop())? as usize];
+                let c = jvm.mirrored(self.pop())?;
+                if let Some(flags) = jvm.modifiers_of_arts_array(c) {
+                    self.slots.push(flags);
+                    return Ok(());
+                }
+                let c = &jvm.classes[c as usize];
                 // With values among the classes this flag says that the objects have identity.
                 let identity = if jvm.has_values() { IDENTITY } else { 0 };
                 let of = c.file.as_ref().map(|f| {
@@ -2753,10 +2823,14 @@ impl Thread {
                     _ => jvm.hears(text),
                 });
             }
-            Ins::CheckSize => {
+            Ins::CheckSize(dimension) => {
                 let n = self.pop();
                 if n < 0 {
-                    return Err(Trouble::Throw("java/lang/NegativeArraySizeException", Some(n.to_string())));
+                    let says = match jvm.flavour {
+                        Flavour::Art => format!("Dimension {dimension}: {n}"),
+                        _ => n.to_string(),
+                    };
+                    return Err(Trouble::Throw("java/lang/NegativeArraySizeException", Some(says)));
                 }
             }
             Ins::Last => drop(answer),
@@ -2767,6 +2841,11 @@ impl Thread {
             Ins::TraceElements => {
                 let e = self.pop();
                 let m = jvm.trace_elements(e);
+                self.call(jvm, m)?;
+            }
+            Ins::WalkedFrames => {
+                let (from, e) = (self.pop(), self.pop());
+                let m = jvm.walked_on_art(e, from);
                 self.call(jvm, m)?;
             }
             Ins::FieldAt => {
@@ -2843,6 +2922,61 @@ impl Thread {
             Ins::SetSigners => {
                 let (all, c) = (self.pop(), self.pop());
                 jvm.signers.insert(jvm.mirrored(c)?, all);
+            }
+            Ins::Letters(l) => {
+                let next = l.done(jvm, &mut self.slots, answer.bytes()?)?;
+                self.stores_next(next);
+            }
+            Ins::Unmodelled(text) => return stop(jvm.texts[text as usize].to_string())?,
+            Ins::Charsets(c) => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                let next = c.done(jvm, &mut self.slots, input)?;
+                self.stores_next(next);
+            }
+            Ins::ZipFiles(z) => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                let next = z.done(jvm, &mut self.slots, input)?;
+                self.stores_next(next);
+            }
+            Ins::Debugs(d) => {
+                let next = d.done(jvm, &mut self.slots)?;
+                self.stores_next(next);
+            }
+            Ins::Dexes(d) => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                let next = d.done(jvm, &mut self.slots, input)?;
+                self.stores_next(next);
+            }
+            Ins::ByMethodHandle(exact) => jvm.by_method_handle(exact, &mut self.slots)?,
+            Ins::ShapeOf => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                jvm.has_shape(&mut self.slots, input)?;
+            }
+            Ins::MemberOfHandle => {
+                let (target, kind) = (self.pop(), self.pop());
+                let (m, at) = jvm.member_of_handle(kind, target)?;
+                self.slots.push(at);
+                self.call(jvm, m)?;
+            }
+            Ins::ByHandle(call) => jvm.by_handle(call, &mut self.slots)?,
+            Ins::Crypto(c) => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                let next = c.done(jvm, &mut self.slots, input)?;
+                self.stores_next(next);
+            }
+            Ins::Regex(r) => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                r.done(jvm, &mut self.slots, input)?;
+            }
+            Ins::Expat(e) => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                let next = e.done(jvm, &mut self.slots, input)?;
+                self.stores_next(next);
+            }
+            Ins::Bionic(b) => {
+                let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
+                let next = b.done(jvm, &mut self.slots, input)?;
+                self.stores_next(next);
             }
             Ins::Zip(z) => {
                 let input = if let Answer::Bytes(b) = answer { b } else { vec![] };
@@ -2921,6 +3055,21 @@ impl Thread {
                 let m = jvm.inherited_fields(c, named);
                 self.call(jvm, m)?;
             }
+            Ins::AndroidTells(tell) => {
+                let slot = self.pop();
+                let c = jvm.mirrored(self.pop())?;
+                let m = jvm.art_tells(c, slot as u32, tell)?;
+                self.call(jvm, m)?;
+            }
+            Ins::Wanted(wants) => {
+                let slot = self.pop();
+                let c = jvm.mirrored(self.pop())?;
+                let m = jvm.wanted(c, slot as u32, wants)?;
+                self.call(jvm, m)?;
+            }
+            Ins::Letter(l) => l.done(jvm, &mut self.slots)?,
+            Ins::Proxies(p) => p.done(jvm, &mut self.slots)?,
+            Ins::Objects(r) => r.done(jvm, &mut self.slots)?,
             Ins::MethodsOf(constructors) => {
                 let public = self.pop() != 0;
                 let c = jvm.mirrored(self.pop())?;
@@ -3172,7 +3321,9 @@ impl Thread {
                 let n = self.top(0);
                 let c = jvm.mirrored(self.top(1))?;
                 let name = &jvm.classes[c as usize].name;
-                if &**name == "void" || name.bytes().take_while(|b| *b == b'[').count() == MOST_DIMENSIONS {
+                // ART makes one of any depth this way, though no name has more.
+                let most = jvm.flavour != Flavour::Art;
+                if &**name == "void" || most && name.bytes().take_while(|b| *b == b'[').count() == MOST_DIMENSIONS {
                     return Err(Trouble::Throw("java/lang/IllegalArgumentException", None));
                 }
                 let array = jvm.array_of(c)?;
@@ -3380,6 +3531,7 @@ impl Thread {
                 self.drop(2);
                 self.slots.extend([1, answer.word()?]);
             }
+            Ins::Collect if jvm.flavour == Flavour::Art => self.slots.push(answer.word()?),
             Ins::Collect | Ins::ListLock(_) => {}
             Ins::ClearInterrupt | Ins::LoadFence | Ins::Fence | Ins::StoreFence(_) => {}
             Ins::InitLeave(_) => self.tells(jvm, &answer)?,
@@ -3407,7 +3559,7 @@ impl Thread {
                 let (e, is_new) = jvm.error(message)?;
                 let depth = match (is_new, jvm.flavour) {
                     (false, _) => 0,
-                    (true, Flavour::HotSpot) => self.keep_prepared_trace(jvm, e),
+                    (true, Flavour::HotSpot | Flavour::Art) => self.keep_prepared_trace(jvm, e),
                     (true, Flavour::OpenJ9) => self.keep_trace(jvm, e, None)?,
                 };
                 self.drop(1);
@@ -3577,6 +3729,14 @@ impl Thread {
         Ok(())
     }
 
+    fn stores_next(&mut self, next: Next) {
+        match next {
+            Next::Nothing => {}
+            Next::Fill(at, bytes) => self.first = Some(First::Fill { at, bytes, text: None }),
+            Next::Store(at, bytes) => self.first = Some(First::Put { at, bytes }),
+        }
+    }
+
     /// The method that this call comes to, by its object. `first`: it hasn't worked yet.
     fn selected(&mut self, jvm: &mut Jvm, call: Ins, first: bool) -> Result<u32, Trouble> {
         let (selector, m, interface) = match call {
@@ -3665,6 +3825,24 @@ impl Thread {
         let alone = classes.len() == 1;
         let l = classes.last_mut().expect("one to load");
         let stage = match stage {
+            Stage::Open if jvm.flavour == Flavour::Art => match jvm.in_mapped_dex(&l.name) {
+                Some(file) => {
+                    l.file = Some(Arc::new(file?));
+                    Stage::Define
+                }
+                None if alone && self.instruction(jvm) == Ins::ClassForName => {
+                    self.pop();
+                    self.slots.push(0);
+                    self.frame().at += 1;
+                    return Ok(());
+                }
+                None => {
+                    let asks = self.asks(jvm);
+                    self.frame().at += 1;
+                    let m = jvm.not_there(&l.name, &l.name, asks);
+                    return self.call(jvm, m);
+                }
+            },
             Stage::Open => match answer {
                 Answer::Error(_) if l.place(jvm) + 1 < if jvm.java_loads { THE_PROGRAMS } else { PLACES.len() } => {
                     l.place = l.place(jvm) + 1;
@@ -3684,9 +3862,9 @@ impl Thread {
                     return Ok(());
                 }
                 Answer::Error(_) => {
+                    let asks @ (caller, asked) = self.asks(jvm);
                     let mut told = l.name.to_string();
-                    if let Ins::Find(r) = self.instruction(jvm) {
-                        let caller = jvm.methods[self.frame().method as usize].class;
+                    if let Some(r) = asked {
                         let kept = jvm.kept_as(r, &l.name);
                         if caller > 0 && jvm.flavour == Flavour::OpenJ9 {
                             jvm.unresolved.insert((caller, kept.as_str().into()), (0, 0));
@@ -3694,7 +3872,7 @@ impl Thread {
                         told = jvm.told_as(&l.name, &kept).into();
                     }
                     self.frame().at += 1;
-                    let m = jvm.not_there(&l.name, &told);
+                    let m = jvm.not_there(&l.name, &told, asks);
                     return self.call(jvm, m);
                 }
                 a => Stage::Read(a.word()? as u32),

@@ -312,7 +312,7 @@ impl World {
         let (fd, written) = match machine.next_request(p, t).ok()?? {
             Request::Read { fd, .. } | Request::Scatter { fd, .. } => (fd, None),
             Request::Write { fd, bytes, .. } => (fd, Some((None, bytes))),
-            Request::Net { fd, call: NetCall::Send { to, bytes } } => (fd, Some((to, bytes))),
+            Request::Net { fd, call: NetCall::Send { to, bytes, .. } } => (fd, Some((to, bytes))),
             Request::Net { fd, call: NetCall::Receive { peeks: false, .. } } => (fd, None),
             _ => return None,
         };

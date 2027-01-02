@@ -113,7 +113,8 @@ public final class Machine extends AbstractProcess {
         /**
          * Sets the JVM to {@code hotspot} or {@code openj9}. {@code openj9} uses OpenJ9's rules under the JDK's
          * classes: who gets a monitor and a notice, how references come, and what the JVM says. Defaults to
-         * {@code hotspot}.
+         * {@code hotspot}, and to {@code art} where the JDK is the directory of an Android 17 system. No other JVM
+         * runs Android's class library.
          */
         public Settings jvm(String name) {
             return with("jvm", name);

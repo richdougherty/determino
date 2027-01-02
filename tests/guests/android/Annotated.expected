@@ -1,0 +1,60 @@
+base=[@Annotated$One(s=dflt, value=5)][@Annotated$One(s=dflt, value=5)]
+under=[@Annotated$One(s=dflt, value=5)][]@Annotated$One(s=dflt, value=5)true
+full=@Annotated$All(b=1, bs=[], c=c, cs=[x], d=-7.25, ds=[1.5], e=A, es=[A], f=6.5, fs=[2.0], i=9, is=[], j=5, js=[3], k=class Annotated, ks=[interface java.util.Map, class [I], one=@Annotated$One(s=dflt, value=3), ones=[@Annotated$One(s=dflt, value=7), @Annotated$One(s=q, value=7)], p=int, s=2, ss=[9], t=té, ts=[a, b], z=true, zs=[true, false])
+all=115.25 truetéclass AnnotatedintA@Annotated$One(s=dflt, value=3)0b2interface Annotated$All$Proxy1
+eq=true false true
+rep=[@Annotated$Rep(value=1), @Annotated$Rep(value=2)][@Annotated$Many(value=[@Annotated$Rep(value=1), @Annotated$Rep(value=2)])]null
+null! java.lang.NullPointerException
+   at java.util.Objects.throwNullPointerException(Objects.java:504)
+   at java.util.Objects.requireNonNull(Objects.java:222)
+null 2! java.lang.NullPointerException: annotationClass == null
+   at java.lang.Class.isAnnotationPresent(Class.java:4267)
+   at Annotated.lambda$main$7(Annotated.java:18)
+null 3! java.lang.NullPointerException: annotationClass
+   at java.lang.Class.getDeclaredAnnotation(Native Method)
+   at Annotated.lambda$main$8(Annotated.java:18)
+b=1
+bs=0[B
+c=c
+cs=1[C
+d=-7.25
+ds=1[D
+e=B
+es=1[LAnnotated$E;
+f=6.5
+fs=1[F
+i=4
+is=2[I
+j=5
+js=1[J
+k=class java.lang.String
+ks=2[Ljava.lang.Class;
+one=@Annotated$One(s=dflt, value=3)
+ones=2[LAnnotated$One;
+p=int
+s=2
+ss=1[S
+t=té
+ts=2[Ljava.lang.String;
+z=true
+zs=2[Z
+f=[@Annotated$One(s=dflt, value=7), @java.lang.Deprecated(forRemoval=false, since=)]@Annotated$One(s=dflt, value=7)truenull[]
+g=java.util.List<java.util.Map<java.lang.String, ? super java.lang.Integer>> public java.util.List<java.util.Map<java.lang.String, ? super java.lang.Integer>> Annotated.gint
+f null! java.lang.NullPointerException
+   at java.util.Objects.throwNullPointerException(Objects.java:504)
+   at java.util.Objects.requireNonNull(Objects.java:222)
+m nodefault=null
+m=[@Annotated$One(s=dflt, value=8)]public <T> java.util.List<T> Annotated.m(int,java.lang.String,T) throws java.lang.IllegalStateException[int, class java.lang.String, T]java.util.List<T>[T]true
+m null! java.lang.NullPointerException
+   at java.util.Objects.throwNullPointerException(Objects.java:504)
+   at java.util.Objects.requireNonNull(Objects.java:222)
+ma=[@Annotated$One(s=dflt, value=1)][][@Annotated$One(s=dflt, value=2), @java.lang.Deprecated(forRemoval=false, since=)]
+mp=int arg0 false[@Annotated$One(s=dflt, value=1)]@Annotated$One(s=dflt, value=1)int; java.lang.String arg1 false[]nullclass java.lang.String; T arg2 false[@Annotated$One(s=dflt, value=2), @java.lang.Deprecated(forRemoval=false, since=)]@Annotated$One(s=dflt, value=2)T; 
+cpublic Annotated()=[]
+cAnnotated(java.lang.String)=[@Annotated$One(s=dflt, value=6)][@Annotated$One(s=dflt, value=9)]java.lang.String arg0[@Annotated$One(s=dflt, value=9)]@Annotated$One(s=dflt, value=9)
+iAnnotated$Inner(Annotated,int,java.lang.String)=[@Annotated$One(s=dflt, value=7)][][@Annotated$One(s=dflt, value=4)][]final Annotated arg0[]nullint arg1[@Annotated$One(s=dflt, value=4)]@Annotated$One(s=dflt, value=4)java.lang.String arg2[]null
+generic=[K, V]java.util.AbstractMap<K, V>[java.util.Map<K, V>, interface java.lang.Cloneable, interface java.io.Serializable]public static <T> java.util.List<T> java.util.Arrays.asList(T...)
+override=false
+fi=true[@java.lang.FunctionalInterface()][][]
+methods=54
+default=truefalse

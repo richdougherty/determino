@@ -88,7 +88,7 @@ pub(super) const RULES: Rules = Rules {
         options::SENDS | options::RECEIVES => Some(KEEPS as i32),
         _ => None,
     },
-    sets: |_, option, value| (option != options::WINDOWS_CLASS).then_some(value),
+    sets: |_, option, value| Ok((option != options::WINDOWS_CLASS).then_some(value)),
     reuse_sets_port: false,
 
     pipe: PipeRules::Pages(16),

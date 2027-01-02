@@ -89,19 +89,53 @@ pub(super) const RULES: Rules = Rules {
     keeps_datagram,
 
     option: |_, _| None,
-    sets: |s, option, value| {
-        // The two lowest bits are TCP's own.
-        let value = if option == options::SERVICE && s.kind == Kind::Stream { value & !3 } else { value };
-        Some(match option {
-            options::RECEIVES => value.clamp(1_152, MOST),
-            options::SENDS => value.clamp(2_304, MOST),
-            _ => value,
-        })
-    },
+    sets,
     reuse_sets_port: false,
 
     pipe: PipeRules::Pages(PAGES),
 };
+
+fn sets(s: &Socket, option: u32, value: i32) -> Result<Option<i32>, Error> {
+    let is_stream = s.kind == Kind::Stream;
+    let within = |from: i32, to: i32| if (from..=to).contains(&value) { Ok(value) } else { Err("EINVAL") };
+    Ok(Some(match (option >> 16, option & 0xffff) {
+        // The two lowest bits are TCP's own.
+        (0, 1) => value & if is_stream { 0xfc } else { 0xff },
+        (41, 67) => within(-1, 255)?.max(0) & if is_stream { 0xfc } else { 0xff },
+        (1, 7) => value.clamp(2_304, MOST),
+        (1, 8) => value.clamp(1_152, MOST),
+        (1, 1 | 2 | 5 | 6 | 9 | 10 | 15 | 16) | (0, 13 | 34) | (6, 1) | (41, 26 | 29 | 49 | 66) => (value != 0) as i32,
+        (1, 18) => {
+            if value == 0 {
+                1
+            } else {
+                value
+            }
+        }
+        // Nobody sets how much room makes it ready.
+        (1, 19) => return Err("ENOPROTOOPT"),
+        // A stream goes to no group; but by which way one would go, it takes.
+        (0, 33) | (41, 17 | 18) if is_stream => {
+            return Err(if option == options::GROUPS_HOPS { "EINVAL" } else { "ENOPROTOOPT" })
+        }
+        (0, 2) => match within(-1, 255)? {
+            0 => return Err("EINVAL"),
+            -1 => 64,
+            n => n,
+        },
+        (0, 33) | (41, 18) => match within(-1, 255)? {
+            -1 => 1,
+            n => n,
+        },
+        (41, 16) => match within(-1, 255)? {
+            -1 => 64,
+            n => n,
+        },
+        (0, 49) | (41, 19) => within(0, 1)?,
+        (6, 18) => within(0, i32::MAX)?,
+        _ => value,
+    }))
+}
 
 fn keeps_port(s: &Socket, asks: &Asks) -> bool {
     let shares = (asks.reuse && s.has(options::REUSE) && s.state != State::Listening)
