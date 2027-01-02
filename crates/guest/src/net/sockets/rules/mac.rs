@@ -51,6 +51,7 @@ pub(super) const RULES: Rules = Rules {
     no_stream_to_group: "EAFNOSUPPORT",
     no_way,
     says_no_way_later: false,
+    connects_again: false,
     forgets_remote: |s, _| {
         if !s.bound {
             s.local = s.everywhere(s.six);

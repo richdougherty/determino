@@ -114,6 +114,12 @@ pub struct Socket {
     pub bound: bool,
     /// The program chose the port itself.
     pub chose_port: bool,
+    /// A connection failed, and it asked for no other since: the port that it had then. Only its name still tells of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port_of_failure: Option<u16>,
+    /// Who was bound later has a higher one.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub turn: u32,
     pub remote: Option<Address>,
     /// Of a datagram socket that speaks with one alone: as whom it spoke before that. Windows gives it that back.
     pub spoke_as: Ip,
@@ -165,6 +171,10 @@ pub struct Socket {
     pub waits_at: Option<u32>,
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 impl std::fmt::Display for Socket {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let (kind, state) = (format!("{:?}", self.kind).to_lowercase(), format!("{:?}", self.state).to_lowercase());
@@ -188,6 +198,8 @@ impl Socket {
             local: Address::default(),
             bound: false,
             chose_port: false,
+            port_of_failure: None,
+            turn: 0,
             remote: None,
             spoke_as: Ip::default(),
             peer: None,
@@ -240,6 +252,23 @@ impl Socket {
             self.error = error;
         }
         told
+    }
+
+    /// Its own address, as the system tells it.
+    pub fn name(&self) -> Address {
+        match self.port_of_failure {
+            Some(port) if self.local.port == 0 => Address { port, ..self.local },
+            _ => self.local,
+        }
+    }
+
+    /// No address of IPv6 is one for a socket of IPv4.
+    pub(super) fn knows(&self, ip: Ip) -> Result<(), Error> {
+        if self.six || ip.is_four() {
+            Ok(())
+        } else {
+            Err("EAFNOSUPPORT")
+        }
     }
 
     pub(super) fn has(&self, option: u32) -> bool {
@@ -356,6 +385,14 @@ impl Socket {
         }
         self.state = State::Over;
         (self.shut_sending, self.shut_receiving) = (true, true);
+    }
+
+    /// Nothing is left of a connection that failed: it can ask for another.
+    pub(super) fn is_new_again(&mut self) {
+        let local = if self.bound { Address { ip: self.spoke_as, ..self.local } } else { self.everywhere(self.six) };
+        self.port_of_failure = Some(self.local.port);
+        (self.state, self.local, self.remote) = (State::New, local, None);
+        (self.shut_sending, self.shut_receiving) = (false, false);
     }
 
     pub(super) fn ends(&mut self) {

@@ -233,17 +233,30 @@ impl Jvm {
 
     /// What `invokespecial` calls: what a method of a class above stands for is looked for again, from the class above
     /// the caller (JVMS 6.5).
-    pub(crate) fn special(&self, c: u32, m: u32, caller: u32) -> Result<u32, Trouble> {
+    pub(crate) fn special(&mut self, c: u32, m: u32, caller: u32) -> Result<u32, Trouble> {
         let short = self.short(m);
         let from = self.classes[caller as usize]
             .above
             .filter(|_| caller != c && !short.starts_with('<') && !self.is_interface(c) && self.is_a(caller, c));
-        let found = match from {
-            Some(a) => self.of_classes(a, &short, |m| m.flags & STATIC == 0).unwrap_or(m),
-            None => m,
-        };
+        // What no class has the class above may have by its interfaces.
+        let has = |a| self.of_classes(a, &short, |m| m.flags & STATIC == 0).or_else(|| self.resolve_method(a, &short));
+        let found = from.and_then(has).unwrap_or(m);
+        let by_interface =
+            |a: &u32| found != m && self.is_interface(self.methods[found as usize].class) && !self.is_interface(*a);
         if self.methods[found as usize].flags & ABSTRACT != 0 {
-            return throws(ABSTRACT_CALLED, format!("'{}'", self.external(c, &short)));
+            return match from.filter(by_interface) {
+                Some(a) if self.flavour == Flavour::HotSpot => Ok(self.overpass(a, &short, &[])),
+                Some(_) => throws(ABSTRACT_CALLED, plain(&self.methods[found as usize].name)),
+                None => throws(ABSTRACT_CALLED, format!("'{}'", self.external(c, &short))),
+            };
+        }
+        if let Some(a) = from.filter(|_| self.flavour == Flavour::OpenJ9) {
+            if self.methods[found as usize].flags & OVERPASS != 0 {
+                let (name, descriptor) = parts(&short);
+                let class = plain(&self.classes[a as usize].name);
+                let says = format!("class {class} has conflicting defaults for method {name}{}", plain(descriptor));
+                return throws(CHANGED, says);
+            }
         }
         Ok(found)
     }

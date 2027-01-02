@@ -648,6 +648,16 @@ impl Machine {
         }
     }
 
+    /// The process closes this number, or has it lead to something else. What its kqueues had for the number is gone.
+    pub(crate) fn gives_up(&mut self, p: u32, number: u32, n: u32) {
+        for of in self.processes[p as usize].numbers.iter().flatten() {
+            if let Some(Thing::Queue(q)) = self.open.get(of).map(|o| &o.thing) {
+                self.sockets.queues.get_mut(q).expect("open").closes(number);
+            }
+        }
+        self.has_closed(p, n);
+    }
+
     /// The process closes a number for it.
     pub(crate) fn has_closed(&mut self, p: u32, n: u32) {
         if let Some(place) = self.open[&n].place().cloned() {

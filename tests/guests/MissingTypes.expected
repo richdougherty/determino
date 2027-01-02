@@ -1,0 +1,16 @@
+a parameter that is checked: java.lang.NoClassDefFoundError: MissingTypes$Plugin <- java.lang.ClassNotFoundException: MissingTypes$Plugin
+a parameter of the interface: java.lang.NoClassDefFoundError: MissingTypes$Plugin <- java.lang.ClassNotFoundException: MissingTypes$Plugin
+a result: java.lang.NoClassDefFoundError: MissingTypes$Plugin <- java.lang.ClassNotFoundException: MissingTypes$Plugin
+a captured null: java.lang.NoClassDefFoundError: MissingTypes$Plugin <- java.lang.ClassNotFoundException: MissingTypes$Plugin
+an array of it: java.lang.NoClassDefFoundError: [LMissingTypes$Plugin; <- java.lang.ClassNotFoundException: MissingTypes$Plugin
+a method that takes it: java.lang.NoClassDefFoundError: MissingTypes$Plugin <- java.lang.ClassNotFoundException: MissingTypes$Plugin
+a switch that an earlier type ends: java.lang.NoClassDefFoundError: MissingTypes$Gone <- java.lang.ClassNotFoundException: MissingTypes$Gone
+a switch that goes past it: java.lang.NoClassDefFoundError: MissingTypes$Gone
+a parameter that is checked: java.lang.NoClassDefFoundError: MissingTypes$Plugin
+a parameter of the interface: java.lang.NoClassDefFoundError: MissingTypes$Plugin
+a result: java.lang.NoClassDefFoundError: MissingTypes$Plugin
+a captured null: java.lang.NoClassDefFoundError: MissingTypes$Plugin
+an array of it: java.lang.NoClassDefFoundError: [LMissingTypes$Plugin;
+a method that takes it: java.lang.NoClassDefFoundError: MissingTypes$Plugin
+a switch that an earlier type ends: java.lang.NoClassDefFoundError: MissingTypes$Gone
+a switch that goes past it: java.lang.NoClassDefFoundError: MissingTypes$Gone

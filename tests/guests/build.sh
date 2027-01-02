@@ -7,6 +7,8 @@ unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 # One guest asks the JDK's own Unsafe, another its continuations, and one has the Vector API.
 inside="--add-exports java.base/jdk.internal.misc=ALL-UNNAMED --add-exports java.base/jdk.internal.vm.annotation=ALL-UNNAMED --add-exports java.base/jdk.internal.vm=ALL-UNNAMED --add-modules jdk.incubator.vector"
 javac $inside --add-exports java.base/sun.net.dns=ALL-UNNAMED -g:lines -d classes ./*.java near/*.java far/*.java
+# Two classes that the guest misses.
+rm 'classes/MissingTypes$Plugin.class' 'classes/MissingTypes$Gone.class'
 javac --enable-preview --release 21 -g:lines -d classes preview/*.java
 # Two have a call site of their own where the compiler puts one for a lambda.
 LC_ALL=C sed -i 's,java/lang/invoke/LambdaMetafactory,Calling$SitesByReplacedMetafactory,' 'classes/Calling$WaitsByDynamicSite.class' 'classes/Calling$WaitsForDynamicTarget.class'
@@ -42,6 +44,8 @@ java -Xint -cp classes Nans > Nans.expected
 java -Xint -cp classes Remainders > Remainders.expected
 java -Xint -Dstdout.encoding=UTF-8 -cp classes Odd > Odd.expected
 java -cp classes Sums > Sums.expected
+java -cp classes MissingTypes > MissingTypes.expected
+java -cp classes SuperCalls > SuperCalls.expected
 java -cp classes Scans > Scans.expected
 # The trace of an exception that compiled code throws again and again can be left out.
 java -Xint -cp classes Calculates > Calculates.expected

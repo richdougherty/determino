@@ -2113,6 +2113,29 @@ fn c2_takes_a_method_in_once_within_itself() {
     gives("LoadsInItself", "b", &free, &["0,0 11", "0,1 11", "0,10 11", "0,11 11"]);
 }
 
+/// However often it is called: `FreqInlineSize`, which is another number on POWER. OpenJ9 weighs what the code does.
+#[test]
+fn c2_takes_no_method_in_that_is_too_large() {
+    let stays = |jvm: &str, memory: &str| {
+        let mut w = java_by(jvm, "TakesIn", memory);
+        // Until all are linked.
+        while w.console(0).is_empty() {
+            if !w.step(step(MAIN)).unwrap() {
+                w.must_step(Step::Drain(0, 0, 0)).unwrap();
+            }
+        }
+        [173, 176, 323, 326].map(|bytes| {
+            let m = format!("TakesIn.calls{bytes}(I)I");
+            compile(&mut w, &m, 0, 0);
+            let id = w.jvm(0, 0).unwrap().compiled_of(method(&w, &m)).next().unwrap().0;
+            w.jvm(0, 0).unwrap().disassemble(id).iter().any(|i| i.contains("call"))
+        })
+    };
+    assert_eq!(stays("hotspot", "x86"), [false, false, false, true]);
+    assert_eq!(stays("hotspot", "power"), [false, true, true, true]);
+    assert_eq!(stays("openj9", "x86"), [false; 4]);
+}
+
 #[test]
 fn an_abstract_method_is_not_compiled() {
     for jvm in ["hotspot", "openj9"] {

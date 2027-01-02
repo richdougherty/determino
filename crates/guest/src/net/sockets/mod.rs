@@ -239,8 +239,9 @@ impl Sockets {
 
     /// It has this address: a real one is bound there.
     pub fn set_bound(&mut self, n: u32, a: Address, chose_port: bool) {
+        let turn = self.next_turn();
         let s = self.at(n);
-        (s.local, s.bound, s.chose_port) = (a, true, chose_port);
+        (s.local, s.bound, s.chose_port, s.turn) = (a, true, chose_port, turn);
     }
 
     /// The last of a connection's three greetings is there.
@@ -274,6 +275,7 @@ impl Sockets {
         if s.state != State::New || s.local.port != 0 || kind == Kind::Path {
             return Err("EINVAL");
         }
+        s.knows(a.ip)?;
         let to_group = (self.rules().binds_to_group)(kind, a.ip)?;
         if !a.ip.is_any() && !self.is_own(a.ip) && !to_group {
             return Err("EADDRNOTAVAIL");
@@ -287,8 +289,9 @@ impl Sockets {
         } else if !self.is_free(kind, a, reuse, reuse_port, now) {
             return Err("EADDRINUSE");
         }
+        let turn = self.next_turn();
         let s = self.at(n);
-        (s.local, s.bound, s.chose_port) = (a, true, chose_port);
+        (s.local, s.bound, s.chose_port, s.turn) = (a, true, chose_port, turn);
         Ok(())
     }
 
@@ -299,6 +302,8 @@ impl Sockets {
         match (s.kind, s.state) {
             (Kind::Datagram, _) => return Err("EOPNOTSUPP"),
             (_, State::Listening) => s.backlog = backlog,
+            // Whatever it was bound to since.
+            (Kind::Stream, State::New) if s.port_of_failure.is_some() => return Err("EINVAL"),
             (Kind::Path, State::New) if s.path.is_empty() => return Err("EINVAL"),
             (Kind::Stream, State::New) if s.local.port == 0 => {
                 let all = s.everywhere(s.six);
@@ -366,11 +371,14 @@ impl Sockets {
             State::Connecting => return Err("EALREADY"),
             State::Connected => return Err("EISCONN"),
             State::Listening => return Err("EISCONN"),
-            State::Over => {
-                s.take_error()?;
-                return Err("ECONNABORTED");
-            }
+            State::Over => return Err(self.failed(n)),
             State::New => {}
+        }
+        if let Err(e) = s.knows(to.ip) {
+            if s.kind == Kind::Datagram {
+                self.has_port(n, now)?;
+            }
+            return Err(e);
         }
         if to.ip.is_any() && rules.refuses_any || to.port == 0 && rules.refuses_port_0 {
             return Err("EADDRNOTAVAIL");
@@ -396,7 +404,7 @@ impl Sockets {
         if kind == Kind::Datagram {
             return Ok(Ok(()));
         }
-        (s.state, s.since) = (State::Connecting, now);
+        (s.state, s.since, s.port_of_failure) = (State::Connecting, now, None);
         Ok(Err(Waits(0)))
     }
 
@@ -406,11 +414,27 @@ impl Sockets {
         match s.state {
             State::Connecting => Ok(Err(Waits(0))),
             State::Connected => Ok(Ok(())),
-            _ => {
-                s.take_error()?;
-                Err("ECONNABORTED")
-            }
+            _ => Err(self.failed(n)),
         }
+    }
+
+    fn next_turn(&self) -> u32 {
+        1 + self.sockets.values().map(|s| s.turn).max().unwrap_or(0)
+    }
+
+    /// What is told of a connection that isn't there.
+    fn failed(&mut self, n: u32) -> Error {
+        let again = self.rules().connects_again;
+        let s = self.at(n);
+        // It was there once.
+        if again && s.peer.is_some() {
+            return "EISCONN";
+        }
+        let told = s.take_error().err().unwrap_or("ECONNABORTED");
+        if again && s.state == State::Over {
+            s.is_new_again();
+        }
+        told
     }
 
     pub fn has_room_by_path(&self, s: &Socket) -> bool {
@@ -465,12 +489,19 @@ impl Sockets {
     }
 
     pub fn shutdown(&mut self, n: u32, receiving: bool, sending: bool) -> Result<(), Error> {
+        let again = self.rules().connects_again;
         let s = self.at(n);
         match (s.kind, s.state) {
             (_, State::Listening) => {
                 if receiving {
                     self.stops_listening(n);
                 }
+                return Ok(());
+            }
+            // For whichever side: who waits for the connection hears of it.
+            (Kind::Stream, State::Connecting) if again => {
+                s.ends_with("ECONNRESET");
+                s.is_new_again();
                 return Ok(());
             }
             (Kind::Datagram, _) if s.remote.is_some() => {}
@@ -513,14 +544,14 @@ impl Sockets {
         s.ready.clear();
         let came: Vec<u32> = self.sockets.iter().filter(|s| s.1.came_to == Some(n)).map(|s| *s.0).collect();
         for c in came {
-            let holds = self.holds_there(c);
+            let room = self.room_there(c);
             let s = self.at(c);
             s.came_to = None;
             if s.kind == Kind::Path {
                 self.leaves(c, true);
             } else {
                 s.orphan = true;
-                s.resets(holds);
+                s.resets(room);
                 self.tidy(c);
             }
         }
@@ -578,7 +609,7 @@ impl Sockets {
                 }
             }
         }
-        let (holds, time) = (self.holds_there(n), self.rules().rest_time);
+        let (room, time) = (self.room_there(n), self.rules().rest_time);
         let s = self.at(n);
         match (s.kind, s.state) {
             (_, State::Listening) => {
@@ -589,7 +620,7 @@ impl Sockets {
             (Kind::Stream, State::Connected) => {
                 s.orphan = true;
                 if !s.arrived.is_empty() || s.options.get(&options::LINGER) == Some(&0) {
-                    s.resets(holds);
+                    s.resets(room);
                 } else if !s.shut_sending {
                     s.ends();
                 }
@@ -728,6 +759,15 @@ impl Sockets {
         Ok(if is_over { Ok(vec![]) } else { Err(Waits(0)) })
     }
 
+    /// One for datagrams gets a port when it first needs one.
+    fn has_port(&mut self, n: u32, now: i64) -> Result<(), Error> {
+        let local = self.at(n).local;
+        if local.port == 0 {
+            self.at(n).local.port = self.port(Kind::Datagram, local.ip, now)?;
+        }
+        Ok(())
+    }
+
     /// A datagram to be sent: from whom to whom.
     pub fn send(&mut self, n: u32, to: Option<Address>, bytes: usize, now: i64) -> Result<(Address, Address), Error> {
         let rules = self.rules();
@@ -745,15 +785,20 @@ impl Sockets {
         if to.ip.is_any() {
             to.ip = to.ip.loopback();
         }
-        if s.local.port == 0 {
-            let ip = s.local.ip;
-            let port = self.port(Kind::Datagram, ip, now)?;
-            self.at(n).local.port = port;
-        }
+        self.has_port(n, now)?;
+        self.at(n).knows(to.ip)?;
         let own = self.sockets[&n].local;
         let ip = match own.ip {
             ip if to.ip.is_group() && to.ip.is_four() && (ip.is_any() || ip.is_group()) => {
                 Ip::Four(self.speaks_to_groups_as(&self.sockets[&n]))
+            }
+            ip if to.ip.is_group() && (ip.is_any() || !ip.is_four()) && !to.ip.is_four() => {
+                let by = self.speaks_to_groups_of_six_as(&self.sockets[&n])?;
+                if ip.is_any() || ip.is_group() {
+                    by
+                } else {
+                    ip
+                }
             }
             ip if ip.is_group() => self.speaks_as(Kind::Datagram, Ip::default(), to.ip)?,
             ip => self.speaks_as(Kind::Datagram, ip, to.ip)?,
@@ -786,8 +831,8 @@ impl Sockets {
             let theirs = s.remote.is_none_or(|r| r == from);
             (mine && theirs).then_some((s.remote.is_some(), !s.local.ip.is_any()))
         };
-        let all = self.sockets.iter().filter_map(|(n, s)| Some((fits(s)?, *n)));
-        all.max().map(|s| s.1)
+        let all = self.sockets.iter().filter_map(|(n, s)| Some((fits(s)?, s.turn, *n)));
+        all.max().map(|s| s.2)
     }
 
     /// A datagram arrives. False: nobody has that port.

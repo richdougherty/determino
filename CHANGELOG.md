@@ -1,5 +1,18 @@
 # Changes
 
+## 0.129.0, 2 January 2027
+
+- **Lock order:** A lock inversion is now detected when a thread acquires the locks both before and after starting the other thread. Previously, only the first acquisition counted, and the inversion was omitted from the report.
+- **Sockets on Linux:** Calling `connect` again after a failed attempt starts a new attempt. Calling `shutdown` during a connection attempt cancels it, and the waiting call fails with `ECONNRESET`. Calling `connect` on a socket whose connection was reset fails with `EISCONN`. After a failed attempt, the socket still reports the port it had, and `listen` fails with `EINVAL`. After a reset, only data the receiver had room for can still arrive.
+- **Datagram sockets:** When several sockets share a port, datagrams go to the socket bound last. Previously, they went to the socket created last.
+- **IPv6 multicast on Linux:** Joining or leaving an IPv6 group and blocking or unblocking a sender now work, and datagrams sent to the group are delivered. Previously, joining an IPv6 group stopped the run.
+- **kqueue on macOS:** Closing a file descriptor removes its kqueue entries, even if a duplicate descriptor keeps the file open.
+- **Data races:** A volatile or acquire load that reads an older value is no longer ordered after newer stores. Data races that occur only with such a load are now reported.
+- **Old class files:** For class files before version 50, HotSpot's verifier gives an exception handler only the local variables from before the throwing instruction. Previously, it also included those from after the instruction, causing some valid classes to be rejected. Classes that pass are no longer re-checked against OpenJ9's stricter rules.
+- **Missing classes:** If a lambda, method reference, or `switch` over types names a missing class, it now throws `NoClassDefFoundError` the first time it runs, matching HotSpot and OpenJ9. Previously, in worlds created from Python, Java, or Rust, this error occurred later or not at all. `determino-java` already behaved this way.
+- **Calls to `super`:** When `invokespecial` names a class above the direct superclass (as generated code can do), the call now resolves to a default method inherited by the direct superclass from an interface. Previously, it ran the method on the named class.
+- **Inlining:** Matching HotSpot, C2 no longer inlines methods larger than 325 bytes of bytecode (175 bytes on POWER, s390x, and ARMv7).
+
 ## 0.128.0, 1 January 2027
 
 - **Compiled code:** As in HotSpot 21 and 25, C1 now inlines an interface call only when a single class implements the interface, counting abstract classes and classes that are only loaded. Previously, it also inlined when all implementing classes had the same method, so a field loaded before the call was not reloaded after it.

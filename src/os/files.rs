@@ -516,7 +516,7 @@ impl Machine {
             }
         }
         self.processes[p as usize].numbers[fd as usize] = None;
-        self.has_closed(p, n);
+        self.gives_up(p, fd, n);
         if self.rules().close_wakes_all {
             self.closes_at_once(p, n);
         }

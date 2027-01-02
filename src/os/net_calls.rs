@@ -289,7 +289,7 @@ impl Machine {
             process.put_number(to as usize, n);
             self.open.get_mut(&n).expect("the same").users += 1;
             if let Some(old) = old {
-                self.has_closed(p, old);
+                self.gives_up(p, to, old);
                 self.closed(old);
             }
             self.notice();
@@ -573,7 +573,7 @@ impl Machine {
                 let socket = self.sockets.at(s);
                 let is_there = socket.kind == Kind::Datagram || socket.state == State::Connected;
                 let name = match other {
-                    false => socket.local,
+                    false => socket.name(),
                     true => socket.remote.filter(|_| is_there).ok_or("ENOTCONN")?,
                 };
                 let [a, b, c, d] = name.ip.numbers();

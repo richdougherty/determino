@@ -171,6 +171,14 @@ fn with_ipv6_who_hears_whom_and_what_is_said_if_not_is_as_on_a_real_linux() {
     assert_eq!(w.console(0), include_str!("../guests/BothKinds.expected"));
 }
 
+/// What is expected is what a real JDK 21 printed on a Linux with IPv6 (6.8).
+#[test]
+fn groups_of_ipv6_are_joined_heard_and_left_as_on_a_real_linux() {
+    let mut w = java_with_ipv6("GroupsOfSix");
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), include_str!("../guests/GroupsOfSix.expected"));
+}
+
 #[test]
 fn what_stands_upon_sockets_works_over_ipv6() {
     let mut w = java_with_ipv6("OverSix");

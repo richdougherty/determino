@@ -578,6 +578,10 @@ impl Jvm {
                 code.add(&[Sys(Sys::Group(Leave))]).mark(7).or(net, &[]);
                 code.add(&[Pop(1), Const(0), ReturnValue]).end()
             }
+            "joinOrDrop6" | "blockOrUnblock6" if self.system == System::Linux => {
+                let fd = self.fd(1);
+                self.joins_six(name, fd, net)
+            }
             "setInterface6" => {
                 let by_index = self.by_index();
                 code.add(&fd).add(&option(options::GROUPS_BY)).add(&[Local(1), by_index, Sys(Sys::SetOption)]);
@@ -1052,6 +1056,19 @@ impl Jvm {
     /// if its name has none, as on many a computer that has IPv6.
     fn own_six(&self, to: u16) -> [Ins; 4] {
         [Sys(Sys::Host), Const(2), Sys(Sys::LookUp), SetLocal(to)]
+    }
+
+    /// Whether, a socket, a group, an interface's number and a sender or none: it joins a group of IPv6 or leaves it, or
+    /// hears that sender there or doesn't.
+    pub(super) fn joins_six(&mut self, name: &str, fd: [Ins; 2], wrong: u32) -> Vec<Ins> {
+        use crate::guest::calls::Change::{Block, Join, Leave, Unblock};
+        let (yes, no) = if name == "joinOrDrop6" { (Join, Leave) } else { (Block, Unblock) };
+        let by_index = self.by_index();
+        let mut code = Code::new(&fd);
+        code.add(&numbers_of_bytes(2, true)).add(&[Local(3), by_index, Local(4), If(self::If::Eq, label(0))]);
+        code.add(&numbers_of_bytes(4, true)).add(&[Goto(label(1))]).mark(0).add(&[Const(0); 4]).mark(1);
+        code.add(&[Local(0), If(self::If::Eq, label(2)), Sys(Sys::GroupOfSix(yes)), Goto(label(3))]).mark(2);
+        code.add(&[Sys(Sys::GroupOfSix(no))]).mark(3).or(wrong, &[]).add(&[Pop(1), Const(0), ReturnValue]).end()
     }
 
     /// The address of the interface whose number is on top, or 0.

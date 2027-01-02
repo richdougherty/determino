@@ -222,6 +222,28 @@ impl Jvm {
         self.made_linking(&format!("the linking of the call {site}"), keeps, 1, code)
     }
 
+    /// A JVM loads each class that a call's bootstrap names before the call is linked, whether it is used then or not. The
+    /// method that loads those of them that aren't there yet, or throws what it threw before; None if all are there.
+    /// The JDK's own calls are left out: its classes are there.
+    pub(crate) fn loads_named(&mut self, site: u32, by: u32, named: Vec<&str>) -> Option<u32> {
+        if self.is_jdks(by) {
+            return None;
+        }
+        let missing: Vec<_> = named.into_iter().filter(|name| self.class_seen(by, name).is_none()).collect();
+        if missing.is_empty() {
+            return None;
+        }
+        if let Some(throws) = self.throws_again(Asked::Site(site)) {
+            return Some(throws);
+        }
+        let mut code: Vec<_> =
+            missing.iter().flat_map(|name| [self.refer(Ref::Mirror((*name).into())), Pop(1)]).collect();
+        code.push(Return);
+        // OpenJ9 asks anew each time.
+        let keeps = (self.flavour == Flavour::HotSpot).then_some(Asked::Site(site));
+        Some(self.made_linking(&format!("the loading of {missing:?} for the call {site}"), keeps, 0, code))
+    }
+
     /// A method that ends by `Links` or `Keeps`, and by `LinkFails` if the JDK's code throws.
     /// If it `keeps` the error, nobody is asked again, and who comes too late takes what another thread was given.
     fn made_linking(&mut self, name: &str, keeps: Option<Asked>, locals: u32, mut code: Vec<Ins>) -> u32 {

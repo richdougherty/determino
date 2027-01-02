@@ -50,6 +50,7 @@ pub(super) const RULES: Rules = Rules {
     no_stream_to_group: "ENETUNREACH",
     no_way,
     says_no_way_later: false,
+    connects_again: true,
     forgets_remote,
 
     closes_listener_in_two: true,

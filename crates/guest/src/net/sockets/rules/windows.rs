@@ -41,6 +41,7 @@ pub(super) const RULES: Rules = Rules {
     no_stream_to_group: "EADDRNOTAVAIL",
     no_way,
     says_no_way_later: true,
+    connects_again: false,
     forgets_remote: |s, was| {
         if was {
             s.local.ip = s.spoke_as;

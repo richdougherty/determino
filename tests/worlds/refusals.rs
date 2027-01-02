@@ -97,6 +97,18 @@ fn a_lambda_cant_capture_a_variable_of_a_class_that_its_maker_may_not_name() {
     prints_what_a_real_one_does("CapturesHidden", &[]);
 }
 
+/// Each class that the site of a lambda or of a `switch` over types names is loaded when the site is linked, used or not.
+#[test]
+fn a_lambda_or_a_switch_that_names_a_missing_class_fails_where_it_is_linked() {
+    prints_what_a_real_one_does("MissingTypes", &[]);
+}
+
+/// A call of `super.m()` begins with the class above the caller, and comes to what that one has by its interfaces, too.
+#[test]
+fn a_super_call_that_names_a_class_further_up_finds_the_default_method_of_the_one_above() {
+    prints_what_a_real_one_does("SuperCalls", &[]);
+}
+
 /// Nor does a wait for the finalizer, which Semeru's `System.gc()` is, take away an interrupt.
 #[test]
 fn who_calls_by_reflection_is_seen_as_the_caller() {

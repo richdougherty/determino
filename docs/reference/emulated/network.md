@@ -60,6 +60,7 @@ Each end of a connection knows only itself. Sent data stays with the sender unti
 - A name lookup takes no time by default. `thread.delay(seconds)` makes the lookup that a thread is about to do take longer.
 - A connect call that is given up ends with "Connection timed out".
 - A datagram sent to a group (`MulticastSocket`, `DatagramChannel.join`) goes to every machine as a separate datagram for each: one machine can get it late or never, and another immediately. The sender's machine gets it too, unless `IP_MULTICAST_LOOP` is off. All machines are on one network, so the time to live matters only if it is 0.
+- IPv6 multicast groups (`ff02::1:5`) work on Linux, and stop the run on macOS and Windows. As on real Linux, sending to one over the loopback interface fails with `Network is unreachable`.
 - `InetAddress.isReachable` queries the other machine's port 7, as a JDK does when it cannot ping: an answer that nobody listens there is enough.
 - `machine.look("net")` shows sockets, pipes, epoll watches, what is in flight, and what is cut.
 - `machine.look("links")` shows each link between two machines as open or cut, with its latency, and each datagram in flight with whether a cut link holds it.

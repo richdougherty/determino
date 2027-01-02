@@ -16,6 +16,7 @@ Library
 LinkFacts
 Links
 LoaderLeaks
+MissingTypes
 Nans
 Natives
 NearSix
@@ -26,6 +27,7 @@ Ranges
 Reflects
 Resumes
 StandsIn
+SuperCalls
 Timed
 TooFew
 Traces

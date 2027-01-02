@@ -998,7 +998,7 @@ impl Jvm {
             for r in self.refs.iter_mut() {
                 match r {
                     Ref::Constant { class: c, .. } | Ref::Site { class: c, .. } if *c == class => *c = kept,
-                    Ref::Lambda { site, .. } if site.0 == class => site.0 = kept,
+                    Ref::Lambda { site, .. } | Ref::Switch { site, .. } if site.0 == class => site.0 = kept,
                     _ => {}
                 }
             }
