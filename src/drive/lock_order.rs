@@ -12,6 +12,7 @@
 
 use super::races::{Clock, Races};
 use super::{Origin, Who};
+use crate::jvm::heap::Serial;
 use crate::os::{Body, Process};
 use crate::world::World;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -50,7 +51,7 @@ pub struct LockInversion {
 }
 
 /// A process, and a number that an object keeps.
-type Lock = ((u32, u32), i64);
+type Lock = ((u32, u32), Option<Serial>);
 /// A process, and the Thread object.
 type Holder = ((u32, u32), i64);
 /// What a thread was in: methods and instructions, the innermost first.
@@ -69,7 +70,7 @@ pub(super) struct Stands {
 
 #[derive(Clone, Debug)]
 struct Held {
-    lock: i64,
+    lock: Option<Serial>,
     origin: Origin,
     frames: Frames,
     /// Who had started or ended by then, for this thread.
@@ -84,7 +85,7 @@ struct Edge {
     first: Held,
     second: Held,
     /// All that it had, the first among them.
-    guards: Vec<i64>,
+    guards: Vec<Option<Serial>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -111,7 +112,7 @@ impl LockOrder {
         of: (u32, u32),
         thread: usize,
         by: (Origin, &Stands, Arc<Clock>),
-        lock: i64,
+        lock: Option<Serial>,
         does: Does,
     ) {
         let (origin, stands, family) = by;
@@ -240,7 +241,7 @@ impl World {
                     }
                     let family = self.runtime.notes.races.as_ref().map(|r| r.family(thread)).unwrap_or_default();
                     let origin = self.origin_now(process, who);
-                    let Some(lock) = process.jvm().map(|j| j.number(what)) else { continue };
+                    let Some(lock) = process.jvm().map(|j| j.serial(what)) else { continue };
                     order.notes(process, (m, p), thread, (origin, &stands, family), lock, Does::Waits);
                 }
             }
@@ -283,7 +284,7 @@ struct Search<'a> {
     found: Vec<(Vec<&'a Edge>, Option<Lock>, u64)>,
     known: HashMap<(Places, bool), usize>,
     /// The threads, locks and places of each circle: the first and the last time that a thread was there are one.
-    counted: BTreeSet<Vec<(Who, i64, Both)>>,
+    counted: BTreeSet<Vec<(Who, Option<Serial>, Both)>>,
     left: u32,
 }
 
@@ -358,8 +359,8 @@ impl<'a> Search<'a> {
 
 impl Process {
     /// As a lock is called where threads wait for it.
-    fn lock_shown(&self, lock: i64) -> String {
-        self.jvm().and_then(|j| j.numbered(lock)).map_or(String::new(), |at| self.place(at))
+    fn lock_shown(&self, lock: Option<Serial>) -> String {
+        self.jvm().and_then(|j| j.by_serial(lock?)).map_or(String::new(), |at| self.place(at))
     }
 
     pub(super) fn stands_for_locks(&self, t: u32) -> Option<Stands> {

@@ -1,0 +1,2 @@
+--finalization=disabled -Xlog:disable: 0, not finalized
+-Xlog:cds=off -Xlog:gc*=off,class=off,all=off: 0, finalized

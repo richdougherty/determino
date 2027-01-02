@@ -130,6 +130,15 @@ class ForeignFunctions(unittest.TestCase):
                 w.run()
                 self.assertTrue(said(jvm).endswith("[-1, 3, 4, 5] true\n"), jvm.console)
 
+    def test_the_addresses_of_freed_upcall_stubs_are_given_out_again(self):
+        # The last 1,024 freed keep theirs, so that a call of one is told of; a run stops at 65,536 addresses.
+        w, jvm = world("StubsMany", arguments=["66000"], options=["--enable-preview"])
+        w.run()
+        self.assertTrue(said(jvm).endswith("66000 stubs at 1025 addresses\n"), jvm.console)
+        w, jvm = world("StubsMany", arguments=["900"], options=["--enable-preview"])
+        w.run()
+        self.assertTrue(said(jvm).endswith("900 stubs at 900 addresses\n"), jvm.console)
+
     def test_a_c_function_that_is_not_built_in_stops_the_run(self):
         w, jvm = world("Upcalls", options=["--enable-preview"])
         with self.assertRaisesRegex(NotModelled, "qsort.*NativeLibrary"):

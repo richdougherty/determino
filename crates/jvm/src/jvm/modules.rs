@@ -153,6 +153,11 @@ const OPTIONS: [(&str, &str); 5] = [
 /// What happens when a module without that access calls native code: from JDK 24 on, whose code reads the property.
 const ILLEGAL_NATIVE: (&str, &str) = ("--illegal-native-access=", "jdk.module.illegal.native.access");
 
+/// What happens when a final field of an object is set by reflection, and which modules may do it without a word:
+/// from JDK 26 on, whose code reads the properties.
+const FINAL_MUTATION: (&str, &str) = ("--illegal-final-field-mutation=", "jdk.module.illegal.final.field.mutation");
+const MUTATES_FINALS: (&str, &str) = ("--enable-final-field-mutation=", "jdk.module.enable.final.field.mutation");
+
 /// Such ones of which the last counts.
 const LAST_COUNTS: [(&str, &str); 2] =
     [("--limit-modules=", "jdk.module.limitmods"), ("--upgrade-module-path=", "jdk.module.upgrade.path")];
@@ -194,6 +199,38 @@ const COMPACT: [&str; 2] = ["-XX:-UseCompactObjectHeaders", "-XX:+UseCompactObje
 const BIASES: [&str; 2] = ["-XX:-UseBiasedLocking", "-XX:+UseBiasedLocking"];
 const HEAVY: [&str; 2] = ["-XX:-UseHeavyMonitors", "-XX:+UseHeavyMonitors"];
 
+/// Intrinsics that are off, by the names HotSpot has for them: `-XX:DisableIntrinsic=_dcbrt,_dsqrt`.
+const DISABLES: &str = "-XX:DisableIntrinsic=";
+const DIAGNOSTIC: &str = "-XX:+UnlockDiagnosticVMOptions";
+const EXPERIMENTAL: &str = "-XX:+UnlockExperimentalVMOptions";
+
+/// Whether HotSpot lays a value object out inside what holds it: on JDK 28, and each is on unless somebody says no. Here
+/// none ever is, and a program sees that only where a value that isn't atomic is laid out so: a read that races with
+/// writes can then have parts of two of them. So the two options for those are taken only where they say no. The last
+/// two are experimental options, the others diagnostic ones.
+const FLATTENS: [&str; 6] = [
+    "UseArrayFlattening",
+    "UseFieldFlattening",
+    "UseNullableAtomicValueFlattening",
+    "UseNullableNonAtomicValueFlattening",
+    "UseNullFreeAtomicValueFlattening",
+    "UseNullFreeNonAtomicValueFlattening",
+];
+
+/// The name of such an option, and whether it says yes.
+fn flattens(text: &str) -> Option<(&'static str, bool)> {
+    let (way, name) = text.strip_prefix("-XX:")?.split_at_checked(1)?;
+    let name = FLATTENS.iter().find(|f| **f == name)?;
+    matches!(way, "+" | "-").then_some((*name, way == "+"))
+}
+
+/// What HotSpot writes about itself is not modelled, so that nothing is lost by switching it off: `-Xlog:disable`, or
+/// `-Xlog:aot=off`. The tags that are known here, each of which HotSpot writes about by itself, with `*` for all that
+/// goes with it; `aot` is one from JDK 24 on. Of another, or of several at once, HotSpot may print a warning.
+const LOGS: &str = "-Xlog:";
+const LOG_TAGS: [&str; 5] = ["all", "cds", "class", "gc", "safepoint"];
+const LOGS_AOT: &str = "aot";
+
 /// Is it one of them, one of assertions, one that says whether classes are verified or an intrinsic is on, or a system property, `-Dname=value`?
 pub fn is_option(text: &str) -> bool {
     text.starts_with("-D")
@@ -209,10 +246,15 @@ pub fn is_option(text: &str) -> bool {
         || RESTRICTS.contains(&text)
         || STRINGS.contains(&text)
         || FINALIZATION.contains(&text)
+        || text.starts_with(DISABLES)
+        || text.starts_with(LOGS)
+        || flattens(text).is_some()
         || is_of_memory(text)
         || asks(text)
         || crate::jvm::vectors::is_of_vectors(text)
-        || [MODULE_PATH, MAIN_MODULE, ILLEGAL_NATIVE.0].iter().any(|o| text.starts_with(o))
+        || [MODULE_PATH, MAIN_MODULE, ILLEGAL_NATIVE.0, FINAL_MUTATION.0, MUTATES_FINALS.0]
+            .iter()
+            .any(|o| text.starts_with(o))
         || OPTIONS.iter().chain(&LAST_COUNTS).chain([&PATCHES]).any(|o| text.starts_with(o.0))
 }
 
@@ -248,6 +290,15 @@ impl Jvm {
             }
             self.given.push(text.into());
             return Ok(());
+        }
+        if let Some(names) = text.strip_prefix(DISABLES) {
+            return self.disables(text, names);
+        }
+        if let Some((name, is_on)) = flattens(text) {
+            return self.option_of_flattening(text, name, is_on);
+        }
+        if let Some(what) = text.strip_prefix(LOGS) {
+            return self.option_of_logs(text, what);
         }
         if let Some((i, way)) = Intrinsic::of_option(text) {
             self.has_intrinsic(Some(i), way);
@@ -324,6 +375,17 @@ impl Jvm {
             self.given.push(text.into());
             return Ok(());
         }
+        if let Some(way) = text.strip_prefix(FINAL_MUTATION.0).filter(|_| self.version.has_final_mutation_options) {
+            self.options.push((FINAL_MUTATION.1.into(), way.into()));
+            self.given.push(text.into());
+            return Ok(());
+        }
+        if let Some(modules) = text.strip_prefix(MUTATES_FINALS.0).filter(|_| self.version.has_final_mutation_options) {
+            let n = self.options.iter().filter(|o| o.0.starts_with(MUTATES_FINALS.1)).count();
+            self.options.push((format!("{}.{n}", MUTATES_FINALS.1), modules.into()));
+            self.given.push(text.into());
+            return Ok(());
+        }
         if let Some(main) = text.strip_prefix(MAIN_MODULE) {
             self.is_module(main);
             return Ok(());
@@ -346,6 +408,67 @@ impl Jvm {
             .ok_or(format!("not modelled, or not an option of this JVM: {text}"))?;
         let n = self.options.iter().filter(|o| o.0.starts_with(property)).count();
         self.options.push((format!("{property}.{n}"), text[begins.len()..].into()));
+        self.given.push(text.into());
+        Ok(())
+    }
+
+    /// Whether an option was given that lets the ones after it be of that kind.
+    fn unlocked(&self, by: &str, text: &str) -> Result<(), String> {
+        match self.given.iter().any(|g| g == by) {
+            true => Ok(()),
+            false => Err(format!("an option that HotSpot takes only after {by}: {text}")),
+        }
+    }
+
+    /// Each of the names is off from the start. HotSpot refuses a name that it doesn't know; one that only HotSpot knows
+    /// isn't modelled. OpenJ9 doesn't look at the option, and Android has none like it.
+    fn disables(&mut self, text: &str, names: &str) -> Result<(), String> {
+        match self.flavour {
+            Flavour::HotSpot => self.unlocked(DIAGNOSTIC, text)?,
+            Flavour::OpenJ9 => {
+                self.given.push(text.into());
+                return Ok(());
+            }
+            Flavour::Art => return Err(format!("not an option that this JVM has: {text}")),
+        }
+        let names: Vec<&str> = names.split([',', ' ', '\n']).filter(|n| !n.is_empty()).collect();
+        let found = |n: &&str| Intrinsic::of_option(&format!("{DISABLES}{n}"));
+        if let Some(unknown) = names.iter().find(|n| found(n).is_none()) {
+            return Err(format!("not modelled, or none that HotSpot has: the intrinsic {unknown}: {text}"));
+        }
+        for (i, way) in names.iter().filter_map(found) {
+            self.has_intrinsic(Some(i), way);
+        }
+        self.given.push(text.into());
+        Ok(())
+    }
+
+    /// No value object is laid out inside what holds it. A program can tell only of a value that isn't atomic, which
+    /// HotSpot then reads and writes in parts: the option that asks for that stops. The others are taken either way.
+    fn option_of_flattening(&mut self, text: &str, name: &str, is_on: bool) -> Result<(), String> {
+        if self.flavour != Flavour::HotSpot || !self.version.has_value_classes {
+            return Err(format!("not an option that this JVM has: {text}"));
+        }
+        let is_experimental = name.starts_with("UseNullFree");
+        self.unlocked(if is_experimental { EXPERIMENTAL } else { DIAGNOSTIC }, text)?;
+        if is_on && name.contains("NonAtomic") {
+            return Err(format!("not modelled: values that aren't atomic laid out inside what holds them: {text}"));
+        }
+        self.given.push(text.into());
+        Ok(())
+    }
+
+    /// Nothing of what HotSpot would write is written, so that only what switches it off is taken.
+    fn option_of_logs(&mut self, text: &str, what: &str) -> Result<(), String> {
+        if self.flavour != Flavour::HotSpot {
+            return Err(format!("not modelled, or not an option of this JVM: {text}"));
+        }
+        let known = |tag: &str| LOG_TAGS.contains(&tag) || (tag == LOGS_AOT && self.version.logs_aot);
+        let is_off =
+            |one: &str| one.strip_suffix("=off").is_some_and(|tag| known(tag.strip_suffix('*').unwrap_or(tag)));
+        if what != "disable" && !what.split(',').all(is_off) {
+            return Err(format!("not modelled, or not what this JVM can write about: {text}"));
+        }
         self.given.push(text.into());
         Ok(())
     }

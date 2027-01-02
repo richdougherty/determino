@@ -178,7 +178,7 @@ impl Sockets {
     }
 
     fn number(&mut self) -> u32 {
-        self.next += 1;
+        self.next = self.next.checked_add(1).expect("more than 4 billion sockets in one run");
         self.next
     }
 

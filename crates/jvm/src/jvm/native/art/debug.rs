@@ -188,7 +188,8 @@ impl Jvm {
 
     /// How many objects of this class there are in the heap, whether anything still leads to them or not.
     fn instances(&self, class: u32, below: bool) -> usize {
-        let is_there = |(n, o): &(usize, &crate::jvm::heap::Object)| self.number(o.at as i64) == *n as i64 + 1;
+        let is_there =
+            |(n, o): &(usize, &crate::jvm::heap::Object)| self.number(o.at as i64).is_some_and(|at| at.index() == *n);
         let is = |of: u32| of == class || below && self.is_a(of, class);
         let all = self.objects.iter().enumerate().filter(|(_, o)| o.kind.is_in_heap()).filter(is_there);
         all.filter(|(_, o)| is(o.class)).count()

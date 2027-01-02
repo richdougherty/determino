@@ -527,6 +527,11 @@ impl Looked {
         Looked { at, stepped: false, again: false, unsure: false }
     }
 
+    /// At a place where it stands after a single step, as before it: whether it was looked at there isn't known.
+    pub(super) fn unsure_at(at: Position) -> Looked {
+        Looked { stepped: true, unsure: true, ..Looked::at(at) }
+    }
+
     /// It is looked at again, and is here now.
     fn then(was: Option<&Looked>, at: Position) -> Looked {
         let Some(was) = was else { return Looked::at(at) };

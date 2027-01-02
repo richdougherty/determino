@@ -1,6 +1,7 @@
 //! The garbage collector, references, and what is allocated.
 
 use crate::support::*;
+use determino::drive::Run;
 use determino::jvm::collect::Collects;
 use determino::memory::Memory;
 use determino::os::Program;
@@ -206,7 +207,7 @@ fn a_run_can_make_more_than_there_are_addresses_for_and_takes_no_more_memory_tha
         w = start(w);
         jvm(&mut w).addresses.below = Some(32 << 20);
         w.observe(true);
-        let large = |w: &mut World| jvm(w).objects.iter().find(|o| o.words > 12_000).map(|o| o.at);
+        let large = |w: &mut World| jvm(w).all_objects().find(|o| o.words > 12_000).map(|o| o.at);
         let tagged = loop {
             w.run_cooperative(1000).unwrap();
             if let Some(at) = large(&mut w) {
@@ -285,4 +286,90 @@ fn after_a_collection_no_thread_reads_an_older_reference() {
         }
         assert_eq!((older(&w), ends(w, None)), (None, "seen 3, then 4\n".into()), "{memory}");
     }
+}
+
+/// A long run makes more objects than the JVM's list of them may hold at once: a collection moves those that stay to its
+/// front. Nothing of the program's tells: its steps, its output and every identity hash are those of a run whose list
+/// only grows.
+#[test]
+fn a_collection_packs_the_list_of_objects_and_no_object_becomes_another() {
+    let run = |floor: u32, most: u32| {
+        let mut w = from_the_start(CLASSES, "HashesGoOn", Memory::plain());
+        w.machines[0].set_arguments(&["40000".to_string()]);
+        w.machines[0].set_collects(Collects::Asked);
+        let Program::Jvm(j) = &mut w.machines[0].processes[0].program else { panic!() };
+        (j.numbering.floor, j.numbering.most) = (floor, most);
+        let mut w = start(w);
+        let steps = w.run(&Run::default()).map_err(|stop| stop.0)?;
+        let j = w.jvm(0, 0).unwrap();
+        Ok::<_, String>((w.console(0), steps, j.next_serial().0, j.all_objects().count(), j.numbering.is_packed()))
+    };
+    let (said, steps, made, left, plain) = run(u32::MAX, u32::MAX).unwrap();
+    assert!(said.starts_with("40000 rounds, sum "), "{said}");
+    assert!(!plain);
+    // No more than a third of what the run makes fits in the list at once.
+    let (packed_said, packed_steps, packed_made, packed_left, packed) = run(64, made as u32 / 3).unwrap();
+    assert_eq!((packed_said, packed_steps, packed_made, packed_left), (said, steps, made, left));
+    assert!(packed);
+    // And without the packing it stops there.
+    let stopped = run(u32::MAX, made as u32 / 3).unwrap_err();
+    assert_eq!(stopped, "more objects at once than their numbers can tell apart");
+}
+
+/// What was said of an object before the list was packed is said of the same one after it: the objects that the next
+/// collection would clear, which one a script keeps, and where it is.
+#[test]
+fn an_object_is_named_the_same_after_the_list_is_packed() {
+    let run = |floor: u32| {
+        let mut w = from_the_start(CLASSES, "HashesGoOn", Memory::plain());
+        w.machines[0].set_arguments(&["40000".to_string()]);
+        w.machines[0].set_collects(Collects::Always);
+        let Program::Jvm(j) = &mut w.machines[0].processes[0].program else { panic!() };
+        j.numbering.floor = floor;
+        let mut w = start(w);
+        // After some of the program's own collections, and before its next.
+        w.run(&Run { most: 6_000_000, ..Run::default() }).unwrap();
+        let would_go = w.machines[0].processes[0].gc_candidates(false);
+        let weak = would_go.iter().find(|g| w.jvm(0, 0).unwrap().class_of_object(g.object) == Some("java/lang/Object"));
+        let weak = *weak.expect("the one that only a weak reference has");
+        w.must_step(Step::Keep(0, 0, weak.object)).unwrap();
+        w.must_step(Step::Collect(0, 0, false)).unwrap();
+        let j = w.jvm(0, 0).unwrap();
+        let (kept, is_packed) = (j.place_of_object(weak.object), j.numbering.is_packed());
+        let (places, there) = (j.places(), j.all_objects().count());
+        // Kept for that one collection: the program's next clears it.
+        let stopped = w.run(&Run::default()).map(|_| w.console(0)).map_err(|stop| stop.0);
+        (would_go, kept, stopped, is_packed, places, there)
+    };
+    let (would_go, kept, stopped, is_packed, places, there) = run(u32::MAX);
+    assert!(kept.is_some() && !is_packed && places > 5 * there, "{kept:?} {places} {there}");
+    assert!(stopped.as_ref().is_ok_and(|said| said.starts_with("40000 rounds")), "{stopped:?}");
+    let packed = run(64);
+    assert!(packed.3 && packed.4 < 2 * there + 64, "{} {there}", packed.4);
+    assert_eq!((packed.0, packed.1, packed.2, packed.5), (would_go, kept, stopped, there));
+}
+
+/// What a run notes of objects to find races is of the same objects after the list is packed: the races are the same,
+/// and so is what is dropped of objects that have gone.
+#[test]
+fn the_races_of_a_run_are_the_same_when_the_list_is_packed() {
+    let run = |floor: u32| {
+        let mut w = from_the_start(CLASSES, "HashesGoOn", Memory::named("x86").unwrap());
+        w.machines[0].set_arguments(&["11000".to_string()]);
+        w.machines[0].set_collects(Collects::Asked);
+        let Program::Jvm(j) = &mut w.machines[0].processes[0].program else { panic!() };
+        j.numbering.floor = floor;
+        let mut w = start(w);
+        w.detect_races(true);
+        let mut swept = vec![];
+        while w.run(&Run { most: 400_000, ..Run::default() }).unwrap().0 == determino::drive::Ended::Long {
+            swept.push(w.sweep_races());
+        }
+        let races: Vec<String> = w.races().iter().map(|r| format!("{r:?}")).collect();
+        (w.console(0), races, swept, w.jvm(0, 0).unwrap().numbering.is_packed())
+    };
+    let (said, races, swept, is_packed) = run(u32::MAX);
+    assert!(said.starts_with("11000 rounds") && !races.is_empty() && !is_packed, "{said} {races:?}");
+    assert!(swept.iter().any(|(before, after)| after < before), "{swept:?}");
+    assert_eq!(run(64), (said, races, swept, true));
 }

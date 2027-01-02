@@ -4,6 +4,7 @@
 use super::{Origin, Point, Who};
 use crate::drive::history::History;
 use crate::guest::Stop;
+use crate::jvm::heap::Serial;
 use crate::jvm::link::types;
 use crate::jvm::Jvm;
 use crate::os::{Body, Process};
@@ -102,7 +103,7 @@ impl History {
         let points = [Point::Returns(acquire.into()), Point::Method(release.into())].map(|p| (vec![], p));
         let (until, mut all) = (self.steps(), self.clone());
         all.back_by(until)?;
-        let mut objects: BTreeMap<((u32, u32), i64), Object> = BTreeMap::new();
+        let mut objects: BTreeMap<((u32, u32), Option<Serial>), Object> = BTreeMap::new();
         let (mut found, mut acquired) = (vec![], false);
         all.for_each_hit(&points, &mut |world: &World, who: Who, point, step| {
             // Whoever stands there now hasn't done it.
@@ -120,7 +121,7 @@ impl History {
                 origin,
                 location: place.and_then(|at| process.place_shown(at)).unwrap_or_default(),
             };
-            let key = |r: i64| ((who.0, who.1), jvm.number(r));
+            let key = |r: i64| ((who.0, who.1), jvm.serial(r));
             let depths = Depths::of(process, jvm, who.2);
             if point == 0 {
                 acquired = true;

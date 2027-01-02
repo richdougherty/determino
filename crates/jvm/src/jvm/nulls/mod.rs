@@ -376,6 +376,8 @@ impl<'a> Reader<'a> {
             0x4f..=0x56 => (format!("Cannot store to {} array", ELEMENTS[op as usize - 0x4f]), 1 + of_kind(op - 0x4f)),
             0xb4 => (format!("Cannot read field \"{}\"", self.member(at).1), 0),
             0xb5 => (format!("Cannot assign field \"{}\"", self.member(at).1), slots(&[self.member(at).2])),
+            // Only a field that can't hold null throws there.
+            0xb3 => (format!("Cannot assign field \"{}\"", self.member(at).1), 0),
             0xb6 | 0xb7 | 0xb9 if self.member(at).1 != "<init>" => {
                 (format!("Cannot invoke \"{}\"", self.method(at)), slots(&types(self.member(at).2).0))
             }
@@ -431,13 +433,18 @@ impl Jvm {
         let value = r.value(at, slot, DEEPEST);
         says += if matches!(r.byte(source), 0xb6..=0xb9) { " because the return value of \"" } else { " because \"" };
         // HotSpot has begun the second half before it finds that it has no words for it, and leaves it so.
+        let (class, field, descriptor) = r.member(at);
         let is = match r.byte(at) {
             0x53 if self.version.speaks_of_null_free_arrays => {
-                "\" is null or is a null-free array and there's an attempt to store null in it"
+                "\" is null or is a null-free array and there's an attempt to store null in it".to_string()
             }
-            _ => "\" is null",
+            0xb5 if self.is_never_null(file, class, field, descriptor) => format!(
+                "\" is null or \"{field}\" is a null restricted field and there's an attempt to store null in it"
+            ),
+            0xb3 => "\" cannot be stored into a null restricted field".to_string(),
+            _ => "\" is null".to_string(),
         };
-        says += &value.map_or(String::new(), |v| v + is);
+        says += &value.map_or(String::new(), |v| v + &is);
         Some(says)
     }
 }

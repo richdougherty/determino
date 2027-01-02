@@ -7,6 +7,7 @@ mod resources;
 use super::inspect::read;
 use super::{Value, Who};
 use crate::drive::inspect::Inspects;
+use crate::jvm::heap::Serial;
 use crate::jvm::{Kind, Object};
 use crate::memory::pages::SIZE as PAGE;
 use crate::os::{Process, Program};
@@ -110,23 +111,20 @@ impl Changes {
 
     fn of_process(&mut self, of: (u32, u32), old: &Process, new: &Process) {
         let objects = |p: &Process| match &p.program {
-            Program::Jvm(j) => j.objects.len(),
-            Program::Toy(_) | Program::Scripted(_) => 0,
+            Program::Jvm(j) => j.next_serial(),
+            Program::Toy(_) | Program::Scripted(_) => Serial::default(),
         };
         let (were, are) = (objects(old), objects(new));
         if let Program::Jvm(j) = &new.program {
             // What a class's static fields are in, and the JVM's own words, are no objects of the program's.
             let is_one = |o: &&Object| !matches!(o.kind, Kind::Statics | Kind::Raw);
-            let made = || j.objects.range(were.min(are), are).map(|(_, o)| o).filter(is_one);
+            let made = || j.made_between(were.min(are), are).filter(is_one);
             self.created_in_all += made().count();
             let room = MOST.saturating_sub(self.created.len());
             self.created.extend(made().take(room).map(|o| Made { of, at: o.at, name: new.place(o.at) }));
         }
-        // Whose word this is: 0 for nobody's, else the object's number and one.
-        let owner = |a: u64| match &new.program {
-            Program::Jvm(j) => j.owners.get(crate::jvm::heap::word_of(a as i64)) as usize,
-            Program::Toy(_) | Program::Scripted(_) => 0,
-        };
+        // In an object that was made since.
+        let is_new = |a: u64| new.jvm().and_then(|j| j.serial(a as i64)).is_some_and(|made| made >= were);
         // A collection gave its memory back.
         let went = |a: u64| new.jvm().is_some_and(|j| j.was_collected(a as i64));
         let (a, b) = (&old.memory.space.own, &new.memory.space.own);
@@ -139,7 +137,7 @@ impl Changes {
                 at = far;
                 continue;
             }
-            if a.byte(at) == b.byte(at) || owner(at) > were || went(at) {
+            if a.byte(at) == b.byte(at) || is_new(at) || went(at) {
                 at += 1;
                 continue;
             }

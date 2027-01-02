@@ -232,7 +232,7 @@ impl Process {
         if locks {
             let ownable = j.class_names.get(OWNABLE).copied();
             let is = |c: u32| ownable.is_some_and(|above| j.is_a(c, above));
-            let all = j.objects.iter().filter(|l| is(l.class)).map(|l| l.at as i64);
+            let all = j.all_objects().filter(|l| is(l.class)).map(|l| l.at as i64);
             has.extend(all.filter(|l| self.word(j, *l, OWNABLE, "exclusiveOwnerThread") == o.object));
         }
         told.push(has.len() as i64);
@@ -375,7 +375,7 @@ impl Process {
             let mut held = p.away();
             held.extend(own.iter().filter(|o| !is_leaked(o.0)).map(|o| o.1));
             let seen = j.reachable(&live, &held, &p.memory);
-            let is_seen = |o: i64| j.object_number(o).is_none_or(|n| seen.get(n as usize) != Some(&false));
+            let is_seen = |o: i64| j.object_number(o).is_none_or(|n| seen.get(n.index()) != Some(&false));
             let before = leaked.len();
             leaked.retain(|l| !is_seen(l.1));
             if leaked.len() == before {
@@ -395,13 +395,13 @@ impl Process {
         let of = |name: &str| j.class_names.get(name).copied();
         let (Some(descriptor), cleanable) = (of(DESCRIPTOR), of(CLEANABLE)) else { return BTreeSet::new() };
         let all =
-            |class: Option<u32>| j.objects.iter().filter(move |o| Some(o.class) == class && o.kind == Kind::Instance);
+            |class: Option<u32>| j.all_objects().filter(move |o| Some(o.class) == class && o.kind == Kind::Instance);
         let action = cleanable.and_then(|c| j.classes[c as usize].fields.iter().find(|f| f.name == "action"));
         for (o, f) in all(cleanable).filter_map(|o| Some((o, action?))) {
             p.memory.fill(o.at + f.at as u64, &vec![0; Element::of(&f.descriptor).size() as usize]);
         }
         let seen = j.strongly_reachable(&p.held_by_threads(), &p.away(), &p.memory);
-        let is_held = |at: u64| j.object_number(at as i64).is_some_and(|n| seen[n as usize]);
+        let is_held = |at: u64| j.object_number(at as i64).is_some_and(|n| seen[n.index()]);
         // On Windows a file has a handle, and a socket still a number.
         let numbers = |at: u64| {
             let fields = j.classes[descriptor as usize].fields.iter().filter(|f| ["fd", "handle"].contains(&&*f.name));

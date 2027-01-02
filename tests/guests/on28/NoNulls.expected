@@ -1,0 +1,38 @@
+round 0
+store: java.lang.NullPointerException: Cannot assign field "point" because "<parameter1>" is null or "point" is a null restricted field and there's an attempt to store null in it
+store to plain: done
+store to text: done
+store to no object: java.lang.NullPointerException: Cannot assign field "point" because "<parameter1>" is null or "point" is a null restricted field and there's an attempt to store null in it
+null to no object: java.lang.NullPointerException: Cannot assign field "point" because "<parameter1>" is null or "point" is a null restricted field and there's an attempt to store null in it
+pair: java.lang.NullPointerException: Cannot assign field "first" because "this" is null or "first" is a null restricted field and there's an attempt to store null in it
+null
+pair of one: done
+reflection: java.lang.NullPointerException
+handle: java.lang.NullPointerException
+swap: java.lang.NullPointerException
+true
+swap of the same: done
+setter: java.lang.NullPointerException
+7 8 null null
+NoNulls$Point NoNulls$Holder.point 2048 [STRICT_INIT]
+java.lang.String NoNulls$Holder.text 2048 [STRICT_INIT]
+NoNulls$Point NoNulls$Holder.plain 0 []
+round 1
+store: java.lang.NullPointerException: Cannot assign field "point" because "<parameter1>" is null or "point" is a null restricted field and there's an attempt to store null in it
+store to plain: done
+store to text: done
+store to no object: java.lang.NullPointerException: Cannot assign field "point" because "<parameter1>" is null or "point" is a null restricted field and there's an attempt to store null in it
+null to no object: java.lang.NullPointerException: Cannot assign field "point" because "<parameter1>" is null or "point" is a null restricted field and there's an attempt to store null in it
+pair: java.lang.NullPointerException: Cannot assign field "first" because "this" is null or "first" is a null restricted field and there's an attempt to store null in it
+null
+pair of one: done
+reflection: java.lang.NullPointerException
+handle: java.lang.NullPointerException
+swap: java.lang.NullPointerException
+true
+swap of the same: done
+setter: java.lang.NullPointerException
+7 8 null null
+NoNulls$Point NoNulls$Holder.point 2048 [STRICT_INIT]
+java.lang.String NoNulls$Holder.text 2048 [STRICT_INIT]
+NoNulls$Point NoNulls$Holder.plain 0 []

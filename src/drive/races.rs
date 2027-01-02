@@ -22,6 +22,7 @@ use super::quick_map::QuickMap;
 use super::shards::Shards;
 use super::Who;
 use crate::guest::Request;
+use crate::jvm::heap::Serial;
 use crate::jvm::loaders::of_what;
 use crate::memory::{Order, Swaps};
 use crate::os::{Body, Process};
@@ -118,7 +119,7 @@ struct Ended {
 #[derive(Clone, Debug, Default)]
 struct Word {
     /// The number of the object that they are in: another one can come to be at its address.
-    object: i64,
+    object: Option<Serial>,
     cells: Few<Cell>,
 }
 
@@ -236,7 +237,7 @@ pub(crate) struct Looks {
     place: Option<(u32, u32)>,
     own: Option<(u32, u32)>,
     /// The number of the object that it uses, which isn't its address. 0: none.
-    object: i64,
+    object: Option<Serial>,
     /// Of a load that learns something: how many stores came after the one that it sees.
     newer: Option<usize>,
     /// Whether the JVM loads or links for the thread.
@@ -576,7 +577,7 @@ impl Races {
     }
 
     /// What two sections of one lock do to the same value orders them without the clock of the lock.
-    fn is_left_something(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &mut Access) {
+    fn is_left_something(&mut self, of: (u32, u32), object: Option<Serial>, at: u64, size: u8, a: &mut Access) {
         let word = self.words.get(&(of, word_at(at))).filter(|w| w.object == object && !a.held.is_empty());
         let Some(word) = word else { return };
         let mine = &mut self.threads[a.thread].without_locks;
@@ -591,7 +592,14 @@ impl Races {
     }
 
     /// The earlier accesses that this one races with, and those that only a lock put before it; and it is kept.
-    fn access(&mut self, of: (u32, u32), object: i64, at: u64, size: u8, a: &Note) -> (Vec<Access>, Vec<Access>) {
+    fn access(
+        &mut self,
+        of: (u32, u32),
+        object: Option<Serial>,
+        at: u64,
+        size: u8,
+        a: &Note,
+    ) -> (Vec<Access>, Vec<Access>) {
         let clock = &self.threads[a.thread].clock;
         // Whoever uses a class after its initialization knows of it, and who can't wait for that doesn't.
         let threads = &self.threads;
@@ -756,8 +764,8 @@ impl World {
             _ => return None,
         };
         let object = match does {
-            Does::Access { at, .. } => process.jvm()?.number(at as i64),
-            Does::Takes(_) | Does::Tells(_) | Does::Starts | Does::Initializes(_) => 0,
+            Does::Access { at, .. } => process.jvm()?.serial(at as i64),
+            Does::Takes(_) | Does::Tells(_) | Does::Starts | Does::Initializes(_) => None,
         };
         // Only what could order something is asked.
         let links = match does {
@@ -847,7 +855,7 @@ impl World {
                 Does::Access { at, value, .. } => Some((at, if value != 0 { Lock::Has } else { Lock::LetsGo })),
                 Does::Tells(_) | Does::Starts | Does::Initializes(_) => None,
             };
-            let number = |at: u64| process.jvm().map(|j| j.number(at as i64));
+            let number = |at: u64| process.jvm().map(|j| j.serial(at as i64));
             if let Some((lock, does)) = lock.and_then(|(at, does)| Some((number(at)?, does))) {
                 let origin = Origin { who: l.who, step, place: l.own.or(l.place), thread: process.thread_object(t) };
                 let by = (origin, stands, races.family(thread));
@@ -916,7 +924,7 @@ impl World {
                 }
             }
             // Outside all objects are the JVM's own words, and mapped files: only what those order is counted.
-            Does::Access { at, takes, tells, .. } if l.object == 0 => {
+            Does::Access { at, takes, tells, .. } if l.object.is_none() => {
                 if process.jvm().is_some_and(|j| j.is_mapped(at)) {
                     if takes {
                         races.takes(thread, (of, at));
@@ -1046,18 +1054,17 @@ impl World {
                 live.extend(process.reachable_objects().map(|all| ((m, p), all)));
             }
         }
-        // Numbers of objects begin at 1.
-        let is_live = |of: &(u32, u32), object: i64| {
-            object == 0 || live.get(of).is_some_and(|all| all.get(object as usize - 1) == Some(&true))
+        let machines = &self.machines;
+        let jvm = |of: &(u32, u32)| machines.get(of.0 as usize)?.processes.get(of.1 as usize)?.jvm();
+        // What is in no object stays.
+        let is_live = |of: &(u32, u32), object: Option<Serial>| {
+            let number = |o| jvm(of)?.number_by_serial(o);
+            object.is_none_or(|o| live.get(of).zip(number(o)).is_some_and(|(all, n)| all.get(n.index()) == Some(&true)))
         };
         let before = races.cells;
         races.words.retain(|(of, _), w| is_live(of, w.object));
         races.cells = races.words.values().map(|w| w.cells.len()).sum();
-        let machines = &self.machines;
-        let is_there = |(of, at): &At| {
-            let process = machines.get(of.0 as usize).and_then(|m| m.processes.get(of.1 as usize));
-            process.and_then(|p| p.jvm()).is_some_and(|j| is_live(of, j.number(*at as i64)))
-        };
+        let is_there = |(of, at): &At| jvm(of).is_some_and(|j| is_live(of, j.serial(*at as i64)));
         races.told.retain(|at, _| is_there(at));
         races.started.retain(|at, _| is_there(at));
         races.read.retain(|at, _| is_there(at));
@@ -1087,7 +1094,7 @@ impl Races {
             Does::Takes(at) => f.takes((of, at), false, link, l.who),
             Does::Tells(at) => f.tells((of, at), false, link, l.who),
             Does::Starts => f.starts((of.0, of.1, process.threads.ever() - 1), link, l.who),
-            Does::Access { at, takes, tells, .. } if l.object != 0 => {
+            Does::Access { at, takes, tells, .. } if l.object.is_some() => {
                 if takes {
                     f.takes((of, at), false, link, l.who);
                     if l.locks == Some(Locks::ToWrite) {
@@ -1170,10 +1177,10 @@ impl Process {
     fn constructs(&self, t: u32, at: u64) -> bool {
         let Some(Body::Jvm(b)) = self.threads.get(t).map(|t| &t.body) else { return false };
         let Some(jvm) = self.jvm() else { return false };
-        let object = jvm.number(at as i64);
+        let object = jvm.serial(at as i64);
         b.frames.iter().any(|f| {
             self.method_name(f.method).contains(".<init>(")
-                && b.slots.get(f.base as usize).is_some_and(|this| jvm.number(*this) == object)
+                && b.slots.get(f.base as usize).is_some_and(|this| jvm.serial(*this) == object)
         })
     }
 
@@ -1351,7 +1358,7 @@ mod tests {
         let later = races.shared.note(&later);
         assert!(std::ptr::eq(&*first, &*later));
         assert_eq!((first.access().origin.step, later.access().origin.step), (1, 9));
-        races.access((0, 0), 8, 64, 4, &first);
+        races.access((0, 0), Some(Serial(7)), 64, 4, &first);
         let word = races.words.get(&((0, 0), 64)).unwrap();
         assert!(matches!(&word.cells, Few::One(Cell { loads: Few::One(_), .. })));
         assert!(size_of::<Word>() <= 72 && super::super::lost_updates::VALUE <= 88);
@@ -1414,14 +1421,14 @@ mod tests {
         let (made, read, set) =
             (access(&mut races, 0, 1, true), access(&mut races, 1, 2, false), access(&mut races, 1, 3, true));
         let at = ((0, 0), 800);
-        races.updates.note(at, 4, 1, made.clone(), || true);
-        races.updates.note(at, 4, 1, read.clone(), || false);
-        races.updates.note(at, 4, 1, set.clone(), || false);
+        races.updates.note(at, 4, Some(Serial(1)), made.clone(), || true);
+        races.updates.note(at, 4, Some(Serial(1)), read.clone(), || false);
+        races.updates.note(at, 4, Some(Serial(1)), set.clone(), || false);
         assert_eq!(stores(&races), 1);
-        races.updates.note(at, 4, 2, made.clone(), || true);
+        races.updates.note(at, 4, Some(Serial(2)), made.clone(), || true);
         assert_eq!(stores(&races), 0, "another object at the same address");
-        races.updates.note(at, 4, 2, read, || false);
-        races.updates.note(at, 4, 2, made, || true);
+        races.updates.note(at, 4, Some(Serial(2)), read, || false);
+        races.updates.note(at, 4, Some(Serial(2)), made, || true);
         assert_eq!(stores(&races), 1, "another thread had it by then");
     }
 
@@ -1433,7 +1440,7 @@ mod tests {
         let origin = Origin { who: (0, 0, 0), step: 1, place: None, thread: 0 };
         let call = races.call(origin, thread, None);
         let note = races.shared.note(&call);
-        races.access((0, 0), 1, 804, 4, &note);
+        races.access((0, 0), Some(Serial(0)), 804, 4, &note);
         races.forgets(|at| at.1 < 800);
         assert_eq!(races.cells, 1);
         races.forgets(|at| (800..808).contains(&at.1));

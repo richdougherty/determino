@@ -4,6 +4,7 @@
 use super::differs::shown;
 use super::{Run, Told, Who};
 use crate::guest::{Request, Stop};
+use crate::jvm::heap::Serial;
 use crate::os::{Body, Process};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
@@ -38,7 +39,7 @@ impl World {
         self.runtime = Default::default();
         // The moment that later ones are held against is replaced by a new one after twice as many steps each time.
         let (mut before, mut since, mut most) = (self.process(who).clone(), 0, 1);
-        let objects = |w: &World| w.process(who).jvm().map_or(0, |j| j.objects.len());
+        let objects = |w: &World| w.process(who).jvm().map_or(Serial::default(), |j| j.next_serial());
         let made = objects(self);
         for _ in 0..MOST {
             if !self.goes_alone(who)? {

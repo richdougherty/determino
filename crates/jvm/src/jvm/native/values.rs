@@ -59,6 +59,46 @@ impl Jvm {
         self.made(SAME, 2, 2, code.end())
     }
 
+    /// Whether this field of a class that is being defined is one where a store of null throws: HotSpot 28 heeds the
+    /// annotation if the field's class is a value class that can have objects, and is there already. It loads it ahead
+    /// if the class file lists it for that: see `ClassFile::ahead`. Otherwise the annotation means nothing.
+    pub(crate) fn never_holds_null(&self, file: &ClassFile, f: &crate::jvm::classfile::Member) -> bool {
+        const ABSTRACT: u16 = 0x400;
+        let is_concrete = |of: &ClassFile| of.is_of_values() && of.flags & ABSTRACT == 0;
+        if !self.has_values() || !file.has_strict_fields() {
+            return false;
+        }
+        let Some(name) = f.descriptor.strip_prefix('L').and_then(|d| d.strip_suffix(';')) else { return false };
+        let seen = crate::jvm::loaders::seen_by(file.loader, name);
+        if seen == file.name {
+            return is_concrete(file);
+        }
+        let class = self.class_names.get(seen.as_str()).map(|c| &self.classes[*c as usize]);
+        class.and_then(|c| c.file.as_deref()).is_some_and(is_concrete)
+    }
+
+    /// Whether the field that a class file names so is one where a store of null throws.
+    pub(crate) fn is_never_null(&self, by: &ClassFile, class: &str, name: &str, descriptor: &str) -> bool {
+        let seen = crate::jvm::loaders::seen_by(by.loader, class);
+        let Some(c) = self.class_names.get(seen.as_str()) else { return false };
+        let is = |f: &&crate::jvm::Field| f.name == name && f.descriptor == descriptor;
+        self.classes[*c as usize].fields.iter().rfind(is).is_some_and(|f| f.never_null)
+    }
+
+    /// The store, behind a look at what is stored: null isn't. The error is thrown as for the instruction that stores.
+    pub(crate) fn stores_no_null(&mut self, store: Ins) -> u32 {
+        // Without brackets, which in a method's name are around the types of what it takes.
+        let name = format!("store what isn't null by {store:?}").replace(['(', ')'], " ");
+        if let Some(m) = self.method_names.get(name.as_str()) {
+            return *m;
+        }
+        let takes = if matches!(store, Ins::PutStatic(..)) { 1 } else { 2 };
+        let throw = Call(self.thrower("java/lang/NullPointerException", None));
+        let mut code = Code::new(&[Local(takes - 1), If(crate::jvm::If::Ne, label(0)), throw]);
+        code.mark(0).add(&(0..takes).map(Local).collect::<Vec<_>>()).add(&[store, Return]);
+        self.made(&name, takes as u32, takes as u32, code.end())
+    }
+
     /// Whether an object of the class is one without identity.
     pub(crate) fn is_of_values(&self, class: u32) -> bool {
         self.has_values() && self.classes[class as usize].file.as_ref().is_some_and(|f| f.is_of_values())

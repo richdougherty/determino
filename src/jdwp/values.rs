@@ -85,7 +85,7 @@ impl Debugger {
 
     /// The objects of just this class.
     pub(super) fn instances(&self, c: u32) -> impl Iterator<Item = i64> + '_ {
-        let objects = self.jvm().objects.iter();
+        let objects = self.jvm().all_objects();
         objects.filter(move |x| x.class == c && x.at != 0 && x.kind != Kind::Statics).map(|x| x.at as i64)
     }
 

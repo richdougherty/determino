@@ -47,7 +47,7 @@ pub(crate) struct Noted {
     pub(crate) thread: i64,
     pub(crate) stored: Option<u64>,
     /// The objects it made: from which one on in the JVM's list, and up to which.
-    pub(crate) made: (usize, usize),
+    pub(crate) made: (crate::jvm::Serial, crate::jvm::Serial),
 }
 
 /// The memory of a stretch's thread. What has to be noted is done as a step by itself.
@@ -165,7 +165,7 @@ impl Machine {
                 }
                 last = method;
             }
-            let objects = jvm.objects.len();
+            let objects = jvm.next_serial();
             let (loads, stores) = (of.memory, of.memory && of.notes.is_none());
             let own = Own { memory: &mut *memory, thread: t, loads, stores, room: of.room, through: &mut *of.through };
             n += match of.before {
@@ -176,7 +176,7 @@ impl Machine {
                 Some(f) if body.first.is_none() => Some((f.method, f.at)),
                 _ => None,
             };
-            let mut noted = Noted { step: n, place, thread: 0, stored: None, made: (objects, jvm.objects.len()) };
+            let mut noted = Noted { step: n, place, thread: 0, stored: None, made: (objects, jvm.next_serial()) };
             noted.thread = if body.current != 0 { body.current } else { body.object };
             if n == of.most {
                 if let Some(all) = of.notes.as_mut().filter(|_| noted.made.0 < noted.made.1) {
@@ -218,7 +218,7 @@ impl Machine {
                 break;
             }
             n += 1;
-            (noted.step, noted.made.1) = (n, jvm.objects.len());
+            (noted.step, noted.made.1) = (n, jvm.next_serial());
             if let Some(all) = of.notes.as_mut().filter(|_| noted.stored.is_some() || noted.made.0 < noted.made.1) {
                 all.push(noted);
             }

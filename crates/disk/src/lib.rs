@@ -528,7 +528,7 @@ impl Disk {
     /// A new file that no directory has: it goes with the last who has it open.
     pub fn make_unnamed(&mut self, mode: u32, now: i64) -> Node {
         let n = self.next;
-        self.next += 1;
+        self.next = n.checked_add(1).expect("more than 4 billion files in one run");
         let what = FileKind::File(Shared::default());
         self.nodes.insert(
             n,
@@ -555,7 +555,7 @@ impl Disk {
             return self.new_stream(n, stream, mode, now);
         }
         let n = self.next;
-        self.next += 1;
+        self.next = n.checked_add(1).expect("more than 4 billion files in one run");
         let what = if directory { FileKind::Directory(BTreeMap::new()) } else { FileKind::File(Shared::default()) };
         let streams = BTreeMap::new();
         self.nodes.insert(n, File { what, names: 1, mode, owner, changed: now, attributes: vec![], streams });
@@ -573,7 +573,7 @@ impl Disk {
     /// A file without a name in a directory, that hangs from another by this one.
     fn new_stream(&mut self, of: Node, name: &str, mode: u32, now: i64) -> Node {
         let n = self.next;
-        self.next += 1;
+        self.next = n.checked_add(1).expect("more than 4 billion files in one run");
         let what = FileKind::File(Shared::default());
         let (owner, streams) = (self.nodes[&of].owner, BTreeMap::new());
         self.nodes.insert(n, File { what, names: 1, mode, owner, changed: now, attributes: vec![], streams });

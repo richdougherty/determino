@@ -126,6 +126,24 @@ fn until(w: &mut World, text: &str) {
     }
 }
 
+/// The frames of a walk and the elements of a trace are made by code for each place a frame can be at: a walk made a
+/// method for itself each time, and a trace one for each whole stack.
+#[test]
+fn walks_and_traces_of_ever_new_stacks_make_no_new_code_on_android() {
+    let Some(m) = machine("Deeper") else { return };
+    let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
+    let mut after = |lines: usize| {
+        while w.console(0).lines().count() < lines {
+            assert!(w.run_cooperative(100_000).unwrap() > 0);
+        }
+        let j = w.jvm(0, 0).unwrap();
+        (j.methods.len(), j.refs.len())
+    };
+    // Not to the end, where the classes for that are loaded.
+    let (first, later) = (after(1), after(2));
+    assert_eq!(first, later);
+}
+
 /// Until the program is past its first round: the methods are linked then.
 fn compiles(memory: &str) -> Option<World> {
     let mut w = World { machines: vec![started(machine_on(memory, "Compiles")?).unwrap()], ..World::default() };

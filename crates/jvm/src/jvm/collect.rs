@@ -14,15 +14,15 @@
 //! The classes of a program's own loader go with it, all at once: whoever has one of them, an object of one, or a frame of
 //! one's method, has the loader, and that has all its classes and what is in their static fields (`Homes`).
 
-use crate::jvm::heap::word_of;
+use crate::jvm::heap::{word_of, Number, Serial};
 use crate::jvm::layout::OUTSIDE;
 use crate::jvm::link::{call, SPECIAL, STATICALLY, VIRTUAL};
 use crate::jvm::loaders::told;
 use crate::jvm::native::files::{label, Code};
 use crate::jvm::safepoints::Safepoint;
-use crate::jvm::{Class, Element, First, Flavour, If, Ins, Jvm, Kind, Object, Ref, Thread};
+use crate::jvm::{Class, Element, First, Flavour, If, Ins, Jvm, Kind, Numbering, Object, Ref, Thread};
 use crate::memory::{Memory, Order};
-use crate::pieces::{Numbers, PIECE};
+use crate::pieces::{Numbered, Numbers, PIECE};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use Ins::*;
@@ -55,16 +55,16 @@ pub(crate) const ASKED: u64 = 24;
 pub struct GcPlan {
     /// Objects that stay, by their numbers, and with each all that it leads to: else who has that could still come by one
     /// that was let go.
-    pub kept: BTreeSet<u32>,
+    pub kept: BTreeSet<Serial>,
     /// References that are the first on the list, in this order.
-    pub first: Vec<u32>,
+    pub first: Vec<Serial>,
 }
 
 /// A reference that a collection would clear, or a finalizer that it would have run; and the object. By their numbers.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct GcAction {
-    pub object: u32,
-    pub reference: u32,
+    pub object: Serial,
+    pub reference: Serial,
 }
 
 /// A local that holds an object, and that nothing reads any more.
@@ -74,7 +74,7 @@ pub struct DeadLocal {
     pub frame: u32,
     pub method: u32,
     pub local: u32,
-    pub object: u32,
+    pub object: Serial,
     /// What could stop the thread here for a collection, on a real JVM with this method compiled if it is HotSpot.
     pub safepoint: Option<Safepoint>,
 }
@@ -103,7 +103,7 @@ struct Homes {
     /// The object that a home stands and falls with; at 0 none.
     objects: Vec<i64>,
     /// The homes by those objects' numbers.
-    by_object: BTreeMap<u32, u32>,
+    by_object: BTreeMap<Number, u32>,
     /// What the JVM holds for the classes of each.
     has: Vec<Vec<(How, i64)>>,
 }
@@ -172,16 +172,16 @@ struct Found<'a> {
     reference: Option<u32>,
     seen: Vec<bool>,
     /// Found, and not yet looked into, the first found first: so whoever holds an object is the nearest to a root.
-    left: VecDeque<u32>,
+    left: VecDeque<Number>,
     /// If somebody wants to know: who held each when it was found (none: it is a root), and how.
-    holders: Option<BTreeMap<u32, (Option<u32>, How)>>,
+    holders: Option<BTreeMap<Number, (Option<Number>, How)>>,
     /// The one that is being looked into.
-    holder: Option<u32>,
+    holder: Option<Number>,
     /// The references whose object isn't followed, while these are looked for.
-    references: Vec<u32>,
+    references: Vec<Number>,
     looks: bool,
     /// OpenJ9: the weak and soft ones that only the object of a finalizer led to. They are cleared at once, and not queued.
-    late: Vec<u32>,
+    late: Vec<Number>,
     /// Soft ones aren't among them: they hold their object like any other field.
     soft_hold: bool,
     homes: Homes,
@@ -189,7 +189,7 @@ struct Found<'a> {
 
 impl Found<'_> {
     fn has(&self, value: i64) -> bool {
-        self.jvm.object_number(value).is_some_and(|n| self.seen[n as usize])
+        self.jvm.object_number(value).is_some_and(|n| self.seen[n.index()])
     }
 
     /// Finds this, if it is an object, and all that can be reached from it. A slot of a frame doesn't say whether it
@@ -208,8 +208,8 @@ impl Found<'_> {
     }
 
     fn mark(&mut self, value: i64, how: How) {
-        if let Some(n) = self.jvm.object_number(value).filter(|n| !self.seen[*n as usize]) {
-            self.seen[n as usize] = true;
+        if let Some(n) = self.jvm.object_number(value).filter(|n| !self.seen[n.index()]) {
+            self.seen[n.index()] = true;
             self.left.push_back(n);
             if let Some(holders) = &mut self.holders {
                 holders.insert(n, (self.holder, how));
@@ -248,7 +248,7 @@ impl Found<'_> {
     }
 
     /// Finds what is held from outside the heap, and all that it leads to.
-    fn follow_roots(&mut self, threads: &[(u32, &Thread)], held: &[i64], kept: &BTreeSet<u32>) {
+    fn follow_roots(&mut self, threads: &[(u32, &Thread)], held: &[i64], kept: &BTreeSet<Serial>) {
         // What the JDK's own classes have. Simple: they stay, and so do all texts that are constants.
         for (how, v) in std::mem::take(&mut self.homes.has[0]) {
             self.mark(v, how);
@@ -281,8 +281,8 @@ impl Found<'_> {
             }
             t.frames.iter().for_each(|f| self.mark_method(f.method, How::Runs(*n, f.method)));
         }
-        let kept = kept.iter().filter_map(|n| self.jvm.objects.get(*n as usize));
-        kept.for_each(|o| self.mark(o.at as i64, How::Script));
+        let kept = kept.iter().filter_map(|n| self.jvm.place_of_object(*n));
+        kept.for_each(|at| self.mark(at, How::Script));
         self.follow_all();
     }
 
@@ -298,7 +298,7 @@ impl Found<'_> {
         }
     }
 
-    fn follow(&mut self, n: u32) {
+    fn follow(&mut self, n: Number) {
         let jvm = self.jvm;
         let o = jvm.object_of(n);
         let class = &jvm.classes[o.class as usize];
@@ -354,9 +354,9 @@ impl Found<'_> {
     }
 
     /// Those of the references that are of this class and whose object wasn't found.
-    fn lost(&self, class: &str) -> Vec<u32> {
+    fn lost(&self, class: &str) -> Vec<Number> {
         let (Some(c), Some(f)) = (self.jvm.class_names.get(class), &self.fields) else { return vec![] };
-        let is = |n: &&u32| {
+        let is = |n: &&Number| {
             let o = self.jvm.object_of(**n);
             self.jvm.classes[o.class as usize].all.contains(c) && !self.has(self.load(o.at + f.referent))
         };
@@ -373,7 +373,7 @@ impl Found<'_> {
         (0..self.jvm.classes.len() as u32).filter(is_gone).collect()
     }
 
-    fn referent(&self, n: u32) -> i64 {
+    fn referent(&self, n: Number) -> i64 {
         self.fields.as_ref().map_or(0, |f| self.load(self.jvm.object_of(n).at + f.referent))
     }
 }
@@ -403,24 +403,30 @@ pub struct Collection {
 
 impl Jvm {
     /// The number of the object that begins there.
-    pub fn object_number(&self, value: i64) -> Option<u32> {
+    pub fn object_number(&self, value: i64) -> Option<Number> {
         let n = self.owners.get(usize::try_from(value).ok()? / 8).checked_sub(1)?;
-        self.objects.get(n as usize).filter(|o| o.at == value as u64).map(|_| n)
+        self.objects.get(n as usize).filter(|o| o.at == value as u64).map(|_| Number(n))
+    }
+
+    /// Which object a value is a reference to, if to any.
+    pub fn object_serial(&self, value: i64) -> Option<Serial> {
+        self.object_number(value).map(|n| self.serial_of(n))
     }
 
     /// One that is there, by its number.
-    fn object_of(&self, n: u32) -> &Object {
-        self.objects.get(n as usize).expect("what has a reference is there")
+    fn object_of(&self, n: Number) -> &Object {
+        self.objects.get(n.index()).expect("what has a reference is there")
     }
 
     /// Where an object is: what a reference to it is.
-    pub fn place_of_object(&self, n: u32) -> Option<i64> {
-        self.objects.get(n as usize).map(|o| o.at as i64)
+    pub fn place_of_object(&self, object: Serial) -> Option<i64> {
+        self.by_serial(object).map(|at| at as i64)
     }
 
     /// An object's class.
-    pub fn class_of_object(&self, n: u32) -> Option<&str> {
-        self.objects.get(n as usize).map(|o| &*self.classes[o.class as usize].name)
+    pub fn class_of_object(&self, object: Serial) -> Option<&str> {
+        let n = self.number_by_serial(object)?;
+        self.objects.get(n.index()).map(|o| &*self.classes[o.class as usize].name)
     }
 
     fn found<'a>(&'a self, memory: &'a Memory, soft: bool) -> Found<'a> {
@@ -457,7 +463,7 @@ impl Jvm {
 
     /// What keeps this object from being collected: the shortest way to it from outside the heap, a line for each holder,
     /// with its own name last. Empty: nothing does.
-    pub fn root_path(&self, object: u32, threads: &[(u32, &Thread)], held: &[i64], memory: &Memory) -> Vec<String> {
+    pub fn root_path(&self, object: Number, threads: &[(u32, &Thread)], held: &[i64], memory: &Memory) -> Vec<String> {
         let mut found = self.found(memory, false);
         found.holders = Some(BTreeMap::new());
         found.follow_roots(threads, held, &BTreeSet::new());
@@ -474,7 +480,7 @@ impl Jvm {
     }
 
     /// Of a Class object: which class.
-    fn object_shown(&self, n: u32) -> String {
+    fn object_shown(&self, n: Number) -> String {
         let o = self.object_of(n);
         match o.kind {
             Kind::Mirror(c) => format!("class {}", told(&self.classes[c as usize].name)),
@@ -482,7 +488,7 @@ impl Jvm {
         }
     }
 
-    fn holder_shown(&self, holder: Option<u32>, how: How, threads: &[(u32, &Thread)]) -> String {
+    fn holder_shown(&self, holder: Option<Number>, how: How, threads: &[(u32, &Thread)]) -> String {
         let thread = |n: u32| threads.iter().find(|t| t.0 == n).map(|t| t.1);
         let class_of = |m: u32| told(self.methods[m as usize].name.split('(').next().unwrap_or_default());
         let it = holder.map(|n| self.object_shown(n)).unwrap_or_default();
@@ -558,7 +564,7 @@ impl Jvm {
                 stays: found.seen,
             };
         };
-        let at = |n: u32| self.object_of(n).at;
+        let at = |n: Number| self.object_of(n).at;
         let mut stores: Vec<_> = cleared.iter().chain(&found.late).map(|n| (at(*n) + f.referent, 0)).collect();
         // One for a finalizer keeps its object, and its next is itself: it has been dealt with.
         stores.extend(finals.iter().map(|n| (at(*n) + f.next, at(*n) as i64)));
@@ -572,23 +578,25 @@ impl Jvm {
         if !all.is_empty() {
             stores.push((LIST, first));
         }
-        let object = |n: u32| self.object_number(found.referent(n));
-        let goes = all.iter().filter_map(|n| Some(GcAction { object: object(*n)?, reference: *n })).collect();
+        let object = |n: Number| self.object_serial(found.referent(n));
+        let action = |n: &Number| Some(GcAction { object: object(*n)?, reference: self.serial_of(*n) });
+        let goes = all.iter().filter_map(action).collect();
         let unloaded = found.unloaded();
         found.follow_leftovers(threads, true);
         Collection { stores, ring: 0, used, goes, unloaded, stays: found.seen }
     }
 
     /// The order on the list isn't promised: that in which they were made, or another by the seed.
-    fn orders(&self, references: &mut [u32], wishes: &GcPlan) {
+    fn orders(&self, references: &mut [Number], wishes: &GcPlan) {
         references.sort_by_key(|n| {
-            let wished = wishes.first.iter().position(|f| f == n).unwrap_or(usize::MAX);
+            let made = self.serial_of(*n);
+            let wished = wishes.first.iter().position(|f| *f == made).unwrap_or(usize::MAX);
             let usual = match self.flavour {
                 // Android puts each that it finds before the others, and finds older ones first.
-                Flavour::Art => u64::MAX - *n as u64,
-                Flavour::HotSpot | Flavour::OpenJ9 => *n as u64,
+                Flavour::Art => u64::MAX - made.0,
+                Flavour::HotSpot | Flavour::OpenJ9 => made.0,
             };
-            (wished, if self.salt == 0 { usual } else { crate::random::mixed(self.salt, *n as u64) })
+            (wished, if self.salt == 0 { usual } else { crate::random::mixed(self.salt, made.0) })
         });
     }
 
@@ -598,7 +606,7 @@ impl Jvm {
         let is_off = self.collects == Collects::Never;
         found.looks = !is_off;
         found.soft_hold = false;
-        let mut cleared: BTreeSet<u32> = [SOFT, WEAK].iter().flat_map(|c| found.lost(c)).collect();
+        let mut cleared: BTreeSet<Number> = [SOFT, WEAK].iter().flat_map(|c| found.lost(c)).collect();
         let finals = found.lost(FINAL_ON_ANDROID);
         // All of these first: one that leads to another doesn't keep that from its finalizer.
         finals.iter().for_each(|n| found.mark(found.referent(*n), How::Jvm));
@@ -619,20 +627,21 @@ impl Jvm {
                 stays: found.seen,
             };
         };
-        let at = |n: u32| self.object_of(n).at;
+        let at = |n: Number| self.object_of(n).at;
         let mut stores = vec![];
         for n in &finals {
             stores.extend(f.zombie.map(|zombie| (at(*n) + zombie, found.referent(*n))));
         }
-        let mut all: Vec<u32> = cleared.into_iter().chain(finals).collect();
+        let mut all: Vec<Number> = cleared.into_iter().chain(finals).collect();
         self.orders(&mut all, wishes);
         for (i, n) in all.iter().enumerate() {
             stores.push((at(*n) + f.referent, 0));
             stores.push((at(*n) + f.next, at(all[(i + 1) % all.len()]) as i64));
         }
         let ring = all.first().map_or(0, |n| at(*n) as i64);
-        let object = |n: u32| self.object_number(found.referent(n));
-        let goes = all.iter().filter_map(|n| Some(GcAction { object: object(*n)?, reference: *n })).collect();
+        let object = |n: Number| self.object_serial(found.referent(n));
+        let action = |n: &Number| Some(GcAction { object: object(*n)?, reference: self.serial_of(*n) });
+        let goes = all.iter().filter_map(action).collect();
         let unloaded = found.unloaded();
         found.follow_leftovers(threads, true);
         Collection { stores, ring, used, goes, unloaded, stays: found.seen }
@@ -681,6 +690,7 @@ impl Jvm {
             self.owners.set(*at, at + words, 0);
         }
         self.objects.retain(|n, o| n >= stays.len() || !goes(n, o));
+        self.packs();
         // Those of its loaders that went, with all their classes.
         let loaders: Vec<i64> = self.loaders.iter().map(|l| if self.was_collected(*l) { 0 } else { *l }).collect();
         self.loaders = loaders;
@@ -715,6 +725,31 @@ impl Jvm {
             self.addresses.are_free(pages.clone());
         }
         pages.map(|(from, to)| (8 * from as u64, 8 * to as u64)).collect()
+    }
+
+    /// Moves the objects to the front of their list, in their order, when most of it is of objects that have gone: so that
+    /// neither the list nor what a collection needs for each place in it grows with all that a long run ever made. An
+    /// object is still the one it was: see [`Serial`].
+    fn packs(&mut self) {
+        let stay = self.objects.iter().count();
+        if self.objects.len() <= 2 * stay + self.numbering.floor as usize {
+            return;
+        }
+        let next = self.next_serial();
+        let mut packed = Numbered::default();
+        let mut numbering = Numbering { runs: vec![], ..self.numbering.clone() };
+        for (old, o) in self.objects.range(0, self.objects.len()) {
+            let new = packed.len() as u32;
+            numbering.has(new, self.numbering.serial_of(Number(old as u32)));
+            let at = word_of(o.at as i64);
+            // Its words, unless they aren't its own any more.
+            if self.owners.get(at) == old as u32 + 1 {
+                self.owners.set(at, at + o.words as usize, new + 1);
+            }
+            packed.push(o.clone());
+        }
+        numbering.has(packed.len() as u32, next);
+        (self.objects, self.numbering) = (packed, numbering);
     }
 
     /// Whether there was an object that a collection has let go of.
@@ -954,7 +989,7 @@ impl Thread {
             let is_read = |l: usize| (from..=f.at).any(|at| live.get(at as usize).is_some_and(|live| live[l]));
             for l in (0..m.locals as usize).filter(|l| !is_read(*l)) {
                 let at = f.base as usize + l;
-                if let Some(object) = (at < self.slots.len()).then(|| jvm.object_number(self.slots[at])).flatten() {
+                if let Some(object) = (at < self.slots.len()).then(|| jvm.object_serial(self.slots[at])).flatten() {
                     let safepoint = *safepoint.get_or_insert_with(|| jvm.safepoint(self, i));
                     out.push(DeadLocal { frame: i as u32, method: f.method, local: l as u32, object, safepoint });
                 }
@@ -969,7 +1004,7 @@ impl Thread {
         let place = |i: &DeadLocal| (self.frames[i.frame as usize].base + i.local) as usize;
         let left = self.left_behind(jvm);
         let dead: BTreeSet<usize> = idle.iter().filter(|i| i.safepoint.is_some()).chain(&left).map(place).collect();
-        let is_held = |object: u32| {
+        let is_held = |object: Serial| {
             let at = jvm.place_of_object(object);
             (0..).zip(self.slots.iter()).any(|(i, v)| Some(*v) == at && !dead.contains(&i))
         };

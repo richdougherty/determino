@@ -569,19 +569,26 @@ impl Jvm {
             }
         }
         let apart = above_apart || file.contended || file.fields.iter().any(|f| is(f, false) && f.contended.is_some());
+        let mut own: Vec<Field> = own;
+        for f in file.fields.iter().filter(|f| f.null_restricted && self.never_holds_null(&file, f)) {
+            let fields = if is(f, true) { &mut statics } else { &mut own };
+            let same = |of: &&mut Field| of.name == f.name && of.descriptor == f.descriptor;
+            if let Some(of) = fields.iter_mut().find(same) {
+                of.never_null = true;
+            }
+        }
         all.extend(own);
         if openj9.is_some() && self.has_semerus_library() && file.name == "java/lang/ref/Reference" {
             // OpenJ9 has one link there. The other is where it has the word of the monitor, which is not in the memory here.
             hidden.insert(0, (layout_openj9::HEADER, 4));
             for ((at, _), name) in std::mem::take(&mut hidden).into_iter().zip(["next", "discovered"]) {
-                let descriptor = "Ljava/lang/ref/Reference;".into();
-                all.push(Field { name: name.into(), descriptor, flags: 0, at });
+                all.push(Field::of_the_jvm(name, "Ljava/lang/ref/Reference;", at));
             }
         }
         if self.has_openj9s_thread() && file.name == "java/lang/Thread" {
             // The JVM keeps it outside the object, where nothing in Java can see it.
             let at = hidden[0].0;
-            all.push(Field { name: "interrupted".into(), descriptor: "Z".into(), flags: 0, at });
+            all.push(Field::of_the_jvm("interrupted", "Z", at));
         }
         if self.flavour == Flavour::Art && file.name == "java/lang/Thread" {
             // Simple: what the runtime has in its own memory is here behind the object's fields, where no Java code looks.
@@ -591,7 +598,7 @@ impl Jvm {
             {
                 // 17's class has the first itself, and never looks at it.
                 if all.iter().all(|f| f.name != name) {
-                    all.push(Field { name: name.into(), descriptor: d.into(), flags: 0, at });
+                    all.push(Field::of_the_jvm(name, d, at));
                 }
             }
             size = from + 16;
@@ -605,11 +612,10 @@ impl Jvm {
         if let Some(name) = told {
             // As long as an address.
             let d = if self.width == Width::Bits32 { "I" } else { "J" };
-            all.push(Field { name: name.into(), descriptor: d.into(), flags: 0, at: hidden[0].0 });
+            all.push(Field::of_the_jvm(name, d, hidden[0].0));
         }
         if self.version.hides_a_pools_class && file.name == "jdk/internal/reflect/ConstantPool" {
-            let descriptor = "Ljava/lang/Object;".into();
-            all.push(Field { name: "constantPoolOop".into(), descriptor, flags: 0, at: hidden[0].0 });
+            all.push(Field::of_the_jvm("constantPoolOop", "Ljava/lang/Object;", hidden[0].0));
         }
         let c = self.class(&file.name, file.flags, above, interfaces, all, statics, Some(file.clone()));
         hidden_above.extend(hidden);
@@ -1087,6 +1093,12 @@ impl Jvm {
                 let field = if op < 0xb4 { &of.statics[i] } else { &of.fields[i] };
                 let order = if field.flags & VOLATILE != 0 { Order::Volatile } else { Order::Plain };
                 let (at, e) = (of.statics_at + field.at as u64, Element::of(&descriptor));
+                if field.never_null && matches!(op, 0xb3 | 0xb5) {
+                    let store =
+                        if op == 0xb3 { Ins::PutStatic(at, order, e) } else { Ins::PutField(field.at, order, e) };
+                    let m = Ins::Call(self.stores_no_null(store));
+                    return Ok(if op == 0xb3 { initialized(self, k, m) } else { Found::Keep(m) });
+                }
                 match op {
                     0xb2 => initialized(self, k, Ins::GetStatic(at, order, e)),
                     0xb3 => initialized(self, k, Ins::PutStatic(at, order, e)),
@@ -1940,121 +1952,137 @@ impl Jvm {
         self.made(&name, 2, 2, code)
     }
 
-    /// The method that fills an array of trace elements for an exception.
-    pub(crate) fn trace_elements(&mut self, exception: i64) -> u32 {
+    /// The method that fills an array of trace elements for an exception: the array, and the exception. One for all of
+    /// them, which asks for each frame's own: a program that throws from ever new stacks makes no code by that.
+    pub(crate) fn trace_elements(&mut self) -> u32 {
+        const NAME: &str = "the trace of an exception";
+        if let Some(m) = self.method_names.get(NAME) {
+            return *m;
+        }
+        // Local 2: the place.
+        let mut code = Code::new(&[Ins::Const(0), Ins::SetLocal(2)]);
+        code.mark(0).add(&[Ins::Local(0), Ins::Local(2), Ins::Local(1), Ins::TraceElement]);
+        code.add(&[Ins::If(If::Eq, label(1)), Ins::Inc(2, 1), Ins::Goto(label(0))]);
+        let code = code.mark(1).add(&[Ins::Return]).end();
+        self.made(NAME, 2, 3, code)
+    }
+
+    /// The method that fills the element of a trace for a frame in this method at this instruction: the array, and the
+    /// place in it. It leaves 1. A program that throws again and again does so at the same places.
+    pub(crate) fn trace_element(&mut self, m: u32, at: u32) -> u32 {
         const ELEMENT: &str = "java/lang/StackTraceElement";
         let put = |j: &mut Jvm, name: &str, descriptor: &str| {
             let (class, name, descriptor) = (ELEMENT.into(), name.into(), descriptor.into());
             j.refer(Ref::Field { op: 0xb5, class, name, descriptor })
         };
         const STRING: &str = "Ljava/lang/String;";
-        let frames = self.traces.get(&exception).cloned().unwrap_or_default();
-        // A program that throws again and again does so at the same places.
-        let key = format!("the trace of {frames:?}");
+        let key = format!("the trace element of {m} at {at}");
         if let Some(m) = self.method_names.get(key.as_str()) {
             return *m;
         }
+        let element = [Ins::Local(0), Ins::Local(1), Ins::GetElement(Element::Reference)];
         let mut code = Vec::new();
-        for (i, (m, at)) in (0..).zip(frames) {
-            let told = self.frame_told(m, at);
-            let (loader, line, of_app) = (told.loader, told.line, told.app);
-            let texts = [
-                ("declaringClass", Some(told.class)),
-                ("methodName", Some(told.method)),
-                ("fileName", told.source),
-                ("moduleName", told.module),
-                ("moduleVersion", told.version),
-                ("classLoaderName", told.app.then(|| "app".to_string())),
-            ];
-            let m = self.methods[m as usize].class;
-            for (field, text) in texts {
-                let Some(text) = text else { continue };
-                if self.flavour == Flavour::Art && matches!(field, "moduleName" | "moduleVersion" | "classLoaderName") {
-                    continue;
-                }
-                let text = self.refer(Ref::Text(text));
-                code.extend([
-                    Ins::Local(0),
-                    Ins::Const(i),
-                    Ins::GetElement(Element::Reference),
-                    text,
-                    put(self, field, STRING),
-                ]);
-            }
-            if loader != 0 && self.flavour != Flavour::Art {
-                let field = if self.has_semerus_library() { "classLoaderName" } else { "name" };
-                let name = self.get("java/lang/ClassLoader", field, STRING);
-                code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference)]);
-                code.extend([Ins::Const(loader), name, put(self, "classLoaderName", STRING)]);
-            }
-            // From the class the JDK's code finds what of this isn't worth showing.
-            let class = Ins::Const(self.mirror(m));
-            let line = ("lineNumber", "I", Ins::Const(line));
-            let of_class = ("declaringClassObject", "Ljava/lang/Class;", class);
-            let named = Ins::Const((loader != 0 && !self.is_builtin(loader)) as i64);
-            let versioned = Ins::Const((of_app || loader != 0 && !self.is_platforms(loader)) as i64);
-            let shows = [("includeClassLoaderName", "Z", named), ("includeModuleVersion", "Z", versioned)];
-            let of_android = self.flavour == Flavour::Art;
-            if of_android {
-                code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference), line.2]);
-                code.push(put(self, line.0, line.1));
+        let told = self.frame_told(m, at);
+        let (loader, line, of_app) = (told.loader, told.line, told.app);
+        let texts = [
+            ("declaringClass", Some(told.class)),
+            ("methodName", Some(told.method)),
+            ("fileName", told.source),
+            ("moduleName", told.module),
+            ("moduleVersion", told.version),
+            ("classLoaderName", told.app.then(|| "app".to_string())),
+        ];
+        let m = self.methods[m as usize].class;
+        for (field, text) in texts {
+            let Some(text) = text else { continue };
+            if self.flavour == Flavour::Art && matches!(field, "moduleName" | "moduleVersion" | "classLoaderName") {
                 continue;
             }
-            for (field, d, v) in
-                if self.has_semerus_library() { [&[line][..], &shows].concat() } else { vec![line, of_class] }
-            {
-                code.extend([Ins::Local(0), Ins::Const(i), Ins::GetElement(Element::Reference), v]);
-                code.push(put(self, field, d));
-            }
+            let text = self.refer(Ref::Text(text));
+            code.extend(element);
+            code.extend([text, put(self, field, STRING)]);
         }
-        code.push(Ins::Return);
-        self.made_for(key, "the trace of an exception", 1, 1, code)
+        if loader != 0 && self.flavour != Flavour::Art {
+            let field = if self.has_semerus_library() { "classLoaderName" } else { "name" };
+            let name = self.get("java/lang/ClassLoader", field, STRING);
+            code.extend(element);
+            code.extend([Ins::Const(loader), name, put(self, "classLoaderName", STRING)]);
+        }
+        // From the class the JDK's code finds what of this isn't worth showing.
+        let class = Ins::Const(self.mirror(m));
+        let line = ("lineNumber", "I", Ins::Const(line));
+        let of_class = ("declaringClassObject", "Ljava/lang/Class;", class);
+        let named = Ins::Const((loader != 0 && !self.is_builtin(loader)) as i64);
+        let versioned = Ins::Const((of_app || loader != 0 && !self.is_platforms(loader)) as i64);
+        let shows = [("includeClassLoaderName", "Z", named), ("includeModuleVersion", "Z", versioned)];
+        let fields = match self.flavour {
+            Flavour::Art => vec![line],
+            _ if self.has_semerus_library() => [&[line][..], &shows].concat(),
+            Flavour::HotSpot | Flavour::OpenJ9 => vec![line, of_class],
+        };
+        for (field, d, v) in fields {
+            code.extend(element);
+            code.extend([v, put(self, field, d)]);
+        }
+        code.extend([Ins::Const(1), Ins::ReturnValue]);
+        self.made_for(key, "an element of an exception's trace", 2, 2, code)
     }
 
-    /// A method of a place in an array, how many are wanted, whether only classes are, and the array: of this kept
-    /// trace from this place on. Answers the place after the last.
-    pub(crate) fn walked_on_art(&mut self, trace: i64, from: i64) -> u32 {
-        let name = format!("the frames of {trace} from {from} for a walk");
-        if let Some(m) = self.method_names.get(name.as_str()) {
+    /// The method of a place in an array, how many are wanted, whether only classes are, the array, a kept trace and
+    /// a place in it: it puts the trace's frames from that place on into the array, and answers the place after the
+    /// last. One for all walks, which asks for each frame's own.
+    pub(crate) fn walked_on_art(&mut self) -> u32 {
+        const NAME: &str = "the frames of a trace for a walk";
+        if let Some(m) = self.method_names.get(NAME) {
             return *m;
         }
+        // Locals 6: the place in the array; 5 goes on as the place in the trace.
+        let mut code = Code::new(&[Ins::Local(0), Ins::SetLocal(6)]);
+        code.mark(0).add(&[Ins::Local(6), Ins::Local(0), Ins::Do(Ty::Int, Do::Sub), Ins::Local(1)]);
+        code.add(&[Ins::IfTwo(If::Ge, label(1)), Ins::Local(6), Ins::Local(3), Ins::Length]);
+        code.add(&[Ins::IfTwo(If::Ge, label(1))]);
+        code.add(&[Ins::Local(3), Ins::Local(6), Ins::Local(2), Ins::Local(4), Ins::Local(5), Ins::WalkedFrame]);
+        code.add(&[Ins::If(If::Eq, label(1)), Ins::Inc(6, 1), Ins::Inc(5, 1), Ins::Goto(label(0))]);
+        let code = code.mark(1).add(&[Ins::Local(6), Ins::ReturnValue]).end();
+        self.made(NAME, 6, 7, code)
+    }
+
+    /// The method of an array, a place in it and whether only classes are wanted, that puts the frame of this method
+    /// at this instruction there: its class, or what a `StackFrameInfo` that is there already says. Answers 1.
+    pub(crate) fn walked_frame_on_art(&mut self, m: u32, at: u32) -> u32 {
         const FRAME: &str = "java/lang/StackFrameInfo";
         const TEXT: &str = "Ljava/lang/String;";
         const TYPE: &str = "Ljava/lang/invoke/MethodType;";
-        let all = self.traces.get(&trace).cloned().unwrap_or_default();
-        let mut code = Code::new(&[Ins::Local(0), Ins::SetLocal(4)]);
-        let from = usize::try_from(from).unwrap_or(all.len());
-        for (i, (m, at)) in (0..).zip(all.into_iter().skip(from)) {
-            let told = self.frame_told(m, at);
-            let of = self.methods[m as usize].clone();
-            let mirror = Ins::Const(self.mirror(of.class));
-            code.add(&[Ins::Local(4), Ins::Local(0), Ins::Do(Ty::Int, Do::Sub), Ins::Local(1)]);
-            code.add(&[Ins::IfTwo(If::Ge, label(9000)), Ins::Local(4), Ins::Local(3), Ins::Length]);
-            code.add(&[Ins::IfTwo(If::Ge, label(9000)), Ins::Local(2), Ins::If(If::Eq, label(i))]);
-            code.add(&[Ins::Local(3), Ins::Local(4), mirror, Ins::PutElement(Element::Reference)]);
-            code.add(&[Ins::Goto(label(10000 + i))]).mark(i);
-            code.add(&[Ins::Local(3), Ins::Local(4), Ins::GetElement(Element::Reference), Ins::SetLocal(5)]);
-            let pc = of.bytecode.get(at as usize).map_or(-1, |b| *b as i64);
-            // Without a line it is the place in the code. The name here is the file's alone, unlike that in a trace.
-            let line = if told.line == -1 { pc } else { told.line };
-            let source = self.classes[of.class as usize].file.as_ref().and_then(|f| f.source.clone());
-            let source = source.map_or(Ins::Const(0), |s| self.refer(Ref::Text(s)));
-            let method = self.refer(Ref::Text(told.method));
-            let descriptor = of.name[of.name.find('(').unwrap_or(0)..].to_string();
-            let makes =
-                "fromMethodDescriptorString(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/invoke/MethodType;";
-            let makes = self.refer(call(STATICALLY, "java/lang/invoke/MethodType", makes));
-            let of_type = [self.refer(Ref::Text(descriptor)), Ins::Const(told.loader), makes];
-            code.add(&[Ins::Local(5), mirror, self.put(FRAME, "declaringClass", "Ljava/lang/Class;"), Ins::Local(5)]);
-            code.add(&of_type).add(&[self.put(FRAME, "methodType", TYPE)]);
-            code.add(&[Ins::Local(5), method, self.put(FRAME, "methodName", TEXT)]);
-            code.add(&[Ins::Local(5), source, self.put(FRAME, "fileName", TEXT)]);
-            code.add(&[Ins::Local(5), Ins::Const(line), self.put(FRAME, "lineNumber", "I")]);
-            code.add(&[Ins::Local(5), Ins::Const(pc), self.put(FRAME, "bci", "I")]).mark(10000 + i);
-            code.add(&[Ins::Inc(4, 1)]);
+        let key = format!("the frame of {m} at {at} for a walk");
+        if let Some(m) = self.method_names.get(key.as_str()) {
+            return *m;
         }
-        let code = code.mark(9000).add(&[Ins::Local(4), Ins::ReturnValue]).end();
-        self.made(&name, 4, 6, code)
+        let told = self.frame_told(m, at);
+        let of = self.methods[m as usize].clone();
+        let mirror = Ins::Const(self.mirror(of.class));
+        let mut code = Code::new(&[Ins::Local(2), Ins::If(If::Eq, label(0))]);
+        code.add(&[Ins::Local(0), Ins::Local(1), mirror, Ins::PutElement(Element::Reference)]);
+        code.add(&[Ins::Const(1), Ins::ReturnValue]).mark(0);
+        code.add(&[Ins::Local(0), Ins::Local(1), Ins::GetElement(Element::Reference), Ins::SetLocal(3)]);
+        let pc = of.bytecode.get(at as usize).map_or(-1, |b| *b as i64);
+        // Without a line it is the place in the code. The name here is the file's alone, unlike that in a trace.
+        let line = if told.line == -1 { pc } else { told.line };
+        let source = self.classes[of.class as usize].file.as_ref().and_then(|f| f.source.clone());
+        let source = source.map_or(Ins::Const(0), |s| self.refer(Ref::Text(s)));
+        let method = self.refer(Ref::Text(told.method));
+        let descriptor = of.name[of.name.find('(').unwrap_or(0)..].to_string();
+        let makes =
+            "fromMethodDescriptorString(Ljava/lang/String;Ljava/lang/ClassLoader;)Ljava/lang/invoke/MethodType;";
+        let makes = self.refer(call(STATICALLY, "java/lang/invoke/MethodType", makes));
+        let of_type = [self.refer(Ref::Text(descriptor)), Ins::Const(told.loader), makes];
+        code.add(&[Ins::Local(3), mirror, self.put(FRAME, "declaringClass", "Ljava/lang/Class;"), Ins::Local(3)]);
+        code.add(&of_type).add(&[self.put(FRAME, "methodType", TYPE)]);
+        code.add(&[Ins::Local(3), method, self.put(FRAME, "methodName", TEXT)]);
+        code.add(&[Ins::Local(3), source, self.put(FRAME, "fileName", TEXT)]);
+        code.add(&[Ins::Local(3), Ins::Const(line), self.put(FRAME, "lineNumber", "I")]);
+        code.add(&[Ins::Local(3), Ins::Const(pc), self.put(FRAME, "bci", "I")]);
+        let code = code.add(&[Ins::Const(1), Ins::ReturnValue]).end();
+        self.made_for(key, "a frame for a walk", 3, 4, code)
     }
 
     /// What a trace says of a method, at one of its instructions.

@@ -190,6 +190,9 @@ pub struct Loading {
     /// Which of the places it is looked for in is next.
     place: usize,
     file: Option<Arc<ClassFile>>,
+    /// Nobody asked for it yet: a class with a field of it is loaded. Simple: only if it isn't found is that no error.
+    #[serde(default)]
+    ahead: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -863,7 +866,8 @@ impl Thread {
     /// Where the innermost frame handles the exception, if it does. Or the class whose loader has to be asked first,
     /// and where the handler for it is.
     fn handler(&self, jvm: &Jvm, exception: i64) -> Result<Option<u32>, (String, u32)> {
-        self.frames.last().map_or(Ok(None), |f| self.handler_in(jvm, f, f.at - 1, exception))
+        // A frame that stands before its first instruction, as a native method's, has no handler: none reaches so far.
+        self.frames.last().map_or(Ok(None), |f| self.handler_in(jvm, f, f.at.wrapping_sub(1), exception))
     }
 
     /// The same for a frame that stands there.
@@ -1068,7 +1072,7 @@ impl Thread {
     }
 
     fn load(&mut self, name: String) {
-        let l = Loading { name, place: 0, file: None };
+        let l = Loading { name, place: 0, file: None, ahead: false };
         self.first = Some(First::Load { classes: vec![l], stage: Stage::Open });
     }
 
@@ -2371,7 +2375,7 @@ impl Thread {
                     return Ok(());
                 }
                 // Those above it are read first.
-                let l = Loading { name: file.name.clone(), place: 0, file: Some(Arc::new(file)) };
+                let l = Loading { name: file.name.clone(), place: 0, file: Some(Arc::new(file)), ahead: false };
                 self.first = Some(First::Load { classes: vec![l], stage: Stage::Define });
             }
             Ins::Agents(about) => self.about_agents(jvm, t, about, answer)?,
@@ -2416,6 +2420,16 @@ impl Thread {
                         }
                         self.frame().again = true;
                         let m = jvm.loading(n, For::Definition);
+                        return self.call(jvm, m);
+                    }
+                    // Then, once, the classes of its fields that can't hold null. That one isn't there is no error.
+                    let is_new = |n: &&String| !jvm.class_names.contains_key(n.as_str());
+                    if let Some(n) = file.ahead.iter().find(is_new).filter(|_| jvm.has_values()).cloned() {
+                        let mut rest = (*file).clone();
+                        rest.ahead.retain(|a| *a != n);
+                        jvm.read.insert(text, Arc::new(rest));
+                        self.frame().again = true;
+                        let m = jvm.loading_ahead(&n);
                         return self.call(jvm, m);
                     }
                     jvm.read.remove(&text);
@@ -2853,14 +2867,39 @@ impl Thread {
                 self.slots.push(answer.word()?);
             }
             Ins::TraceElements => {
-                let e = self.pop();
-                let m = jvm.trace_elements(e);
+                let m = jvm.trace_elements();
                 self.call(jvm, m)?;
             }
+            Ins::TraceElement => {
+                let e = self.pop();
+                let place = self.slots.last().and_then(|i| usize::try_from(*i).ok());
+                match place.and_then(|i| jvm.traces.get(&e)?.get(i).copied()) {
+                    Some((m, at)) => {
+                        let m = jvm.trace_element(m, at);
+                        self.call(jvm, m)?;
+                    }
+                    None => {
+                        self.drop(2);
+                        self.slots.push(0);
+                    }
+                }
+            }
             Ins::WalkedFrames => {
-                let (from, e) = (self.pop(), self.pop());
-                let m = jvm.walked_on_art(e, from);
+                let m = jvm.walked_on_art();
                 self.call(jvm, m)?;
+            }
+            Ins::WalkedFrame => {
+                let (i, e) = (self.pop(), self.pop());
+                match usize::try_from(i).ok().and_then(|i| jvm.traces.get(&e)?.get(i).copied()) {
+                    Some((m, at)) => {
+                        let m = jvm.walked_frame_on_art(m, at);
+                        self.call(jvm, m)?;
+                    }
+                    None => {
+                        self.drop(3);
+                        self.slots.push(0);
+                    }
+                }
             }
             Ins::FieldAt => {
                 let i = self.pop() as usize;
@@ -3874,6 +3913,11 @@ impl Thread {
                     self.asks_about(jvm, t, l)?;
                     Stage::Define
                 }
+                Answer::Error(_) if l.ahead => {
+                    classes.pop();
+                    self.first = Some(First::Load { classes, stage: Stage::Define });
+                    return Ok(());
+                }
                 // Who asks for it by name is told so.
                 Answer::Error(_) if alone && self.instruction(jvm) == Ins::ClassForName => {
                     self.pop();
@@ -3932,10 +3976,22 @@ impl Thread {
                         return Err(Trouble::Throw("java/lang/ClassCircularityError", jvm.flavour.circular(n)));
                     }
                     Some(n) => {
-                        classes.push(Loading { name: n.clone(), place: 0, file: None });
+                        classes.push(Loading { name: n.clone(), place: 0, file: None, ahead: false });
                         Stage::Open
                     }
                     None => {
+                        // Then, once, the classes of its fields that can't hold null. That one isn't there is no error.
+                        let is_new = |n: &&String| {
+                            !jvm.class_names.contains_key(n.as_str()) && classes.iter().all(|c| c.name != **n)
+                        };
+                        if let Some(n) = file.ahead.iter().find(is_new).filter(|_| jvm.has_values()).cloned() {
+                            let mut rest = (*file).clone();
+                            rest.ahead.retain(|a| *a != n);
+                            classes.last_mut().expect("one to load").file = Some(Arc::new(rest));
+                            classes.push(Loading { name: n, place: 0, file: None, ahead: true });
+                            self.first = Some(First::Load { classes, stage: Stage::Open });
+                            return Ok(());
+                        }
                         if let Err(e) = jvm.may_be_defined(&file) {
                             self.frame().at += 1;
                             return Err(e);

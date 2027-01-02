@@ -7,6 +7,7 @@
 use super::point::Places;
 use super::Who;
 use crate::guest::{NetCall, Request, Stop};
+use crate::jvm::heap::Serial;
 use crate::jvm::Jvm;
 use crate::net::sockets::{Address, Kind};
 use crate::os::fast_path::{IsOne, Stretch};
@@ -196,7 +197,7 @@ pub(crate) struct Seen {
     thread: i64,
     /// Address, size, and whether it is an access of the thread's own code.
     stores: Vec<(u64, u64, bool)>,
-    objects: usize,
+    objects: Serial,
     io: Option<Io>,
 }
 
@@ -437,13 +438,13 @@ impl World {
         }?;
         let earlier = self.runtime.steps;
         self.runtime.steps += went;
-        let objects = self.machines[m as usize].processes.get(p as usize).and_then(|p| p.jvm()).map(|j| &j.objects);
+        let objects = self.machines[m as usize].processes.get(p as usize).and_then(|p| p.jvm());
         let Some(ledgers) = &mut self.runtime.notes.ledgers else { return Ok(went) };
         for n in noted {
             let origin = Origin { who: (m, p, t), step: earlier + n.step, place: n.place, thread: n.thread };
             ledgers.origins.note(n.stored.into_iter().map(|at| (((m, p), at), By::Step(origin))));
-            let made = objects.into_iter().flat_map(|all| all.range(n.made.0, n.made.1));
-            ledgers.births.note(made.map(|(_, o)| (((m, p), o.at), By::Step(origin))));
+            let made = objects.into_iter().flat_map(|j| j.made_between(n.made.0, n.made.1));
+            ledgers.births.note(made.map(|o| (((m, p), o.at), By::Step(origin))));
         }
         Ok(went)
     }
@@ -470,7 +471,7 @@ impl World {
             }
         }
         let made: Vec<u64> = match process.jvm() {
-            Some(j) => j.objects.range(seen.objects, usize::MAX).map(|(_, o)| o.at).collect(),
+            Some(j) => j.made_since(seen.objects).map(|o| o.at).collect(),
             None => vec![],
         };
         let Some(ledgers) = &mut self.runtime.notes.ledgers else { return };
@@ -510,8 +511,8 @@ fn without_loader(method: &str) -> String {
     format!("{class}{}", rest.trim_start_matches(|c: char| c.is_ascii_digit()))
 }
 
-fn objects(process: &Process) -> usize {
-    process.jvm().map_or(0, |j| j.objects.len())
+fn objects(process: &Process) -> Serial {
+    process.jvm().map_or(Serial::default(), |j| j.next_serial())
 }
 
 #[cfg(test)]
@@ -585,7 +586,7 @@ mod tests {
         let left = noted(&w);
         assert!(left.0 < most.0 && left.1 < most.1, "{most:?} before, {left:?} after");
         let jvm = w.machines[0].processes[0].jvm().unwrap();
-        let (_, last) = jvm.objects.range(0, usize::MAX).last().unwrap();
+        let last = jvm.all_objects().last().unwrap();
         assert!(w.birth((0, 0), last.at).is_some());
     }
 

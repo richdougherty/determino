@@ -10,14 +10,18 @@ use nix::errno::Errno;
 use nix::fcntl::{fcntl, FcntlArg, AT_FDCWD};
 use nix::libc;
 use nix::sys::signal::{kill, Signal};
+use nix::sys::socket::{bind, listen, setsockopt, socket, sockopt};
+use nix::sys::socket::{AddressFamily, Backlog, SockFlag, SockType, SockaddrStorage};
 use nix::sys::stat::{utimensat, UtimensatFlags};
+use nix::sys::statvfs::statvfs;
 use nix::sys::time::TimeSpec;
-use nix::unistd::Pid;
+use nix::unistd::{access, AccessFlags, Pid};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, PipeWriter, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::os::unix::{self, ffi::OsStrExt};
@@ -40,10 +44,17 @@ struct Waiter {
 }
 
 impl Waiter {
-    fn ends(&mut self, wakes: impl FnOnce()) {
+    /// `wakes` may fail, as a connection does when no more files can be opened: it is tried until the thread has ended.
+    fn ends(&mut self, wakes: impl Fn()) {
         self.over.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
-            wakes();
+            while !t.is_finished() {
+                wakes();
+                let until = Instant::now() + LOOKS;
+                while !t.is_finished() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
             _ = t.join();
         }
     }
@@ -76,10 +87,10 @@ impl Drop for There {
                 w.ends(|| _ = TcpStream::connect_timeout(&at, Duration::from_secs(1)));
             }
             There::Datagrams(w, own) => {
-                let at = own.local_addr().map(from_here);
+                let at = own.local_addr().ok().map(from_here);
                 w.ends(|| {
                     let any = if own.local_addr().is_ok_and(|a| a.is_ipv4()) { "127.0.0.1:0" } else { "[::1]:0" };
-                    _ = at.and_then(|at| UdpSocket::bind(any)?.send_to(&[], at));
+                    _ = at.map(|at| UdpSocket::bind(any)?.send_to(&[], at));
                 });
             }
             // Wakes who reads. What waits to be written still is.
@@ -102,8 +113,6 @@ pub struct Here {
     comes: Sender<(Number, TcpStream)>,
     /// Those of them whose turn hasn't come: nothing is read there before whoever asks knows of the connection.
     untold: BTreeMap<Number, TcpStream>,
-    /// This process's user and groups, once they were asked for.
-    who: Option<(u32, Vec<u32>)>,
 }
 
 /// An error by the name that POSIX has for it.
@@ -258,7 +267,7 @@ impl Default for Here {
     fn default() -> Here {
         let ((tells, events), (comes, came)) = (channel(), channel());
         let (began, next, all) = (Instant::now(), Arc::new(AtomicU32::new(1)), BTreeMap::new());
-        Here { began, next, all, tells, events, early: None, came, comes, untold: BTreeMap::new(), who: None }
+        Here { began, next, all, tells, events, early: None, came, comes, untold: BTreeMap::new() }
     }
 }
 
@@ -615,32 +624,16 @@ impl Posix for Here {
         told(fs::canonicalize(path(p))).map(|p| p.as_os_str().as_bytes().to_vec())
     }
 
-    /// Simple: by the file's mode alone.
+    /// The system's own answer, as the JDK asks for it: with its lists of who may do what, and for whoever runs this.
     fn may(&mut self, p: &[u8], what: u32) -> Result<(), Error> {
-        let m = told(fs::metadata(path(p)))?;
-        let (user, groups) = self.who.get_or_insert_with(|| {
-            let numbers = |of| -> Vec<u32> {
-                says("id", &[of]).unwrap_or_default().split(' ').filter_map(|n| n.parse().ok()).collect()
-            };
-            (numbers("-u").first().copied().unwrap_or(u32::MAX), numbers("-G"))
-        });
-        let has = match *user {
-            // Who may do anything can't run what nobody can.
-            0 if m.is_dir() || m.mode() & 0o111 != 0 => 7,
-            0 => 6,
-            u if u == m.uid() => m.mode() >> 6,
-            _ if groups.contains(&m.gid()) => m.mode() >> 3,
-            _ => m.mode(),
-        };
-        (has & what == what).then_some(()).ok_or("EACCES")
+        let what = AccessFlags::from_bits_truncate(what as i32);
+        told(access(path(p), what).map_err(io::Error::from))
     }
 
     fn space(&mut self, p: &[u8]) -> Result<(u64, u64), Error> {
-        told(fs::metadata(path(p)))?;
-        let says = says("df", &["-Pk", &path(p).to_string_lossy()]).ok_or("EIO")?;
-        let words: Vec<_> = says.lines().last().unwrap_or_default().split_whitespace().collect();
-        let bytes = |i: usize| words.get(i).and_then(|w| w.parse::<u64>().ok()).map(|n| n * 1024).ok_or("EIO");
-        Ok((bytes(3)?, bytes(1)?))
+        let there = told(statvfs(path(p)).map_err(io::Error::from))?;
+        let bytes = |blocks: u64| blocks.saturating_mul(there.fragment_size() as u64);
+        Ok((bytes(there.blocks_available() as u64), bytes(there.blocks() as u64)))
     }
 
     fn prints(&mut self, errors: bool, bytes: &[u8]) -> Result<(), Error> {
@@ -678,7 +671,17 @@ impl Posix for Here {
     }
 
     fn binds(&mut self, at: Address) -> Result<(Number, Address), Error> {
-        let own = told(TcpListener::bind(real(at)))?;
+        // Bound and no more: nobody from outside is let in before the program listens. With `SO_REUSEADDR`, as the JDK
+        // sets it for a server's socket on these systems.
+        let real = real(at);
+        let family = if real.is_ipv4() { AddressFamily::Inet } else { AddressFamily::Inet6 };
+        let made = socket(family, SockType::Stream, SockFlag::SOCK_CLOEXEC, None).and_then(|own| {
+            setsockopt(&own, sockopt::ReuseAddr, &true)?;
+            bind(own.as_raw_fd(), &SockaddrStorage::from(real))?;
+            Ok(own)
+        });
+        // Only a name for the socket: it doesn't listen yet.
+        let own = TcpListener::from(told(made.map_err(io::Error::from))?);
         let at = from_socket_addr(told(own.local_addr())?);
         Ok((self.has(There::Bound(own)), at))
     }
@@ -686,6 +689,10 @@ impl Posix for Here {
     fn listens(&mut self, n: Number) {
         let Some(There::Bound(own)) = self.all.get(&n) else { return };
         let (Ok(own), Ok(at)) = (own.try_clone(), own.local_addr()) else { return };
+        // As many wait as the system lets: the program's own number is the emulated side's matter.
+        if listen(&own, Backlog::MAXCONN).is_err() {
+            return;
+        }
         let over = Arc::new(AtomicBool::new(false));
         let (is_over, tells, comes, next) = (over.clone(), self.tells.clone(), self.comes.clone(), self.next.clone());
         let thread = std::thread::spawn(move || loop {
@@ -695,7 +702,10 @@ impl Posix for Here {
             }
             let Ok((stream, from)) = came else {
                 // Such as that there are too many files: those who wait stay.
-                std::thread::sleep(Duration::from_millis(50));
+                std::thread::sleep(LOOKS);
+                if is_over.load(Ordering::SeqCst) {
+                    return;
+                }
                 continue;
             };
             let Ok(local) = stream.local_addr() else { continue };
@@ -999,6 +1009,53 @@ mod tests {
         assert_eq!((m.mtime(), m.mtime_nsec()), (5, 7));
         assert_eq!(here.set_time(FileTarget::Path(b"/nowhere/at/all"), 0), Err("ENOENT"));
         fs::remove_file(at).unwrap();
+    }
+
+    /// As on a real system: who connects to a port that is only bound is refused.
+    #[test]
+    fn a_bound_socket_lets_nobody_in_before_it_listens() {
+        let mut here = Here::default();
+        let (n, at) = here.binds(Address { ip: Ip::Four(127 << 24 | 1), port: 0 }).unwrap();
+        let comes = || TcpStream::connect(real(at)).map(|_| ()).map_err(|e| e.kind());
+        assert_eq!(comes(), Err(ErrorKind::ConnectionRefused));
+        here.listens(n);
+        assert_eq!(comes(), Ok(()));
+        assert!(matches!(next(&mut here), Some(Event::Accepted(..))));
+        here.close(n);
+    }
+
+    /// Without a program that is asked and whose lines are taken apart.
+    #[test]
+    fn the_space_and_the_rights_of_a_file_are_the_systems_own() {
+        let mut here = Here::default();
+        let at = std::env::temp_dir().join(format!("determino space {}", std::process::id()));
+        fs::write(&at, b"").unwrap();
+        let (free, all) = here.space(at.as_os_str().as_bytes()).unwrap();
+        assert!(0 < free && free <= all, "{free} of {all}");
+        assert_eq!(here.may(at.as_os_str().as_bytes(), 6), Ok(()));
+        // Nobody can run it, whoever they are.
+        assert_eq!(here.may(at.as_os_str().as_bytes(), 1), Err("EACCES"));
+        fs::remove_file(&at).unwrap();
+        assert_eq!(here.space(at.as_os_str().as_bytes()), Err("ENOENT"));
+        assert_eq!(here.may(at.as_os_str().as_bytes(), 4), Err("ENOENT"));
+    }
+
+    /// A wake-up that fails, as a connection to a listener does while no file can be opened, is tried again; before, the
+    /// close waited for ever for the thread.
+    #[test]
+    fn a_waiting_thread_is_woken_again_until_it_ends() {
+        let (over, woken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
+        let (is_over, sees) = (over.clone(), woken.clone());
+        // It goes on as if only the third wake-up had reached it.
+        let thread = std::thread::spawn(move || {
+            while !(is_over.load(Ordering::SeqCst) && sees.load(Ordering::SeqCst) >= 3) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let mut waiter = Waiter { over, thread: Some(thread) };
+        waiter.ends(|| _ = woken.fetch_add(1, Ordering::SeqCst));
+        assert!(waiter.thread.is_none());
+        assert_eq!(woken.load(Ordering::SeqCst), 3);
     }
 
     #[test]

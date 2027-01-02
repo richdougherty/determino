@@ -6,6 +6,7 @@
 
 use super::{Origin, ThreadState, Who};
 use crate::guest::{Answer, Request};
+use crate::jvm::heap::Serial;
 use crate::os::{Body, Process};
 use crate::world::World;
 use std::collections::BTreeMap;
@@ -41,9 +42,9 @@ struct Unheard {
 /// By process and the object's number.
 #[derive(Clone, Debug, Default)]
 pub struct Notices {
-    unheard: BTreeMap<((u32, u32), i64), Unheard>,
+    unheard: BTreeMap<((u32, u32), Serial), Unheard>,
     /// Who is telling the threads that wait for an object one after the other, with `notifyAll`, and has told one at least.
-    tells: BTreeMap<Who, i64>,
+    tells: BTreeMap<Who, Serial>,
     /// Those of `Condition`s too.
     has_signals: bool,
 }
@@ -82,7 +83,7 @@ impl World {
             }
             _ => return,
         };
-        let Some(number) = process.jvm().map(|j| j.number(at as i64)).filter(|n| *n != 0) else { return };
+        let Some(number) = process.jvm().and_then(|j| j.serial(at as i64)) else { return };
         let key = (of, number);
         let tells_all = process.frames(who.2).next().is_some_and(|m| process.method_name(m) == TO_ALL);
         let has_told = self.runtime.notes.notices.as_ref().is_some_and(|n| n.tells.get(&who) == Some(&number));
@@ -121,7 +122,7 @@ impl World {
                     if ThreadState::of(status) != ThreadState::Waiting || what == 0 || owner.is_some() {
                         continue;
                     }
-                    let Some(u) = notices.unheard.get(&((m, p), jvm.number(what))) else { continue };
+                    let Some(u) = jvm.serial(what).and_then(|o| notices.unheard.get(&((m, p), o))) else { continue };
                     let shown = |at: Option<(u32, u32)>| at.and_then(|at| process.place_shown(at)).unwrap_or_default();
                     all.push(MissedNotification {
                         who,

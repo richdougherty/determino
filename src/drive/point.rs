@@ -3,7 +3,7 @@
 use crate::drive::inspect::Inspects;
 use crate::drive::Who;
 use crate::guest::{Request, Stop};
-use crate::jvm::heap::Kind;
+use crate::jvm::heap::{Kind, Serial};
 use crate::jvm::link::ABSTRACT;
 use crate::jvm::loaders::{shown, told};
 use crate::jvm::native::sys::Sys;
@@ -794,7 +794,7 @@ impl Point {
                 return Ok(false);
             }
             let wanted = wanted.replace('/', ".");
-            let is_one = |object: u32| {
+            let is_one = |object: Serial| {
                 let Some(at) = jvm.place_of_object(object) else { return false };
                 let own = jvm.class_of(at).map(|c| told(&c.name)).unwrap_or_default();
                 std::iter::once(own).chain(jvm.above(at as u64)).any(|name| is_class(&name, &wanted))

@@ -305,7 +305,8 @@ Value classes (JEP 401) work with `--enable-preview`:
 - `synchronized`, `wait`, `WeakReference`, and `Cleaner` throw for a value object, with HotSpot's messages.
 - `compareAndSet` on a reference, in `VarHandle` and the `java.util.concurrent.atomic` classes, compares as `==` does.
 - An invalid class file is rejected as by HotSpot, including one whose constructor does not set each strict field before `super()`.
-- A field or an array element always holds a reference to a value, as HotSpot does with `-XX:-UseFieldFlattening -XX:-UseArrayFlattening`. The JDK's internal arrays that cannot hold `null` are not modelled, and neither are static fields marked strict or fields with the JDK's internal annotation `@NullRestricted`: each stops the run with an error. `javac` generates none of them on its own, and no class of the JDK has such a field.
+- A field or an array element always holds a reference to a value, as HotSpot does with `-XX:-UseFieldFlattening -XX:-UseArrayFlattening`. By default, HotSpot on JDK 28 lays a value out inside its holder, and where the value's class is marked with the JDK's internal annotation `@LooselyConsistentValue`, a read that races with writes can see parts of two of them. That is not modelled: a read here always sees one whole value. The JDK's internal arrays that cannot hold `null` are not modelled, and neither are static fields marked strict: both stop the run with an error. `javac` generates neither.
+- A field with the JDK's internal annotation `@NullRestricted` throws `NullPointerException` when `null` is stored in it, by `putfield`, reflection, a `VarHandle`, or a method handle, with HotSpot's messages. As in HotSpot, the annotation only counts if the field's class is a concrete value class that is loaded when the field's holder is defined; a class that the holder's class file lists in `LoadableDescriptors` is loaded first for this. HotSpot's log warning about an ignored annotation is not printed. If loading that class fails for another reason than a missing class file, the error is thrown, where HotSpot ignores it. A static field with the annotation is strict, and stops the run as above.
 - C2 compares two references directly if one of them is known to have identity. Otherwise, it inlines the comparison, whose call of `ValueObjectMethods.isSubstitutable` it can also inline.
 - In a class with strict fields, the store-store barrier for those fields precedes the call of the superclass's constructor. The barrier for other final fields stays at the end of the constructor.
 
@@ -372,7 +373,7 @@ It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNe
 
 | Option | Effect |
 |---|---|
-| `-Dname=value`, `--enable-preview`, `--add-modules`, `--add-exports`, `--add-opens`, `--add-reads`, `--enable-native-access`, `--illegal-native-access`, `-javaagent:` | As in `java` |
+| `-Dname=value`, `--enable-preview`, `--add-modules`, `--add-exports`, `--add-opens`, `--add-reads`, `--enable-native-access`, `--illegal-native-access`, `-javaagent:`, and on JDK 28 `--illegal-final-field-mutation` and `--enable-final-field-mutation` | As in `java` |
 | `-ea`, `-da`, `-ea:com.example...`, `-esa`, `-dsa` | Enables or disables assertions for all of the program's classes, a package, a class, or the JDK's classes |
 | `-Xmx`, `-Xmn`, `-Xss` and their `-XX:` forms, `-XX:MaxDirectMemorySize` | [Limits of memory and stacks](#running-out-of-stack-and-memory) |
 | `-XX:MaxRAMPercentage`, and `-XX:MaxRAM` on HotSpot | Sets the heap limit as a share of the machine's 8 GB, or of the memory given by `MaxRAM`. `-Xmx` takes precedence |
@@ -383,11 +384,13 @@ It also runs when the heap is full. With `-Xmn4m` (or `-XX:NewSize=`, `-XX:MaxNe
 | `--module-path`, `--limit-modules`, `--upgrade-module-path`, `--patch-module` | As in `java`. `--patch-module` works only for the program's own modules |
 | `-XX:+UseSerialGC`, `-Xgcpolicy:`, and others that choose a collector | The names in the management beans |
 | `--finalization`, `-XX:MaxVectorSize`, `-XX:+UseCompactObjectHeaders`, `-XX:-CompactStrings`, `-XX:-RestrictContended`, `-XX:-BytecodeVerificationRemote`, and [those for intrinsics](compiler.md) | As in `java` |
+| `-XX:±UseFieldFlattening`, `-XX:±UseArrayFlattening`, and the four `-XX:±Use...ValueFlattening` options of JDK 28 | Accepted on JDK 28, after the unlock option that HotSpot requires for each. No value object is laid out inside its holder here. A program can only tell for values that are not atomic, so `-XX:+UseNullableNonAtomicValueFlattening` and `-XX:+UseNullFreeNonAtomicValueFlattening` are refused as not modelled |
+| `-Xlog:disable`, `-Xlog:TAGS=off` | Accepted on HotSpot for one of the tags `all`, `aot` (from JDK 24 on), `cds`, `class`, `gc` and `safepoint` per selection, alone or with `*`. No JVM log is written in any case |
 | `-version`, `-showversion`, `--list-modules`, `--describe-module=NAME`, `-help`, `-X`, `--dry-run` | As in `java`. All except `-showversion` run no program |
 
 Options that only tune a JVM are accepted with no effect, such as `-Xms`, `-Xshare:`, `-XX:MaxGCPauseMillis`, `-XX:+HeapDumpOnOutOfMemoryError` and `-XX:TieredStopAtLevel`. `HotSpotDiagnosticMXBean` reports the values given. OpenJ9 also accepts its own options, such as `-Xshareclasses` and `-Xquickstart`.
 
-Any other option, including logging (`-Xlog`, `-verbose`), is refused before the program starts. A real OpenJ9 ignores unknown `-XX:` options instead.
+Any other option, including logging that is switched on (`-Xlog`, `-verbose`), is refused before the program starts. A real OpenJ9 ignores unknown `-XX:` options instead.
 
 ## Running out of stack and memory
 

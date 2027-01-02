@@ -352,8 +352,11 @@ pub struct Jvm {
     pub(crate) hidden_tops: BTreeSet<i64>,
     /// The classes that a collection has let go of, with their loaders. Nobody can come by them.
     pub unloaded: BTreeSet<u32>,
-    /// By their numbers, which count up as objects are made.
-    pub objects: Numbered<Object>,
+    /// By their numbers, which count up as objects are made, until a collection packs them.
+    pub(crate) objects: Numbered<Object>,
+    /// Which objects have which numbers.
+    #[serde(default, skip_serializing_if = "Numbering::is_plain")]
+    pub numbering: Numbering,
     /// Of each class: how many objects were made, and how many bytes all their words are. What was collected counts too.
     pub(crate) made_of: Shared<Vec<(u64, u64)>>,
     /// Of the memory outside the heap.
@@ -455,12 +458,21 @@ pub struct Field {
     pub flags: u16,
     /// How far from where its object begins, or the object with the statics.
     pub at: u32,
+    /// A store of null throws: the JDK's `@NullRestricted` says so, with previews on 28, and its class was a value class
+    /// when this one was defined.
+    #[serde(default)]
+    pub never_null: bool,
 }
 
 impl Field {
     /// One that a class file has, at this place.
     fn at(f: &classfile::Member, at: u32) -> Field {
-        Field { name: f.name.clone(), descriptor: f.descriptor.clone(), flags: f.flags, at }
+        Field { name: f.name.clone(), descriptor: f.descriptor.clone(), flags: f.flags, at, never_null: false }
+    }
+
+    /// One that the JVM has for itself, and no class file.
+    pub(crate) fn of_the_jvm(name: &str, descriptor: &str, at: u32) -> Field {
+        Field { name: name.into(), descriptor: descriptor.into(), flags: 0, at, never_null: false }
     }
 }
 
@@ -754,6 +766,7 @@ impl Jvm {
             hidden_tops: BTreeSet::new(),
             unloaded: BTreeSet::new(),
             objects: Numbered::default(),
+            numbering: Numbering::default(),
             made_of: Shared::default(),
             native: Default::default(),
             vectors: 0,

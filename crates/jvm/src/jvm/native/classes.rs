@@ -429,7 +429,8 @@ impl Jvm {
             let trusted = f.flags & 0x10 != 0 && (f.flags & 8 != 0 || file.record || file.hidden);
             code.extend([
                 Const(f.flags as i64),
-                Const(if flagged { (trusted as i64) << 4 } else { trusted as i64 }),
+                // Two of the bits that 28's `Field` has for what the JVM knows: trusted, and that it can't hold null.
+                Const(if flagged { (trusted as i64) << 4 | (f.never_null as i64) << 5 } else { trusted as i64 }),
                 Const(f.at as i64),
             ]);
             let of_file = file.fields.iter().find(|m| m.name == real && m.descriptor == descriptor);

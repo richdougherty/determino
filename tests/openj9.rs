@@ -39,6 +39,17 @@ fn openj9_words_errors_and_names_itself_its_own_way() {
     assert_eq!(printed(m), own("Tells"));
 }
 
+/// What a real Semeru 17 does with HotSpot's option for intrinsics: nothing, and it says nothing.
+#[test]
+fn openj9_does_not_look_at_hotspots_option_for_intrinsics() {
+    let mut w = World::default();
+    w.add(new("tests/guests/classes", "Hello", &[]));
+    let ways = |w: &World| w.jvm(0, 0).unwrap().intrinsics();
+    let before = ways(&w);
+    w.machines[0].add_option("-XX:DisableIntrinsic=_countPositives,_none").unwrap();
+    assert_eq!(ways(&w), before);
+}
+
 #[test]
 fn openj9_has_one_thread_for_references_and_finalizers_and_its_queues_give_the_oldest_first() {
     assert_eq!(printed(new("tests/guests/openj9/classes", "OneThread", &[])), own("OneThread"));
@@ -313,8 +324,8 @@ fn openj9_gives_a_real_jvms_results_by_java_and_by_code_of_its_own() {
 
 /// Programs whose output on a real Semeru hangs on the computer it was made on (its memory, its network buffers, the names of
 /// its folders, its disk, who runs it) or that differ in what docs/reference/emulated/openj9.md lists: digests by OpenSSL,
-/// constraints of a loader that is gone. And those that need arguments or options.
-const NOT_COMPARED: [&str; 18] = [
+/// constraints of a loader that is gone. And those that need arguments or options, or are about HotSpot's options.
+const NOT_COMPARED: [&str; 19] = [
     "Agrees",
     "Curves",
     "Digests",
@@ -322,6 +333,7 @@ const NOT_COMPARED: [&str; 18] = [
     "Generic",
     "Handles",
     "Heaps",
+    "InTwoWords",
     "KeptApart",
     "Limits",
     "Loaders",
@@ -798,4 +810,27 @@ hook
 ";
     assert_eq!(w.console(0), said);
     assert_eq!(w.machines[0].processes[0].ended, Some(143));
+}
+
+/// The frames of a walk and the elements of a trace are made by code for each place a frame can be at, and not for
+/// each whole stack: walks of ever new stacks made a method for every one of them. With OpenJ9's own library, whose
+/// walks the JVM fills in. Not run without a Semeru.
+#[test]
+fn walks_and_traces_of_ever_new_stacks_make_no_new_code_on_a_semeru() {
+    let Ok(home) = std::env::var("SEMERU17") else { return eprintln!("not run: no SEMERU17") };
+    let mut w = World::default();
+    let jdk = Image::of(Path::new(&home)).unwrap();
+    w.add(started(new_on(jdk, "tests/guests/classes", "Deeper", &[])).unwrap());
+    let mut after = |lines: usize| {
+        while w.console(0).lines().count() < lines {
+            assert!(w.run_cooperative(100_000).unwrap() > 0);
+        }
+        let j = w.jvm(0, 0).unwrap();
+        (j.methods.len(), j.refs.len())
+    };
+    // Not to the end, where the classes for that are loaded.
+    let (first, later) = (after(1), after(2));
+    assert_eq!(first, later);
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), "100 rounds, 10500 elements\n200 rounds, 41000 elements\n300 rounds, 91500 elements\n");
 }

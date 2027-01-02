@@ -739,6 +739,27 @@ fn a_method_is_as_large_as_its_code_in_the_class_file() {
     assert!(after.contains(&1) && after.contains(&3), "{after:?}");
 }
 
+pub const DEEPER: &str = "100 rounds, 10500 elements\n200 rounds, 41000 elements\n300 rounds, 91500 elements\n";
+
+/// A trace is filled by code that is made for each place a frame can be at, and not for each whole stack: a program
+/// that throws from ever new stacks made a method and a dozen references for every one of them.
+#[test]
+fn traces_of_ever_new_stacks_make_no_new_code() {
+    let mut w = start(from_the_start(CLASSES, "Deeper", Memory::plain()));
+    let mut after = |lines: usize| {
+        while w.console(0).lines().count() < lines {
+            assert!(w.run_cooperative(100_000).unwrap() > 0);
+        }
+        let j = w.jvm(0, 0).unwrap();
+        (j.methods.len(), j.refs.len())
+    };
+    // Not to the end, where the classes for that are loaded.
+    let (first, later) = (after(1), after(2));
+    assert_eq!(first, later);
+    w.run_cooperative(u64::MAX).unwrap();
+    assert_eq!(w.console(0), DEEPER);
+}
+
 /// The JVM's list of what is at each place in the heap forgets what was collected: in a long run only what is there now counts.
 #[test]
 fn a_long_run_keeps_nothing_of_what_was_collected() {

@@ -1,0 +1,719 @@
+`` at depth 0
+{
+  "...": "4 entries"
+}
+`` at depth 2
+{
+  "machines": [
+    {
+      "...": "24 entries"
+    },
+    {
+      "...": "24 entries"
+    }
+  ],
+  "network": {
+    "bandwidth": [],
+    "cut": [],
+    "latency": [],
+    "lossy": false,
+    "names": {},
+    "sent": 0,
+    "travelling": []
+  },
+  "passthrough_machine": null,
+  "runtime": [
+    0,
+    null,
+    "",
+    "",
+    ""
+  ]
+}
+`` at depth 9
+{
+  "machines": [
+    {
+      "awaits": [],
+      "clocks": {
+        "ahead": 1767225599000000000,
+        "monotonic_grain": 1,
+        "real_grain": 1,
+        "timer_grain": 1
+      },
+      "console": [],
+      "counter": {
+        "cycles": 1000000000,
+        "hertz": 1000000000,
+        "is_set": false,
+        "pace": 0
+      },
+      "disk": {
+        "apfs": null,
+        "btrfs": null,
+        "ext4": null,
+        "jdk": null,
+        "next": 5,
+        "nodes": {
+          "1": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 493,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "Directory": {
+                "app": 3,
+                "tmp": 2
+              }
+            }
+          },
+          "2": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 511,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "Directory": {}
+            }
+          },
+          "3": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 493,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "Directory": {
+                "program": 4
+              }
+            }
+          },
+          "4": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 420,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "File": [
+                112,
+                114,
+                105,
+                110,
+                116,
+                32,
+                111,
+                110,
+                101
+              ]
+            }
+          }
+        },
+        "refused": {},
+        "refuses": [],
+        "room": null,
+        "salt": 0,
+        "system": "Linux"
+      },
+      "disk_latency": 0,
+      "file_locks": {
+        "held": [],
+        "wanted": []
+      },
+      "goes_through": [],
+      "inbox": {},
+      "let_go": [],
+      "most_open": 1024,
+      "name": "first",
+      "open": {
+        "0": {
+          "at": 0,
+          "by": null,
+          "flags": 2,
+          "thing": "Console",
+          "told": 0,
+          "users": 3,
+          "wrote": false
+        }
+      },
+      "pids": {},
+      "processes": [
+        {
+          "calls": {},
+          "delays": {},
+          "directory": "/",
+          "ended": null,
+          "halves": {},
+          "heeds": {},
+          "living": [
+            0
+          ],
+          "memory": {
+            "backend": {
+              "StoreBuffers": {}
+            },
+            "space": {
+              "files": [],
+              "from": 17592186044416,
+              "own": {
+                "bytes": 0,
+                "pages": {}
+              },
+              "starts": [
+                17592186044416
+              ],
+              "touched": []
+            }
+          },
+          "monitors": {
+            "contended": [],
+            "interrupted": [],
+            "locks": {},
+            "permits": [],
+            "queues": {},
+            "reservations": {
+              "counters": {},
+              "words": {}
+            },
+            "roused": [],
+            "unaware": [],
+            "waiting": {},
+            "wakes": {},
+            "woken": {}
+          },
+          "numbers": [
+            0,
+            0,
+            0
+          ],
+          "output": [],
+          "parent": null,
+          "program": {
+            "Toy": {
+              "lines": [],
+              "path": "/app/program"
+            }
+          },
+          "since": 1767225600000000000,
+          "threads": {
+            "0": {
+              "body": {
+                "Toy": {
+                  "at": 0,
+                  "begin": "Open",
+                  "known": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "message": "",
+                  "registers": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              },
+              "cycles": 0,
+              "gone": false,
+              "made": 0
+            }
+          },
+          "umask": 18
+        }
+      ],
+      "programs": [],
+      "quirks": [
+        "LinuxListenerEnd"
+      ],
+      "random": 1,
+      "sockets": {
+        "begun": [],
+        "changed": [],
+        "changes": {},
+        "counters": {},
+        "ip": 167772161,
+        "ipv6": false,
+        "joined": {},
+        "next": 0,
+        "next_port": 32768,
+        "pipes": {},
+        "ports": {},
+        "queues": {},
+        "removed": [],
+        "reports": {},
+        "resting": {},
+        "sockets": {},
+        "system": "Linux",
+        "uses_host": false,
+        "watches": {}
+      },
+      "starts": [
+        [
+          {
+            "backend": {
+              "StoreBuffers": {}
+            },
+            "space": {
+              "files": [],
+              "from": 17592186044416,
+              "own": {
+                "bytes": 0,
+                "pages": {}
+              },
+              "starts": [
+                17592186044416
+              ],
+              "touched": []
+            }
+          },
+          {
+            "Toy": {
+              "lines": [],
+              "path": "/app/program"
+            }
+          }
+        ]
+      ],
+      "stored": [],
+      "system": "Linux",
+      "typed": [],
+      "typed_ends": false
+    },
+    {
+      "awaits": [],
+      "clocks": {
+        "ahead": 1767225599000000000,
+        "monotonic_grain": 1,
+        "real_grain": 1,
+        "timer_grain": 1
+      },
+      "console": [],
+      "counter": {
+        "cycles": 1000000000,
+        "hertz": 1000000000,
+        "is_set": false,
+        "pace": 0
+      },
+      "disk": {
+        "apfs": null,
+        "btrfs": null,
+        "ext4": null,
+        "jdk": null,
+        "next": 5,
+        "nodes": {
+          "1": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 493,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "Directory": {
+                "app": 3,
+                "tmp": 2
+              }
+            }
+          },
+          "2": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 511,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "Directory": {}
+            }
+          },
+          "3": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 493,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "Directory": {
+                "program": 4
+              }
+            }
+          },
+          "4": {
+            "attributes": [],
+            "changed": 1767225600000000000,
+            "mode": 420,
+            "names": 1,
+            "streams": {},
+            "what": {
+              "File": [
+                112,
+                114,
+                105,
+                110,
+                116,
+                32,
+                116,
+                119,
+                111
+              ]
+            }
+          }
+        },
+        "refused": {},
+        "refuses": [],
+        "room": null,
+        "salt": 0,
+        "system": "Linux"
+      },
+      "disk_latency": 0,
+      "file_locks": {
+        "held": [],
+        "wanted": []
+      },
+      "goes_through": [],
+      "inbox": {},
+      "let_go": [],
+      "most_open": 1024,
+      "name": "second",
+      "open": {
+        "0": {
+          "at": 0,
+          "by": null,
+          "flags": 2,
+          "thing": "Console",
+          "told": 0,
+          "users": 3,
+          "wrote": false
+        }
+      },
+      "pids": {},
+      "processes": [
+        {
+          "calls": {},
+          "delays": {},
+          "directory": "/",
+          "ended": null,
+          "halves": {},
+          "heeds": {},
+          "living": [
+            0
+          ],
+          "memory": {
+            "backend": "Plain",
+            "space": {
+              "files": [],
+              "from": 17592186044416,
+              "own": {
+                "bytes": 0,
+                "pages": {}
+              },
+              "starts": [
+                17592186044416
+              ],
+              "touched": []
+            }
+          },
+          "monitors": {
+            "contended": [],
+            "interrupted": [],
+            "locks": {},
+            "permits": [],
+            "queues": {},
+            "reservations": {
+              "counters": {},
+              "words": {}
+            },
+            "roused": [],
+            "unaware": [],
+            "waiting": {},
+            "wakes": {},
+            "woken": {}
+          },
+          "numbers": [
+            0,
+            0,
+            0
+          ],
+          "output": [],
+          "parent": null,
+          "program": {
+            "Toy": {
+              "lines": [],
+              "path": "/app/program"
+            }
+          },
+          "since": 1767225600000000000,
+          "threads": {
+            "0": {
+              "body": {
+                "Toy": {
+                  "at": 0,
+                  "begin": "Open",
+                  "known": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "message": "",
+                  "registers": [
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              },
+              "cycles": 0,
+              "gone": false,
+              "made": 0
+            }
+          },
+          "umask": 18
+        }
+      ],
+      "programs": [],
+      "quirks": [
+        "LinuxListenerEnd"
+      ],
+      "random": 1,
+      "sockets": {
+        "begun": [],
+        "changed": [],
+        "changes": {},
+        "counters": {},
+        "ip": 167772162,
+        "ipv6": false,
+        "joined": {},
+        "next": 0,
+        "next_port": 32768,
+        "pipes": {},
+        "ports": {},
+        "queues": {},
+        "removed": [],
+        "reports": {},
+        "resting": {},
+        "sockets": {},
+        "system": "Linux",
+        "uses_host": false,
+        "watches": {}
+      },
+      "starts": [
+        [
+          {
+            "backend": "Plain",
+            "space": {
+              "files": [],
+              "from": 17592186044416,
+              "own": {
+                "bytes": 0,
+                "pages": {}
+              },
+              "starts": [
+                17592186044416
+              ],
+              "touched": []
+            }
+          },
+          {
+            "Toy": {
+              "lines": [],
+              "path": "/app/program"
+            }
+          }
+        ]
+      ],
+      "stored": [],
+      "system": "Linux",
+      "typed": [],
+      "typed_ends": false
+    }
+  ],
+  "network": {
+    "bandwidth": [],
+    "cut": [],
+    "latency": [],
+    "lossy": false,
+    "names": {},
+    "sent": 0,
+    "travelling": []
+  },
+  "passthrough_machine": null,
+  "runtime": [
+    0,
+    null,
+    "",
+    "",
+    ""
+  ]
+}
+`machines/0` at depth 1
+{
+  "awaits": [],
+  "clocks": {
+    "...": "4 entries"
+  },
+  "console": [],
+  "counter": {
+    "...": "4 entries"
+  },
+  "disk": {
+    "...": "11 entries"
+  },
+  "disk_latency": 0,
+  "file_locks": {
+    "...": "2 entries"
+  },
+  "goes_through": [],
+  "inbox": {},
+  "let_go": [],
+  "most_open": 1024,
+  "name": "first",
+  "open": {
+    "...": "1 entry"
+  },
+  "pids": {},
+  "processes": {
+    "...": "1 entry"
+  },
+  "programs": [],
+  "quirks": [
+    "LinuxListenerEnd"
+  ],
+  "random": 1,
+  "sockets": {
+    "...": "19 entries"
+  },
+  "starts": {
+    "...": "1 entry"
+  },
+  "stored": [],
+  "system": "Linux",
+  "typed": [],
+  "typed_ends": false
+}
+`machines/1/processes/0` at depth 3
+{
+  "calls": {},
+  "delays": {},
+  "directory": "/",
+  "ended": null,
+  "halves": {},
+  "heeds": {},
+  "living": [
+    0
+  ],
+  "memory": {
+    "backend": "Plain",
+    "space": {
+      "files": [],
+      "from": 17592186044416,
+      "own": {
+        "...": "2 entries"
+      },
+      "starts": [
+        17592186044416
+      ],
+      "touched": []
+    }
+  },
+  "monitors": {
+    "contended": [],
+    "interrupted": [],
+    "locks": {},
+    "permits": [],
+    "queues": {},
+    "reservations": {
+      "counters": {},
+      "words": {}
+    },
+    "roused": [],
+    "unaware": [],
+    "waiting": {},
+    "wakes": {},
+    "woken": {}
+  },
+  "numbers": [
+    0,
+    0,
+    0
+  ],
+  "output": [],
+  "parent": null,
+  "program": {
+    "Toy": {
+      "lines": [],
+      "path": "/app/program"
+    }
+  },
+  "since": 1767225600000000000,
+  "threads": {
+    "0": {
+      "body": {
+        "Toy": {
+          "...": "5 entries"
+        }
+      },
+      "cycles": 0,
+      "gone": false,
+      "made": 0
+    }
+  },
+  "umask": 18
+}
+`machines/0/disk` at depth 2
+{
+  "apfs": null,
+  "btrfs": null,
+  "ext4": null,
+  "jdk": null,
+  "next": 5,
+  "nodes": {
+    "1": {
+      "...": "6 entries"
+    },
+    "2": {
+      "...": "6 entries"
+    },
+    "3": {
+      "...": "6 entries"
+    },
+    "4": {
+      "...": "6 entries"
+    }
+  },
+  "refused": {},
+  "refuses": [],
+  "room": null,
+  "salt": 0,
+  "system": "Linux"
+}
+`machines/0..1` at depth 1
+[
+  {
+    "...": "24 entries"
+  }
+]
+`machines/7` at depth 1
+no entry `7` at machines; entries: 0 to 1
+`machines/0/nothing/here` at depth 1
+no entry `nothing` at machines/0; entries: name, system, counter, clocks, disk, open, most_open, disk_latency, sockets, file_locks, random, console, typed, inbox, processes, starts, programs, quirks, typed_ends, pids, awaits, goes_through, stored, let_go

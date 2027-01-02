@@ -673,10 +673,18 @@ pub enum Ins {
     ListLock(bool),
     /// Waits for the other threads that aren't daemons to be gone.
     Last,
-    /// The method that fills in the elements of this exception's trace.
+    /// An array and this exception: the method that fills in the elements of its trace.
     TraceElements,
-    /// A kept trace and a place in it, Android's: the method that tells `StackWalker` its frames from there on.
+    /// An array, a place in it and an exception: the method that fills in the element of the frame at that place, and
+    /// leaves 1; or 0 and nothing else, if the trace has no such frame.
+    TraceElement,
+    /// A place in an array, how many are wanted, whether only classes are, the array, a kept trace and a place in it,
+    /// Android's: the method that tells `StackWalker` the trace's frames from there on, and answers the place in the
+    /// array after the last.
     WalkedFrames,
+    /// An array, a place in it, whether only classes are wanted, a kept trace and a place in it: the method that puts
+    /// that frame there, and leaves 1; or 0 and nothing else, if the trace has no such frame.
+    WalkedFrame,
     /// A String, its bytes and its coder: leaves the one String of that text.
     Intern,
     /// The same, for a native method that only reads the text: leaves a number for it, below zero, and the program's String
