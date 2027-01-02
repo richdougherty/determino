@@ -78,7 +78,7 @@ Checked: all programs of two threads with three volatile accesses each, and of t
 It matches `views` with these differences:
 
 - **A reference gives no order.** A thread that reads an object's reference plainly can see an old value in its fields, even though no processor here shows that. Reading the reference with acquire or volatile mode gives the order.
-- **`final` fields are the exception.** They are seen as they were at the constructor's end, and so is what they lead to. As a simplification, the object's other fields stored before that point are seen that way too.
+- **`final` fields are the exception** (JLS 17.5). When a constructor ends, it freezes the `final` fields that its class declares. A thread that gets a reference stored after that point sees those fields, and everything reached through them, at least as they were at the freeze. The guarantee does not cover the object's other fields, other objects, or a reference that escaped before the constructor ended. In compiled code, the end of a constructor does not name its object, so there the freeze covers everything the thread has stored so far. Setting a `final` field through reflection does not freeze it again.
 - **A compare-and-swap has the strength of its name.** `weakCompareAndSetPlain` orders nothing. The acquiring variant has a plain store, and the releasing variant has a plain load. On `views`, all are volatile.
 - **A weak compare-and-swap can fail for no reason.** That is a second way for the thread to take its step.
 

@@ -174,7 +174,7 @@ fn another_thread_sees_all_of_a_value_that_compiled_code_made() {
         let makes = w.jvm(0, 0).unwrap().method_named("ValueForOthers.makes()V").unwrap();
         let step = if quick { Step::Quick(0, 0, makes, 0) } else { Step::Compile(0, 0, makes, 0, 0) };
         w.must_step(step).unwrap();
-        let maker = w.machines[0].processes[0].threads.len() as u32 - 2;
+        let maker = w.machines[0].processes[0].threads.ever() - 2;
         // As late as it goes.
         assert!(w.run_until((0, 0, maker), ".a = 1").unwrap());
         assert!(w.step(Step::Later(0, 0, maker)).unwrap());

@@ -101,7 +101,7 @@ fn outcomes(w: World, own: &str) -> Option<BTreeSet<String>> {
             .map(|t| format!("{:?}{:?}", process.memory.waiting(*t), process.memory.put_off(*t)))
             .collect();
         let fields = shared(&w);
-        let threads = serde_json::to_string(&process.threads[1..]).unwrap();
+        let threads = serde_json::to_string(&process.threads.iter().skip(1).collect::<Vec<_>>()).unwrap();
         if !seen.insert((threads, w.look("locks", 0), fields, waits, ends)) {
             continue;
         }

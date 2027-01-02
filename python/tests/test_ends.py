@@ -13,7 +13,9 @@ class Ends(unittest.TestCase):
     def test_a_run_that_a_timer_keeps_alive_says_which_thread_took_the_steps_and_how_far_time_went(self):
         w, jvm = world("Sweeps")
         sweeper = jvm.begin("sweeper")
-        ended = w.run(max_steps=20_000)
+        # A short run may be one of many: what takes long isn't looked for.
+        self.assertNotIn("leaked", repr(w.run(max_steps=20_000)))
+        ended = w.run(max_steps=200_000)
         self.assertEqual(ended.reason, "limit")
         busiest, steps = ended.steps_by_thread[0]
         self.assertEqual((busiest.name, busiest.who), ("sweeper", sweeper.who))

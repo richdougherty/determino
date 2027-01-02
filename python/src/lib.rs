@@ -1450,7 +1450,8 @@ impl PyWorld {
             uses_up_time,
             arrives,
             disk,
-            past,
+            past: self.0.told_at(&past),
+            begins: Default::default(),
             ends_blocked: true,
             calls: fails.is_some(),
             fails: fails.map(|(n, how)| how.parse().map(|how| (n, how)).map_err(|e: String| wrong(e))).transpose()?,
@@ -1483,11 +1484,7 @@ impl PyWorld {
                 None => ("limit", None, None),
             },
         };
-        let mut diagnostics =
-            if matches!(reason, "idle" | "blocked" | "limit") { self.0.diagnostics(&run) } else { vec![] };
-        if ended == Ended::Long {
-            diagnostics.extend(self.0.spinning(&run, &told));
-        }
+        let diagnostics = self.0.diagnostics(&run, ended, &told);
         let calls = told.calls.into_iter().map(told_call).collect();
         Ok((reason, who, point, n, told.threads, seconds, diagnostics, calls))
     }

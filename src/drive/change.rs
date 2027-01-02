@@ -42,7 +42,7 @@ impl World {
         let (slot, descriptor) = (here.names[which].1 as usize, here.descriptors[which].clone());
         let v = self.fits((m, p), name, Element::of(&descriptor), &descriptor, value)?;
         let process = &mut self.machines[m as usize].processes[p as usize];
-        let Some(Body::Jvm(thread)) = process.threads.get_mut(t as usize).map(|t| &mut t.body) else {
+        let Some(Body::Jvm(thread)) = process.threads.get_mut(t).map(|t| &mut t.body) else {
             return Err(absent());
         };
         let base = thread.frames[thread.frames.len() - 1 - call].base as usize;
@@ -116,10 +116,10 @@ impl World {
         let class = class.ok_or("the program's JVM has no threads yet")?;
         let thread = self.calls_java(who, class, "<init>(Ljava/lang/String;)V", On::New(class), vec![text])?;
         self.calls_java(who, class, "setDaemon(Z)V", On::Object(thread), vec![1])?;
-        let count = |w: &World| w.process_of((who.0, who.1)).map_or(0, |p| p.threads.len());
-        let other = (who.0, who.1, count(self) as u32);
+        let count = |w: &World| w.process_of((who.0, who.1)).map_or(0, |p| p.threads.ever());
+        let other = (who.0, who.1, count(self));
         self.calls_java(who, class, "start()V", On::Object(thread), vec![])?;
-        if count(self) <= other.2 as usize {
+        if count(self) <= other.2 {
             return Err("the new thread did not start".into());
         }
         let points = vec![(vec![other], Point::Method("Thread.run".into()))];
@@ -150,7 +150,7 @@ impl World {
     ) -> Result<T, String> {
         let process = self.machines.get_mut(m as usize).and_then(|m| m.processes.get_mut(p as usize));
         let process = process.ok_or("there is no such process")?;
-        let body = process.threads.get_mut(t as usize).filter(|t| !t.gone).map(|t| &mut t.body);
+        let body = process.threads.get_mut(t).filter(|t| !t.gone).map(|t| &mut t.body);
         let (Program::Jvm(jvm), Some(Body::Jvm(thread))) = (&mut process.program, body) else {
             return Err("the thread is gone".into());
         };

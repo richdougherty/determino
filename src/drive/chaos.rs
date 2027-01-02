@@ -77,8 +77,8 @@ impl Chaos {
         if !policy.has_chance() {
             return None;
         }
-        let threads = world.machines.iter().flat_map(|m| &m.processes).flat_map(|p| &p.threads);
-        let gone = threads.fold(0u64, |sum, t| sum.wrapping_add(t.cycles));
+        let processes = world.machines.iter().flat_map(|m| &m.processes);
+        let gone = processes.fold(0u64, |sum, p| sum.wrapping_add(p.spent_by_all().0));
         let odd = if policy.memory.is_random() { 0 } else { u64::MAX };
         let dice = Dice(policy.seed ^ Dice(gone).next());
         Some(Chaos { policy: policy.clone(), dice, slow: None, until: 0, ranks: HashMap::new(), lowest: 0, odd })

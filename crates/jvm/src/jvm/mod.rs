@@ -54,9 +54,11 @@ use crate::jvm::classfile::ClassFile;
 use crate::jvm::collect::{Collects, GcPlan};
 use crate::jvm::compiled::Compiled;
 use crate::jvm::continuations::{Frozen, Walk};
+use crate::jvm::flags::STRICT;
 use crate::jvm::flavour::Flavour;
 use crate::jvm::intrinsics::{Instead, Intrinsic, Way};
 use crate::jvm::layout::Width;
+use crate::jvm::link::FINAL;
 use crate::jvm::loaders::{is_lambda, told};
 use crate::jvm::native::invoke::Unlinked;
 use crate::jvm::version::Version;
@@ -548,6 +550,20 @@ impl Jvm {
         self.flavour == Flavour::HotSpot
             || m.name.contains(".<init>(")
                 && !matches!(before, Some(Ins::StoreFence(crate::memory::hotspot::Stays::Final)))
+    }
+
+    /// The thread is at the end of a constructor: of which object, and which of its final fields are frozen there (JLS 17.5), those
+    /// of the constructor's class. Strict ones are where the constructor above is about to be called. Nothing in compiled code,
+    /// which doesn't say which constructor it is that ends.
+    pub fn freezes(&self, t: &thread::Thread) -> Option<(i64, Vec<(u64, u8)>)> {
+        let f = t.frames.last().filter(|f| !self.compiled.contains_key(&f.method))?;
+        let m = &self.methods[f.method as usize];
+        let class = &self.classes[m.class as usize];
+        let above = class.above.map_or(0, |c| self.classes[c as usize].fields.len());
+        let flags = if m.code.get(f.at as usize + 1) == Some(&Ins::Return) { FINAL } else { FINAL | STRICT };
+        let object = t.slots[f.base as usize];
+        let fields = class.fields[above..].iter().filter(|f| f.flags & flags == flags);
+        Some((object, fields.map(|f| (object as u64 + f.at as u64, Element::of(&f.descriptor).size())).collect()))
     }
 
     /// Will run the main class.

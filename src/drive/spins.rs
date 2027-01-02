@@ -8,19 +8,25 @@ use crate::os::{Body, Process};
 use crate::world::{Step, World};
 use std::collections::BTreeMap;
 
-/// A shorter run may be one of many that a script does one after the other: nobody looks for loops after it.
+/// A shorter run may be one of many that a script does one after the other: nobody looks for loops after it, nor for
+/// threads that wait for ever.
 const LONG: u64 = 100_000;
 /// So many steps are looked at for each thread. The loop is found if a turn has no more than about a quarter of them.
 const MOST: u64 = 20_000;
 /// So many of the values that the loop reads are named.
 const NAMED: usize = 3;
 
+/// Whether nothing that takes long is looked for after the run.
+pub(super) fn is_short(told: &Told) -> bool {
+    told.threads.iter().map(|t| t.1).sum::<u64>() < LONG
+}
+
 impl World {
     /// After a run that reached its limit: each of its busiest threads that goes round without any effect, where, and what it
     /// reads there each time.
-    pub fn spinning(&self, run: &Run, told: &Told) -> Vec<String> {
+    pub(super) fn spinning(&self, run: &Run, told: &Told) -> Vec<String> {
         let all: u64 = told.threads.iter().map(|t| t.1).sum();
-        if all < LONG {
+        if is_short(told) {
             return vec![];
         }
         let busy = told.threads.iter().filter(|(who, n)| n * 10 >= all && !run.hold.contains(who));
@@ -32,8 +38,14 @@ impl World {
         self.runtime = Default::default();
         // The moment that later ones are held against is replaced by a new one after twice as many steps each time.
         let (mut before, mut since, mut most) = (self.process(who).clone(), 0, 1);
+        let objects = |w: &World| w.process(who).jvm().map_or(0, |j| j.objects.len());
+        let made = objects(self);
         for _ in 0..MOST {
             if !self.goes_alone(who)? {
+                return Ok(None);
+            }
+            // With one more object memory is never again as it was.
+            if objects(self) != made {
                 return Ok(None);
             }
             since += 1;
@@ -101,7 +113,7 @@ impl World {
 impl Process {
     /// How many methods the thread is in.
     fn depth(&self, t: u32) -> usize {
-        match self.threads.get(t as usize).map(|t| &t.body) {
+        match self.threads.get(t).map(|t| &t.body) {
             Some(Body::Jvm(t)) => t.frames.len(),
             _ => 0,
         }
@@ -109,8 +121,8 @@ impl Process {
 
     /// Whether nothing that the thread can see differs from then.
     fn is_as(&self, then: &Process, t: u32) -> bool {
-        let of = |p: &Process| p.threads.get(t as usize).cloned();
-        let near = |p: &Process| match p.threads.get(t as usize).map(|t| &t.body) {
+        let of = |p: &Process| p.threads.get(t).cloned();
+        let near = |p: &Process| match p.threads.get(t).map(|t| &t.body) {
             Some(Body::Jvm(t)) => t.frames.last().map(|f| (t.frames.len(), f.at)),
             _ => None,
         };

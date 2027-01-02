@@ -19,6 +19,7 @@
 //! instruction stores until all others can.
 
 use determino_base::shared::Pieces;
+use determino_base::sparse::Sparse;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -168,9 +169,8 @@ pub struct Arm {
     history: Pieces<Vec<Store>>,
     /// When each lock was let go last.
     locks: BTreeMap<u64, Moment>,
-    cores: Vec<Core>,
-    /// The threads that haven't ended, in order: a program can have had very many.
-    living: Vec<u32>,
+    /// Of the threads that haven't ended.
+    cores: Sparse<Core>,
     /// Cells from here on are of files that another process has mapped too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shared_from: Option<u64>,
@@ -403,23 +403,22 @@ impl Arm {
     }
 
     fn core(&mut self, t: u32) -> &mut Core {
-        if self.cores.len() <= t as usize {
-            self.living.extend(self.cores.len() as u32..=t);
-            self.cores.resize(t as usize + 1, Core::default());
-        }
-        &mut self.cores[t as usize]
+        debug_assert!(!self.has_ended(t), "nothing is asked of a thread that has ended");
+        self.cores.or_default(t)
     }
 
     /// It reads and stores nothing any more.
     pub fn ends(&mut self, t: u32) {
-        let c = self.core(t);
-        debug_assert!(c.put_off.is_empty());
-        *c = Core::default();
-        self.living.retain(|o| *o != t);
+        debug_assert!(self.core(t).put_off.is_empty());
+        self.cores.retain(|o, _| o != t);
+    }
+
+    pub fn has_ended(&self, t: u32) -> bool {
+        t < self.cores.ever() && self.cores.get(t).is_none()
     }
 
     fn cores(&self) -> impl Iterator<Item = (u32, &Core)> {
-        self.living.iter().map(|t| (*t, &self.cores[*t as usize]))
+        self.cores.numbered()
     }
 
     /// The thread begins, and has seen all; who starts it has nothing put off.
@@ -464,7 +463,7 @@ impl Arm {
     }
 
     pub fn put_off(&self, t: u32) -> &[Deferred] {
-        self.cores.get(t as usize).map_or(&[], |c| &c.put_off)
+        self.cores.get(t).map_or(&[], |c| &c.put_off)
     }
 
     pub fn barrier(&mut self, t: u32, b: Barrier) {
@@ -478,7 +477,7 @@ impl Arm {
     /// The ways a load can go now, the last store first: none if something that was put off holds it back.
     /// `behind`: barriers that come right before it.
     pub fn reads(&self, t: u32, part: Part, address: Known, behind: &[Barrier], how: Loads, last: u64) -> Vec<Read> {
-        let Some(c) = self.cores.get(t as usize).filter(|_| self.several) else {
+        let Some(c) = self.cores.get(t).filter(|_| self.several) else {
             return vec![Read { value: part.cut(last), moment: 0, from: [0; 8] }];
         };
         let loads = behind.iter().filter(|b| b.holds_loads());
@@ -582,7 +581,7 @@ impl Arm {
         passed: &[(Part, [Source; 8], Moment)],
         last: u64,
     ) -> Vec<Read> {
-        let c = &self.cores[t as usize];
+        let c = &self.cores[t];
         let history = self.history.get(&part.cell).map_or(&[][..], |h| h);
         // Simple: Arm's model lets a load take the value of an atomic instruction that hasn't loaded yet, on the bet that
         // it will store. Here it waits, or is put off too.
@@ -800,7 +799,7 @@ impl Arm {
     /// Whether another thread's atomic instruction has loaded some of these bytes from what is there, and is still to
     /// store.
     fn is_kept(&self, t: u32, part: Part) -> bool {
-        self.living.iter().any(|o| *o != t && self.kept_by(*o, part).is_some())
+        self.cores.numbers().any(|o| o != t && self.kept_by(o, part).is_some())
     }
 
     /// Which of the things that this thread put off keeps others from storing there.
@@ -854,7 +853,7 @@ impl Arm {
                 if o != t && kept.is_some_and(|k| p.over(k)) {
                     return true;
                 }
-                for u in self.living.iter().copied().filter(|u| *u != o) {
+                for u in self.cores.numbers().filter(|u| *u != o) {
                     if let Some(k) = self.kept_by(u, p) {
                         let (p, releases) = self.put_off(u)[k].stores().expect("it is one");
                         to_see.push((u, k, p, releases));
@@ -928,8 +927,9 @@ impl Arm {
         self.cores().any(|(_, c)| c.put_off.iter().any(lets_go))
     }
 
-    pub fn threads(&self) -> u32 {
-        self.cores.len() as u32
+    /// The threads that haven't ended.
+    pub fn threads(&self) -> impl Iterator<Item = u32> + '_ {
+        self.cores.numbers()
     }
 
     /// How many stores went out since all threads had seen all: so many are kept.
@@ -1029,7 +1029,7 @@ impl Arm {
             Some(Deferred::Load(_)) => self.late_reads(t, n, last).len(),
             Some(Deferred::Swap { .. }) => self.late_swaps(t, n, last).len(),
             Some(Deferred::Store { part, known, releases, .. }) => {
-                let before = &self.cores[t as usize].put_off[..n];
+                let before = &self.cores[t].put_off[..n];
                 let held = before.iter().any(|l| l.holds(*part, *releases)) || self.is_kept(t, *part);
                 (known.open().is_none() && !held) as usize
             }
@@ -1037,7 +1037,7 @@ impl Arm {
             // Loads before it may still be open. A store or a barrier before it leaves a barrier there that it waits
             // behind, as whoever puts it off has one of stores right before it.
             Some(Deferred::Frees(_)) => {
-                let before = &self.cores[t as usize].put_off[..n];
+                let before = &self.cores[t].put_off[..n];
                 before.iter().all(|l| matches!(l, Deferred::Load(_))) as usize
             }
             _ => 0,
@@ -1051,7 +1051,7 @@ impl Arm {
     }
 
     fn late_reads(&self, t: u32, n: usize, last: impl Fn(u64) -> u64) -> Vec<Read> {
-        let c = &self.cores[t as usize];
+        let c = &self.cores[t];
         let Some(Deferred::Load(o) | Deferred::Swap { load: o, .. }) = c.put_off.get(n) else { return vec![] };
         if c.put_off[..n].iter().any(|l| matches!(l, Deferred::Barrier(b) if b.holds_loads())) {
             return vec![];
@@ -1225,9 +1225,7 @@ impl Arm {
     pub fn publish_tracked(&mut self, t: u32) {
         let all = self.core(t).noted.pop().unwrap_or_default();
         for (part, moment) in &all {
-            for o in &self.living {
-                self.cores[*o as usize].reads_from(*part, *moment);
-            }
+            self.cores.iter_mut().for_each(|c| c.reads_from(*part, *moment));
         }
         if let Some(outer) = self.core(t).noted.last_mut() {
             outer.extend(all);
@@ -1240,7 +1238,7 @@ impl Arm {
         self.locks.clear();
         let now = self.now;
         self.settled = now;
-        for c in &mut self.cores {
+        for c in self.cores.iter_mut() {
             debug_assert!(c.put_off.is_empty());
             c.rise(now);
             c.noted.iter_mut().for_each(Vec::clear);

@@ -69,7 +69,7 @@ impl World {
             Step::Thread(m, p, t) | Step::Older(m, p, t, _) => match self.next_request((m, p, t)) {
                 Err(e) => e.to_string(),
                 Ok(None) if self.has_thread((m, p, t)) => {
-                    let gone = self.process((m, p, t)).threads[t as usize].gone;
+                    let gone = self.process((m, p, t)).threads[t].gone;
                     if gone { "gone" } else { "waits for command" }.into()
                 }
                 Ok(None) => "not there".into(),
@@ -469,7 +469,7 @@ impl World {
             let reports = reports.unwrap_or_default();
             let order = if memory.is_in_order() { ", sequential consistency for now" } else { "" };
             out += &format!("process {m}/{p}: {architecture}, memory model {}{order}{reports}\n", memory.model());
-            for (t, thread) in (0..).zip(&process.threads) {
+            for (t, thread) in process.threads.numbered() {
                 let state = if thread.gone { ", gone" } else { "" };
                 let (buffered, put_off) = (memory.waiting(t).len(), memory.put_off(t).len());
                 out += &format!(
@@ -580,7 +580,7 @@ impl World {
                 let (o, r) = (g.object, g.reference);
                 out += &format!("{} {o} of {} {r}\n", class(o), class(r));
             }
-            for t in 0..process.threads.len() as u32 {
+            for t in process.threads.numbers() {
                 for i in process.idle(t) {
                     let step = Step::Forget(m, p, t, i.frame, i.local);
                     out += &format!("{step}: {}\n", self.idle_shown(m, p, &i));
@@ -601,7 +601,7 @@ impl World {
             k.read(c, Clock::Real)
         );
         for (p, process) in (0..).zip(&machine.processes) {
-            for t in 0..process.threads.len() as u32 {
+            for t in process.threads.numbers() {
                 if let Some(n) = machine.next_request(p, t).ok().flatten().and_then(|r| machine.timer(p, t, &r)) {
                     out += &format!(
                         "{m}/{p}/{t} has {n} cycles left
@@ -713,7 +713,7 @@ impl Process {
             let missing = if missing.is_empty() { "nobody".into() } else { missing.join(", ") };
             *out += &format!("store {n} is in flight: {} of thread {}; missing: {missing}\n", self.sent(&s.what), s.by);
         }
-        for t in 0..self.threads.len() as u32 {
+        for t in self.threads.numbers() {
             for l in self.memory.put_off(t) {
                 *out += &format!("thread {t} deferred: {}\n", self.later(l));
             }
@@ -735,7 +735,7 @@ impl Process {
     ) -> Option<()> {
         match component {
             "threads" => {
-                for (t, thread) in (0..).zip(&self.threads) {
+                for (t, thread) in self.threads.numbered() {
                     let waits = match (&self.program, &thread.body) {
                         (Program::Jvm(j), Body::Jvm(b)) if !thread.gone => b.next(j).is_ok_and(|r| !ready(t, &r)),
                         (Program::Toy(y), Body::Toy(b)) if !thread.gone => b.next(y).is_ok_and(|r| !ready(t, &r)),

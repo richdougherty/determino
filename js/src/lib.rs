@@ -328,7 +328,7 @@ impl World {
             uses_up_time: truth(of, "usesUpTime")?.unwrap_or(false),
             arrives: !truth(of, "holdNetwork")?.unwrap_or(false),
             disk: !truth(of, "holdDisk")?.unwrap_or(false),
-            past: threads(of, "past")?,
+            past: self.0.told_at(&threads(of, "past")?),
             ends_blocked: true,
             ..plain
         };
@@ -343,11 +343,7 @@ impl World {
             Ended::Scripted(who) => ("scripted", Some(who), None),
             Ended::Native(who) => ("native call", Some(who), None),
         };
-        let mut diagnostics =
-            if reason == "reached" || reason == "scripted" { vec![] } else { self.0.diagnostics(&run) };
-        if ended == Ended::Long {
-            diagnostics.extend(self.0.spinning(&run, &told));
-        }
+        let diagnostics = self.0.diagnostics(&run, ended, &told);
         let by_thread = |(t, n): (Who, u64)| object([("thread", id(t)), ("steps", (n as f64).into())]);
         Ok(object([
             ("reason", reason.into()),

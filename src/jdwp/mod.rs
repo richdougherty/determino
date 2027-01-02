@@ -15,7 +15,7 @@ mod values;
 pub mod wire;
 
 use crate::drive::Who;
-use crate::drive::{is_like, Ended, Point, Policy, Run, StepScope};
+use crate::drive::{is_like, Ended, Point, Policy, Run, StepScope, Stood};
 use crate::guest::Stop;
 use crate::jvm::{self, Jvm};
 use crate::os::{Body, Process, Program};
@@ -81,8 +81,8 @@ pub struct Debugger {
     count: i32,
     /// How often each thread was told to stand still.
     held: BTreeMap<u32, i32>,
-    /// Threads that were told of where they stand.
-    past: BTreeSet<Who>,
+    /// Where threads stood that were told of.
+    past: Stood,
     goes: bool,
     ended: bool,
     /// What the debugger said the program is to end with.
@@ -115,7 +115,7 @@ impl Debugger {
             wishes: vec![],
             count: 0,
             held: BTreeMap::new(),
-            past: BTreeSet::new(),
+            past: Stood::new(),
             goes: false,
             ended: false,
             exits_with: None,
@@ -195,9 +195,7 @@ impl Debugger {
             let (ended, n) = self.world.run(&run)?;
             run.most -= n;
             // Who has gone on from where it was told of is told of again when it comes there.
-            if n > 0 {
-                self.past.clear();
-            }
+            self.past = self.world.places_told().clone();
             let has_ended = self.process().ended.is_some();
             if has_ended {
                 self.ended = true;
@@ -210,8 +208,7 @@ impl Debugger {
             match ended {
                 Ended::At(who, _) => {
                     let said = self.comes_to(who)?;
-                    self.past.insert(who);
-                    run.past = self.past.iter().copied().collect();
+                    run.past = self.past.clone();
                     if !said.is_empty() {
                         return Ok((said, true));
                     }
@@ -235,7 +232,7 @@ impl Debugger {
         let met = self.contended.keys().chain(&self.waits).map(|t| (vec![who(t)], Point::Any));
         let points = points.chain(met);
         let hold = self.held.iter().filter(|h| *h.1 > 0).map(|h| who(h.0)).collect();
-        let past = self.past.iter().copied().collect();
+        let past = self.past.clone();
         Run { hold, points: points.collect(), most, past, policy: self.policy.clone(), ..Run::default() }
     }
 
@@ -465,7 +462,7 @@ impl Debugger {
     }
 
     fn thread(&self, t: u32) -> Option<&jvm::Thread> {
-        match self.process().threads.get(t as usize) {
+        match self.process().threads.get(t) {
             Some(crate::os::Thread { gone: false, body: Body::Jvm(t), .. }) => Some(t),
             _ => None,
         }

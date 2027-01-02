@@ -24,7 +24,7 @@ use crate::drive::expressions::{Evaluated, Named};
 use crate::drive::history::file::Line;
 use crate::drive::history::near::Near;
 use crate::drive::profile::Profile;
-use crate::drive::run::{Asks, Position, Turns, Watch};
+use crate::drive::run::{all_told, is_known, Asks, Begins, Runner, Stood, Turns, Watch};
 use crate::drive::timeline::{Lane, Lanes};
 use crate::drive::Who;
 use crate::drive::{
@@ -35,7 +35,7 @@ use crate::guest::Stop;
 use crate::jvm::Jvm;
 use crate::os::Body;
 use crate::world::{Step, World};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 
 /// After so many steps the world is kept.
@@ -83,30 +83,41 @@ impl Did {
         done
     }
 
-    /// The same, and tells of each time that a thread stands at one of the points and then goes on. Where those in `told` stand
-    /// now has been told of already.
-    fn comes_past(&self, world: &mut World, n: u64, points: &Points, told: &[Who], tells: Tells) -> Result<(), Stop> {
+    /// The same, and tells of each time that a thread stands at one of the points and then goes on. At the places in `told` they
+    /// have been told of already; those at its end are given back.
+    fn comes_past(
+        &self,
+        world: &mut World,
+        n: u64,
+        points: &Points,
+        mut told: Stood,
+        tells: Tells,
+    ) -> Result<Stood, Stop> {
         match &self.does {
             Does::Run(run) => {
                 world.is_told_until((n == self.steps).then_some(self.told));
-                let done = world.run_past(
-                    &Run { points: points.to_vec(), most: n, past: [&run.past[..], told].concat(), ..(**run).clone() },
-                    tells,
-                );
+                let past = all_told(&run.past, &told);
+                let run = Run { points: points.to_vec(), most: n, past, ..(**run).clone() };
+                let mut runner = Runner::new(world, &run, None, Some(tells));
+                let done = runner.goes(world);
                 world.is_told_until(None);
                 done?;
+                told = runner.into_told();
             }
             Does::Steps(all) => {
-                let mut told = told.to_vec();
+                let mut new = Stood::new();
                 let mut watch = Watch::new(world, Run { points: points.to_vec(), ..Run::default() }.into(), None);
                 for (n, s) in (0..n).zip(all) {
-                    let known = told.len();
-                    told.retain(|who| s.thread() != Some(*who));
-                    if let Some(who) = s.thread().filter(|_| told.len() == known) {
+                    let is_told = s.thread().is_some_and(|who| is_known(world, who, &mut told));
+                    if let Some(places) = s.thread().filter(|_| is_told).and_then(|who| told.get_mut(&who)) {
+                        places.pop();
+                    }
+                    if let Some(who) = s.thread().filter(|_| !is_told) {
                         let mine = points.iter().map(|(of, p)| (of.is_empty() || of.contains(&who), p));
                         for (i, (_, p)) in mine.enumerate().filter(|(_, (is, _))| *is) {
                             if world.is_at(who, std::slice::from_ref(p))?.is_some() {
                                 tells(world, who, i, n);
+                                new.insert(who, vec![world.position(who)]);
                                 break;
                             }
                         }
@@ -116,13 +127,15 @@ impl Did {
                     if let Some(who) = s.thread() {
                         if let Some(i) = watch.says(world, who).or_else(|| watch.defined(world, who)) {
                             tells(world, who, i, n + 1);
+                            new.insert(who, vec![world.position(who)]);
                         }
                     }
                 }
+                told = all_told(&told, &new);
             }
             Does::Unknown => self.again(world, n)?,
         }
-        Ok(())
+        Ok(told)
     }
 }
 
@@ -403,6 +416,10 @@ impl History {
             return self.goes_along(run);
         }
         let told = self.now.told();
+        let begins = match &run.begins {
+            Begins::WhereTheLastEnded => Begins::At(self.now.runtime.round.clone().filter(|r| r.is_for(run))),
+            at => at.clone(),
+        };
         let ended = self.now.run_told(run, profile, tally);
         match &ended {
             // Whatever stopped it, no point does the next time. With host passthrough it may only have waited.
@@ -411,7 +428,7 @@ impl History {
                     [&run.asked[..], &run.points.iter().flat_map(|p| p.0.clone()).collect::<Vec<_>>()].concat();
                 asked.sort();
                 asked.dedup();
-                self.did(Does::Run(Box::new(Run { points: vec![], asked, ..run.clone() })), *n)
+                self.did(Does::Run(Box::new(Run { points: vec![], asked, begins, ..run.clone() })), *n)
             }
             Ok(_) => {}
             // How far it came isn't known.
@@ -823,18 +840,15 @@ impl History {
                 if matches!(did.does, Does::Unknown) {
                     break;
                 }
-                let known = still_there(&world, &told);
-                let past = way.as_ref().map(|_| told.clone()).unwrap_or_default();
                 let mut tells = |world: &World, who, point, n| {
-                    told.insert(who, world.position(who));
                     if steps + n < here && is_it(world, who) {
                         last = Some(((i, n), who, point));
                     }
                 };
-                match way.take() {
-                    Some(way) => did.comes_past_from(&mut world, way, most, points, past, &mut tells)?,
-                    None => did.comes_past(&mut world, most, points, &known, &mut tells)?,
-                }
+                told = match way.take() {
+                    Some(way) => did.comes_past_from(&mut world, way, most, points, told, &mut tells)?,
+                    None => did.comes_past(&mut world, most, points, told, &mut tells)?,
+                };
                 steps += did.steps;
             }
             self.near.counts(self.steps_at(end) - self.steps_at(begin));
@@ -862,8 +876,8 @@ impl History {
         let near = self.near.before_for((here.0, here.1 + 1), points).filter(|(at, _)| at.0 == here.0);
         let mut way = near.and_then(|(_, spot)| spot.way.clone());
         if let Some((_, spot)) = near.filter(|_| way.is_some()) {
-            told.retain(|who, at| spot.is_still_at(*who, *at));
-            told.extend(spot.told(points)?);
+            told.retain(|who, at| at.iter().all(|at| spot.is_still_at(*who, *at)));
+            told = all_told(&told, &spot.told(points)?);
             world = spot.world.clone();
         }
         for i in here.0..self.done.len() {
@@ -873,18 +887,15 @@ impl History {
                 world = after.clone();
                 continue;
             }
-            let known = still_there(&world, &told);
-            let past = way.as_ref().map(|_| told.clone()).unwrap_or_default();
-            let mut tells = |world: &World, who, point, n| {
-                told.insert(who, world.position(who));
+            let mut tells = |_: &World, who, point, n| {
                 if first.is_none() && (i, n) > here {
                     first = Some(((i, n), who, point));
                 }
             };
-            match way.take() {
-                Some(way) => did.comes_past_from(&mut world, way, did.steps, points, past, &mut tells)?,
-                None => did.comes_past(&mut world, did.steps, points, &known, &mut tells)?,
-            }
+            told = match way.take() {
+                Some(way) => did.comes_past_from(&mut world, way, did.steps, points, told, &mut tells)?,
+                None => did.comes_past(&mut world, did.steps, points, told, &mut tells)?,
+            };
             if let Some((place, who, point)) = first {
                 self.goes_to(place)?;
                 return Ok(Some((who, point)));
@@ -909,9 +920,7 @@ impl History {
             if let (Does::Unknown, Some(after)) = (&did.does, self.kept.get(&(i + 1))) {
                 world = after.clone();
             } else {
-                let known = still_there(&world, &told);
-                did.comes_past(&mut world, did.steps, points, &known, &mut |world, who, point, n| {
-                    told.insert(who, world.position(who));
+                told = did.comes_past(&mut world, did.steps, points, told, &mut |world, who, point, n| {
                     if (i, n) >= here {
                         tells(world, who, point, steps + n);
                     }
@@ -1055,26 +1064,18 @@ fn is_needed(done: &[Did], i: usize) -> bool {
     i == 0 || matches!(done[i - 1].does, Does::Unknown)
 }
 
-/// Where threads stood when they were told of.
-type Stood = HashMap<Who, Position>;
-
 /// The threads that stand at one of these points now.
 fn standing(world: &World, points: &Points) -> Result<Stood, Stop> {
     let mut all = Stood::new();
     for who in world.threads() {
         for (of, p) in points {
             if (of.is_empty() || of.contains(&who)) && world.is_at(who, std::slice::from_ref(p))?.is_some() {
-                all.insert(who, world.position(who));
+                all.insert(who, vec![world.position(who)]);
                 break;
             }
         }
     }
     Ok(all)
-}
-
-/// Of the threads that were told of, those that still stand where they were then.
-fn still_there(world: &World, told: &Stood) -> Vec<Who> {
-    told.iter().filter(|(who, at)| world.position(**who) == **at).map(|(who, _)| *who).collect()
 }
 
 fn nothing_kept() -> Stop {
@@ -1083,7 +1084,7 @@ fn nothing_kept() -> Stop {
 
 fn calls(world: &World, (m, p, t): Who) -> Option<(&Jvm, Vec<u32>)> {
     let process = world.machines.get(m as usize)?.processes.get(p as usize)?;
-    let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+    let Body::Jvm(thread) = &process.threads.get(t)?.body else { return None };
     Some((process.jvm()?, thread.frames.iter().map(|f| f.method).collect()))
 }
 

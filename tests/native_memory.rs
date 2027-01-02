@@ -205,6 +205,7 @@ fn lets_go(jvm: &str, way: &str) -> (World, Vec<(String, &'static str)>) {
     let mut w = World { machines: vec![started(m).unwrap()], ..World::default() };
     let until = |w: &mut World, point: &str, past: Vec<Who>| {
         let points = vec![(vec![MAIN], Point::read(point).unwrap())];
+        let past = w.told_at(&past);
         w.run(&Run { points, past, ..Run::default() }).unwrap().0
     };
     until(&mut w, "Unfenced.run", vec![]);

@@ -13,17 +13,22 @@ use crate::quirks::Quirk;
 impl Process {
     /// The JVM, and this thread of it if it hasn't ended.
     pub(super) fn jvm_thread(&self, t: u32) -> Option<(&Jvm, &jvm::Thread)> {
-        match (&self.program, self.threads.get(t as usize)) {
+        match (&self.program, self.threads.get(t)) {
             (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => Some((j, t)),
             _ => None,
         }
     }
 
     pub(super) fn runs_mut(&mut self, t: u32) -> Option<(&mut Jvm, &mut jvm::Thread)> {
-        match (&mut self.program, self.threads.get_mut(t as usize)) {
+        match (&mut self.program, self.threads.get_mut(t)) {
             (Program::Jvm(j), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => Some((j, t)),
             _ => None,
         }
+    }
+
+    /// See [`Jvm::freezes`].
+    pub(super) fn freezes(&self, t: u32) -> Option<(i64, Vec<(u64, u8)>)> {
+        self.jvm_thread(t).and_then(|(jvm, t)| jvm.freezes(t))
     }
 
     pub(super) fn has(&self, q: Quirk) -> bool {
@@ -47,21 +52,19 @@ impl Process {
             (Program::Jvm(j), Body::Jvm(o)) if !t.gone => !o.frames.last().is_some_and(|f| j.is_in_own_code(f.method)),
             _ => true,
         };
-        self.threads.iter().all(stops) && (0..self.threads.len() as u32).all(|t| self.memory.at_rest(t))
+        self.threads.iter().all(stops) && self.threads.numbers().all(|t| self.memory.at_rest(t))
     }
 
     /// Its classes get the new versions that this thread has read, and all see what it did until then.
     pub(super) fn changes(&mut self, t: u32) {
         let Program::Jvm(j) = &mut self.program else { return };
         let old = j.has_changed(t);
-        for o in &mut self.threads {
+        for o in self.threads.iter_mut() {
             if let Body::Jvm(o) = &mut o.body {
                 o.stands_in(&old);
             }
         }
-        for o in (0..self.threads.len() as u32).filter(|o| *o != t) {
-            self.memory.synchronize_threads(o, t);
-        }
+        self.stops_all(t);
     }
 
     /// A debugger has it throw this as soon as it can.
@@ -252,7 +255,7 @@ impl Process {
         if self.can_fail_now(t).is_none() {
             return Ok(false);
         }
-        let (Program::Jvm(j), Body::Jvm(thread)) = (&mut self.program, &mut self.threads[t as usize].body) else {
+        let (Program::Jvm(j), Body::Jvm(thread)) = (&mut self.program, &mut self.threads[t].body) else {
             return Ok(false);
         };
         thread.fail(j, t)
@@ -260,7 +263,7 @@ impl Process {
 
     /// Lets a thread throw an exception where it stands. False: it isn't at an instruction, but waits or enters a method.
     pub fn throw(&mut self, t: u32, class: &str, message: Option<String>) -> Result<bool, Stop> {
-        let Some(Body::Jvm(thread)) = self.threads.get_mut(t as usize).map(|t| &mut t.body) else { return Ok(false) };
+        let Some(Body::Jvm(thread)) = self.threads.get_mut(t).map(|t| &mut t.body) else { return Ok(false) };
         let Program::Jvm(j) = &mut self.program else { return Ok(false) };
         thread.throw(j, class, message)
     }
@@ -276,7 +279,7 @@ impl Process {
     }
 
     pub(super) fn held_by_threads(&self) -> Vec<(u32, &crate::jvm::Thread)> {
-        let there = (0..).zip(&self.threads).filter(|(_, t)| !t.gone);
+        let there = self.threads.numbered().filter(|(_, t)| !t.gone);
         there.filter_map(|(n, t)| if let Body::Jvm(t) = &t.body { Some((n, t)) } else { None }).collect()
     }
 
@@ -344,19 +347,19 @@ impl Process {
 
     /// Whether the thread stands before two halves of a long, and either may be the first.
     pub fn may_begin_high(&self, t: u32) -> bool {
-        matches!(self.threads.get(t as usize), Some(Thread { body: Body::Jvm(t), .. }) if t.may_begin_high())
+        matches!(self.threads.get(t), Some(Thread { body: Body::Jvm(t), .. }) if t.may_begin_high())
     }
 
     /// The elements of the thread's vector instruction that could go before the next one.
     pub fn others_of_vector(&self, t: u32) -> Vec<u32> {
-        match self.threads.get(t as usize) {
+        match self.threads.get(t) {
             Some(Thread { body: Body::Jvm(t), .. }) => t.others_of_vector(),
             _ => vec![],
         }
     }
 
     pub fn takes_of_vector(&mut self, t: u32, n: u32) -> bool {
-        match self.threads.get_mut(t as usize) {
+        match self.threads.get_mut(t) {
             Some(Thread { body: Body::Jvm(t), .. }) => t.takes_of_vector(n),
             _ => false,
         }
@@ -364,7 +367,7 @@ impl Process {
 
     pub fn begins_high(&mut self, t: u32) -> bool {
         let may = self.may_begin_high(t);
-        if let Some(Thread { body: Body::Jvm(t), .. }) = self.threads.get_mut(t as usize).filter(|_| may) {
+        if let Some(Thread { body: Body::Jvm(t), .. }) = self.threads.get_mut(t).filter(|_| may) {
             t.begins_high();
         }
         may

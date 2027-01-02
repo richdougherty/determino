@@ -118,7 +118,7 @@ impl World {
 
     fn has_thread(&self, (m, p, t): Who) -> bool {
         let process = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize));
-        process.is_some_and(|p| (t as usize) < p.threads.len())
+        process.is_some_and(|p| p.threads.get(t).is_some())
     }
 
     pub(crate) fn process(&self, (m, p, _): Who) -> &Process {
@@ -303,7 +303,7 @@ impl World {
         let mut n = 0;
         loop {
             let process = self.machines.get(m as usize).and_then(|m| m.processes.get(p as usize));
-            let there = process.and_then(|p| Some((&p.program, &p.threads.get(t as usize)?.body)));
+            let there = process.and_then(|p| Some((&p.program, &p.threads.get(t)?.body)));
             let Some((Program::Jvm(j), Body::Jvm(thread))) = there else { return Ok((false, n)) };
             if is_there(thread, j) {
                 return Ok((true, n));

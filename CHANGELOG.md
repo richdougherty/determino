@@ -1,5 +1,16 @@
 # Changes
 
+## 0.131.0, 2 January 2027
+
+- **Short runs** cost far less: a run that stops at its step limit after fewer than 100,000 steps no longer searches the heap for threads that wait forever. That took about 3 ms after each run, however short. Longer runs and runs that end `idle` still report such threads.
+- **Final fields on `jam`:** The end of a constructor now freezes only the `final` fields that its class declares, in that object, and what they lead to. Previously, it also covered every other object that the thread had stored to, so an object left for another thread by a plain store looked safe if any constructor of a class with `final` fields ended in between.
+- **Speed on `views` and `jam`:** programs run several times faster on these memory models. A program of some hundred thousand steps that took ten seconds takes about three.
+- **Ended threads:** A thread that has ended leaves the state of its process and of the memory model. Only the last 256 to 511 of them are still listed, so a server that starts a thread for each request can run for days. In the saved state, `threads` is an object with a thread's number as the key. Processor time and allocated bytes of the process still count all threads.
+- **Consecutive runs:** A run now [continues where the previous one stopped](docs/guides/run-policy.md#consecutive-runs), including within a thread's turn. Previously, each run started with the first thread, so a loop of short runs, or a breakpoint or logpoint in a busy loop, could keep all other threads from ever running. Scripts that run a world in several parts can take different steps than before.
+- **Breakpoints hit twice:** A breakpoint on a call that first initializes a class is no longer reported again when the run also stops inside the initializer. In debuggers that connect over JDWP, a breakpoint is no longer reported again for a thread that stayed there while another thread ran.
+- **Observing a world for long** no longer takes more and more memory. `observe` kept the last store to each field of every object and where the object was made, even after the object had been garbage collected. Now these go with the object.
+- **The check for a busy-waiting thread** at the end of a long run that reached its step limit stops as soon as the thread creates an object. Such a thread is not busy-waiting.
+
 ## 0.130.0, 2 January 2027
 
 - **Host passthrough:** `World.java(..., os="host-passthrough")` replaces `World.real_java(...)`. This mode is now called host passthrough instead of the real world. The default remains `os="emulated"`. Options that configure the emulated system, such as `disk` or `user`, are rejected in host-passthrough mode.

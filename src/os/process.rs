@@ -6,9 +6,10 @@ use crate::guest::toy::{self, Toy};
 use crate::guest::{Answer, Bytes, Request, Stop};
 use crate::jvm::native_memory::SUSPECT;
 use crate::jvm::{self, Jvm};
-use crate::memory::Memory;
+use crate::memory::{Key, Memory};
 use crate::os::monitors::Monitors;
 use crate::os::partial_io::Half;
+use determino_base::sparse::Sparse;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -39,10 +40,20 @@ pub struct Process {
     /// What the wall clock said when it began.
     pub since: i64,
     pub program: Program,
-    pub threads: Vec<Thread>,
+    pub threads: Sparse<Thread>,
     /// The numbers of those that aren't gone, in order. A server starts a thread for each request, and nothing that is done at each
     /// step may look at all that there ever were.
     pub living: Vec<u32>,
+    /// Of the threads that aren't in `threads` any more: their cycles, and the bytes that they have made in the heap.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub(super) spent: (u64, u64),
+}
+
+/// So many threads that have ended are known at least, and fewer than twice as many at most.
+const ENDED: usize = 256;
+
+fn is_nothing(spent: &(u64, u64)) -> bool {
+    *spent == (0, 0)
 }
 
 /// What runs in a process: the part of its state that its threads share and that isn't in its memory.
@@ -103,10 +114,10 @@ impl Process {
     pub fn settle(&mut self) {
         // The first of each thread is before its others, and waits for none but maybe another thread's atomic instruction.
         let put_off = |p: &Process, t: u32| !p.memory.put_off(t).is_empty();
-        while (0..self.threads.len() as u32).any(|t| put_off(self, t)) {
+        while self.living.iter().any(|t| put_off(self, *t)) {
             let mut stands = true;
             self.memory.propagate_all();
-            for t in 0..self.threads.len() as u32 {
+            for t in self.living.clone() {
                 while self.memory.late(t, 0) > 0 {
                     self.do_late(t, 0, 0);
                     stands = false;
@@ -114,7 +125,7 @@ impl Process {
             }
             assert!(!stands, "what threads put off waits for each other");
         }
-        for t in 0..self.threads.len() as u32 {
+        for t in self.living.clone() {
             while !self.memory.waiting(t).is_empty() {
                 self.drains(t);
             }
@@ -122,8 +133,26 @@ impl Process {
         self.memory.settle();
     }
 
+    /// The thread has all others stand still for a moment: each has seen what the other had, and it what those had that
+    /// have ended.
+    pub(super) fn stops_all(&mut self, t: u32) {
+        for o in self.living.iter().filter(|o| **o != t) {
+            self.memory.synchronize_threads(*o, t);
+        }
+        self.comes_after_the_ended(t);
+    }
+
+    pub(super) fn comes_after_the_ended(&mut self, t: u32) {
+        if self.threads.ever() as usize > self.living.len() {
+            self.memory.take_all_ends(t);
+        }
+    }
+
     /// The one has the other stand still for a moment, which does that by an atomic instruction.
     pub fn halts(&mut self, one: u32, other: u32) {
+        if !self.is_living(other) {
+            return self.memory.take(one, Key::End(other));
+        }
         while self.memory.has_store_buffers() && !self.memory.waiting(other).is_empty() {
             self.drains(other);
         }
@@ -144,7 +173,7 @@ impl Process {
         self.settle();
         self.memory.in_order(on);
         if self.memory.is_mixed() {
-            for t in 0..self.threads.len() as u32 {
+            for t in self.threads.numbers() {
                 if let Some(runs) = self.jvm_thread(t).map(|(j, t)| t.runs(j)) {
                     self.memory.set_code(t, runs);
                 }
@@ -156,7 +185,7 @@ impl Process {
     pub fn do_late(&mut self, t: u32, n: usize, way: usize) {
         let done = self.memory.execute_deferred(t, n, way);
         if let Some((number, value, known)) = done.loaded {
-            let known = match &mut self.threads[t as usize].body {
+            let known = match &mut self.threads[t].body {
                 Body::Jvm(t) => t.comes(number, value, known),
                 Body::Scripted(_) => unreachable!("it loads nothing"),
                 Body::Toy(t) => {
@@ -223,18 +252,49 @@ impl Process {
             Program::Toy(_) => Body::Toy(toy::Thread::new(argument)),
             Program::Scripted(_) => Body::Scripted(scripted::Thread::default()),
         };
-        self.threads.push(Thread { gone: false, cycles: 0, made: 0, body });
-        let new = self.threads.len() as u32 - 1;
+        let new = self.threads.push(Thread { gone: false, cycles: 0, made: 0, body });
         self.living.push(new);
         new
     }
 
+    pub(super) fn is_living(&self, t: u32) -> bool {
+        self.living.binary_search(&t).is_ok()
+    }
+
     pub(super) fn leaves(&mut self, t: u32) {
-        let thread = &mut self.threads[t as usize];
+        self.monitors.forgets_thread(t);
+        if let Program::Jvm(j) = &mut self.program {
+            j.daemons.remove(&t);
+        }
+        let thread = &mut self.threads[t];
         thread.gone = true;
         // A copy has no more room than it needs, where the thread's own stack has kept all that it ever had.
         thread.body = thread.body.clone();
         self.living.retain(|o| *o != t);
+        if self.threads.count() - self.living.len() >= 2 * ENDED {
+            self.forgets_ended();
+        }
+    }
+
+    /// Of the threads that have ended, the last ones stay, for whoever asks who it was. The others leave only what Java asks
+    /// of all together.
+    #[cold]
+    fn forgets_ended(&mut self) {
+        let mut goes = self.threads.count() - self.living.len() - ENDED;
+        let spent = &mut self.spent;
+        self.threads.retain(|_, t| {
+            if !t.gone || goes == 0 {
+                return true;
+            }
+            goes -= 1;
+            *spent = (spent.0 + t.cycles, spent.1 + t.made);
+            false
+        });
+    }
+
+    /// Cycles that went by in the steps of all its threads, and bytes of all that they have made in the heap.
+    pub(crate) fn spent_by_all(&self) -> (u64, u64) {
+        self.threads.iter().fold(self.spent, |all, t| (all.0 + t.cycles, all.1 + t.made))
     }
 
     pub(super) fn next(&self, thread: &Thread) -> Result<Option<Request>, Stop> {
@@ -256,7 +316,7 @@ impl Process {
         if !self.delays.is_empty() {
             self.delays.remove(&t);
         }
-        let thread = &mut self.threads[t as usize];
+        let thread = &mut self.threads[t];
         if thread.gone {
             return Ok(());
         }
@@ -310,7 +370,7 @@ impl Process {
 
     /// Where the thread is, in the program's own words.
     pub fn whereabouts(&self, t: u32) -> String {
-        match (&self.program, &self.threads[t as usize].body) {
+        match (&self.program, &self.threads[t].body) {
             (Program::Jvm(j), Body::Jvm(t)) => t.shown(j),
             (Program::Toy(y), Body::Toy(t)) => t.shown(y),
             (Program::Scripted(_), Body::Scripted(t)) => t.format_state(),

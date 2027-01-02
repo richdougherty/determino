@@ -1,4 +1,5 @@
 use super::*;
+use crate::views::{later, Part, View};
 use std::collections::BTreeSet;
 use Order::*;
 
@@ -43,7 +44,7 @@ fn after_settling_all_see_the_last_values_and_from_there_on_older_ones_again() {
     m.store(0, X, 4, 2, Plain);
     assert_eq!((m.older(1, X, 4, Plain, 0), m.load(1, X, 4, Plain, 0, true, 1)), (1, 1));
     // An initialization that was going on ends as it would have.
-    m.publish(0, 2);
+    m.publish(0);
     assert_eq!(m.older(1, X, 4, Plain, 0), 0);
 }
 
@@ -159,7 +160,7 @@ fn the_end_of_an_initialization_shows_what_it_did_and_nothing_from_before() {
     m.store(0, X, 4, 1, Plain);
     m.remember(0);
     m.store(0, Y, 4, 1, Plain);
-    m.publish(0, 2);
+    m.publish(0);
     assert_eq!((m.older(1, X, 4, Plain, 0), m.older(1, Y, 4, Plain, 0)), (1, 0));
 }
 
@@ -482,6 +483,24 @@ fn a_lock_hands_over_what_was_seen_under_it() {
     assert_eq!(m.older(1, X, 4, Plain, 0), 0);
 }
 
+/// Each volatile load walks all the places that are marked as volatile: they are none once nobody can be behind.
+#[test]
+fn memory_that_settled_has_no_marks_of_volatile_places() {
+    for mut m in [Memory::views(), Memory::jam()] {
+        m.begin(0, 1);
+        (0..100).for_each(|n| m.store(1, X + 8 * n, 4, 1, Volatile));
+        let marks = |m: &Memory| if let Backend::Views(v) = &m.backend { v.volatile.len() } else { unreachable!() };
+        assert_eq!(marks(&m), 100);
+        m.settle();
+        assert_eq!(marks(&m), 0);
+        // And volatile accesses have their order again from there: one of the two sees the other's store.
+        m.store(1, X, 4, 2, Volatile);
+        assert_eq!(m.load(1, Y, 4, Volatile, 0, false, 0), 0);
+        m.store(0, Y, 4, 2, Volatile);
+        assert_eq!(m.older(0, X, 4, Volatile, 0), 0);
+    }
+}
+
 /// Two threads that both know a place already, so that there is a history of it.
 #[test]
 fn what_the_kernel_puts_somewhere_is_the_newest_there_for_every_thread_of_arm_and_power() {
@@ -660,7 +679,11 @@ fn what_was_there_before_a_constructors_end_is_seen_through_two_references() {
         (1..3).for_each(|t| m.begin(0, t));
         m.write(1, array, 4, 7, Plain, none, none, 0);
         m.write(1, object, 4, reference_to(array), Plain, none, none, 0);
-        m.fence_of(1, Fences::Stores(crate::hotspot::Stays::Final), 0);
+        if m.freezes_fields() {
+            m.freeze(1, object as i64, vec![(object, 4)]);
+        } else {
+            m.fence_of(1, Fences::Stores(crate::hotspot::Stays::Final), 0);
+        }
         m.write(1, published, 4, reference_to(object), Plain, none, none, 0);
         let (o, known) = m.read(2, published, 4, Plain, 0, true, none, 0);
         let o = reference_of(o);
@@ -671,6 +694,96 @@ fn what_was_there_before_a_constructors_end_is_seen_through_two_references() {
         for way in 0..m.ways_to_load(2, a as u64, 4, Plain, a, known) {
             assert_eq!(m.clone().read(2, a as u64, 4, Plain, a, false, known, way).0, 7, "{name}, {way}");
         }
+    }
+}
+
+/// A thread makes an object of two fields, 7 in each, and leaves it at X for another, that loads the reference plainly. In how many
+/// ways does that one load each field? The constructor can end early, late, or be another object's.
+#[test]
+fn by_javas_rules_the_end_of_a_constructor_is_for_the_final_fields_of_its_object() {
+    let (none, object, other) = (Known::default(), Z, Z + 0x100);
+    let (is_final, is_not) = (object, object + 4);
+    let store = |m: &mut Memory, t, at, v| m.write(t, at, 4, v, Plain, none, none, 0);
+    let refer = |m: &mut Memory, t, at| {
+        let v = m.read(t, at, 4, Plain, 0, true, none, 0).0;
+        assert_eq!(reference_of(v), object as i64);
+    };
+    let ways = |m: &Memory, t, at| m.ways_to_load(t, at, 4, Plain, object as i64, none);
+    let both = |m: &Memory, t| (ways(m, t, is_final), ways(m, t, is_not));
+    let made = || {
+        let mut m = Memory::jam();
+        (1..5).for_each(|t| m.begin(0, t));
+        store(&mut m, 1, is_final, 7);
+        store(&mut m, 1, is_not, 7);
+        m
+    };
+    let freeze = |m: &mut Memory| m.freeze(1, object as i64, vec![(is_final, 4)]);
+    // Its own: the field that isn't final can still be 0.
+    let mut m = made();
+    freeze(&mut m);
+    store(&mut m, 1, X, reference_to(object));
+    refer(&mut m, 2, X);
+    assert_eq!(both(&m, 2), (1, 2));
+    // Who got it hands it on, plainly too.
+    store(&mut m, 2, Y, reference_to(object));
+    refer(&mut m, 3, Y);
+    assert_eq!(both(&m, 3), (1, 2));
+    // Another object's that ends before the reference is stored.
+    let mut m = made();
+    store(&mut m, 1, other, 1);
+    m.freeze(1, other as i64, vec![(other, 4)]);
+    store(&mut m, 1, X, reference_to(object));
+    refer(&mut m, 2, X);
+    assert_eq!(both(&m, 2), (2, 2));
+    // The reference gets out before the end: who takes that one, and who takes it from there, has nothing of the later end.
+    let mut m = made();
+    store(&mut m, 1, X, reference_to(object));
+    freeze(&mut m);
+    refer(&mut m, 2, X);
+    store(&mut m, 2, Y, reference_to(object));
+    refer(&mut m, 3, Y);
+    assert_eq!((both(&m, 2), both(&m, 3)), ((2, 2), (2, 2)));
+    // But who stores it again after that hands on the end, too.
+    store(&mut m, 1, X, reference_to(object));
+    refer(&mut m, 4, X);
+    assert_eq!(both(&m, 4), (1, 2));
+    // What is stored to a final field after the end isn't what was frozen.
+    let mut m = made();
+    freeze(&mut m);
+    store(&mut m, 1, is_final, 8);
+    freeze(&mut m);
+    store(&mut m, 1, X, reference_to(object));
+    refer(&mut m, 2, X);
+    let seen: Vec<_> = (0..2).map(|w| m.clone().read(2, is_final, 4, Plain, object as i64, false, none, w).0).collect();
+    assert_eq!((both(&m, 2).0, seen), (2, vec![8, 7]));
+    // An array of references that is copied by eight bytes at a time: each of the two has its own.
+    let mut m = made();
+    freeze(&mut m);
+    m.write(1, X, 8, reference_to(object) << 32 | reference_to(other), Plain, none, none, 0);
+    let (two, copy) = (m.read(2, X, 8, Plain, 0, false, none, 0).0, Z + 0x300);
+    m.write(2, copy, 8, two, Plain, none, none, 0);
+    refer(&mut m, 3, copy + 4);
+    assert_eq!((both(&m, 2), both(&m, 3)), ((1, 2), (1, 2)));
+}
+
+/// What a final field leads to is as it was at the constructor's end, also where the way goes through what nobody stored to lately,
+/// and what a field leads to that isn't final is not.
+#[test]
+fn by_javas_rules_what_a_final_field_leads_to_is_as_it_was_at_the_constructors_end() {
+    let (none, object, array, inner) = (Known::default(), Z, Z + 0x100, Z + 0x200);
+    for (by_final, older) in [(true, 1), (false, 2)] {
+        let mut m = Memory::jam();
+        m.fill(array, &(reference_to(inner) as u32).to_le_bytes());
+        (1..3).for_each(|t| m.begin(0, t));
+        m.write(1, inner, 4, 7, Plain, none, none, 0);
+        m.write(1, object, 4, reference_to(array), Plain, none, none, 0);
+        m.freeze(1, object as i64, vec![(if by_final { object } else { object + 4 }, 4)]);
+        m.write(1, X, 4, reference_to(object), Plain, none, none, 0);
+        let mut at = 0;
+        for next in [X, object, array] {
+            at = reference_of(m.read(2, next, 4, Plain, at, true, none, 0).0);
+        }
+        assert_eq!((at, m.ways_to_load(2, inner, 4, Plain, at, none)), (inner as i64, older), "{by_final}");
     }
 }
 
@@ -1121,10 +1234,10 @@ fn a_compare_and_swap_tells_what_it_found_and_whether_it_stored() {
 /// A field that is loaded beside one that is stored to all the time: each load finds its last store at once, however many went
 /// to the other since. With a look at each of those this takes minutes.
 #[test]
-fn on_arm_a_load_beside_a_field_with_many_stores_is_as_fast_as_any() {
+fn a_load_beside_a_field_with_many_stores_is_as_fast_as_any() {
     let begun = std::time::Instant::now();
-    for (beside, size) in [(X + 4, 4), (X + 4, 1)] {
-        let mut m = Memory::named("arm").unwrap();
+    for (name, beside, size) in [("arm", X + 4, 4), ("arm", X + 4, 1), ("views", X + 4, 4), ("views", X + 4, 1)] {
+        let mut m = Memory::named(name).unwrap();
         (1..3).for_each(|t| m.begin(0, t));
         let none = Known::default();
         m.write(2, beside, size, 7, Plain, none, none, 0);
@@ -1136,4 +1249,54 @@ fn on_arm_a_load_beside_a_field_with_many_stores_is_as_fast_as_any() {
         assert_eq!(m.latest_value(1, beside, size), 7);
     }
     assert!(begun.elapsed().as_secs() < 30, "{:?}", begun.elapsed());
+}
+
+/// What the views find by the numbers that each store has of those before it, and by what changed since a thread last agreed, is
+/// what a look at every store and at every volatile byte finds.
+#[test]
+fn what_the_views_look_up_is_what_a_look_at_everything_finds() {
+    let mut seed = 7u64;
+    let mut next = |n: u64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) % n
+    };
+    for mut m in [Memory::views(), Memory::jam()] {
+        (1..4).for_each(|t| m.begin(0, t));
+        let (mut agreed, mut looked) = (View::new(), 0);
+        for step in 0..6000 {
+            let (t, size) = (next(4) as u32, 1 << next(4));
+            let at = 8 * (1 + next(3) * 500) + next(8 / size as u64) * size as u64;
+            let order = [Plain, AcquireRelease, Volatile][next(3) as usize];
+            match next(6) {
+                0..2 => m.store(t, at, size, step & 0x7f, order),
+                2 => {
+                    let (kernel, value) = (next(2) == 0, (step as u64).to_le_bytes());
+                    m.stores_at_once((!kernel).then_some(t), at, &value[..size as usize], Space::put);
+                }
+                _ => {
+                    let way = next(m.older(t, at, size, order, 0) as u64 + 1) as usize;
+                    m.load(t, at, size, order, 0, false, way);
+                    let Backend::Views(v) = &m.backend else { unreachable!() };
+                    for (cell, mask) in v.volatile.iter().filter(|_| order == Volatile) {
+                        let Some(seen) = v.threads[t].view.get(cell) else { continue };
+                        let to = agreed.get_or_default(*cell);
+                        (0..8).filter(|b| mask >> b & 1 != 0).for_each(|b| to[b] = to[b].max(seen[b]));
+                    }
+                }
+            }
+            let Backend::Views(v) = &m.backend else { unreachable!() };
+            let said = |w: &View| w.iter().filter(|e| *e.1 != [0; 8]).map(|(at, n)| (*at, *n)).collect::<Vec<_>>();
+            assert_eq!(said(&v.agreed), said(&agreed), "step {step}");
+            let p = Part::of(at, size);
+            let Some(h) = v.history.get(&p.cell) else { continue };
+            let than = next(h.len() as u64) as u32;
+            let plain = (than + 1..h.len() as u32).rev().filter(|n| h[*n as usize].mask & p.mask() != 0);
+            assert!(later(h, p, than).eq(plain), "step {step}");
+            let last = |b: usize| (1..=than).rev().find(|n| h[*n as usize].mask >> b & 1 != 0).unwrap_or(0);
+            let all: [u32; 8] = std::array::from_fn(|b| if p.bytes().contains(&b) { last(b) } else { 0 });
+            assert_eq!(v.sources(p, than), all, "step {step}");
+            looked += 1;
+        }
+        assert!(looked > 5000, "{looked}");
+    }
 }

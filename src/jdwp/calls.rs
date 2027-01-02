@@ -45,7 +45,8 @@ impl Debugger {
         let done = self.world.invoke((self.of.0, self.of.1, t), &call);
         if matches!(done, Ok((_, true)) | Err(NotInvoked::Unfinished(_))) && !call.alone {
             // Whoever goes on is told of again.
-            self.past.retain(|p| *p == (self.of.0, self.of.1, t));
+            let stays = self.world.places_told();
+            self.past.retain(|p, _| stays.contains_key(p) || *p == (self.of.0, self.of.1, t));
         }
         let (value, thrown) = match done {
             Ok((Invoked::Returned(v), _)) => (v, 0),

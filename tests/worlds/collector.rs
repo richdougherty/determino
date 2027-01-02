@@ -138,7 +138,7 @@ fn collections_at_any_moment_change_nothing_that_a_program_prints() {
         w.machines[0].set_collects(Collects::Always);
         let (mut done, mut collections) = (0u32, 0);
         loop {
-            let threads = w.machines[0].processes.first().map_or(0, |p| p.threads.len() as u32);
+            let threads = w.machines[0].processes.first().map_or(0, |p| p.threads.ever());
             let mut went = false;
             for t in 0..threads {
                 while w.step(Step::Thread(0, 0, t)).unwrap() {
@@ -266,7 +266,7 @@ fn after_a_collection_no_thread_reads_an_older_reference() {
         w.must_step(step(MAIN)).unwrap();
         until(&mut w, MAIN, "Replaced.first = ");
         // The JVM's own threads came before.
-        let reads = (0, 0, w.machines[0].processes[0].threads.len() as u32 - 1);
+        let reads = (0, 0, w.machines[0].processes[0].threads.ever() - 1);
         until(&mut w, reads, "Replaced.first");
         w.must_step(step(MAIN)).unwrap();
         let ends = |mut w: World, way: Option<Step>| {

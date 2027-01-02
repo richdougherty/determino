@@ -651,13 +651,37 @@ fn what_happens_again_and_again_makes_no_new_methods() {
             assert!(w.console(0).starts_with(&format!("{turns} at RepeatsEvents.main")), "{}", w.console(0));
             // What is done at each step looks only at those threads that haven't ended.
             let p = &w.machines[0].processes[0];
-            let living: Vec<_> = (0..p.threads.len() as u32).filter(|t| !p.threads[*t as usize].gone).collect();
+            let living: Vec<_> = p.threads.numbers().filter(|t| !p.threads[*t].gone).collect();
             assert_eq!(p.living, living);
-            assert!(p.threads.len() > turns as usize + living.len(), "{}", p.threads.len());
+            assert!(p.threads.ever() > turns + living.len() as u32, "{}", p.threads.ever());
             let of = w.jvm(0, 0).unwrap();
             (of.methods.len(), of.refs.len())
         };
         assert_eq!(made(20), made(10), "{jvm}");
+    }
+}
+
+/// A server that starts a thread for each request goes on for months. The last threads that have ended are still known.
+#[test]
+fn threads_that_have_ended_leave_nothing() {
+    for name in ["plain", "x86", "jam", "arm", "power"] {
+        let left = |threads: u32| {
+            let mut w = from_the_start(CLASSES, "StartsMany", Memory::named(name).unwrap());
+            w.machines[0].set_arguments(&[threads.to_string()]);
+            let mut w = start(w);
+            w.run(&Run::default()).unwrap();
+            assert_eq!(w.console(0), format!("{threads} TERMINATED true\n"), "{name}");
+            let p = &mut w.machines[0].processes[0];
+            assert!(p.threads.ever() > threads && p.threads.get(0).is_some());
+            assert!(p.threads.get(p.threads.ever() - 1).is_some_and(|t| t.gone));
+            p.settle();
+            let mut memory = serde_json::to_value(&p.memory).unwrap();
+            memory.as_object_mut().unwrap().remove("space").unwrap();
+            (p.threads.count(), [memory.to_string().len(), serde_json::to_string(&p.monitors).unwrap().len()])
+        };
+        let (few, many) = (left(100), left(900));
+        assert!(few.0 > 100 && many.0 < 530, "{name}: {few:?} {many:?}");
+        assert!((0..2).all(|i| many.1[i] < few.1[i] + 200), "{name}: {few:?} {many:?}");
     }
 }
 

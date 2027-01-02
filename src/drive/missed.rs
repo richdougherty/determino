@@ -162,7 +162,7 @@ const WAITS: [&str; 5] = [
 
 impl Process {
     fn frames(&self, t: u32) -> impl Iterator<Item = u32> + '_ {
-        let body = self.threads.get(t as usize).map(|t| &t.body);
+        let body = self.threads.get(t).map(|t| &t.body);
         let frames = if let Some(Body::Jvm(b)) = body { &b.frames[..] } else { &[] };
         frames.iter().rev().map(|f| f.method)
     }
@@ -210,7 +210,10 @@ mod tests {
         assert!(n.is_direct && n.origin.step < h.steps());
         let told = n.told();
         assert!(told.ends_with("notified by ringer at EarlyNotify.rings:13 while no thread was waiting"), "{told}");
-        assert!(h.world().diagnostics(&Run::default()).contains(&told));
+        assert!(h
+            .world()
+            .diagnostics(&Run::default(), crate::drive::Ended::Rests, &crate::drive::Told::default())
+            .contains(&told));
         assert!(h.world().rest_shown().unwrap().contains(&told));
         assert_eq!(h.missed_notifications(false).unwrap(), all);
     }

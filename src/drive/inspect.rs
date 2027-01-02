@@ -93,7 +93,7 @@ impl World {
         let mut all = Vec::new();
         for (m, machine) in (0..).zip(&self.machines) {
             for (p, process) in (0..).zip(&machine.processes) {
-                all.extend((0..process.threads.len() as u32).map(|t| (m, p, t)));
+                all.extend(process.threads.numbers().map(|t| (m, p, t)));
             }
         }
         all
@@ -109,7 +109,7 @@ impl World {
     }
 
     pub fn is_gone(&self, (m, p, t): Who) -> bool {
-        self.process_of((m, p)).and_then(|p| p.threads.get(t as usize)).is_none_or(|t| t.gone)
+        self.process_of((m, p)).and_then(|p| p.threads.get(t)).is_none_or(|t| t.gone)
     }
 
     /// How many of the thread's stores aren't in memory yet.
@@ -126,21 +126,21 @@ impl World {
     /// The name of its Thread object: of the virtual thread, if it carries one.
     pub fn thread_name(&self, (m, p, t): Who) -> Option<String> {
         let process = self.process_of((m, p))?;
-        let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+        let Body::Jvm(thread) = &process.threads.get(t)?.body else { return None };
         process.thread_object_name(if thread.current != 0 { thread.current } else { thread.object })
     }
 
     /// The name of its own Thread object, whatever virtual thread it carries.
     pub(super) fn own_name(&self, (m, p, t): Who) -> Option<String> {
         let process = self.process_of((m, p))?;
-        let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+        let Body::Jvm(thread) = &process.threads.get(t)?.body else { return None };
         process.thread_object_name(thread.object)
     }
 
     /// If a thread is about to throw an exception: which, and whether its program catches it.
     pub fn pending_exception(&self, (m, p, t): Who) -> Option<(i64, bool)> {
         let process = self.process_of((m, p))?;
-        let Body::Jvm(thread) = &process.threads.get(t as usize)?.body else { return None };
+        let Body::Jvm(thread) = &process.threads.get(t)?.body else { return None };
         thread.throws(process.jvm()?).map(|(e, caught)| (e, caught.is_some()))
     }
 
@@ -154,7 +154,7 @@ impl World {
 
     pub fn calls(&self, (m, p, t): Who) -> Vec<Call> {
         let process = self.process_of((m, p));
-        let thread = process.and_then(|p| p.threads.get(t as usize)).map(|t| &t.body);
+        let thread = process.and_then(|p| p.threads.get(t)).map(|t| &t.body);
         let (Some(jvm), Some(Body::Jvm(thread))) = (process.and_then(Process::jvm), thread) else { return vec![] };
         calls_in(jvm, &thread.frames, &thread.slots)
     }
@@ -163,7 +163,7 @@ impl World {
     /// [`Point::Method`].
     pub fn is_in(&self, (m, p, t): Who, method: &str) -> bool {
         let process = self.process_of((m, p));
-        let thread = process.and_then(|p| p.threads.get(t as usize)).map(|t| &t.body);
+        let thread = process.and_then(|p| p.threads.get(t)).map(|t| &t.body);
         let (Some(jvm), Some(Body::Jvm(thread))) = (process.and_then(Process::jvm), thread) else { return false };
         thread.frames.iter().any(|f| is_method(&jvm.methods[f.method as usize].name, method))
     }

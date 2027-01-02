@@ -16,6 +16,7 @@ use crate::jvm::Jvm;
 use crate::os::fast_path::{IsOne, Stretch};
 use crate::os::{Body, Machine};
 use crate::world::{Step, World};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -108,8 +109,10 @@ pub struct Run {
     pub arrives: bool,
     /// The disks do what waits, when the policy says. If not, what programs don't sync stays unsafe.
     pub disk: bool,
-    /// These have been told of already, where they stand now: they count again once they have gone on.
-    pub past: Vec<Who>,
+    /// Where these stood when they were told of ([`World::told_at`]): they count again once they have gone on.
+    pub past: Stood,
+    /// With whose turn it begins.
+    pub begins: Begins,
     /// The run ends where only time could go on and no point can be reached however much of it goes by: each is for certain
     /// threads, and these are blocked by threads that stand still.
     pub ends_blocked: bool,
@@ -136,7 +139,8 @@ impl Default for Run {
             uses_up_time: false,
             arrives: true,
             disk: true,
-            past: vec![],
+            past: Stood::new(),
+            begins: Begins::default(),
             ends_blocked: false,
             calls: false,
             fails: None,
@@ -164,7 +168,7 @@ impl World {
     /// The thread alone until it has jumped back in the method that it is in, to where a loop begins: that method's number
     /// and the instruction's, for a compile. None: it can't go on, or left the method.
     pub fn run_until_loop(&mut self, who: Who) -> Result<Option<(u32, u32)>, Stop> {
-        let at = |w: &World| match &w.process_of((who.0, who.1))?.threads.get(who.2 as usize)?.body {
+        let at = |w: &World| match &w.process_of((who.0, who.1))?.threads.get(who.2)?.body {
             Body::Jvm(t) => t.frames.last().map(|f| (t.frames.len(), f.method, f.at)),
             _ => None,
         };
@@ -207,6 +211,29 @@ impl World {
         let from = run.since.get(m as usize).copied().unwrap_or(now);
         let more = run.time as u128 * self.speed(m, &run.drift) / 1_000_000_000_000_000_000;
         from.saturating_add(u64::try_from(more).unwrap_or(u64::MAX))
+    }
+
+    /// Where threads stood when a run told of them, as far as they haven't gone on since.
+    pub(crate) fn places_told(&self) -> &Stood {
+        &self.runtime.told
+    }
+
+    /// For [`Run::past`]: these were told of where they stand now. What an instruction needs first can have led one from a place where
+    /// it was told of to another, and then it comes back: such places are here too, if there is any thread.
+    pub fn told_at(&self, now: &[Who]) -> Stood {
+        let mut all = Stood::new();
+        if now.is_empty() {
+            return all;
+        }
+        for (who, places) in &self.runtime.told {
+            let at = self.position(*who);
+            let left: Vec<_> = places.iter().copied().filter(|p| *p != at && is_within(*p, at)).collect();
+            if !left.is_empty() && !self.is_gone(*who) {
+                all.insert(*who, left);
+            }
+        }
+        now.iter().for_each(|who| all.entry(*who).or_default().push(self.position(*who)));
+        all
     }
 
     /// A run, and how many steps it was. A thread that stands at one of its points when it begins stops it at once.
@@ -268,7 +295,7 @@ pub(super) struct Watch<'t> {
     /// For each point.
     known: Vec<Known>,
     /// Where those stand that have been told of.
-    past: HashMap<Who, (usize, Option<(u32, u32)>)>,
+    past: Stood,
     /// For each machine, how long its console was at the beginning, and when it was last looked at.
     consoles: Vec<(usize, usize)>,
     /// Whether a point waits for classes, and then of each process, how many it had when it was last looked at.
@@ -287,7 +314,7 @@ impl<'t> Watch<'t> {
         Watch {
             tells,
             known: vec![Known::new(); run.points.len()],
-            past: run.past.iter().map(|who| (*who, world.position(*who))).collect(),
+            past: run.past.clone(),
             run,
             consoles: world.machines.iter().map(|m| (m.console.len(), m.console.len())).collect(),
             defines,
@@ -297,17 +324,8 @@ impl<'t> Watch<'t> {
 
     /// The point that the thread stands at now.
     fn stands(&mut self, world: &World, who: Who) -> Result<Option<usize>, Stop> {
-        if let Some(was) = self.past.get(&who) {
-            let now = world.position(who);
-            if !world.is_gone(who) && now == *was {
-                return Ok(None);
-            }
-            // What an instruction needs first, such as a class that is initialised, may take steps and calls of its own, and
-            // then the instruction begins anew. Its place is left once the thread stands at another, as deep or less deep.
-            let is_within = was.1.is_some() && (now.0 > was.0 || now.0 == was.0 && now.1.is_none());
-            if world.is_gone(who) || !is_within {
-                self.past.remove(&who);
-            }
+        if is_known(world, who, &mut self.past) {
+            return Ok(None);
         }
         // What the step has to do with is the same for all the points that ask for a place.
         let mut touches = None;
@@ -327,7 +345,7 @@ impl<'t> Watch<'t> {
             };
             if is_there {
                 if self.tells.is_some() {
-                    self.past.insert(who, world.position(who));
+                    self.past.entry(who).or_default().push(world.position(who));
                 }
                 return Ok(Some(i));
             }
@@ -385,8 +403,111 @@ fn is_for(threads: &[Who], who: Who) -> bool {
     threads.is_empty() || threads.contains(&who)
 }
 
-/// Where a thread stands: [`World::position`].
-pub(super) type Position = (usize, Option<(u32, u32)>);
+/// Where a thread stands: how many calls deep, and before which instruction of which method.
+pub type Position = (usize, Option<(u32, u32)>);
+
+/// Where threads stood when they were told of, and haven't left: of each the last place last. Those before it are of instructions
+/// that needed something first, which led to the next.
+pub type Stood = BTreeMap<Who, Vec<Position>>;
+
+/// What an instruction needs first, such as a class that is initialised, may take steps and calls of its own, and
+/// then the instruction begins anew. Its place is left once the thread stands at another, as deep or less deep.
+fn is_within(was: Position, now: Position) -> bool {
+    was.1.is_some() && (now.0 > was.0 || now.0 == was.0 && now.1.is_none())
+}
+
+/// Whether the thread stands where it was told of. The places that it has left go.
+pub(super) fn is_known(world: &World, who: Who, told: &mut Stood) -> bool {
+    let Some(places) = told.get_mut(&who) else { return false };
+    let (now, is_gone) = (world.position(who), world.is_gone(who));
+    while let Some(was) = places.last().filter(|was| is_gone || !is_within(**was, now)) {
+        if !is_gone && now == *was {
+            return true;
+        }
+        places.pop();
+    }
+    if places.is_empty() {
+        told.remove(&who);
+    }
+    false
+}
+
+/// The places of both.
+pub(super) fn all_told(one: &Stood, other: &Stood) -> Stood {
+    let mut all = one.clone();
+    for (who, places) in other {
+        let mine = all.entry(*who).or_default();
+        mine.extend(places);
+        mine.sort();
+        mine.dedup();
+    }
+    all
+}
+
+/// With whose turn a run begins.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum Begins {
+    /// Where the world's last run ended, if it had the same policy, without chance, and the same threads stood still: so many short runs go as
+    /// one long one. Else with the first thread.
+    #[default]
+    WhereTheLastEnded,
+    /// Where one ended after which this was so. None: with the first thread. So it is written in a history.
+    At(Option<Box<Round>>),
+}
+
+/// How far a run was in its round of the threads when it ended.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Round {
+    /// Another run goes on from here only if it has the same of these.
+    policy: String,
+    hold: Vec<Who>,
+    hold_named: Vec<String>,
+    only: Vec<Who>,
+    last_to_go: Option<Who>,
+    left: Option<Left>,
+}
+
+/// What is left of a round.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+struct Left {
+    /// Those whose turn is still to come, and before them the one that is in the middle of its own, if one is. None: only what comes after
+    /// the turns is left.
+    turns: Vec<Who>,
+    now: Now,
+    /// How many have had a turn, with the one that is in the middle of its own.
+    several: usize,
+    /// Whether any of them did something.
+    moved: bool,
+}
+
+/// How far the thread is whose turn it is.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+struct Now {
+    /// How many steps of its turn it has had.
+    done: u64,
+    cut: Cut,
+    /// When a kernel was last asked for something in this round, and which machine's.
+    served: Option<(u32, u64)>,
+    /// The open things, each with its machine, that a turn has asked in vain without waiting.
+    in_vain: Vec<(u32, u32)>,
+}
+
+impl Now {
+    fn is_begun(&self) -> bool {
+        self.done > 0 || self.cut != Cut::Nothing
+    }
+}
+
+/// What belongs to a thread's last step and has still to be done, as the run had no steps left for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+enum Cut {
+    #[default]
+    Nothing,
+    /// What was sent arrives, and the oldest of many stores goes to memory.
+    Brings,
+    /// It waits for its own stores.
+    Drains,
+}
 
 /// Where a thread was when it was last looked at, before a step.
 #[derive(Clone, Copy)]
@@ -471,11 +592,12 @@ pub(super) struct Runner<'t, 'p> {
     last_to_go: Option<Who>,
     /// With [`Threads::RandomPriority`]: those that go before the one whose turn it is, as soon as they can.
     above: Vec<Who>,
+    /// What an earlier run left of its round, or this one at its end.
+    left: Option<Left>,
+    now: Now,
     /// The threads that stand still for their name, and how many of each process's have been asked for it.
     held: Vec<Who>,
     asked: BTreeMap<(u32, u32), u32>,
-    /// The open things, each with its machine, that this turn has asked in vain without waiting.
-    in_vain: Vec<(u32, u32)>,
     /// Where each thread was last looked at, if that is to be noted.
     pub(super) looked: Option<HashMap<Who, Looked>>,
 }
@@ -527,6 +649,13 @@ fn is_among(c: char, set: &[char]) -> bool {
     }
 }
 
+impl Round {
+    pub(super) fn is_for(&self, run: &Run) -> bool {
+        (&self.hold, &self.hold_named, &self.only) == (&run.hold, &run.hold_named, &run.only)
+            && self.policy == run.policy.to_string()
+    }
+}
+
 impl<'t, 'p> Runner<'t, 'p> {
     pub(super) fn new(
         world: &World,
@@ -535,6 +664,13 @@ impl<'t, 'p> Runner<'t, 'p> {
         tells: Option<Tells<'t>>,
     ) -> Runner<'t, 'p> {
         let run = Arc::new(run.clone());
+        let chaos = Chaos::new(&run.policy, world);
+        let from = match &run.begins {
+            Begins::WhereTheLastEnded => world.runtime.round.as_deref(),
+            Begins::At(round) => round.as_deref(),
+        };
+        let from = from.filter(|r| chaos.is_none() && r.is_for(&run));
+        let (left, last_to_go) = from.map_or((None, None), |r| (r.left.clone(), r.last_to_go));
         let marks = run.points.iter().map(|p| p.1.is_at_marks());
         let (own, memory) = marks.fold((true, true), |a, b| (a.0 && b.0, a.1 && b.1));
         Runner {
@@ -551,16 +687,17 @@ impl<'t, 'p> Runner<'t, 'p> {
                 .collect(),
             n: 0,
             took: BTreeMap::new(),
-            chaos: Chaos::new(&run.policy, world),
+            chaos,
             priorities: HashMap::new(),
-            last_to_go: None,
+            last_to_go,
             above: vec![],
+            left,
+            now: Now::default(),
             calls: Calls::of(&run),
             run,
             is_on_its_way: false,
             held: vec![],
             asked: BTreeMap::new(),
-            in_vain: vec![],
             looked: None,
         }
     }
@@ -585,13 +722,14 @@ impl<'t, 'p> Runner<'t, 'p> {
         world: &World,
         run: &Run,
         way: Way,
-        past: HashMap<Who, Position>,
+        past: Stood,
         tells: Option<Tells<'t>>,
     ) -> Runner<'t, 'p> {
         let mut runner = Runner::new(world, run, None, tells);
         runner.watch.past = past;
         runner.watch.consoles.iter_mut().zip(way.consoles).for_each(|(c, from)| c.0 = from);
         runner.is_on_its_way = true;
+        runner.left = None;
         (runner.n, runner.last, runner.chaos, runner.calls) = (way.n, way.last, way.chaos, way.calls);
         (runner.priorities, runner.last_to_go) = (way.priorities, way.last_to_go);
         (runner.held, runner.asked) = (way.held, way.asked);
@@ -635,6 +773,49 @@ impl<'t, 'p> Runner<'t, 'p> {
     /// As far as its end, or as the first place between two rounds of the threads after so many steps: then it is `None`, and can be
     /// gone on with on the same world. It takes the same steps as in one go.
     pub(super) fn goes_until(&mut self, world: &mut World, until: u64) -> Result<Option<Ended>, Stop> {
+        let ended = self.goes_on_until(world, until);
+        match &ended {
+            Ok(None) => {}
+            Ok(Some(ended)) => {
+                world.runtime.round = self.leaves_round();
+                // Of those that the run wasn't told of, whoever has gone on may have come back.
+                let took = &self.took;
+                world.runtime.told.retain(|who, _| !took.contains_key(who));
+                world.runtime.told.extend(self.watch.past.iter().map(|(who, places)| (*who, places.clone())));
+                if let Ended::At(who, _) = ended {
+                    let (at, places) = (world.position(*who), world.runtime.told.entry(*who).or_default());
+                    if places.last() != Some(&at) {
+                        places.push(at);
+                    }
+                }
+            }
+            Err(_) => (world.runtime.round, world.runtime.told) = (None, Stood::new()),
+        }
+        ended
+    }
+
+    /// For the next run. A run by chance begins anew, with its seed and how far the world is.
+    fn leaves_round(&mut self) -> Option<Box<Round>> {
+        let (run, left) = (self.run.clone(), self.left.take());
+        if self.chaos.is_some() || left.is_none() && self.last_to_go.is_none() {
+            return None;
+        }
+        Some(Box::new(Round {
+            policy: run.policy.to_string(),
+            hold: run.hold.clone(),
+            hold_named: run.hold_named.clone(),
+            only: run.only.clone(),
+            last_to_go: self.last_to_go,
+            left,
+        }))
+    }
+
+    /// Where the threads stand that were told of.
+    pub(super) fn into_told(self) -> Stood {
+        self.watch.past
+    }
+
+    fn goes_on_until(&mut self, world: &mut World, until: u64) -> Result<Option<Ended>, Stop> {
         if !std::mem::replace(&mut self.is_on_its_way, true) {
             if !determino_base::strict_math::is_usual() {
                 return Err(Stop(
@@ -687,18 +868,42 @@ impl<'t, 'p> Runner<'t, 'p> {
     /// Each thread has a turn, or, where the policy asks anew after each who is next, one of them; then comes what happens of
     /// itself.
     fn round(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
+        let before = self.n;
+        // What comes after the turns waits until there are steps for it. But a thread may stand at a point.
+        let waits = self.left.take_if(|left| left.turns.is_empty() && before >= self.run.most);
+        let ended = self.round_of(world)?;
+        if waits.is_some() && ended.is_some() && self.n == before {
+            self.left = waits;
+        }
+        Ok(ended)
+    }
+
+    fn round_of(&mut self, world: &mut World) -> Result<Option<Ended>, Stop> {
         let (run, before) = (self.run.clone(), self.n);
         let threads = self.who_takes_part(world);
-        let (mut several, mut served) = (0, None);
+        let left = self.left.take();
+        let (from, mut several, moved) = match left {
+            Some(left) => {
+                self.now = left.now;
+                (Some(left.turns), left.several, left.moved)
+            }
+            None => {
+                self.now = Now::default();
+                (None, 0, false)
+            }
+        };
         if run.policy.threads == Threads::RoundRobin && run.policy.priorities.is_empty() {
             // Those that begin on the way have their turn in the next round.
-            for who in &threads {
+            let turns = from.as_ref().unwrap_or(&threads);
+            for (i, who) in turns.iter().enumerate() {
                 if world.is_gone(*who) {
+                    self.ends_turn(world)?;
                     continue;
                 }
-                several += 1;
+                several += !self.now.is_begun() as usize;
                 let before_it = self.n;
-                if let Some(ended) = self.turn(world, *who, run.policy.quantum, &mut served)? {
+                if let Some(ended) = self.turn(world, *who, run.policy.quantum)? {
+                    self.leaves(&turns[i..], several, moved || self.n > before, &ended);
                     return Ok(Some(ended));
                 }
                 if self.n > before_it && self.chaos.is_some() {
@@ -706,31 +911,47 @@ impl<'t, 'p> Runner<'t, 'p> {
                 }
             }
         } else {
-            several = threads.len();
-            let threads = self.order(world, threads);
+            several = several.max(threads.len());
+            let threads = if let Some(turns) = from { turns } else { self.order(world, threads) };
             let quantum = self.chaos.as_mut().map_or(run.policy.quantum, |c| c.turn(before));
             for (i, who) in threads.iter().enumerate() {
                 if run.policy.threads == Threads::RandomPriority {
                     self.above = threads[..i].to_vec();
                 }
-                if let Some(ended) = self.turn(world, *who, quantum, &mut served)? {
+                if world.is_gone(*who) {
+                    self.ends_turn(world)?;
+                } else if let Some(ended) = self.turn(world, *who, quantum)? {
+                    self.leaves(&threads[i..=i], several, moved || self.n > before, &ended);
                     return Ok(Some(ended));
                 }
-                if self.n > before {
+                if moved || self.n > before {
                     self.last_to_go = Some(*who);
                     self.leaves_to_chance(world, &threads)?;
                     break;
                 }
             }
         }
-        if self.n == before {
+        if !moved && self.n == before {
             return self.rests(world);
         }
+        self.ends_turn(world)?;
         if !run.policy.memory.is_random() {
             self.brings_what_waits(world, several > 1)?;
         }
         self.settles(world)?;
+        if self.n >= run.most {
+            self.left = Some(Left { turns: vec![], now: self.now.clone(), several, moved: true });
+        }
         Ok(None)
+    }
+
+    /// The run ends in the turn of the first of these.
+    fn leaves(&mut self, turns: &[Who], several: usize, moved: bool, ended: &Ended) {
+        // Its turn was over.
+        let is_over = matches!(ended, Ended::Scripted(_)) as usize;
+        let several = several - (is_over == 0 && !self.now.is_begun()) as usize;
+        // As long as nobody has moved, to begin anew is the same.
+        self.left = moved.then(|| Left { turns: turns[is_over..].to_vec(), now: self.now.clone(), several, moved });
     }
 
     /// Where a process has very many stores that only a thread far behind could still tell apart, all threads see them.
@@ -806,15 +1027,12 @@ impl<'t, 'p> Runner<'t, 'p> {
     }
 
     /// A thread's turn, counted as its own.
-    fn turn(
-        &mut self,
-        world: &mut World,
-        who: Who,
-        turn: u64,
-        served: &mut Option<(u32, u64)>,
-    ) -> Result<Option<Ended>, Stop> {
+    fn turn(&mut self, world: &mut World, who: Who, turn: u64) -> Result<Option<Ended>, Stop> {
+        if !self.now.is_begun() {
+            self.ends_turn(world)?;
+        }
         let before = self.n;
-        let ended = self.turn_of(world, who, turn, served);
+        let ended = self.turn_of(world, who, turn);
         if self.n > before {
             *self.took.entry(who).or_default() += self.n - before;
             if let Some(turns) = &mut self.turns {
@@ -822,15 +1040,23 @@ impl<'t, 'p> Runner<'t, 'p> {
             }
             let woken = world.machines[who.0 as usize].scripted(who.1).is_some_and(|t| t.woken.is_some());
             if woken && matches!(ended, Ok(None)) {
+                (self.now.done, self.now.cut) = (0, Cut::Nothing);
                 return Ok(Some(Ended::Scripted(who)));
             }
         }
+        if matches!(ended, Ok(None)) {
+            self.ends_turn(world)?;
+        }
+        ended
+    }
+
+    /// After a turn, or what an earlier run had no steps left for of that.
+    fn ends_turn(&mut self, world: &mut World) -> Result<(), Stop> {
+        (self.now.done, self.now.cut) = (0, Cut::Nothing);
         // Who asks again and again, and never waits, would keep them away for good.
         let is_late = self.run.policy.network == Network::Delayed;
-        for (m, open) in std::mem::take(&mut self.in_vain) {
-            if !matches!(ended, Ok(None)) || self.n >= self.run.most {
-                break;
-            }
+        while self.n < self.run.most && !self.now.in_vain.is_empty() {
+            let (m, open) = self.now.in_vain.remove(0);
             let arrives = |s: &Step| matches!(s, Step::Arrive(..) | Step::Reset(..) | Step::Deliver(_));
             let next = match world.datagram_for(m, open) {
                 Some(n) => Some(Step::Deliver(n)),
@@ -841,25 +1067,61 @@ impl<'t, 'p> Runner<'t, 'p> {
                 self.n += world.step(s)? as u64;
             }
         }
-        ended
+        Ok(())
     }
 
-    /// A thread goes for a turn, or until it can't. Where something is asked of the kernel, `served` says which was the last.
-    fn turn_of(
-        &mut self,
-        world: &mut World,
-        who: Who,
-        turn: u64,
-        served: &mut Option<(u32, u64)>,
-    ) -> Result<Option<Ended>, Stop> {
+    /// What a step of the thread's brings with it.
+    fn brings(&mut self, world: &mut World, who: Who) -> Result<(), Stop> {
+        if self.run.arrives && self.run.policy.network == Network::Immediate {
+            let most = self.run.most.saturating_sub(self.n);
+            self.n += world.deliver_after(Step::Thread(who.0, who.1, who.2), &mut self.now.served, most)?;
+        }
+        if self.n < self.run.most && world.process(who).memory.waiting(who.2).len() > ROOM {
+            self.n += world.step(Step::Drain(who.0, who.1, who.2))? as u64;
+        }
+        if self.n >= self.run.most {
+            self.now.cut = Cut::Brings;
+        }
+        Ok(())
+    }
+
+    /// One that waits for its own stores has them go to memory and goes on. If its turn ended here, the others
+    /// would always look between a volatile store and its arrival, and a lock that is let go would seem held.
+    /// False: there are none.
+    fn drains(&mut self, world: &mut World, who: Who) -> Result<bool, Stop> {
+        let (before, most) = (self.n, self.run.most.max(self.n + 1));
+        while !world.process(who).memory.waiting(who.2).is_empty() {
+            if self.n >= most {
+                self.now.cut = Cut::Drains;
+                break;
+            }
+            if !world.step(Step::Drain(who.0, who.1, who.2))? {
+                break;
+            }
+            self.n += 1;
+        }
+        Ok(self.n > before)
+    }
+
+    /// A thread goes for a turn, or until it can't.
+    fn turn_of(&mut self, world: &mut World, who: Who, turn: u64) -> Result<Option<Ended>, Stop> {
         let run = self.run.clone();
         let at_once = run.arrives && run.policy.network == Network::Immediate;
-        let mut done = 0;
         let turn = match self.steps_left_in_time(world, who) {
             Some(0) => return Ok(None),
-            left => turn.min(left.unwrap_or(u64::MAX)),
+            left => turn.min(left.map_or(u64::MAX, |n| n.saturating_add(self.now.done))),
         };
-        while done < turn {
+        if self.n < run.most {
+            match std::mem::take(&mut self.now.cut) {
+                Cut::Nothing => {}
+                Cut::Brings => {
+                    self.now.served = None;
+                    self.brings(world, who)?;
+                }
+                Cut::Drains => _ = self.drains(world, who)?,
+            }
+        }
+        while self.now.done < turn || self.now.cut != Cut::Nothing {
             if let Some(looked) = &mut self.looked {
                 let now = Looked::then(looked.get(&who), world.position(who));
                 looked.insert(who, now);
@@ -871,19 +1133,23 @@ impl<'t, 'p> Runner<'t, 'p> {
             if self.n >= run.most && !world.is_before_that() {
                 return Ok(Some(Ended::Long));
             }
+            self.now.cut = Cut::Nothing;
+            if self.now.done >= turn {
+                break;
+            }
             let mut seen = match &mut self.profile {
                 Some(p) if p.is_due() => p.looks(world, who),
                 _ => None,
             };
             // Before the kernel was last asked for something nothing new can arrive.
-            let is_quiet = !at_once || *served == Some((who.0, world.machines[who.0 as usize].served.0));
+            let is_quiet = !at_once || self.now.served == Some((who.0, world.machines[who.0 as usize].served.0));
             if is_quiet && self.own {
                 // To have been looked at before its last step, that isn't one of many.
-                let most = if self.looked.is_some() { (turn - done - 1).max(1) } else { turn - done };
+                let most = if self.looked.is_some() { (turn - self.now.done - 1).max(1) } else { turn - self.now.done };
                 let went = self.goes_far(world, who, most)?;
                 if went > 0 {
                     self.has_stepped(who);
-                    (self.n, done) = (self.n + went, done + went);
+                    (self.n, self.now.done) = (self.n + went, self.now.done + went);
                     if let Some(p) = &mut self.profile {
                         p.passes(went, seen);
                     }
@@ -897,7 +1163,7 @@ impl<'t, 'p> Runner<'t, 'p> {
                     continue;
                 }
             }
-            done += 1;
+            self.now.done += 1;
             if let Some(s) = world.keeps_it_back(who)? {
                 self.n += world.step(s)? as u64;
                 continue;
@@ -908,7 +1174,9 @@ impl<'t, 'p> Runner<'t, 'p> {
                     continue;
                 }
             }
-            if let Some(s) = self.chaos.as_mut().map_or(Ok(None), |c| c.instead(world, who, self.n, done == 1))? {
+            if let Some(s) =
+                self.chaos.as_mut().map_or(Ok(None), |c| c.instead(world, who, self.n, self.now.done == 1))?
+            {
                 if world.step(s)? {
                     self.n += 1;
                     continue;
@@ -916,17 +1184,7 @@ impl<'t, 'p> Runner<'t, 'p> {
             }
             let asked = if run.policy.threads == Threads::RandomPriority { world.next_request(who)? } else { None };
             if !world.step(Step::Thread(who.0, who.1, who.2))? {
-                // One that waits for its own stores has them go to memory and goes on. If its turn ended here, the others
-                // would always look between a volatile store and its arrival, and a lock that is let go would seem held.
-                let mut drained = 0;
-                while self.n + drained < run.most.max(self.n + 1)
-                    && !world.process(who).memory.waiting(who.2).is_empty()
-                    && world.step(Step::Drain(who.0, who.1, who.2))?
-                {
-                    drained += 1;
-                }
-                self.n += drained;
-                if drained == 0 {
+                if !self.drains(world, who)? {
                     if world.process(who).memory.at_rest(who.2) && world.native_call(who).is_some() {
                         return Ok(Some(Ended::Native(who)));
                     }
@@ -939,20 +1197,15 @@ impl<'t, 'p> Runner<'t, 'p> {
             if let Some(p) = &mut self.profile {
                 p.passes(1, seen.take());
             }
+            if run.arrives && run.policy.network != Network::Random {
+                self.now.in_vain.extend(world.machines[who.0 as usize].served.1.take().map(|open| (who.0, open)));
+            }
             let past = self.watch.says(world, who).or_else(|| self.watch.defined(world, who));
             if let Some(ended) = self.watch.ends(world, who, past, self.n) {
+                self.now.cut = Cut::Brings;
                 return Ok(Some(ended));
             }
-            if run.arrives && run.policy.network != Network::Random {
-                self.in_vain.extend(world.machines[who.0 as usize].served.1.take().map(|open| (who.0, open)));
-            }
-            if at_once {
-                self.n +=
-                    world.deliver_after(Step::Thread(who.0, who.1, who.2), served, run.most.saturating_sub(self.n))?;
-            }
-            if self.n < run.most && world.process(who).memory.waiting(who.2).len() > ROOM {
-                self.n += world.step(Step::Drain(who.0, who.1, who.2))? as u64;
-            }
+            self.brings(world, who)?;
             if asked.is_some_and(|r| self.is_overtaken(world, &r)) {
                 break;
             }
@@ -1093,9 +1346,108 @@ impl<'t, 'p> Runner<'t, 'p> {
 
 #[cfg(test)]
 mod tests {
-    use crate::drive::{java_machine, started, Point, Run};
+    use crate::drive::history::History;
+    use crate::drive::{java_machine, started, Ended, Point, Policy, Run, Who};
     use crate::memory::Memory;
     use crate::world::World;
+
+    fn guest(program: &str, memory: &str) -> World {
+        let classes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/guests/classes");
+        let m = java_machine("m0", Memory::named(memory).unwrap(), &classes, program).unwrap();
+        let mut world = World::default();
+        world.add(started(m).unwrap());
+        world
+    }
+
+    fn methods(names: &[&str]) -> Vec<(Vec<Who>, Point)> {
+        names.iter().map(|n| (vec![], Point::read(n).unwrap())).collect()
+    }
+
+    /// Wherever they end, also at points, and in a world that was saved in between.
+    #[test]
+    fn many_short_runs_do_what_a_long_one_does() {
+        for (program, memory, policy, all) in [
+            ("Contended", "x86", "", 40_000),
+            ("Contended", "power", "quantum=37", 20_000),
+            ("Buffers", "arm", "quantum=7", 5_000),
+            ("Contended", "x86", "quantum=50 priority=main:-1", 20_000),
+            ("Sockets", "x86", "quantum=300", 60_000),
+            ("Sockets", "plain", "network=delayed quantum=90", 60_000),
+        ] {
+            let what = format!("{program} on {memory}, {policy}");
+            let policy: Policy = policy.parse().unwrap();
+            let run = |most| Run { most, policy: policy.clone(), ..Run::default() };
+            let begin = guest(program, memory);
+            let mut once = begin.clone();
+            let (_, went) = once.run(&run(all)).unwrap();
+            assert!(went > 1000, "{what}: {went}");
+            for (each, points) in [(1, vec![]), (13, vec![]), (1_000, vec![]), (211, methods(&["Object.<init>"]))] {
+                let (mut world, mut past, mut n, mut stops) = (begin.clone(), vec![], 0, 0);
+                while n < went {
+                    let past_ = world.told_at(&past);
+                    let most = each.min(went - n);
+                    let (ended, more) = world.run(&Run { points: points.clone(), past: past_, ..run(most) }).unwrap();
+                    n += more;
+                    past = if let Ended::At(who, _) = ended { vec![who] } else { vec![] };
+                    stops += past.len();
+                    if each == 1_000 && n < 4_000 {
+                        let saved = serde_json::to_string(&world).unwrap();
+                        world = serde_json::from_str(&saved).unwrap();
+                    }
+                }
+                assert!(world == once, "{what}: {} by {each}, {stops} stops", went);
+                assert!(points.is_empty() || stops > 0, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn who_stops_in_a_loop_has_the_others_go_on_as_well() {
+        let mut h = History::new(guest("ToldOnce", "x86"));
+        let (mut past, mut stops) = (vec![], 0);
+        while let (Ended::At(who, _), _) =
+            h.run(&Run { points: methods(&["ToldOnce.spins"]), past: h.told_at(&past), ..Run::default() }).unwrap()
+        {
+            (past, stops) = (vec![who], stops + 1);
+            assert!(stops < 100_000);
+        }
+        assert!(stops > 1 && h.machines[0].console == b"over\n");
+        // All of it is done again as it was.
+        let (end, steps) = (h.clone(), h.steps());
+        h.back_by(steps / 2).unwrap();
+        h.on_by(steps / 2).unwrap();
+        assert!(*h == *end);
+    }
+
+    /// The call needs its class initialized first, which comes to another point, and then begins anew at the same place.
+    #[test]
+    fn a_call_that_initializes_a_class_is_told_of_once() {
+        let begin = guest("ToldOnce", "x86");
+        let points = methods(&["ToldOnce.main:22", "ToldOnce.setsUp"]);
+        let mut h = History::new(begin.clone());
+        let (mut past, mut stops) = (vec![], vec![]);
+        while let (Ended::At(who, i), _) =
+            h.run(&Run { points: points.clone(), past: h.told_at(&past), ..Run::default() }).unwrap()
+        {
+            past = vec![who];
+            stops.push((i, h.steps()));
+        }
+        assert_eq!(stops.iter().map(|s| s.0).collect::<Vec<_>>(), [0, 1]);
+        let mut told = vec![];
+        let run = Run { points: points.clone(), ..Run::default() };
+        begin.clone().run_past(&run, &mut |_, _, i, n| told.push((i, n))).unwrap();
+        assert_eq!(told, stops);
+        let mut back = vec![];
+        while let Some((_, i)) = h.back_to(&points).unwrap() {
+            back.insert(0, (i, h.steps()));
+        }
+        assert_eq!(back, stops);
+        let mut on = vec![back[0]];
+        while let Some((_, i)) = h.on_to(&points).unwrap() {
+            on.push((i, h.steps()));
+        }
+        assert_eq!(on, stops);
+    }
 
     /// Loads and stores that aren't of a point's place go in long stretches, and none that is may be missed. With a point that asks
     /// for each load and store, and is never reached, all are looked at.

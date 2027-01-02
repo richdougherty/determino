@@ -74,7 +74,7 @@ impl World {
 
     fn invoked(&mut self, who: Who, call: &Invocation) -> Result<(Invoked, bool), NotInvoked> {
         use NotInvoked::*;
-        let (m, p, t) = (who.0 as usize, who.1 as usize, who.2 as usize);
+        let (m, p, t) = (who.0 as usize, who.1 as usize, who.2);
         let process = self.machines.get_mut(m).and_then(|m| m.processes.get_mut(p)).ok_or(NotStopped)?;
         let body = process.threads.get_mut(t).map(|t| &mut t.body);
         let (Program::Jvm(jvm), Some(Body::Jvm(thread))) = (&mut process.program, body) else { return Err(NotStopped) };

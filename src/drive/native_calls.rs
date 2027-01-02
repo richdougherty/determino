@@ -161,8 +161,7 @@ impl World {
     /// The native method that the thread is in and that waits for the script.
     pub fn native_call(&self, who: Who) -> Option<NativeCall> {
         let process = self.process_of((who.0, who.1))?;
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&process.program, &process.threads.get(who.2 as usize)?.body)
-        else {
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&process.program, &process.threads.get(who.2)?.body) else {
             return None;
         };
         if process.ended.is_some() {
@@ -207,8 +206,7 @@ impl World {
     pub fn native_has(&mut self, who: Who, has: Option<bool>) -> Result<(), Stop> {
         let call = self.in_native_call(who).map_err(Stop)?;
         let process = &mut self.machines[who.0 as usize].processes[who.1 as usize];
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2 as usize].body)
-        else {
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2].body) else {
             unreachable!("it is in a call")
         };
         match &call.asked {
@@ -263,8 +261,7 @@ impl World {
         }
         self.leaves_java(who).map_err(Stop)?;
         let process = &mut self.machines[who.0 as usize].processes[who.1 as usize];
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2 as usize].body)
-        else {
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2].body) else {
             unreachable!("it is in a call")
         };
         jvm.throws_from_native(thread, &class.replace('.', "/"), message)
@@ -398,8 +395,7 @@ impl World {
 
     fn native_begins(&mut self, who: Who, target: &JavaTarget, given: &[i64], words: [i64; 2]) -> Result<(), String> {
         let process = &mut self.machines[who.0 as usize].processes[who.1 as usize];
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2 as usize].body)
-        else {
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2].body) else {
             unreachable!("it is in a call")
         };
         jvm.calls_from_native(thread, target, given, words).map_err(|s| s.0)
@@ -434,8 +430,7 @@ impl World {
         }
         self.leaves_java(who).map_err(Stop)?;
         let process = &mut self.machines[who.0 as usize].processes[who.1 as usize];
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2 as usize].body)
-        else {
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &mut process.threads[who.2].body) else {
             unreachable!("it is in a call")
         };
         jvm.rethrows_from_native(thread, exception)
@@ -460,14 +455,14 @@ impl World {
 
     fn jvm_thread(&self, who: Who) -> Option<(&Jvm, &Thread, &Memory)> {
         let process = self.process_of((who.0, who.1))?;
-        match (&process.program, &process.threads.get(who.2 as usize)?.body) {
+        match (&process.program, &process.threads.get(who.2)?.body) {
             (Program::Jvm(jvm), Body::Jvm(thread)) => Some((jvm, thread, &process.memory)),
             _ => None,
         }
     }
 
     fn native_thread(&mut self, who: Who) -> &mut crate::jvm::Thread {
-        match &mut self.machines[who.0 as usize].processes[who.1 as usize].threads[who.2 as usize].body {
+        match &mut self.machines[who.0 as usize].processes[who.1 as usize].threads[who.2].body {
             Body::Jvm(thread) => thread,
             _ => unreachable!("it is in a call"),
         }
@@ -495,8 +490,7 @@ impl World {
     pub fn native_allocates(&mut self, who: Who, size: u64) -> Result<i64, Stop> {
         self.in_native_call(who).map_err(Stop)?;
         let process = &mut self.machines[who.0 as usize].processes[who.1 as usize];
-        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &process.threads[who.2 as usize].body)
-        else {
+        let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &process.threads[who.2].body) else {
             unreachable!("it is in a call")
         };
         jvm.allocates_in_native(size, Site::of(thread, who.2, false))
@@ -510,7 +504,7 @@ impl World {
             return self.native_asks(who, Request::BadFree(at)).map(|_| ());
         }
         let process = &mut self.machines[who.0 as usize].processes[who.1 as usize];
-        if let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &process.threads[who.2 as usize].body) {
+        if let (Program::Jvm(jvm), Body::Jvm(thread)) = (&mut process.program, &process.threads[who.2].body) {
             if at != 0 {
                 jvm.frees_in_native(at, Site::of(thread, who.2, false));
             }

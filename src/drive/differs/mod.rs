@@ -85,7 +85,7 @@ impl World {
                         all.of_process((m, p), old, process);
                         all.monitors.extend(resources::monitors((m, p), old, process));
                     }
-                    None => all.threads.extend((0..process.threads.len() as u32).map(|t| ((m, p, t), Moved::Began))),
+                    None => all.threads.extend(process.threads.numbers().map(|t| ((m, p, t), Moved::Began))),
                 }
             }
             if was.is_some() {
@@ -152,10 +152,10 @@ impl Changes {
             }
             at = (from + size.max(1) as u64).max(at + 1);
         }
-        for t in 0..new.threads.len() as u32 {
+        for t in new.threads.numbers() {
             let who = (of.0, of.1, t);
             let all = |p: &Process| p.whereabouts(t).lines().next().unwrap_or("").trim().to_string();
-            let moved = match (old.threads.get(t as usize), &new.threads[t as usize]) {
+            let moved = match (old.threads.get(t), &new.threads[t]) {
                 (None, _) => Moved::Began,
                 (Some(was), is) if !was.gone && is.gone => Moved::Ended,
                 (Some(was), is) if was.gone || is.gone => continue,
@@ -164,6 +164,8 @@ impl Changes {
             };
             self.threads.push((who, moved));
         }
+        let has_ended = |t: &&u32| new.threads.get(**t).is_none();
+        self.threads.extend(old.living.iter().filter(has_ended).map(|t| ((of.0, of.1, *t), Moved::Ended)));
     }
 
     /// All of it as JSON, for whoever reads it from another language.

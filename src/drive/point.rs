@@ -769,7 +769,7 @@ impl Point {
             }
             let places = known.entry((who.0, who.1, method)).or_insert_with(|| self.within(jvm, method));
             let is_there = places.as_ref().is_some_and(|p| p.get(at as usize) == Some(&true));
-            let Body::Jvm(thread) = &process.threads[who.2 as usize].body else { return Ok(false) };
+            let Body::Jvm(thread) = &process.threads[who.2].body else { return Ok(false) };
             // A debugger's: a synchronized method begins once it has its monitor.
             let is_debuggers =
                 || matches!(self, Point::Code(..)) || matches!(self, Point::Method(m) if m.ends_with(".*"));
@@ -780,7 +780,7 @@ impl Point {
             return Ok(is_there && self.is_meant(jvm, thread));
         }
         if let Point::Begins(name) = self {
-            let new = matches!(&process.threads[who.2 as usize].body, Body::Jvm(t) if !t.has_begun());
+            let new = matches!(&process.threads[who.2].body, Body::Jvm(t) if !t.has_begun());
             return Ok(new && (name.is_empty() || world.thread_name(who).as_ref() == Some(name)));
         }
         if let Point::Depth(n) = self {
@@ -810,7 +810,7 @@ impl Point {
             return Ok(is_class(made.split(" of loader ").next().unwrap_or(&made), &wanted.replace('/', ".")));
         }
         if let Point::Next { deep, line, goes, without } = self {
-            let calls = process.threads.get(who.2 as usize).map(|t| &t.body);
+            let calls = process.threads.get(who.2).map(|t| &t.body);
             let (Some(Body::Jvm(thread)), Some(jvm)) = (calls, process.jvm()) else { return Ok(false) };
             let n = thread.frames.len();
             if n > *deep && *goes != StepScope::Into || n >= *deep && *goes == StepScope::Out {
@@ -831,9 +831,7 @@ impl Point {
             return Ok(blocks && (class.is_empty() || process.waits_on_class(who.2, class)));
         }
         if let Point::UsesMemory(at) = self {
-            if let (Some(jvm), Some(Body::Jvm(thread))) =
-                (process.jvm(), process.threads.get(who.2 as usize).map(|t| &t.body))
-            {
+            if let (Some(jvm), Some(Body::Jvm(thread))) = (process.jvm(), process.threads.get(who.2).map(|t| &t.body)) {
                 let stands = process.stands_in(who.2);
                 let ins = stands.and_then(|(m, at)| jvm.methods[m as usize].code.get(at as usize));
                 if matches!(ins, Some(Ins::Free)) {
@@ -982,7 +980,7 @@ pub(super) fn is_method(method: &str, wanted: &str) -> bool {
 impl Process {
     /// The method and instruction that a thread of a JVM is about to do; none if it is between two.
     pub(super) fn stands_in(&self, t: u32) -> Option<(u32, u32)> {
-        match self.threads.get(t as usize).filter(|t| !t.gone).map(|t| &t.body) {
+        match self.threads.get(t).filter(|t| !t.gone).map(|t| &t.body) {
             Some(Body::Jvm(b)) if b.has_begun() && b.first.is_none() => b.frames.last().map(|f| (f.method, f.at)),
             _ => None,
         }
@@ -991,7 +989,7 @@ impl Process {
     /// The same for the access that the thread does next, also if it is a part of an instruction: a half of a long on 32 bits, or an
     /// element of a vector. A point is reached once for the whole instruction, so `stands_in` has none of them.
     pub(super) fn accesses_in(&self, t: u32) -> Option<(u32, u32)> {
-        self.stands_in(t).or_else(|| match self.threads.get(t as usize).map(|t| &t.body) {
+        self.stands_in(t).or_else(|| match self.threads.get(t).map(|t| &t.body) {
             Some(Body::Jvm(b))
                 if matches!(b.first, Some(First::Halves(_) | First::Vector(_) | First::Stores { .. })) =>
             {
@@ -1043,7 +1041,7 @@ impl World {
     /// How many calls deep a thread is, and in the innermost its method and instruction; that is none between two.
     pub(super) fn position(&self, who: Who) -> (usize, Option<(u32, u32)>) {
         let Some(process) = self.process_of((who.0, who.1)) else { return (0, None) };
-        let deep = match process.threads.get(who.2 as usize).map(|t| &t.body) {
+        let deep = match process.threads.get(who.2).map(|t| &t.body) {
             Some(Body::Jvm(t)) => t.frames.len(),
             _ => 0,
         };

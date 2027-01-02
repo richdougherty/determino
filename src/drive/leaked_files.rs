@@ -96,7 +96,7 @@ impl World {
     /// Before a request that a process ends with.
     pub(crate) fn before_an_end(&mut self, (m, p, t): Who, r: &Request) {
         let Some(process) = self.process_of((m, p)) else { return };
-        let is_last = || (0..).zip(&process.threads).all(|(n, other)| other.gone || n == t);
+        let is_last = || process.threads.numbered().all(|(n, other)| other.gone || n == t);
         if !matches!(r, Request::End(_)) && !(matches!(r, Request::Exit) && is_last()) {
             return;
         }

@@ -63,7 +63,7 @@ fn what_a_processor_puts_off_races_as_if_it_had_not() {
         let mut put_off = 0;
         for who in [A, B] {
             let (m, p, t) = who;
-            while !w.machines[m as usize].processes[p as usize].threads[t as usize].gone {
+            while !w.machines[m as usize].processes[p as usize].threads[t].gone {
                 if w.step(Step::Later(m, p, t)).unwrap() {
                     put_off += 1;
                 } else if !w.step(step(who)).unwrap() {

@@ -76,7 +76,7 @@ impl Process {
     pub(crate) fn spent(&self, t: u32, of: i64, bytes: bool) -> Option<u64> {
         let Program::Jvm(j) = &self.program else { return None };
         let count = |n: u32| {
-            let o = &self.threads[n as usize];
+            let o = &self.threads[n];
             if bytes {
                 o.made
             } else {
@@ -85,7 +85,7 @@ impl Process {
         };
         match of {
             0 => Some(count(t)),
-            -1 => Some((0..self.threads.len() as u32).map(count).sum()),
+            -1 => Some(if bytes { self.spent_by_all().1 } else { self.spent_by_all().0 }),
             id => {
                 let all = self.platform_threads(j);
                 all.into_iter().find(|o| self.word(j, o.1.object, THREAD, "tid") == id).map(|o| count(o.0))
@@ -99,7 +99,7 @@ impl Process {
             _ => None,
         };
         let lives = |t: &(u32, &jvm::Thread)| t.1.object != 0 && self.word(j, t.1.object, THREAD, j.handle()) != 0;
-        (0..).zip(&self.threads).filter_map(of).filter(lives).collect()
+        self.threads.numbered().filter_map(of).filter(lives).collect()
     }
 
     /// A field of an object, as it is in memory.
@@ -146,7 +146,7 @@ impl Process {
     /// The Thread object of the platform thread that has a monitor.
     fn has_monitor(&self, monitor: i64) -> i64 {
         let who = self.monitors.locks.get(&(monitor as u64)).map_or(-1, |l| l.0 .0);
-        match self.threads.get(usize::try_from(who).unwrap_or(usize::MAX)) {
+        match self.threads.get(u32::try_from(who).unwrap_or(u32::MAX)) {
             Some(Thread { body: Body::Jvm(o), .. }) => o.object,
             _ => 0,
         }
@@ -243,7 +243,7 @@ impl Process {
     /// Who carries it now, and its frames: the carrier's innermost, or those that were put away.
     pub(crate) fn stands<'a>(&'a self, jvm: &'a Jvm, at: i64) -> (Option<(u32, &'a jvm::Thread)>, Option<Stands<'a>>) {
         let continuation = self.word(jvm, at, VIRTUAL, "cont");
-        let mut bodies = (0..).zip(&self.threads).filter_map(|(n, t)| match t {
+        let mut bodies = self.threads.numbered().filter_map(|(n, t)| match t {
             Thread { gone: false, body: Body::Jvm(o), .. } => Some((n, o)),
             _ => None,
         });
@@ -361,7 +361,7 @@ impl Process {
         // What only the thread itself reads of its Thread object: whoever has that object doesn't come to the rest by it.
         let mut own: Vec<(u32, i64)> = vec![];
         for (n, _) in &leaked {
-            let Some(Body::Jvm(t)) = self.threads.get(*n as usize).map(|t| &t.body) else { continue };
+            let Some(Body::Jvm(t)) = self.threads.get(*n).map(|t| &t.body) else { continue };
             for name in ["parkBlocker", "holder", "target", "threadLocals", "inheritableThreadLocals"] {
                 if let Some(at) = self.word_at(j, t.object, THREAD, name) {
                     own.push((*n, Element::Reference.loaded(p.memory.at(at, 4))));

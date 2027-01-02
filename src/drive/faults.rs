@@ -40,7 +40,7 @@ impl World {
                 all.push((Part::Network, if cut { Mend(m, n) } else { Cut(m, n) }));
             }
             for (p, process) in (0..).zip(&machine.processes) {
-                for t in (0..process.threads.len() as u32).filter(|t| !self.is_gone((m, p, *t))) {
+                for t in process.threads.numbers().filter(|t| !self.is_gone((m, p, *t))) {
                     let errors = machine.possible_errors(p, t)?;
                     all.extend(errors.into_iter().map(|e| (Part::Call, Refused(m, p, t, e))));
                     tried.extend([(Part::Call, Short(m, p, t, 1)), (Part::Call, Partly(m, p, t, 1))]);

@@ -129,7 +129,8 @@ fn a_run_goes_on_after_four_billion_stores() {
                     }
                     raise(model, name);
                 }
-                for core in model["cores"].as_array_mut().unwrap() {
+                // By number; one that was taken out is written as null.
+                for core in model["cores"].as_object_mut().unwrap().values_mut().filter(|c| !c.is_null()) {
                     for name in ["now", "next"] {
                         raise(core, name);
                     }
@@ -308,7 +309,7 @@ fn the_call_of_a_native_method_is_a_fence_unless_it_is_compiled_in_place() {
 /// comes after. It ends early once it has all of these.
 fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
     // The program's two are the last: on 17 two of the JDK's are there before them.
-    let first = w.machines[0].processes[0].threads.len() as u32 - 2;
+    let first = w.machines[0].processes[0].threads.ever() - 2;
     let [a, b] = [(0, 0, first), (0, 0, first + 1)];
     // The first of its own objects that each comes to.
     until(&mut w, a, " Shapes$");
@@ -331,8 +332,13 @@ fn shape(mut w: World, name: &str, enough: &[&str]) -> BTreeSet<String> {
         let mut power = p.memory.power().cloned();
         power.iter_mut().for_each(|p| p.renumber());
         if !seen.insert(
-            serde_json::to_string(&(&p.threads[first as usize..], p.memory.processor(), power, &p.monitors.permits))
-                .unwrap(),
+            serde_json::to_string(&(
+                p.threads.iter().skip(first as usize).collect::<Vec<_>>(),
+                p.memory.processor(),
+                power,
+                &p.monitors.permits,
+            ))
+            .unwrap(),
         ) {
             continue;
         }
@@ -1515,4 +1521,54 @@ fn a_store_after_the_constructor_of_the_final_field_can_be_seen_late() {
     shape_gives_on("arm", 21, "StoreAfterOtherConstructor", &["0,0", "0,10", "0,11"]);
     shape_gives_on("arm", 25, "StoreAfterOtherConstructor", &["0,0", "0,10", "0,11"]);
     shape_gives_on("arm-interpreted", 21, "StoreAfterOtherConstructor", &["0,0", "0,11"]);
+}
+
+/// Java's rules promise the final fields of an object that is left for another thread by a plain store, and nothing for its other
+/// field: neither by the end of its own constructor nor by that of a String made since. Processors keep the order for both.
+#[test]
+fn by_javas_rules_only_final_fields_are_seen_through_a_reference() {
+    for (memory, others, printed) in [("views", 0, "7,7"), ("jam", 1, "7,0")] {
+        let mut w = two_threads("FreezesFields", Memory::named(memory).unwrap());
+        w.run_thread(A).unwrap();
+        for (field, olders) in [("load FreezesFields.pair", 1), (".one", 0), (".two", others)] {
+            assert!(w.run_until(B, field).unwrap());
+            assert_eq!(older(&w, B), olders, "{field} on {memory}");
+        }
+        w.must_step(if others > 0 { Step::Older(0, 0, 2, 1) } else { step(B) }).unwrap();
+        w.run_cooperative(u64::MAX).unwrap();
+        assert_eq!(w.console(0).trim(), printed, "{memory}");
+    }
+}
+
+/// Each thread has put off a plain store and, behind it, a swap of the field that the other stores to. Once the
+/// first thread's swap has loaded and keeps its field, the second's can't do the same: each thread's store would wait
+/// for the other's swap, and a processor would have the second store-exclusive fail. So the first of what each
+/// thread put off always has a way, which is what settling the memory relies on.
+#[test]
+fn of_two_swaps_put_off_crosswise_only_one_loads_ahead_of_its_store() {
+    let mut w = two_threads("Crossed", Memory::named("arm").unwrap());
+    let loads_ahead = |w: &World, t: Who| {
+        let mut all = w.can().unwrap().into_iter();
+        all.find(|s| matches!(*s, Step::Late(_, _, o, 1, _) if o == t.2 && w.describe(*s).contains(" swap ")))
+    };
+    for (t, store) in [(A, "Crossed.b = 1"), (B, "Crossed.a = 1")] {
+        until(&mut w, t, store);
+        w.must_step(Step::Later(t.0, t.1, t.2)).unwrap();
+        until(&mut w, t, " swap ");
+        w.must_step(Step::Later(t.0, t.1, t.2)).unwrap();
+        if t == A {
+            w.must_step(loads_ahead(&w, A).expect("nothing is in its way")).unwrap();
+        }
+    }
+    let memory = w.look("memory", 0).unwrap();
+    let put_off: Vec<_> = memory.lines().filter(|l| l.contains(" deferred: ")).collect();
+    assert!(
+        matches!(put_off[..], [_, kept, _, swap] if kept.contains("of a CAS that already loaded") && swap.contains(" swap ")),
+        "{put_off:?}"
+    );
+    assert_eq!(loads_ahead(&w, B), None);
+    w.must_step(Step::Settle(0)).unwrap();
+    assert!([A, B].iter().all(|t| w.machines[0].processes[0].memory.put_off(t.2).is_empty()));
+    w.run(&Run::default()).unwrap();
+    assert_eq!(w.console(0), "true\n");
 }

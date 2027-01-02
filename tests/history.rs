@@ -6,7 +6,7 @@ use determino::drive::history::History;
 use determino::drive::profile::Profile;
 use determino::drive::timeline::Did;
 use determino::drive::{java_machine, started, toy_machine, By, Who};
-use determino::drive::{Ended, Point, Policy, Run, StepScope, Value};
+use determino::drive::{Ended, Point, Policy, Run, StepScope, Stood, Value};
 use determino::memory::Memory;
 use determino::os::Machine;
 use determino::world::{Step, World};
@@ -105,10 +105,10 @@ fn a_thread_that_stands_at_a_point_is_not_there_anew_when_it_goes_on() {
 fn going_back_finds_where_runs_stopped() {
     let mut h = buffers("x86");
     let points: Vec<_> = ["x", "ra"].iter().flat_map(|f| stores(f)).collect();
-    let (mut stops, mut past) = (vec![], vec![]);
+    let (mut stops, mut past) = (vec![], Stood::new());
     while let (Ended::At(who, _), _) = h.run(&Run { points: points.clone(), past, ..Run::default() }).unwrap() {
         stops.push((h.steps(), who));
-        past = vec![who];
+        past = h.told_at(&[who]);
     }
     assert_eq!(stops.len(), 2);
     let mut back = vec![];
@@ -345,7 +345,7 @@ fn a_run_for_an_idle_cleaner_can_be_done_again() {
     let mut w = World::default();
     w.add(started(m).unwrap());
     let mut h = History::new(w);
-    while h.world().machines[0].processes[0].threads.len() == 1 {
+    while h.world().machines[0].processes[0].threads.ever() == 1 {
         h.run(&Run { most: 1_000, ..Run::default() }).unwrap();
     }
     let most = 50_000;

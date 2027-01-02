@@ -84,7 +84,7 @@ pub fn two_threads_of(mut w: World) -> World {
 /// The same on 17, where they are the last of five: two of the JDK's are first, and the main thread waits for one of them.
 pub fn two_threads_on_17(m: determino::os::Machine) -> World {
     let mut w = World { machines: vec![m], ..World::default() };
-    while w.machines[0].processes[0].threads.len() < 5 {
+    while w.machines[0].processes[0].threads.ever() < 5 {
         if !w.run_until(MAIN, "spawn").unwrap() {
             w.step(Step::Settle(0)).unwrap();
             w.run_thread(A).unwrap();

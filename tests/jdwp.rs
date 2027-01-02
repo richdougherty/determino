@@ -368,3 +368,48 @@ fn what_does_not_fit_is_refused_and_changes_nothing() {
     assert_eq!((&released[9..11], &released[11 + 9..11 + 11]), (&[0, 0][..], &[64, 100][..]));
     assert_eq!(long(&released, 11 + 11 + 1 + 4 + 1 + 4), thread);
 }
+
+/// Main comes past a breakpoint that stops nothing again and again, until the worker has gone on. That one is told of once where it
+/// stood still meanwhile, and so is a call that needs its class initialized first, which comes to another breakpoint.
+#[test]
+fn a_breakpoint_keeps_no_other_thread_away_and_is_told_of_once_for_each_time() {
+    let mut program = of("ToldOnce", Memory::x86());
+    assert!(program.run_until_main((0, 0, 0), |_, _| {}).unwrap().0);
+    let mut p = Peer(Debugger::new(program, (0, 0)));
+    p.0.begin(true);
+    p.asks((15, 1), &[B(8), B(2), I(2), B(1), I(1), B(5), T("ToldOnce")]).unwrap();
+    p.asks((1, 9), &[]).unwrap();
+    p.0.run_for(u64::MAX).unwrap();
+    let class = p.class("LToldOnce;");
+    let mut names = vec![];
+    for (name, stops) in [("main", 2), ("setsUp", 2), ("works", 2), ("spins", 0)] {
+        let method = p.member(5, class, name);
+        let said = p.asks((15, 1), &[B(2), B(stops), I(1), B(7), B(1), L(class), L(method), L(0)]).unwrap();
+        names.push((i32::from_be_bytes(said[..4].try_into().unwrap()), name));
+    }
+    let (mut told, mut main) = (vec![], 0);
+    p.asks((1, 9), &[]).unwrap();
+    while !p.0.has_ended() && told.len() < 50_000 {
+        let (event, _) = p.0.run_for(u64::MAX).unwrap();
+        let request = i32::from_be_bytes(event[17..21].try_into().unwrap());
+        let Some((_, name)) = names.iter().find(|n| n.0 == request) else { continue };
+        told.push(*name);
+        match *name {
+            "main" => main = long(&event, 21),
+            "works" => {
+                // Only main goes on, for a while.
+                p.asks((11, 3), &[L(main)]).unwrap();
+                for _ in 0..5 {
+                    p.0.run_for(u64::MAX).unwrap();
+                }
+            }
+            _ => {}
+        }
+        if *name != "spins" {
+            p.asks((1, 9), &[]).unwrap();
+        }
+    }
+    assert!(p.0.has_ended() && told.contains(&"spins"), "{}", told.len());
+    told.retain(|name| *name != "spins");
+    assert_eq!(told, ["main", "setsUp", "works"]);
+}

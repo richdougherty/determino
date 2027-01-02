@@ -117,7 +117,7 @@ impl World {
                         (w.on, w.owner) = (Some(format!("initialization of {class}")), Some((m, p, other)));
                     }
                 }
-                let ends = (0..process.threads.len() as u32).map(|t| (m, p, t)).filter(|t| self.ends_jvm(*t));
+                let ends = process.threads.numbers().map(|t| (m, p, t)).filter(|t| self.ends_jvm(*t));
                 let ends: Vec<Who> = ends.filter(|t| all.iter().all(|w| w.who != *t)).collect();
                 all.extend(ends.iter().map(|t| Waits { who: *t, state: ThreadState::Runnable, on: None, owner: None }));
             }
@@ -155,7 +155,7 @@ impl World {
     /// every minute whether its cleaner is still in use, for ever, and nothing else comes of that.
     pub(super) fn is_idle_cleaner(&self, who: Who) -> bool {
         let Some(process) = self.process_of((who.0, who.1)) else { return false };
-        match (process.jvm(), process.threads.get(who.2 as usize)) {
+        match (process.jvm(), process.threads.get(who.2)) {
             (Some(jvm), Some(Thread { gone: false, body: Body::Jvm(t), .. })) => jvm.is_idle_cleaner(t),
             _ => false,
         }

@@ -2,6 +2,7 @@
 //! keeps from going on.
 
 use super::exclusive::is_the_class;
+use super::spins::is_short;
 use super::*;
 use crate::jvm::loaders::told;
 use crate::jvm::{Class, Method};
@@ -12,9 +13,13 @@ const MONITORS: [&str; 7] = ["lock", "try lock", "unlock", "wait", "woken", "aga
 
 impl World {
     /// After a run that came to no point, each reason that shows: a point names a class, a method, a field or a line that
-    /// nothing loaded has; or a thread that may go waits for what a held one has. None of them has to be a mistake: a class can
-    /// be loaded later.
-    pub fn diagnostics(&self, run: &Run) -> Vec<String> {
+    /// nothing loaded has; or a thread that may go waits for what a held one has; or one waits for ever, or goes round without any
+    /// effect. None of them has to be a mistake: a class can be loaded later.
+    pub fn diagnostics(&self, run: &Run, ended: Ended, told: &Told) -> Vec<String> {
+        if matches!(ended, Ended::At(..) | Ended::Time | Ended::Scripted(_) | Ended::Native(_)) {
+            return vec![];
+        }
+        let is_long = ended == Ended::Long;
         let mut all: Vec<String> = run.points.iter().filter_map(|(_, p)| self.misses(p)).collect();
         let name = |(m, p, t): Who| self.own_name((m, p, t)).unwrap_or_else(|| Step::Thread(m, p, t).to_string());
         for w in self.waits() {
@@ -31,7 +36,10 @@ impl World {
             let waits = |(who, on)| {
                 format!("{} is leaked: waiting on {on}, which is unreachable from any live thread", name(who))
             };
-            all.extend(self.leaked_threads().into_iter().map(waits));
+            // For them all of the heap is gone through.
+            if !is_long || !is_short(told) {
+                all.extend(self.leaked_threads().into_iter().map(waits));
+            }
             all.extend(self.missed_notifications().iter().filter(|n| n.is_direct).map(|n| n.told()));
         }
         let jvms = self.machines.iter().flat_map(|m| &m.processes).filter_map(|p| p.jvm());
@@ -41,8 +49,11 @@ impl World {
             )
         }));
         all.extend(self.exclusive_calls().iter().filter_map(|name| self.misses_call(name)));
-        let mut told = BTreeSet::new();
-        all.retain(|d| told.insert(d.clone()));
+        if is_long {
+            all.extend(self.spinning(run, told));
+        }
+        let mut seen = BTreeSet::new();
+        all.retain(|d| seen.insert(d.clone()));
         all
     }
 
